@@ -1,7 +1,7 @@
 import React from 'react';
-import { Calendar, RotateCcw, ShieldAlert, X } from 'lucide-react';
+import { Calendar, Database, RotateCcw, ShieldAlert, X } from 'lucide-react';
 import { BUSINESS_DAYS } from '../data/mockData';
-import { DemoFaults, LlmMode } from '../types/console';
+import { DataSource, DemoFaults, LlmMode } from '../types/console';
 
 interface DemoDrawerProps {
   open: boolean;
@@ -9,10 +9,12 @@ interface DemoDrawerProps {
   businessDay: number;
   cycleRan: boolean;
   llmMode: LlmMode;
+  dataSource: DataSource;
   faults: DemoFaults;
   onGoToDay2: () => void;
   onRunCycle: () => void;
   onSetLlmMode: (mode: LlmMode) => void;
+  onSetDataSource: (source: DataSource) => void;
   onToggleFault: (key: keyof DemoFaults) => void;
   onResetDemo: () => void;
 }
@@ -23,10 +25,12 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
   businessDay,
   cycleRan,
   llmMode,
+  dataSource,
   faults,
   onGoToDay2,
   onRunCycle,
   onSetLlmMode,
+  onSetDataSource,
   onToggleFault,
   onResetDemo,
 }) => {
@@ -130,6 +134,43 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
                   }}
                 >
                   {mode}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Data source */}
+        <section className="space-y-2.5 min-w-0">
+          <div className="text-[15px] font-medium flex items-center gap-2">
+            <Database size={18} />
+            <span>Data source</span>
+          </div>
+          <p className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+            Seeded runs on demo data with nothing else running. Live sandbox reads Norvik&apos;s records from Odoo through the integration gateway.
+          </p>
+          <div
+            className="grid grid-cols-2 gap-1.5 p-1.5 wc-control"
+            role="radiogroup"
+            aria-label="Data source"
+            style={{ backgroundColor: 'transparent', border: '1px solid var(--wc-border)' }}
+          >
+            {(['Seeded', 'Live sandbox'] as DataSource[]).map((source) => {
+              const active = dataSource === source;
+              return (
+                <button
+                  key={source}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => onSetDataSource(source)}
+                  className="py-2 px-2 text-[13px] font-medium wc-control transition-colors cursor-pointer"
+                  style={{
+                    backgroundColor: active ? 'var(--wc-navy)' : 'transparent',
+                    color: active ? 'var(--wc-card)' : 'var(--wc-navy)',
+                  }}
+                >
+                  {source}
                 </button>
               );
             })}

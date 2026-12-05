@@ -39,6 +39,13 @@ export default defineConfig(() => {
       hmr: process.env.DISABLE_HMR !== 'true',
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      // Live sandbox: the integration gateway (npm run gateway) holds sandbox keys.
+      proxy: {
+        '/api': {
+          target: process.env.GATEWAY_URL ?? 'http://127.0.0.1:8787',
+          changeOrigin: false,
+        },
+      },
     },
   };
 });

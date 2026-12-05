@@ -57,6 +57,7 @@ import {
   CaseDecisionOutcome,
   DemoFaults,
   InboxDecision,
+  DataSource,
   LlmMode,
   LogEntry,
   McpLifecycleStatus,
@@ -170,6 +171,7 @@ export default function App() {
   const [businessDay, setBusinessDay] = useState<number>(1);
   const [cycleRan, setCycleRan] = useState<boolean>(false);
   const [llmMode, setLlmMode] = useState<LlmMode>('Recorded');
+  const [dataSource, setDataSource] = useState<DataSource>('Seeded');
   const [emergencyStop, setEmergencyStop] = useState<boolean>(false);
   const [faults, setFaults] = useState<DemoFaults>({
     dataFeedDelay: false,
@@ -392,6 +394,7 @@ export default function App() {
     setBusinessDay(1);
     setCycleRan(false);
     setLlmMode('Recorded');
+    setDataSource('Seeded');
     setEmergencyStop(false);
     setFaults({
       dataFeedDelay: false,
@@ -1019,6 +1022,7 @@ export default function App() {
             currentUser={currentUser}
             processScope={effectiveProcess}
             initialTab={integrationsTab}
+            dataSource={dataSource}
             tourTargetId={activeTourTargetId}
             connectors={connectors}
             mcpServers={mcpServers}
@@ -1089,10 +1093,12 @@ export default function App() {
         businessDay={businessDay}
         cycleRan={cycleRan}
         llmMode={llmMode}
+        dataSource={dataSource}
         faults={faults}
         onGoToDay2={handleGoToDay2}
         onRunCycle={handleRunCycle}
         onSetLlmMode={setLlmMode}
+        onSetDataSource={setDataSource}
         onToggleFault={(key) => setFaults((prev) => ({ ...prev, [key]: !prev[key] }))}
         onResetDemo={handleResetDemo}
       />
