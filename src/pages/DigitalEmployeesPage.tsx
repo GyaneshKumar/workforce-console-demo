@@ -1,0 +1,271 @@
+import React from 'react';
+import { ArrowUpRight, Bot, Share2, ShieldAlert } from 'lucide-react';
+import { FLOWS } from '../data/mockData';
+import { DemoFaults, FlowId } from '../types/console';
+
+interface DigitalEmployeesPageProps {
+  flowId: FlowId;
+  cycleRan: boolean;
+  emergencyStop: boolean;
+  faults: DemoFaults;
+  tourTargetId?: string;
+  onOpenEmployeeProfile: (employeeIdOrTitle: string) => void;
+}
+
+export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
+  flowId,
+  cycleRan,
+  emergencyStop,
+  faults,
+  tourTargetId,
+  onOpenEmployeeProfile,
+}) => {
+  const flow = FLOWS[flowId];
+
+  const workingTodayCount = emergencyStop ? 0 : flow.activeEmployees.length;
+  const releasedCount = flow.activeEmployees.reduce(
+    (sum, e) => sum + e.releasedWithoutPersonAfterCycle,
+    0
+  );
+  const sentToPeopleCount = flow.activeEmployees.reduce(
+    (sum, e) => sum + e.sentToPeopleAfterCycle,
+    0
+  );
+  const failedRunsCount = flowId === 'inventory' && faults.depotRunFailure ? 1 : 0;
+
+  const highlightStyle =
+    tourTargetId === 'employees-region'
+      ? { outline: '3px solid var(--wc-navy)', outlineOffset: '4px' }
+      : undefined;
+
+  return (
+    <div id="employees-region" data-tour="employees-region" style={highlightStyle} className="space-y-5">
+      {/* Four KPI Tiles — neutral white with hairline borders */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        <div className="wc-card p-6 space-y-1.5 min-w-0">
+          <div className="text-[13px] font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
+            Working today
+          </div>
+          <div className="font-display text-4xl font-medium tabular-nums">
+            {workingTodayCount}
+          </div>
+          <div className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+            {flow.supervisorName === 'Supervisor'
+              ? 'Overseen by the Supervisor'
+              : `Overseen by ${flow.supervisorName}`}
+          </div>
+        </div>
+
+        <div className="wc-card p-6 space-y-1.5 min-w-0">
+          <div className="text-[13px] font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
+            Released without a person
+          </div>
+          <div className="font-display text-4xl font-medium tabular-nums">
+            {releasedCount}
+          </div>
+          <div className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+            Within autonomy caps
+          </div>
+        </div>
+
+        <div className="wc-card p-6 space-y-1.5 min-w-0">
+          <div className="text-[13px] font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
+            Sent to people
+          </div>
+          <div className="font-display text-4xl font-medium tabular-nums">
+            {sentToPeopleCount}
+          </div>
+          <div className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+            Escalated for review
+          </div>
+        </div>
+
+        <div className="p-6 space-y-1.5 wc-card min-w-0">
+          <div className="text-[13px] font-medium flex items-center gap-1.5" style={{ color: 'var(--wc-navy-muted)' }}>
+            {failedRunsCount > 0 && <span className="wc-dot wc-dot-brick" />}
+            <span>Failed runs</span>
+          </div>
+          <div
+            className="font-display text-4xl font-medium tabular-nums"
+            style={{ color: 'var(--wc-navy)' }}
+          >
+            {failedRunsCount}
+          </div>
+          <div className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+            Monitored by {flow.supervisorName}
+          </div>
+        </div>
+      </section>
+
+      {/* Working today rows */}
+      <section className="wc-card p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <h2 className="font-display text-[20px] font-medium wc-wrap-anywhere">Working today</h2>
+            <p className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+              Active digital employees on {flow.name}, overseen by{' '}
+              {flow.supervisorName === 'Supervisor' ? 'the Supervisor' : flow.supervisorName}.
+            </p>
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          {flow.activeEmployees.map((emp) => {
+            const runs = cycleRan ? emp.runsTodayAfterCycle : emp.runsTodayBase;
+            const isFault = flowId === 'inventory' && faults.depotRunFailure && emp.id === 'emp-depot';
+            const rowStatus = emergencyStop ? 'Stopped' : isFault ? 'Failed run' : emp.status;
+            const profileTarget = emp.profileId ?? emp.name;
+            return (
+              <article
+                key={emp.id}
+                className="p-4 sm:p-5 wc-tile-blue grid grid-cols-1 lg:grid-cols-12 gap-4 items-center min-w-0"
+              >
+                <div className="lg:col-span-4 space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    {isFault ? (
+                      <ShieldAlert size={18} style={{ color: 'var(--wc-navy)' }} className="shrink-0" />
+                    ) : (
+                      <Bot size={18} className="shrink-0" />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onOpenEmployeeProfile(profileTarget)}
+                      className="font-display text-[20px] font-medium wc-wrap-anywhere text-left hover:underline underline-offset-4 cursor-pointer"
+                    >
+                      {emp.name}
+                    </button>
+                    {emp.isShared && (
+                      <span className="wc-badge-data shrink-0 inline-flex items-center gap-1">
+                        <Share2 size={12} aria-hidden="true" />
+                        <span>Shared</span>
+                      </span>
+                    )}
+                    <span className="text-[13px] font-medium wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+                      · {emp.role}
+                    </span>
+                  </div>
+                  <p className="text-[15px] leading-relaxed wc-wrap-anywhere">{emp.oneLineJob}</p>
+                  {emp.reportsTo && (
+                    <div className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+                      Reports to {emp.reportsTo}
+                    </div>
+                  )}
+                </div>
+
+                <div className="lg:col-span-2 min-w-0">
+                  <div className="text-[13px]" style={{ color: 'var(--wc-navy-muted)' }}>
+                    Runs today
+                  </div>
+                  <div className="text-[15px] font-medium tabular-nums">{runs}</div>
+                </div>
+
+                <div className="lg:col-span-3 min-w-0">
+                  <div className="text-[13px]" style={{ color: 'var(--wc-navy-muted)' }}>
+                    Work goes to
+                  </div>
+                  <div className="text-[15px] font-medium wc-wrap-anywhere">{emp.whoWorkGoesTo}</div>
+                </div>
+
+                <div className="lg:col-span-3 flex flex-wrap lg:flex-col items-start lg:items-end gap-2 min-w-0">
+                  <span className="wc-badge shrink-0">
+                    <span
+                      className="wc-dot"
+                      style={{
+                        backgroundColor: rowStatus === 'Active' ? 'var(--wc-sage)' : 'var(--wc-brick)',
+                      }}
+                    />
+                    <span style={{ color: 'var(--wc-navy)' }}>
+                      {rowStatus}
+                    </span>
+                  </span>
+                  <span className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+                    {emp.autonomy}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onOpenEmployeeProfile(profileTarget)}
+                    className="inline-flex items-center gap-1 text-[13px] font-medium underline underline-offset-4 cursor-pointer"
+                    style={{ color: 'var(--wc-navy)' }}
+                  >
+                    <span>View profile</span>
+                    <ArrowUpRight size={14} />
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Designed, not onboarded yet */}
+      <section className="wc-card p-5 sm:p-6 space-y-4">
+        <div className="min-w-0">
+          <h3 className="font-display text-[20px] font-medium wc-wrap-anywhere">Designed, not onboarded yet</h3>
+          <p className="text-[13px] mt-0.5 wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+            Scoped roles awaiting engineering build, governance approval, and supervisor sign-off.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {flow.designedEmployees.map((des) => {
+            const profileTarget = des.profileId ?? des.name;
+            return (
+              <article
+                key={des.id}
+                className="p-5 wc-control flex flex-col justify-between gap-3 min-w-0"
+                style={{
+                  backgroundColor: 'var(--wc-card)',
+                  border: '1.5px dashed var(--wc-border-dashed)',
+                }}
+              >
+                <div className="space-y-2 min-w-0">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onOpenEmployeeProfile(profileTarget)}
+                      className="font-display text-[20px] font-medium wc-wrap-anywhere text-left hover:underline underline-offset-4 cursor-pointer"
+                      style={{ color: 'var(--wc-navy)' }}
+                    >
+                      {des.name}
+                    </button>
+                    <span
+                      className="px-2.5 py-0.5 text-[12px] font-medium rounded-full shrink-0"
+                      style={{
+                        backgroundColor: 'var(--wc-card)',
+                        border: '1px dashed var(--wc-border-dashed)',
+                        color: 'var(--wc-navy-muted)',
+                      }}
+                    >
+                      Not started
+                    </span>
+                  </div>
+                  <div className="text-[13px] font-medium wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+                    {des.role} · {des.stageName}
+                  </div>
+                  <p className="text-[15px] leading-relaxed wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+                    {des.plannedJob}
+                  </p>
+                </div>
+
+                <div className="pt-2 flex flex-wrap items-center justify-between gap-2" style={{ borderTop: '1px solid var(--wc-border)' }}>
+                  <span className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+                    {des.projectedNote}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onOpenEmployeeProfile(profileTarget)}
+                    className="inline-flex items-center gap-1 text-[13px] font-medium underline underline-offset-4 cursor-pointer shrink-0"
+                    style={{ color: 'var(--wc-navy)' }}
+                  >
+                    <span>View profile</span>
+                    <ArrowUpRight size={14} />
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      </section>
+    </div>
+  );
+};

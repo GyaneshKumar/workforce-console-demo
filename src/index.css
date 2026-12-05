@@ -1,0 +1,319 @@
+@import "tailwindcss";
+@import "./styles/tokens.css";
+
+@layer base {
+  html,
+  body {
+    background-color: var(--wc-ground);
+    color: var(--wc-navy);
+    font-family: var(--wc-font-body);
+    font-size: 15px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    margin: 0;
+    padding: 0;
+    overflow-x: clip;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--wc-font-display);
+    color: var(--wc-navy);
+    font-weight: 500;
+  }
+
+  button,
+  a,
+  select,
+  input,
+  textarea {
+    font-family: var(--wc-font-body);
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  select:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid var(--wc-navy);
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Use overflow-wrap: anywhere only for URLs and endpoints */
+.wc-wrap-anywhere {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+.wc-card {
+  background-color: var(--wc-card);
+  border: 1px solid var(--wc-border);
+  border-radius: var(--wc-radius-card);
+  box-shadow: var(--wc-shadow-card);
+}
+
+.wc-nav-card {
+  background-color: var(--wc-card);
+  border: 1px solid var(--wc-border);
+  border-radius: var(--wc-radius-nav);
+  box-shadow: var(--wc-shadow-card);
+}
+
+/* Neutral white tiles and list rows with hairline borders */
+.wc-tile-green,
+.wc-tile-blue,
+.wc-tile-cream,
+.wc-tile-tan {
+  background-color: var(--wc-card);
+  border: 1px solid var(--wc-border);
+  border-radius: var(--wc-radius-tile);
+}
+
+.wc-control {
+  border-radius: var(--wc-radius-control);
+}
+
+/* Quiet shared button & badge utilities */
+.wc-btn-primary {
+  background-color: var(--wc-navy);
+  color: var(--wc-card);
+  border: 1px solid var(--wc-navy);
+  border-radius: var(--wc-radius-control);
+}
+
+.wc-btn-outline {
+  background-color: var(--wc-card);
+  color: var(--wc-navy);
+  border: 1px solid var(--wc-border-strong);
+  border-radius: var(--wc-radius-control);
+}
+
+.wc-btn-outline:hover:not(:disabled) {
+  background-color: var(--wc-surface-subtle);
+}
+
+/* Status & data badges: always white with hairline border + small dot; never break mid-word */
+.wc-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background-color: var(--wc-card);
+  color: var(--wc-navy);
+  border: 1px solid var(--wc-border);
+  border-radius: 9999px;
+  font-size: 12px;
+  line-height: 1.25;
+  font-weight: 500;
+  padding: 3px 10px;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+  flex-shrink: 0;
+}
+
+.wc-badge-data {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background-color: var(--wc-card);
+  color: var(--wc-navy);
+  border: 1px solid var(--wc-border-strong);
+  border-radius: 9999px;
+  font-size: 12px;
+  line-height: 1.25;
+  font-weight: 500;
+  padding: 2px 9px;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+  flex-shrink: 0;
+}
+
+/* Horizontal-scroll tables with sticky first column and normal word boundaries */
+.wc-table-wrap {
+  overflow-x: auto;
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+
+.wc-table {
+  width: 100%;
+  text-align: left;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 14px;
+}
+
+.wc-table th,
+.wc-table td {
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.wc-table thead th {
+  border-bottom: 1px solid var(--wc-border-strong);
+  color: var(--wc-navy-muted);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.wc-table tbody td {
+  border-bottom: 1px solid var(--wc-border);
+}
+
+.wc-table th.wc-sticky-col,
+.wc-table td.wc-sticky-col {
+  position: sticky;
+  left: 0;
+  background-color: var(--wc-card);
+  z-index: 2;
+  box-shadow: 4px 0 8px -6px rgba(30, 60, 83, 0.14);
+}
+
+.wc-table thead th.wc-sticky-col {
+  z-index: 3;
+}
+
+.wc-table tbody tr.wc-row-clickable:hover td {
+  background-color: var(--wc-surface-subtle);
+}
+
+.wc-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+  display: inline-block;
+}
+
+.wc-dot-sage {
+  background-color: var(--wc-sage);
+}
+
+.wc-dot-tan {
+  background-color: var(--wc-tan);
+}
+
+.wc-dot-brick {
+  background-color: var(--wc-brick);
+}
+
+.wc-dot-navy {
+  background-color: var(--wc-navy);
+}
+
+/* Neutral hairline banners (no coloured fills or coloured card headers) */
+.wc-banner-brick,
+.wc-banner-tan,
+.wc-banner-sage {
+  background-color: var(--wc-card);
+  border: 1px solid var(--wc-border);
+  border-radius: var(--wc-radius-card);
+}
+
+.wc-banner-blue {
+  background-color: var(--wc-surface-subtle);
+  border: 1px solid var(--wc-border);
+  border-radius: var(--wc-radius-card);
+}
+
+/* CFO Home: 5 value tiles in one row whenever content or viewport is wider than 900px */
+.cfo-value-tiles-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.625rem;
+}
+
+@media (max-width: 900px) {
+  .cfo-value-tiles-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .cfo-value-tiles-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 900px) {
+  .cfo-value-tiles-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 600px) {
+  .cfo-value-tiles-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* CFO Home: One part end-to-end 6 cards grid */
+.cfo-end-to-end-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.625rem;
+}
+
+@media (max-width: 900px) {
+  .cfo-end-to-end-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .cfo-end-to-end-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 900px) {
+  .cfo-end-to-end-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 600px) {
+  .cfo-end-to-end-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* CFO Home: 3 By-pillar cards in one row at 1280px and 1440px */
+.cfo-pillars-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.625rem;
+}
+
+@media (max-width: 900px) {
+  .cfo-pillars-grid {
+    grid-template-columns: repeat(1, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 900px) {
+  .cfo-pillars-grid {
+    grid-template-columns: repeat(1, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+

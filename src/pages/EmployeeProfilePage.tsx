@@ -1,0 +1,395 @@
+import React from 'react';
+import {
+  ArrowLeft,
+  Ban,
+  Bot,
+  CheckCircle2,
+  Database,
+  HelpCircle,
+  Layers,
+  Lock,
+  Share2,
+  ShieldCheck,
+  TrendingUp,
+  User,
+} from 'lucide-react';
+import { DigitalEmployeeProfile } from '../types/console';
+import { getDigitalEmployeeProfile } from '../data/employeeRoster';
+import { formatProcessLabel, pluralize } from '../utils/format';
+
+interface EmployeeProfilePageProps {
+  employeeId: string;
+  onBack?: () => void;
+  onOpenPerson?: (personId: string) => void;
+}
+
+export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
+  employeeId,
+  onBack,
+  onOpenPerson,
+}) => {
+  const profile: DigitalEmployeeProfile | undefined = getDigitalEmployeeProfile(employeeId);
+
+  if (!profile) {
+    return (
+      <div className="space-y-5">
+        <div>
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-medium wc-btn-outline cursor-pointer"
+          >
+            <ArrowLeft size={16} />
+            <span>Back</span>
+          </button>
+        </div>
+        <div className="wc-card p-8 text-center space-y-2">
+          <Bot size={28} className="mx-auto" style={{ color: 'var(--wc-navy-muted)' }} />
+          <h2 className="font-display text-[20px] font-medium">Digital employee not found</h2>
+          <p className="text-[15px]" style={{ color: 'var(--wc-navy-muted)' }}>
+            No profile exists with identifier &ldquo;{employeeId}&rdquo;.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const isLive = profile.state === 'Live';
+
+  return (
+    <div className="space-y-5">
+      {/* Back button */}
+      <div>
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-medium wc-btn-outline cursor-pointer"
+        >
+          <ArrowLeft size={16} />
+          <span>Back to previous view</span>
+        </button>
+      </div>
+
+      {/* Header & Section 1 (Brief) & Section 2-3 (Metadata + Reports to) */}
+      <section className="wc-card p-5 sm:p-6 space-y-4">
+        <div className="space-y-2 min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="wc-badge-data inline-flex items-center gap-1.5">
+              <Bot size={14} aria-hidden="true" />
+              <span>Digital employee</span>
+            </span>
+
+            {isLive ? (
+              <span className="wc-badge">
+                <span className="wc-dot wc-dot-sage" aria-hidden="true" />
+                <span>Live</span>
+              </span>
+            ) : (
+              <span
+                className="wc-badge"
+                style={{
+                  border: '1px dashed var(--wc-border-dashed)',
+                  color: 'var(--wc-navy-muted)',
+                  fontWeight: 400,
+                }}
+              >
+                Designed, not onboarded yet
+              </span>
+            )}
+
+            {profile.isShared && (
+              <span className="wc-badge-data inline-flex items-center gap-1">
+                <Share2 size={12} aria-hidden="true" />
+                <span>Shared across processes</span>
+              </span>
+            )}
+
+            {profile.healthStatus && isLive && (
+              <span className="wc-badge">
+                <span
+                  className={`wc-dot ${
+                    profile.healthStatus === 'Healthy'
+                      ? 'wc-dot-sage'
+                      : profile.healthStatus === 'Attention'
+                        ? 'wc-dot-tan'
+                        : 'wc-dot-brick'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span style={{ color: 'var(--wc-navy)' }}>
+                  {profile.healthStatus}
+                </span>
+              </span>
+            )}
+          </div>
+
+          <h2 className="font-display text-[26px] sm:text-[28px] font-medium leading-tight wc-wrap-anywhere">
+            {profile.title}
+          </h2>
+        </div>
+
+        {/* Section 1: Brief */}
+        <p
+          className="text-[15px] leading-relaxed pl-3.5 py-0.5 wc-wrap-anywhere"
+          style={{ borderLeft: '2px solid var(--wc-navy)' }}
+        >
+          {profile.brief}
+        </p>
+
+        {/* Section 2 & 3: Department, Process, Steps, Reports to */}
+        <div
+          className="pt-3 flex flex-wrap items-center gap-x-6 gap-y-3 text-[13px]"
+          style={{ borderTop: '1px solid var(--wc-border)' }}
+        >
+          <div className="flex items-center gap-2">
+            <span className="font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
+              Department:
+            </span>
+            <span className="wc-badge-data">{profile.department}</span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
+              Process:
+            </span>
+            <span className="wc-badge-data">
+              {formatProcessLabel(profile.process)}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-medium mr-0.5" style={{ color: 'var(--wc-navy-muted)' }}>
+              Steps:
+            </span>
+            {profile.steps.map((st) => (
+              <span key={st} className="wc-badge-data font-mono text-[12px]">
+                {st}
+              </span>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
+              Reports to:
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                if (profile.reportsToPersonId && onOpenPerson) {
+                  onOpenPerson(profile.reportsToPersonId);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[13px] font-medium wc-btn-outline cursor-pointer"
+            >
+              <User size={14} style={{ color: 'var(--wc-navy-muted)' }} />
+              <span>{profile.reportsTo}</span>
+              <span className="font-normal text-[12px]" style={{ color: 'var(--wc-navy-muted)' }}>
+                ({profile.reportsToRole})
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {/* Health note if present */}
+        {profile.healthNote && (
+          <div
+            className="p-3.5 wc-control text-[13px] flex items-start gap-2.5"
+            style={{
+              backgroundColor: 'var(--wc-surface-subtle)',
+              border: '1px solid var(--wc-border)',
+            }}
+          >
+            <ShieldCheck size={16} className="shrink-0 mt-0.5" style={{ color: 'var(--wc-navy-muted)' }} />
+            <span className="wc-wrap-anywhere">
+              <strong className="font-medium">Operational note:</strong> {profile.healthNote}
+            </span>
+          </div>
+        )}
+      </section>
+
+      {/* Section 4: Responsibilities */}
+      <section className="wc-card p-5 sm:p-6 space-y-3">
+        <h3 className="font-display text-[20px] font-medium flex items-center gap-2">
+          <Layers size={18} style={{ color: 'var(--wc-navy-muted)' }} />
+          <span>Responsibilities</span>
+        </h3>
+        <ul className="space-y-2 text-[15px]">
+          {profile.responsibilities.map((resp, i) => (
+            <li key={i} className="flex items-start gap-2.5">
+              <span className="wc-dot wc-dot-navy mt-2 shrink-0" aria-hidden="true" />
+              <span className="leading-relaxed wc-wrap-anywhere">{resp}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {/* Section 5: Decision tiers (3 columns) */}
+      <section className="wc-card p-5 sm:p-6 space-y-4">
+        <div className="min-w-0">
+          <h3 className="font-display text-[20px] font-medium flex items-center gap-2">
+            <ShieldCheck size={18} style={{ color: 'var(--wc-navy-muted)' }} />
+            <span>Decision tiers</span>
+          </h3>
+          <p className="text-[13px] mt-0.5" style={{ color: 'var(--wc-navy-muted)' }}>
+            Policy-governed separation between autonomous actions, advisory proposals, and exclusive human authority.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="wc-tile-cream p-4 space-y-2.5 min-w-0">
+            <div
+              className="flex items-center gap-2 pb-2"
+              style={{ borderBottom: '1px solid var(--wc-border)' }}
+            >
+              <CheckCircle2 size={16} style={{ color: 'var(--wc-navy-muted)' }} className="shrink-0" />
+              <h4 className="text-[13px] font-semibold">Acts within policy</h4>
+            </div>
+            <ul className="space-y-2 text-[13px]">
+              {profile.decisionTiers.actsWithinPolicy.map((item, i) => (
+                <li key={i} className="flex items-start gap-2 leading-snug">
+                  <span className="wc-dot wc-dot-sage mt-1.5 shrink-0" aria-hidden="true" />
+                  <span className="wc-wrap-anywhere">{item}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="wc-tile-cream p-4 space-y-2.5 min-w-0">
+            <div
+              className="flex items-center gap-2 pb-2"
+              style={{ borderBottom: '1px solid var(--wc-border)' }}
+            >
+              <HelpCircle size={16} style={{ color: 'var(--wc-navy-muted)' }} className="shrink-0" />
+              <h4 className="text-[13px] font-semibold">Recommends, person approves</h4>
+            </div>
+            <ul className="space-y-2 text-[13px]">
+              {profile.decisionTiers.recommendsPersonApproves.map((item, i) => (
+                <li key={i} className="flex items-start gap-2 leading-snug">
+                  <span className="wc-dot wc-dot-tan mt-1.5 shrink-0" aria-hidden="true" />
+                  <span className="wc-wrap-anywhere">{item}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="wc-tile-cream p-4 space-y-2.5 min-w-0">
+            <div
+              className="flex items-center gap-2 pb-2"
+              style={{ borderBottom: '1px solid var(--wc-border)' }}
+            >
+              <Lock size={16} style={{ color: 'var(--wc-navy)' }} className="shrink-0" />
+              <h4 className="text-[13px] font-semibold">People decide</h4>
+            </div>
+            <ul className="space-y-2 text-[13px]">
+              {profile.decisionTiers.peopleDecide.map((item, i) => (
+                <li key={i} className="flex items-start gap-2 leading-snug">
+                  <span className="wc-dot wc-dot-navy mt-1.5 shrink-0" aria-hidden="true" />
+                  <span className="wc-wrap-anywhere">{item}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      {/* Section 6: Systems (Reads & Writes) */}
+      <section className="wc-card p-5 sm:p-6 space-y-4">
+        <h3 className="font-display text-[20px] font-medium flex items-center gap-2">
+          <Database size={18} style={{ color: 'var(--wc-navy-muted)' }} />
+          <span>Systems</span>
+        </h3>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="wc-tile-cream p-4 space-y-2 min-w-0">
+            <div
+              className="text-[13px] font-medium pb-1.5"
+              style={{ color: 'var(--wc-navy-muted)', borderBottom: '1px solid var(--wc-border)' }}
+            >
+              Reads ({pluralize(profile.systems.reads.length, 'source')})
+            </div>
+            <ul className="space-y-1.5 text-[14px]">
+              {profile.systems.reads.map((r, i) => (
+                <li key={i} className="flex items-start gap-2">
+                  <span className="font-mono text-[12px] shrink-0" style={{ color: 'var(--wc-navy-muted)' }}>
+                    ↳
+                  </span>
+                  <span className="wc-wrap-anywhere">{r}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="wc-tile-cream p-4 space-y-2 min-w-0">
+            <div
+              className="text-[13px] font-medium pb-1.5"
+              style={{ color: 'var(--wc-navy-muted)', borderBottom: '1px solid var(--wc-border)' }}
+            >
+              Writes ({pluralize(profile.systems.writes.length, 'target')})
+            </div>
+            <ul className="space-y-1.5 text-[14px]">
+              {profile.systems.writes.map((w, i) => (
+                <li key={i} className="flex items-start gap-2">
+                  <span className="font-mono text-[12px] shrink-0" style={{ color: 'var(--wc-navy-muted)' }}>
+                    ↳
+                  </span>
+                  <span className="wc-wrap-anywhere">{w}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      {/* Section 7: Never does */}
+      <section className="wc-card p-5 sm:p-6 space-y-3">
+        <h3 className="font-display text-[20px] font-medium flex items-center gap-2">
+          <Ban size={18} style={{ color: 'var(--wc-navy-muted)' }} />
+          <span>Never does</span>
+        </h3>
+        <p className="text-[13px]" style={{ color: 'var(--wc-navy-muted)' }}>
+          Hard governance constraints enforced by the Supervisor. Any attempt triggers an immediate automated halt and escalation.
+        </p>
+        <ul className="space-y-2 text-[15px]">
+          {profile.neverDoes.map((nd, i) => (
+            <li key={i} className="flex items-start gap-2.5">
+              <span className="wc-dot wc-dot-brick mt-2 shrink-0" aria-hidden="true" />
+              <span className="leading-relaxed wc-wrap-anywhere">{nd}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {/* Section 8: Measures */}
+      <section className="wc-card p-5 sm:p-6 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-display text-[20px] font-medium flex items-center gap-2">
+            <TrendingUp size={18} style={{ color: 'var(--wc-navy-muted)' }} />
+            <span>Measures</span>
+          </h3>
+          <span className="wc-badge-data">Illustrative</span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {profile.measures.map((m, i) => (
+            <div key={i} className="wc-tile-cream p-4 space-y-1 min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-[13px] font-medium leading-tight" style={{ color: 'var(--wc-navy-muted)' }}>
+                  {m.label}
+                </div>
+                <span className="text-[11px]" style={{ color: 'var(--wc-navy-muted)' }}>
+                  illustrative
+                </span>
+              </div>
+              <div className="font-display text-[22px] font-medium tabular-nums">{m.value}</div>
+              {m.trend && (
+                <div className="text-[12px]" style={{ color: 'var(--wc-navy-muted)' }}>
+                  {m.trend}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+};

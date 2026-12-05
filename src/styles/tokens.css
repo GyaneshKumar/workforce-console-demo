@@ -1,0 +1,73 @@
+/*
+ * Workforce Console Visual Rules
+ * 1. Ground, cards, panels, drawers, and the nav card are pure white (#FFFFFF) with 1px hairline borders (navy at 10%).
+ * 2. Navy (#1E3C53) is the only strong colour: text, primary buttons, links, active-nav marker, and selected outlines.
+ * 3. Very light neutral grey (#F5F6F7) is used only for subtle surfaces, alternating stage bands, and hover/active tints.
+ * 4. Sage (#ACC384), tan (#DBC6AB), and brick (#9A3B2E) appear only as small status dots — never as filled cards, tiles, headers, buttons, chips, text, or badges.
+ * 5. Badges are white (#FFFFFF) with a hairline border and a small coloured dot + navy label (or navy-outline for neutral data).
+ * 6. Flow diagram boxes all use white fill (#FFFFFF) and differ by outline weight, dash, and icon.
+ * 7. Responsive overflow safety: cards, badges, headings, and table cells never clip or overflow across 360px, 768px, 1024px, and 1440px viewports.
+ */
+
+:root {
+  /* Core Palette */
+  --wc-ground: #FFFFFF;
+  --wc-card: #FFFFFF;
+  --wc-surface-subtle: #F5F6F7;
+  --wc-tile-green: #FFFFFF;
+  --wc-tile-blue: #FFFFFF;
+  --wc-navy: #1E3C53;
+  --wc-sage: #ACC384;
+  --wc-tan: #DBC6AB;
+  --wc-brick: #9A3B2E;
+
+  /* Typography & Hairlines */
+  --wc-navy-muted: rgba(30, 60, 83, 0.72);
+  --wc-navy-subtle: rgba(30, 60, 83, 0.58);
+  --wc-navy-hover: #294D68;
+  --wc-nav-active-bg: #F5F6F7;
+  --wc-navy-soft: #F5F6F7;
+  --wc-border: rgba(30, 60, 83, 0.10);
+  --wc-border-strong: rgba(30, 60, 83, 0.22);
+  --wc-border-dashed: rgba(30, 60, 83, 0.28);
+
+  /* Soft Shadows */
+  --wc-shadow-card: 0 1px 2px rgba(30, 60, 83, 0.03);
+  --wc-shadow-hover: 0 2px 6px rgba(30, 60, 83, 0.06);
+  --wc-shadow-drawer: -4px 0 16px rgba(30, 60, 83, 0.07);
+  --wc-overlay-scrim: rgba(30, 60, 83, 0.26);
+
+  /* Neutral Badge Backgrounds (white fill + hairline border; colour lives in status dot) */
+  --wc-badge-tan: #FFFFFF;
+  --wc-badge-blue: #FFFFFF;
+  --wc-badge-green: #FFFFFF;
+  --wc-badge-brick: #FFFFFF;
+  --wc-badge-sage: #FFFFFF;
+
+  /* Alternating Stage Bands (#FFFFFF and #F5F6F7) */
+  --wc-band-white: #FFFFFF;
+  --wc-band-grey: #F5F6F7;
+  --wc-band-green: #FFFFFF;
+  --wc-band-blue: #F5F6F7;
+
+  /* Neutral Banner Backgrounds */
+  --wc-banner-brick-bg: #FFFFFF;
+  --wc-banner-tan-bg: #FFFFFF;
+  --wc-banner-sage-bg: #FFFFFF;
+  --wc-banner-blue-bg: #F5F6F7;
+
+  /* Neutral Surface Aliases */
+  --wc-tan-soft: #F5F6F7;
+  --wc-brick-soft: #F5F6F7;
+  --wc-sage-soft: #F5F6F7;
+
+  /* Typography */
+  --wc-font-display: 'EB Garamond', Georgia, serif;
+  --wc-font-body: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+
+  /* Radii */
+  --wc-radius-card: 24px;
+  --wc-radius-nav: 20px;
+  --wc-radius-tile: 18px;
+  --wc-radius-control: 12px;
+}

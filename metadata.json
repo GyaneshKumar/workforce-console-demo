@@ -1,0 +1,8 @@
+{
+  "name": "Workforce Console",
+  "description": "An operational oversight console where digital employees run structured business processes and people govern, review, and approve exceptions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
