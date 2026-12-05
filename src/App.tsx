@@ -358,6 +358,7 @@ export default function App() {
 
   const handlePickAnotherTour = () => {
     handleCloseTour();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
     setTourMenuOpen(true);
   };
 

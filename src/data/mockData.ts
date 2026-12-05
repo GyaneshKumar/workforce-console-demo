@@ -2265,7 +2265,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
       {
         stepNumber: 1,
         title: 'Four stages, from trusted data to action',
-        body: 'Inventory moves through Watch, Explain, Act and Learn—verifying stock records before proposing any replenishment order.',
+        body: 'Inventory moves through four stages: establish a trusted position, understand and prioritise, act, then watch and close. Stock records are verified before any replenishment order is proposed.',
         route: 'inventory-flow',
         targetId: 'tour-inv-stages',
         targetLabel: 'Inventory · Four stages',
