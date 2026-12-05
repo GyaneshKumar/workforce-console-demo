@@ -1,0 +1,55 @@
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import dotenv from 'dotenv';
+
+/** Loads .env.odoo (written by npm run odoo:setup) and .env from the repo root. */
+export function loadEnvFiles(root = process.cwd()): void {
+  for (const name of ['.env.odoo', '.env']) {
+    const file = path.join(root, name);
+    if (existsSync(file)) dotenv.config({ path: file, quiet: true });
+  }
+}
+
+export interface GatewayConfig {
+  port: number;
+  sandboxHosts: string[];
+  odoo: {
+    url: string | null;
+    db: string;
+    apiKey: string | null;
+    keyExpiresOn: string | null;
+  };
+}
+
+export function readConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig {
+  return {
+    port: Number(env.GATEWAY_PORT ?? 8787),
+    sandboxHosts: (env.SANDBOX_HOSTS ?? 'localhost,127.0.0.1')
+      .split(',')
+      .map((h) => h.trim().toLowerCase())
+      .filter(Boolean),
+    odoo: {
+      url: env.ODOO_URL?.replace(/\/+$/, '') || null,
+      db: env.ODOO_DB ?? 'norvik',
+      apiKey: env.ODOO_API_KEY || null,
+      keyExpiresOn: env.ODOO_API_KEY_EXPIRES || null,
+    },
+  };
+}
+
+/** Outbound calls go only to hosts on the sandbox list. */
+export function isAllowedHost(url: string, sandboxHosts: string[]): boolean {
+  try {
+    return sandboxHosts.includes(new URL(url).hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+export function daysUntil(isoDate: string | null, now = new Date()): number | null {
+  if (!isoDate) return null;
+  const end = new Date(`${isoDate}T00:00:00`);
+  if (Number.isNaN(end.getTime())) return null;
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((end.getTime() - start.getTime()) / 86_400_000);
+}

@@ -1,4 +1,4 @@
-import { NativeConnectorCategory, NativeConnectorRecord } from '../types/console';
+import { DataSource, NativeConnectorCategory, NativeConnectorRecord } from '../types/console';
 
 export const NATIVE_CONNECTOR_CATEGORIES: NativeConnectorCategory[] = [
   'ERP',
@@ -644,3 +644,53 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     ],
   },
 ];
+
+/**
+ * Odoo Community, self-hosted, is Norvik's ERP and purchasing system in Live
+ * sandbox mode (decision 5 Dec 2026). It reaches Odoo through the integration
+ * gateway; the browser never holds a key.
+ */
+export const ODOO_LIVE_CONNECTOR: NativeConnectorRecord = {
+  id: 'nc-odoo',
+  initials: 'OD',
+  name: 'Odoo Community',
+  category: 'ERP',
+  status: 'Live sandbox',
+  usedFor: 'Norvik supplier master, purchase orders, receipts and supplier bills, live in a sandbox',
+  reads: [
+    'Supplier master and bank accounts, for duplicate and bank-reuse checks',
+    'Purchase orders, received quantities and supplier bills, for three-way match',
+    'Vendor price lists and purchase agreements',
+  ],
+  writes: [
+    'One supplier record at activation, payment blocked until bank verification (from slice 2b)',
+    'Bill posted within tolerance, or held with a reason (from slice 2c)',
+  ],
+  authMethod: 'API key held by the integration gateway (JSON-2 API), dedicated non-admin user, 90-day expiry',
+  digitalEmployees: [
+    'Sourcing analyst',
+    'Onboarding specialist',
+    'Buying assistant',
+    'Receiving & invoice clerk',
+    'Exceptions analyst',
+    'Payments & close analyst',
+  ],
+};
+
+/** Systems the seeded story names as Norvik's own; in Live sandbox mode Odoo takes their place. */
+const SEEDED_STORY_SYSTEMS = new Set(['nc-oracle-ebs', 'nc-coupa']);
+
+/**
+ * The catalogue for the current data source. Seeded mode is unchanged. Live
+ * sandbox mode adds Odoo first and shows Oracle E-Business Suite and Coupa as
+ * planned connectors, so the page never claims a system is live when it isn't.
+ */
+export function getNativeConnectors(dataSource: DataSource): NativeConnectorRecord[] {
+  if (dataSource === 'Seeded') return NATIVE_CONNECTORS;
+  return [
+    ODOO_LIVE_CONNECTOR,
+    ...NATIVE_CONNECTORS.map((nc) =>
+      SEEDED_STORY_SYSTEMS.has(nc.id) ? { ...nc, status: 'Planned' as const } : nc,
+    ),
+  ];
+}

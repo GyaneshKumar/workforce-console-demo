@@ -17,15 +17,17 @@ import {
   ToolResultBadge,
   UptimeSparkline,
 } from '../components/integrations/IntegrationsShared';
+import { LiveSandboxPanel } from '../components/integrations/LiveSandboxPanel';
 import { McpServerDrawer } from '../components/integrations/McpServerDrawer';
 import { RegisterMcpModal } from '../components/integrations/RegisterMcpModal';
 import {
-  NATIVE_CONNECTORS,
+  getNativeConnectors,
   NATIVE_CONNECTOR_CATEGORIES,
 } from '../data/nativeConnectors';
 import { FLOWS } from '../data/mockData';
 import {
   AccessLevel,
+  DataSource,
   DigitalEmployeeRecord,
   McpLifecycleStatus,
   McpServerRecord,
@@ -44,6 +46,7 @@ interface IntegrationsPageProps {
   currentUser: PersonProfile;
   processScope: ProcessScope;
   initialTab?: IntegrationsTabId;
+  dataSource?: DataSource;
   connectors: SystemConnector[];
   mcpServers: McpServerRecord[];
   accessMatrix: Record<string, Record<string, AccessLevel>>;
@@ -68,6 +71,12 @@ interface IntegrationsPageProps {
   tourTargetId?: string;
 }
 
+function nativeStatusDot(status: NativeConnectorRecord['status']): string {
+  if (status === 'In the demo' || status === 'Live sandbox') return 'wc-dot-sage';
+  if (status === 'On request' || status === 'Planned') return 'wc-dot-tan';
+  return 'wc-dot-navy';
+}
+
 const SERVER_CAPABILITY_HINTS: Record<string, string> = {
   'mcp-inventory-position': 'stock & replenishment',
   'mcp-supplier-master': 'onboarding write',
@@ -82,6 +91,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
   currentUser,
   processScope,
   initialTab = 'native',
+  dataSource = 'Seeded',
   connectors,
   mcpServers,
   accessMatrix,
@@ -106,6 +116,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
     userRoleLower === 'cfo';
 
   const [activeTab, setActiveTab] = useState<IntegrationsTabId>(initialTab);
+  const nativeConnectors = useMemo(() => getNativeConnectors(dataSource), [dataSource]);
 
   useEffect(() => {
     setActiveTab(initialTab);
@@ -221,7 +232,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
   );
 
   const selectedNativeConnector: NativeConnectorRecord | null =
-    NATIVE_CONNECTORS.find((nc) => nc.id === selectedNativeId) ?? null;
+    nativeConnectors.find((nc) => nc.id === selectedNativeId) ?? null;
 
   const selectedConnector =
     connectors.find((c) => c.id === selectedConnectorId) ?? null;
@@ -426,13 +437,8 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
 
       {/* TAB 0: NATIVE CONNECTORS */}
       {activeTab === 'native' && (() => {
-        const renderNativeTile = (nc: (typeof NATIVE_CONNECTORS)[number]) => {
-          const dotClass =
-            nc.status === 'In the demo'
-              ? 'wc-dot-sage'
-              : nc.status === 'On request'
-                ? 'wc-dot-tan'
-                : 'wc-dot-navy';
+        const renderNativeTile = (nc: (typeof nativeConnectors)[number]) => {
+          const dotClass = nativeStatusDot(nc.status);
           return (
             <button
               key={nc.id}
@@ -486,13 +492,14 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
         };
 
         const firstCategory = NATIVE_CONNECTOR_CATEGORIES[0];
-        const firstCategoryItems = NATIVE_CONNECTORS.filter((c) => c.category === firstCategory);
+        const firstCategoryItems = nativeConnectors.filter((c) => c.category === firstCategory);
         const firstRowItems = firstCategoryItems.slice(0, 4);
         const remainingFirstCategoryItems = firstCategoryItems.slice(4);
         const otherCategories = NATIVE_CONNECTOR_CATEGORIES.slice(1);
 
         return (
           <section className="wc-card p-6 space-y-6">
+            {dataSource === 'Live sandbox' && <LiveSandboxPanel />}
             {/* Spotlight region for Tour Stop 8: tab header + first row of connector tiles */}
             <div data-tour="tour-integrations-native" className="space-y-5">
               <div className="space-y-4">
@@ -506,7 +513,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
                     </p>
                   </div>
                   <span className="text-[13px] tabular-nums shrink-0" style={{ color: 'var(--wc-navy-muted)' }}>
-                    {pluralize(NATIVE_CONNECTORS.length, 'system')}
+                    {pluralize(nativeConnectors.length, 'system')}
                   </span>
                 </div>
 
@@ -558,7 +565,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
             {/* Remaining category connector grids */}
             <div className="space-y-6">
               {otherCategories.map((category) => {
-                const items = NATIVE_CONNECTORS.filter((c) => c.category === category);
+                const items = nativeConnectors.filter((c) => c.category === category);
                 return (
                   <div key={category} className="space-y-3">
                     <div
@@ -1181,13 +1188,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="wc-badge">
                       <span
-                        className={`wc-dot ${
-                          selectedNativeConnector.status === 'In the demo'
-                            ? 'wc-dot-sage'
-                            : selectedNativeConnector.status === 'On request'
-                              ? 'wc-dot-tan'
-                              : 'wc-dot-navy'
-                        }`}
+                        className={`wc-dot ${nativeStatusDot(selectedNativeConnector.status)}`}
                         aria-hidden="true"
                       />
                       <span>{selectedNativeConnector.status}</span>

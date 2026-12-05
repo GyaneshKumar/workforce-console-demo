@@ -441,7 +441,15 @@ export type NativeConnectorCategory =
   | 'Work and documents'
   | 'Banking and payments';
 
-export type NativeConnectorStatus = 'In the demo' | 'Native connector' | 'On request';
+export type NativeConnectorStatus =
+  | 'In the demo'
+  | 'Live sandbox'
+  | 'Native connector'
+  | 'Planned'
+  | 'On request';
+
+/** Where the demo reads business records from. Seeded is the default and needs nothing running. */
+export type DataSource = 'Seeded' | 'Live sandbox';
 
 export interface NativeConnectorRecord {
   id: string;

@@ -33,6 +33,30 @@ Other scripts:
 - **Demo controls** has **Reset demo**. Press it before every run, because it restores the open decisions and signs Elena back in.
 - **Switch signed-in person** (bottom of the sidebar) swaps Elena (CFO) for Morgan Ellis (Admin). Only an admin can edit the Source to Pay workflow.
 
+## Live sandbox (optional)
+
+By default the demo runs on seeded data and needs nothing else. **Live sandbox** connects it to real systems holding Norvik's fictional records. Slice 2a connects Odoo Community 19, which plays Norvik's ERP and purchasing system, and shows its live status on Integrations.
+
+You need Docker Desktop as well as Node.js.
+
+```bash
+docker compose up -d     # Odoo 19 and its Postgres on http://localhost:8069 (first start takes about a minute)
+npm run odoo:setup       # names the company Norvik, creates the gateway's non-admin user, writes two 90-day API keys to .env.odoo
+npm run seed:odoo        # loads Norvik suppliers, products, purchase orders, receipts and draft bills (safe to re-run)
+npm run gateway          # integration gateway on http://127.0.0.1:8787
+npm run dev              # the app; Vite sends /api to the gateway
+```
+
+Then open **Demo controls**, set **Data source** to **Live sandbox**, and go to **Integrations**. Reset demo switches back to Seeded.
+
+- The browser never sees a key. The gateway holds them, refuses any host not on `SANDBOX_HOSTS` (default `localhost,127.0.0.1`), and keeps a call log of request hashes, not bodies (`/api/calls`).
+- `.env.odoo` is git-ignored. Re-running `npm run odoo:setup` revokes the old keys and issues new ones.
+- To start Odoo from empty: `docker compose down -v`, then the steps above.
+- Odoo's admin login for poking around is `admin` / `admin`; it is a local sandbox only.
+- Gateway tests: `npm run test:gateway` (no live system needed).
+
+What the seed contains: seven active suppliers (SUP-1041 to SUP-1047) with fictional bank accounts, six NVK products billed on received quantities, and four purchase orders: PO-4468 (clean match), PO-4471 (price variance), PO-4478 (quantity variance, 300 still to receive) and PO-4482 (open, nothing received). Onboarding samples such as Tembusu Microdevices are not in Odoo: a supplier reaches the ERP only when a person approves it.
+
 ## Where the code lives
 
 | Path | Contents |
@@ -41,6 +65,8 @@ Other scripts:
 | `src/components/` | Shared UI, including the tour (`TourOverlay`) and the Source to Pay workflow editor (`s2p/editor/`) |
 | `src/data/` | Seeded demo data: cases, digital employees, metrics, workflows |
 | `src/types/`, `src/utils/` | Shared types and helpers |
+| `src/integrations/` | Browser side of the live sandbox: reads connector status from the gateway |
+| `gateway/` | Integration gateway (Node, TypeScript): holds sandbox keys and calls Odoo; Odoo setup and Norvik seed |
 | `metadata.json` | App metadata used by Google AI Studio |
 
 ## How to contribute
