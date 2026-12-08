@@ -196,8 +196,10 @@ describe('Recommended for Norvik (stage 7)', () => {
     expect(moveUpDeciderRoleId('ap-lead')).toBe('cfo');
   });
 
+  // K17: designed digital employees count as fitting a role (Kiran 10.4 puts two under Buyer and Receiving clerk), so the
+  // list follows the roster rather than naming those two roles.
   it('names the roles no digital employee fits', () => {
-    expect(rolesNoDigitalEmployeeFits()).toEqual(expect.arrayContaining(['requester', 'buyer', 'budget-owner', 'receiving-clerk']));
+    expect(rolesNoDigitalEmployeeFits()).toEqual(expect.arrayContaining(['requester', 'budget-owner']));
   });
 
   it('is a pure function: the same inputs give the same answer, with no score', () => {

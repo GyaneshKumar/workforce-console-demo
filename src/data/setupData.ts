@@ -20,7 +20,7 @@ import {
 } from '../access/groupMapping';
 import { NORVIK_DIRECTORY, NORVIK_STORY_GROUPS, type DirectoryGroup } from './setup/norvikDirectory';
 import { route, Routed } from '../access/route';
-import { NORVIK_US, ROLE_ASSIGNMENTS } from './access/assignments';
+import { NORVIK_US, PURCHASING_CATEGORIES, ROLE_ASSIGNMENTS } from './access/assignments';
 import { describeAccess } from '../access/describe';
 import { joinAnd, stageLabel } from '../access/wording';
 import { ALL_S2P_STAGES, type AuthorityRow, type CaseOutcome, type CaseType, type RoleId } from '../types/access';
@@ -2481,7 +2481,7 @@ export function completePeopleStage(state: SetupState): SetupStep {
   };
 }
 
-/* ---------- Stage 7: Digital employees (o7, o7b) ---------- */
+/* ---------- Stage 7: Digital employees (K17, Iris EO-03, mockups e3 and s7) ---------- */
 
 export const DIGITAL_LOG_DAY = 'Tue 9 Jun';
 /** The digital employees stage's day, as an ISO date. */
@@ -2489,6 +2489,17 @@ const DIGITAL_DAY_DATE = '2026-06-09';
 export const RECOMMENDED_AT = '15:50';
 export const RECOMMENDED_ON = '9 Jun';
 const DATA_READ_ON = SNAPSHOT_AGREED_ON;
+
+/**
+ * Kiran 10.2: actions that always stay with people. A digital employee whose work ends in one of
+ * them never moves up from "proposes only" for it.
+ */
+export const PEOPLE_ONLY_ACTIONS = ['payment-run-release', 'supplier-activation', 'supplier-bank-change'] as const;
+export type PeopleOnlyAction = (typeof PEOPLE_ONLY_ACTIONS)[number];
+export const PEOPLE_ONLY_REASON = 'Releasing payments, activating suppliers and changing bank details always stay with people.';
+
+/** The only mode a digital employee may start in, and the only one before go-live (Kiran 9.6). */
+export const STARTING_MODE = 'proposes-only' as const;
 
 /** The systems a recommendation can need, with whether each is connected in this set-up. */
 export function recommendSystems(state: Pick<SetupState, 'systems' | 'digital'>) {
@@ -2507,6 +2518,7 @@ export function recommendSystems(state: Pick<SetupState, 'systems' | 'digital'>)
 
 const dataCount = (id: string) => SETUP_DATA_CHECKS.find((r) => r.id === id)?.count ?? 0;
 
+/** Name, role and live or designed state: always read from the roster, never typed here. */
 function rosterFacts(employeeId: string) {
   const p = DIGITAL_EMPLOYEES_ROSTER.find((x) => x.id === employeeId);
   if (!p) throw new Error(`No catalogue entry ${employeeId}`);
@@ -2519,6 +2531,12 @@ function rosterFacts(employeeId: string) {
 }
 
 const ERP_SOURCE = { source: 'From the ERP', date: DATA_READ_ON };
+
+/** What each catalogue entry's work ends in that always stays with people (Kiran 10.2). */
+export const CATALOGUE_PEOPLE_ONLY: Readonly<Record<string, readonly PeopleOnlyAction[]>> = {
+  'emp-onboarding-assistant': ['supplier-activation', 'supplier-bank-change'],
+  'emp-payment-assistant': ['payment-run-release'],
+};
 
 /**
  * What the catalogue declares for each digital employee that could work in Source to Pay: the
@@ -2545,6 +2563,7 @@ export const SETUP_CATALOGUE: readonly CatalogueEntry[] = [
       text: `${SETUP_ERP_SEEDED_COUNTS.bills} invoices a week, 179 of them with a purchase order. 79 a week pass the match without a person.`,
       ...ERP_SOURCE,
     },
+    maxMode: 'acts-within-limits',
   },
   {
     ...rosterFacts('emp-onboarding-assistant'),
@@ -2565,6 +2584,8 @@ export const SETUP_CATALOGUE: readonly CatalogueEntry[] = [
       text: `9 new suppliers a month. ${dataCount('no-verified-bank')} active suppliers have no verified bank account and ${dataCount('no-tax-id')} have no tax ID.`,
       ...ERP_SOURCE,
     },
+    // Its own checks may move up; activation and bank changes never do (CATALOGUE_PEOPLE_ONLY).
+    maxMode: 'acts-within-limits',
   },
   {
     ...rosterFacts('emp-trade-compliance-analyst'),
@@ -2581,6 +2602,7 @@ export const SETUP_CATALOGUE: readonly CatalogueEntry[] = [
     needsSystemIds: ['customs-broker-feed'],
     writes: false,
     signal: { text: '14 import entries a month, 3 last quarter with a duty difference.', source: 'From the purchase order data', date: DATA_READ_ON },
+    maxMode: 'acts-within-limits',
   },
   {
     ...rosterFacts('emp-buying-assistant'),
@@ -2597,6 +2619,7 @@ export const SETUP_CATALOGUE: readonly CatalogueEntry[] = [
     writes: true,
     signal: { text: '12 requisitions a day, 8 of them with an agreed price.', ...ERP_SOURCE },
     notYetNote: 'The Order stage is not going live yet.',
+    maxMode: 'acts-within-limits',
   },
   {
     ...rosterFacts('emp-payment-assistant'),
@@ -2613,6 +2636,7 @@ export const SETUP_CATALOGUE: readonly CatalogueEntry[] = [
     writes: false,
     signal: { text: 'One payment run a week, 186 invoices.', ...ERP_SOURCE },
     notYetNote: 'Payment release always stays with people.',
+    maxMode: 'proposes-only',
   },
   {
     ...rosterFacts('emp-sourcing-analyst'),
@@ -2622,8 +2646,38 @@ export const SETUP_CATALOGUE: readonly CatalogueEntry[] = [
     writes: false,
     signal: { text: `${dataCount('po-lines-no-category')} purchase order lines have no category.`, ...ERP_SOURCE },
     notYetNote: `${dataCount('po-lines-no-category')} purchase order lines have no category.`,
+    maxMode: 'acts-within-limits',
   },
 ];
+
+/** "Source to Pay 4.1" to "4.1". */
+const stepCodeOf = (step: string) => step.replace(/^Source to Pay\s*/, '').trim();
+
+/**
+ * Designed digital employees on the roster with no entry above (Kiran 10.4: the Requisition
+ * assistant and the Receiving assistant). Read from the roster at call time, so a roster entry
+ * added later appears without a change here. Their steps come from the roster; nothing else is
+ * typed for them, and they can never be proposed.
+ */
+function rosterOnlyDesignedEntries(): CatalogueEntry[] {
+  const known = new Set(SETUP_CATALOGUE.map((c) => c.employeeId));
+  const stepTitles = new Map(roleMapStages().flatMap((st) => st.steps.map((x) => [x.code, x.title] as const)));
+  return DIGITAL_EMPLOYEES_ROSTER.filter((p) => p.state === 'Designed' && p.department !== 'Oversight' && !known.has(p.id)).map((p) => ({
+    ...rosterFacts(p.id),
+    prepares: p.steps.map(stepCodeOf).map((code) => ({ text: stepTitles.get(code) ?? `Step ${code}`, stepCode: code })),
+    staysWithPeople: [],
+    needsSystemIds: [],
+    writes: false,
+    signal: { text: p.healthNote ?? p.brief, source: 'From its job card', date: RECOMMENDED_ON },
+    notYetNote: 'Needs a new kind of case before it can be assigned.',
+    maxMode: 'proposes-only' as const,
+  }));
+}
+
+/** The whole catalogue for set-up: the entries above and the designed ones only the roster names. */
+export function setupCatalogue(): CatalogueEntry[] {
+  return [...SETUP_CATALOGUE, ...rosterOnlyDesignedEntries()];
+}
 
 /**
  * Holders of a role for the recommendation: the people the role owner confirmed in People, or,
@@ -2640,11 +2694,9 @@ function hasCover(state: SetupState, roleId: RoleId): boolean {
   return coverRoleId === null || setupHolderCount(state, coverRoleId) > 0;
 }
 
-/** The recommendations for this set-up, worked out by recommendDigitalEmployees from the set-up's inputs. */
-export function setupRecommendations(
-  state: SetupState,
-  overrides: { holders?: Partial<Record<RoleId, number>> } = {},
-): Recommendation[] {
+type HolderOverrides = { holders?: Partial<Record<RoleId, number>> };
+
+function recommendFor(state: SetupState, catalogue: readonly CatalogueEntry[], overrides: HolderOverrides = {}): Recommendation[] {
   const roles: Partial<Record<RoleId, { name: string; holders: number; hasCover: boolean }>> = {};
   for (const role of ROLES) {
     roles[role.id] = {
@@ -2654,7 +2706,7 @@ export function setupRecommendations(
     };
   }
   return recommendDigitalEmployees({
-    catalogue: SETUP_CATALOGUE,
+    catalogue,
     roleMap: roleMapStages(),
     roles,
     systems: recommendSystems(state),
@@ -2663,25 +2715,133 @@ export function setupRecommendations(
   });
 }
 
-/** Roles in the role map that no catalogue entry runs under (the CFO role is the sponsor's and is left out). */
+/**
+ * K17: the recommendations for this set-up, worked out by recommendDigitalEmployees from what the
+ * earlier stages produced: the role holders (stage 2, then the role owners in stage 6), the
+ * systems connected (stage 3) and the role map (stage 5). A pure function of the state: the same
+ * state gives the same answer, and it changes when any of those inputs changes.
+ */
+export function setupRecommendations(state: SetupState, overrides: HolderOverrides = {}): Recommendation[] {
+  return recommendFor(state, setupCatalogue(), overrides);
+}
+
+/** Roles in the role map that nothing in the catalogue runs under, designed ones included (the CFO role is the sponsor's and is left out). */
 export function rolesNoDigitalEmployeeFits(): RoleId[] {
-  const covered = new Set(SETUP_CATALOGUE.map((c) => c.runsUnderRoleId));
+  const covered = new Set(setupCatalogue().map((c) => c.runsUnderRoleId));
   return unique(roleMapStages().flatMap((s) => s.roleIds)).filter((id) => !covered.has(id) && id !== 'cfo');
 }
+
+export function catalogueEntry(employeeId: string): CatalogueEntry | undefined {
+  return setupCatalogue().find((c) => c.employeeId === employeeId);
+}
+
+/**
+ * Roles a digital employee may run under (Kiran 9.6): the role the catalogue names first, then
+ * every role that does the work of, or decides, a step it prepares.
+ */
+export function runUnderRoleOptions(employeeId: string): RoleId[] {
+  const entry = catalogueEntry(employeeId);
+  if (!entry) return [];
+  const codes = new Set(entry.prepares.map((p) => p.stepCode));
+  const owning = roleMapStages()
+    .flatMap((st) => st.steps)
+    .filter((st) => codes.has(st.code))
+    .flatMap((st) => [st.workRoleId, ...st.decisions.filter((d) => !d.second).map((d) => d.roleId)])
+    .filter((id): id is RoleId => id !== null);
+  return unique([entry.runsUnderRoleId, ...owning]);
+}
+
+/** The recommendation for a digital employee as if it ran under `roleId`: the same rules, the same checks. */
+export function evaluateUnderRole(state: SetupState, employeeId: string, roleId: RoleId): Recommendation | undefined {
+  const entry = catalogueEntry(employeeId);
+  if (!entry) return undefined;
+  return recommendFor(state, [{ ...entry, runsUnderRoleId: roleId }])[0];
+}
+
+/* ----- Scope: all of the role's scope, or part of it ----- */
+
+export interface AssignmentScope {
+  /** 'all', 'entity:<legal entity>' or 'category:<category>'. */
+  id: string;
+  label: string;
+  entities: string[] | 'all';
+  categories: string[] | 'all';
+}
+
+/** "Norvik Technologies Inc. (US)" to "Norvik US". */
+export function entityShortName(entity: string): string {
+  const code = /\(([^)]+)\)\s*$/.exec(entity)?.[1];
+  return code ? `Norvik ${code}` : entity;
+}
+
+/** The legal entities and categories of a role's holders now: its full scope. */
+function roleScopeParts(state: SetupState, roleId: RoleId): { entities: string[]; categories: string[]; allCategories: boolean } {
+  const holders = setupRoleHolders(state, roleId);
+  const keys = new Set(holders.map((h) => h.key));
+  const entities = unique(holders.map((h) => NORVIK_DIRECTORY.person(h.key)?.entity ?? NORVIK_US)).sort();
+  const scopes = setupMapping(state).proposals.filter((p) => p.roleId === roleId && keys.has(p.personKey)).map((p) => p.scope.categories);
+  // A holder with every category gives the role every purchasing category; part of it is one of them.
+  const allCategories = holders.length > 0 && (scopes.length < holders.length || scopes.some((c) => c === 'all'));
+  const categories = allCategories ? [...PURCHASING_CATEGORIES] : unique(scopes.flatMap((c) => (c === 'all' ? [] : c))).sort();
+  return { entities, categories, allCategories };
+}
+
+/** "All of its scope: Norvik US, every category". */
+function fullScopeLabel(parts: { entities: string[]; categories: string[]; allCategories: boolean }): string {
+  if (parts.entities.length === 0) return "All of the role's scope";
+  const cats = parts.allCategories ? ', every category' : parts.categories.length ? ` · ${joinAnd(parts.categories)}` : '';
+  return `All of its scope: ${joinAnd(parts.entities.map(entityShortName))}${cats}`;
+}
+
+/**
+ * The scopes the Admin may choose for a digital employee under `roleId`: the role's full scope,
+ * then each legal entity, then each purchasing category of its holders. Never wider than the role.
+ */
+export function roleScopeOptions(state: SetupState, roleId: RoleId): AssignmentScope[] {
+  const parts = roleScopeParts(state, roleId);
+  const out: AssignmentScope[] = [{ id: 'all', label: fullScopeLabel(parts), entities: 'all', categories: 'all' }];
+  if (parts.entities.length > 1) {
+    for (const e of parts.entities) out.push({ id: `entity:${e}`, label: `${entityShortName(e)} only`, entities: [e], categories: 'all' });
+  }
+  if (parts.categories.length > 1) {
+    for (const c of parts.categories) out.push({ id: `category:${c}`, label: `${c} only`, entities: 'all', categories: [c] });
+  }
+  return out;
+}
+
+/* ----- Proposals and the role owner's case ----- */
+
+export type AssignmentStatus = 'waiting' | 'approved' | 'declined' | 'sent-back' | 'withdrawn';
 
 export interface AssignmentCase {
   id: string;
   employeeId: string;
+  /** The role it would run under: the recommended one, or the one the Admin chose. */
   roleId: RoleId;
-  /** The recommendation's inputs, as the Admin saw them when proposing. */
+  /** The role the catalogue recommends it under. */
+  recommendedRoleId: RoleId;
+  scope: AssignmentScope;
+  mode: typeof STARTING_MODE;
+  /** The recommendation's inputs under `roleId`, as the Admin saw them when proposing. */
   inputsKey: string;
   proposedById: string;
   proposedAt: string;
-  status: 'waiting' | 'approved' | 'declined';
+  status: AssignmentStatus;
+  /** What the Admin changed from the recommendation, in words. Empty when proposed as recommended. */
+  changes: string[];
+  /** Inputs that fell short when it was proposed: the role owner sees each as a warning. */
+  shortfalls: string[];
   decidedById: string | null;
   reason: string;
   /** The role owner's proposal to move it up from "proposes only"; decided by a second person. */
   moveUp: MoveUpCase | null;
+}
+
+/** What the Admin proposes: a digital employee, the role it runs under and its scope (default: the role's full scope). */
+export interface AssignmentProposal {
+  employeeId: string;
+  roleId: RoleId;
+  scopeId?: string;
 }
 
 /** The Admin proposes; the decider comes from the owner rule (resolveOwnerDecider): the owner of the role. */
@@ -2694,67 +2854,148 @@ export function moveUpDeciderRoleId(roleId: RoleId): RoleId {
   return resolveOwnerDecider(roleId, [ROLES_BY_ID[roleId].ownerRoleId]).decidingRoleId;
 }
 
-export function catalogueEntry(employeeId: string): CatalogueEntry | undefined {
-  return SETUP_CATALOGUE.find((c) => c.employeeId === employeeId);
-}
-
 /** The open or approved case for a digital employee, if one exists. */
 export function assignmentFor(state: Pick<SetupState, 'digital'>, employeeId: string): AssignmentCase | undefined {
-  return state.digital.assignments.find((a) => a.employeeId === employeeId && a.status !== 'declined');
+  return state.digital.assignments.find((a) => a.employeeId === employeeId && (a.status === 'waiting' || a.status === 'approved'));
 }
 
-/** Why `personId` may not propose this recommendation, or null. */
-export function proposeRefusal(state: SetupState, personId: string, rec: Recommendation): string | null {
-  if (assignmentFor(state, rec.employeeId)) return 'Already proposed to the role owner.';
-  if (rec.group !== 'ready') return 'Only a recommendation that is ready now can be proposed.';
+/** The latest case for a digital employee, whatever its state. */
+export function latestAssignment(state: Pick<SetupState, 'digital'>, employeeId: string): AssignmentCase | undefined {
+  return [...state.digital.assignments].reverse().find((a) => a.employeeId === employeeId);
+}
+
+/** Why `personId` may not propose this, or null. Designed digital employees are never proposed. */
+export function proposeRefusal(state: SetupState, personId: string, proposal: AssignmentProposal): string | null {
+  const entry = catalogueEntry(proposal.employeeId);
+  if (!entry) return 'Not in the catalogue.';
+  if (entry.status === 'designed') return 'Designed, not live. It cannot be proposed until it is live.';
+  const open = assignmentFor(state, proposal.employeeId);
+  if (open) return open.status === 'approved' ? 'Already assigned.' : 'Already proposed to the role owner.';
   if (!setupHolds(state, personId, 'admin')) return 'Only an Admin proposes. The role owner decides.';
+  if (state.stage < PEOPLE_CONFIRMED_IN_STAGE) return 'Opens once People is approved.';
+  if (!runUnderRoleOptions(proposal.employeeId).includes(proposal.roleId)) {
+    return `Only a role that owns steps the ${entry.name} prepares can be chosen.`;
+  }
+  const rec = evaluateUnderRole(state, proposal.employeeId, proposal.roleId);
+  if (!rec) return 'Not in the catalogue.';
+  if (setupHolderCount(state, proposal.roleId) === 0) {
+    return `Nobody holds the ${roleName(proposal.roleId)} role, so nobody would receive its cases.`;
+  }
+  if (rec.coversN === 0) return `It prepares none of the ${roleName(proposal.roleId)} role's steps.`;
+  const scopeId = proposal.scopeId ?? 'all';
+  if (!roleScopeOptions(state, proposal.roleId).some((o) => o.id === scopeId)) return "Choose a scope within the role's scope.";
   return null;
 }
 
-/** The Admin proposes: exactly one case for the role owner, with the same inputs. Nothing runs yet. */
-export function proposeAssignment(state: SetupState, personId: string, rec: Recommendation): SetupStep {
-  const refusal = proposeRefusal(state, personId, rec);
+/** What a proposal changes from the recommendation, in words, and what falls short. Nothing is stored. */
+export function proposalDifferences(
+  state: SetupState,
+  proposal: AssignmentProposal,
+): { changes: string[]; shortfalls: string[]; scope: AssignmentScope | undefined; rec: Recommendation | undefined } {
+  const entry = catalogueEntry(proposal.employeeId);
+  const rec = evaluateUnderRole(state, proposal.employeeId, proposal.roleId);
+  const options = roleScopeOptions(state, proposal.roleId);
+  const scope = options.find((o) => o.id === (proposal.scopeId ?? 'all'));
+  const changes: string[] = [];
+  if (entry && proposal.roleId !== entry.runsUnderRoleId) {
+    changes.push(`Runs under ${roleName(proposal.roleId)}, not ${roleName(entry.runsUnderRoleId)} as recommended`);
+  }
+  if (scope && scope.id !== 'all') changes.push(`Scope narrowed to ${scope.label}. The role's full scope is ${lowerFirst(options[0].label)}`);
+  const shortfalls = rec ? rec.checks.filter((c) => !c.passed).map((c) => `${c.label}: ${c.value}`) : [];
+  return { changes, shortfalls, scope, rec };
+}
+
+/**
+ * The Admin proposes: exactly one case for the owner of the role it would run under. As
+ * recommended, or with changes (another role that owns steps it prepares, a narrower scope).
+ * Nothing runs and nothing is assigned until the owner approves; it starts in "proposes only".
+ */
+export function proposeAssignment(state: SetupState, personId: string, proposal: AssignmentProposal): SetupStep {
+  const refusal = proposeRefusal(state, personId, proposal);
   if (refusal) return refuse(refusal);
+  const entry = catalogueEntry(proposal.employeeId)!;
+  const { changes, shortfalls, scope, rec } = proposalDifferences(state, proposal);
+  if (!scope || !rec) return refuse('Not in the catalogue.');
   const n = state.digital.assignments.length;
   const id = `ASG-${String(n + 1).padStart(4, '0')}`;
   const proposedAt = addMinutes('15:52', n * 4);
-  const decider = assignmentDeciderRoleId(rec.roleId);
+  const decider = assignmentDeciderRoleId(proposal.roleId);
   const holder = setupRoleHolderIds(state, decider)[0];
   const assignment: AssignmentCase = {
     id,
-    employeeId: rec.employeeId,
-    roleId: rec.roleId,
+    employeeId: entry.employeeId,
+    roleId: proposal.roleId,
+    recommendedRoleId: entry.runsUnderRoleId,
+    scope,
+    mode: STARTING_MODE,
     inputsKey: rec.inputsKey,
     proposedById: personId,
     proposedAt,
     status: 'waiting',
+    changes,
+    shortfalls,
     decidedById: null,
     reason: '',
     moveUp: null,
   };
+  const how = changes.length ? `with changes: ${changes.join('; ')}` : 'as recommended';
+  const warn = shortfalls.length ? `. Not all inputs are met, and the owner sees it: ${shortfalls.join('; ')}` : '';
   return {
     ok: true,
     next: { ...state, digital: { ...state.digital, assignments: [...state.digital.assignments, assignment] } },
     log: {
-      event: `${id}: ${personWithRole(personId)} proposed the ${rec.name} for the ${rec.roleName} role and sent it to ${holder ? personWithRole(holder) : roleName(decider)}, owner of the role, with the recommendation's inputs`,
+      event: `${id}: ${personWithRole(personId)} proposed the ${entry.name} for the ${roleName(proposal.roleId)} role ${how}, in "proposes only", and sent it to ${holder ? personWithRole(holder) : roleName(decider)}, owner of the role${warn}`,
       timestamp: `${DIGITAL_LOG_DAY} · ${proposedAt}`,
     },
   };
 }
 
-/** Why `personId` may not decline this recommendation, or null. */
-export function declineRecommendationRefusal(state: SetupState, personId: string, rec: Recommendation): string | null {
-  if (assignmentFor(state, rec.employeeId)) return 'It is with the role owner.';
-  if (!setupHolds(state, personId, 'admin')) return 'Only an Admin declines a recommendation here.';
+/** Why `personId` may not withdraw the proposal, or null. Only an Admin withdraws, only while it waits. */
+export function withdrawAssignmentRefusal(state: SetupState, personId: string, caseId: string): string | null {
+  const c = state.digital.assignments.find((a) => a.id === caseId);
+  if (!c) return 'No such case.';
+  if (c.status !== 'waiting') return 'Only a proposal that waits for the role owner can be withdrawn.';
+  if (!setupHolds(state, personId, 'admin')) return 'Only an Admin withdraws a proposal.';
   return null;
 }
 
-/** The Admin declines with a reason: hidden until one of its inputs changes. */
-export function declineRecommendation(state: SetupState, personId: string, rec: Recommendation, reason: string): SetupStep {
+/** The Admin withdraws a proposal: the owner's case is removed from what waits for them. */
+export function withdrawAssignment(state: SetupState, personId: string, caseId: string): SetupStep {
+  const refusal = withdrawAssignmentRefusal(state, personId, caseId);
+  if (refusal) return refuse(refusal);
+  const c = state.digital.assignments.find((a) => a.id === caseId)!;
+  const name = catalogueEntry(c.employeeId)?.name ?? c.employeeId;
+  return {
+    ok: true,
+    next: {
+      ...state,
+      digital: { ...state.digital, assignments: state.digital.assignments.map((a) => (a.id === caseId ? { ...a, status: 'withdrawn' as const } : a)) },
+    },
+    log: {
+      event: `${c.id}: ${personWithRole(personId)} withdrew the proposal of the ${name} for the ${roleName(c.roleId)} role. The owner's case is closed`,
+      timestamp: `${DIGITAL_LOG_DAY} · ${addMinutes(c.proposedAt, 2)}`,
+    },
+  };
+}
+
+/** Why `personId` may not set this recommendation aside ("Not now"), or null. */
+export function declineRecommendationRefusal(state: SetupState, personId: string, rec: Pick<Recommendation, 'employeeId'>): string | null {
+  if (assignmentFor(state, rec.employeeId)) return 'It is with the role owner.';
+  if (!setupHolds(state, personId, 'admin')) return 'Only an Admin sets a recommendation aside here.';
+  return null;
+}
+
+/** "Not now", with a reason: it returns only when one of its inputs changes. */
+export function declineRecommendation(
+  state: SetupState,
+  personId: string,
+  rec: Pick<Recommendation, 'employeeId' | 'name' | 'roleName' | 'inputsKey'>,
+  reason: string,
+): SetupStep {
   const refusal = declineRecommendationRefusal(state, personId, rec);
   if (refusal) return refuse(refusal);
   const trimmed = reason.trim();
-  if (!trimmed) return refuse('Give a reason to decline.');
+  if (!trimmed) return refuse('Give a reason for "Not now".');
   return {
     ok: true,
     next: {
@@ -2765,7 +3006,7 @@ export function declineRecommendation(state: SetupState, personId: string, rec: 
       },
     },
     log: {
-      event: `${personWithRole(personId)} declined the recommendation of the ${rec.name} for the ${rec.roleName} role. Reason: ${trimmed}`,
+      event: `${personWithRole(personId)} chose "Not now" for the ${rec.name} under the ${rec.roleName} role. Reason: ${trimmed}`,
       timestamp: `${DIGITAL_LOG_DAY} · 15:55`,
     },
   };
@@ -2775,6 +3016,7 @@ export function declineRecommendation(state: SetupState, personId: string, rec: 
 export function decideAssignmentRefusal(state: SetupState, personId: string, caseId: string): string | null {
   const c = state.digital.assignments.find((a) => a.id === caseId);
   if (!c) return 'No such case.';
+  if (c.status === 'withdrawn') return 'The Admin withdrew this proposal.';
   if (c.status !== 'waiting') return 'This case is decided.';
   const decider = assignmentDeciderRoleId(c.roleId);
   if (!setupHolds(state, personId, decider)) {
@@ -2784,46 +3026,52 @@ export function decideAssignmentRefusal(state: SetupState, personId: string, cas
   return null;
 }
 
-/** The role owner approves in "proposes only", or declines with a reason (the recommendation then stays hidden until an input changes). */
+export type AssignmentOutcome = 'approve' | 'send-back' | 'decline';
+
+/**
+ * The role owner's decision on an assignment case, and the only way one is decided: the set-up
+ * page and, later, an Inbox case page both call this. Approve (in "proposes only"), send back to
+ * the Admin to change, or decline. A reason is required to send back or decline. A decline hides
+ * the recommendation until one of its inputs changes.
+ */
 export function decideAssignment(
   state: SetupState,
   personId: string,
   caseId: string,
-  outcome: 'approve' | 'decline',
+  outcome: AssignmentOutcome,
   reason: string,
 ): SetupStep {
   const refusal = decideAssignmentRefusal(state, personId, caseId);
   if (refusal) return refuse(refusal);
   const trimmed = reason.trim();
   if (outcome === 'decline' && !trimmed) return refuse('Give a reason to decline.');
+  if (outcome === 'send-back' && !trimmed) return refuse('Give a reason to send it back.');
   const c = state.digital.assignments.find((a) => a.id === caseId)!;
   const name = catalogueEntry(c.employeeId)?.name ?? c.employeeId;
-  const assignments = state.digital.assignments.map((a) =>
-    a.id === caseId
-      ? { ...a, status: outcome === 'approve' ? ('approved' as const) : ('declined' as const), decidedById: personId, reason: trimmed }
-      : a,
-  );
+  const status: AssignmentStatus = outcome === 'approve' ? 'approved' : outcome === 'decline' ? 'declined' : 'sent-back';
+  const assignments = state.digital.assignments.map((a) => (a.id === caseId ? { ...a, status, decidedById: personId, reason: trimmed } : a));
   const declined =
     outcome === 'decline'
       ? [...state.digital.declined, { employeeId: c.employeeId, inputsKey: c.inputsKey, reason: trimmed, byId: personId }]
       : state.digital.declined;
+  const event =
+    outcome === 'approve'
+      ? `${c.id}: ${personWithRole(personId)} approved the ${name} under the ${roleName(c.roleId)} role, ${lowerFirst(c.scope.label)}, in "proposes only" from go-live`
+      : outcome === 'decline'
+        ? `${c.id}: ${personWithRole(personId)} declined the ${name} for the ${roleName(c.roleId)} role. Reason: ${trimmed}`
+        : `${c.id}: ${personWithRole(personId)} sent the proposal of the ${name} back to ${personWithRole(c.proposedById)} to change. Reason: ${trimmed}`;
   return {
     ok: true,
     next: { ...state, digital: { ...state.digital, assignments, declined } },
-    log: {
-      event:
-        outcome === 'approve'
-          ? `${c.id}: ${personWithRole(personId)} approved the ${name} under the ${roleName(c.roleId)} role, in "proposes only" from go-live`
-          : `${c.id}: ${personWithRole(personId)} declined the ${name} for the ${roleName(c.roleId)} role. Reason: ${trimmed}`,
-      timestamp: `${DIGITAL_LOG_DAY} · ${addMinutes(c.proposedAt, 38)}`,
-    },
+    log: { event, timestamp: `${DIGITAL_LOG_DAY} · ${addMinutes(c.proposedAt, 38)}` },
   };
 }
 
 /** Undoes a decision within its 10 seconds: the case waits for the role owner again. */
 export function undoAssignmentDecision(state: SetupState, personId: string, caseId: string): SetupStep {
   const c = state.digital.assignments.find((a) => a.id === caseId);
-  if (!c || c.status === 'waiting' || c.decidedById !== personId || c.moveUp) return refuse('Nothing to undo.');
+  if (!c || c.status === 'waiting' || c.status === 'withdrawn' || c.decidedById !== personId || c.moveUp) return refuse('Nothing to undo.');
+  if (latestAssignment(state, c.employeeId)?.id !== c.id) return refuse('Nothing to undo.');
   return {
     ok: true,
     next: {
@@ -2840,6 +3088,93 @@ export function undoAssignmentDecision(state: SetupState, personId: string, case
   };
 }
 
+/* ----- EO-03: the state of each row, and the counters ----- */
+
+export type DigitalRowState =
+  | { kind: 'designed' }
+  | { kind: 'not-yet' }
+  | { kind: 'not-proposed' }
+  | { kind: 'needs-system' }
+  | { kind: 'not-now'; reason: string; byId: string }
+  | { kind: 'proposed'; assignment: AssignmentCase }
+  | { kind: 'assigned'; assignment: AssignmentCase }
+  | { kind: 'sent-back'; assignment: AssignmentCase }
+  | { kind: 'declined'; assignment: AssignmentCase };
+
+/**
+ * Where a recommendation stands, from "Not proposed" to "Assigned" (EO-03). Assigned only after
+ * the role owner approved; a decline or "Not now" holds only while the inputs are the same.
+ */
+export function digitalRowState(state: SetupState, rec: Recommendation): DigitalRowState {
+  if (rec.status === 'designed') return { kind: 'designed' };
+  const last = latestAssignment(state, rec.employeeId);
+  if (last?.status === 'waiting') return { kind: 'proposed', assignment: last };
+  if (last?.status === 'approved') return { kind: 'assigned', assignment: last };
+  if (last?.status === 'sent-back') return { kind: 'sent-back', assignment: last };
+  if (last?.status === 'declined') {
+    const now = evaluateUnderRole(state, rec.employeeId, last.roleId);
+    if (now && now.inputsKey === last.inputsKey) return { kind: 'declined', assignment: last };
+  }
+  const notNow = [...state.digital.declined]
+    .reverse()
+    .find(
+      (d) =>
+        d.employeeId === rec.employeeId &&
+        d.inputsKey === rec.inputsKey &&
+        !state.digital.assignments.some((a) => a.employeeId === d.employeeId && a.status === 'declined' && a.decidedById === d.byId && a.inputsKey === d.inputsKey),
+    );
+  if (notNow) return { kind: 'not-now', reason: notNow.reason, byId: notNow.byId };
+  if (rec.group === 'not-yet') return { kind: 'not-yet' };
+  if (rec.group === 'ready-when') return { kind: 'needs-system' };
+  return { kind: 'not-proposed' };
+}
+
+/** "N recommended · N proposed · N assigned": counted from the state, never typed. Opens at 0 assigned. */
+export function digitalCounts(state: SetupState): { recommended: number; proposed: number; assigned: number } {
+  const recs = setupRecommendations(state).filter((r) => r.status === 'live' && r.group !== 'not-yet');
+  return {
+    recommended: recs.length,
+    proposed: state.digital.assignments.filter((a) => a.status === 'waiting').length,
+    assigned: state.digital.assignments.filter((a) => a.status === 'approved').length,
+  };
+}
+
+/** A candidate in "Which digital employee for this role?" (s7). */
+export interface RoleCandidate {
+  rec: Recommendation;
+  /** The catalogue recommends it under this role. */
+  recommended: boolean;
+  /** Why it is not the first recommendation for this role; null for the first. */
+  whyNotFirst: string | null;
+}
+
+/**
+ * Every digital employee that prepares at least one of the role's steps, evaluated under that
+ * role: the recommended one first, then the others with why each is not the first.
+ */
+export function roleCandidates(state: SetupState, roleId: RoleId): RoleCandidate[] {
+  const recs = setupCatalogue()
+    .filter((e) => e.runsUnderRoleId === roleId || runUnderRoleOptions(e.employeeId).includes(roleId))
+    .map((e) => ({ entry: e, rec: evaluateUnderRole(state, e.employeeId, roleId) }))
+    .filter((x): x is { entry: CatalogueEntry; rec: Recommendation } => !!x.rec && (x.rec.coversN > 0 || x.entry.runsUnderRoleId === roleId));
+  const rank = (x: { entry: CatalogueEntry; rec: Recommendation }) =>
+    (x.entry.status === 'designed' ? 100 : 0) + (x.entry.runsUnderRoleId === roleId ? 0 : 10) + (x.rec.group === 'ready' ? 0 : x.rec.group === 'ready-when' ? 1 : 2);
+  const sorted = [...recs].sort((a, b) => rank(a) - rank(b) || b.rec.coversN - a.rec.coversN);
+  return sorted.map((x, i) => {
+    let why: string | null = null;
+    if (i > 0 || x.rec.group === 'not-yet') {
+      if (x.entry.status === 'designed') why = 'Designed, not live. Cannot be proposed until it is live.';
+      else if (x.entry.runsUnderRoleId !== roleId) why = `The catalogue recommends it under ${roleName(x.entry.runsUnderRoleId)}.`;
+      else if (x.rec.reason) why = x.rec.reason;
+      else if (x.rec.missingSystems.length) why = `Waits for ${joinAnd(x.rec.missingSystems.map((s) => lowerFirst(s.name)))}.`;
+      else if (i > 0) why = `Prepares fewer of this role's steps than the ${sorted[0].rec.name}.`;
+    }
+    return { rec: x.rec, recommended: x.entry.runsUnderRoleId === roleId, whyNotFirst: why };
+  });
+}
+
+/* ----- Move-up ----- */
+
 /**
  * Why `personId` may not propose moving the digital employee up from "proposes only", or null.
  * Lead interim ruling: on the set-up screen the role owner may raise the move-up case.
@@ -2848,6 +3183,7 @@ export function proposeMoveUpRefusal(state: SetupState, personId: string, caseId
   const c = state.digital.assignments.find((a) => a.id === caseId);
   if (!c || c.status !== 'approved') return 'A digital employee is moved up only after it is approved.';
   if (c.moveUp) return 'The move-up is proposed.';
+  if (catalogueEntry(c.employeeId)?.maxMode === 'proposes-only') return PEOPLE_ONLY_REASON;
   const owner = ROLES_BY_ID[c.roleId].ownerRoleId;
   if (!setupHolds(state, personId, owner)) return `Only the owner of the ${roleName(c.roleId)} role proposes a move-up.`;
   return null;
@@ -2942,7 +3278,7 @@ export function toggleReminder(state: SetupState, personId: string, rec: Recomme
 export function completeDigitalRefusal(state: SetupState): string | null {
   const { assignments } = state.digital;
   if (assignments.some((a) => a.status === 'waiting')) return 'Waiting for the role owner to decide.';
-  if (!assignments.some((a) => a.status === 'approved')) return 'Approve at least one digital employee to continue.';
+  if (!assignments.some((a) => a.status === 'approved')) return 'Nothing is assigned yet. A role owner approves at least one digital employee to continue.';
   return null;
 }
 
@@ -3267,10 +3603,15 @@ export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck
       id: 'digital',
       title: 'Digital employees in "proposes only"',
       detail: approved.length
-        ? approved.map((a) => `${catalogueEntry(a.employeeId)?.name ?? a.employeeId}, under ${roleName(a.roleId)}`).join(' · ')
-        : 'No digital employee approved yet',
+        ? approved
+            .map((a) => `${catalogueEntry(a.employeeId)?.name ?? a.employeeId}, under ${roleName(a.roleId)}${a.scope.id === 'all' ? '' : `, ${a.scope.label}`}`)
+            .join(' · ')
+        : 'Nothing assigned yet. A role owner approves each digital employee',
       status: approved.length ? 'passed' : 'open',
-      proof: approved.map((a) => `${a.id}: approved by ${personWithRole(a.decidedById ?? '')}, in "proposes only"`),
+      proof: approved.map(
+        (a) =>
+          `${a.id}: proposed by ${personWithRole(a.proposedById)} ${a.changes.length ? `with changes (${a.changes.join('; ')})` : 'as recommended'}, approved by ${personWithRole(a.decidedById ?? '')}, in "proposes only"`,
+      ),
       stageId: 'digital-employees',
     },
     {
@@ -3834,8 +4175,13 @@ export const SETUP_TOUR_ALSO_EMPLOYEE_IDS: readonly string[] = ['emp-trade-compl
 /** The conflict outcome the sponsor chooses in the tour. */
 export const SETUP_TOUR_CONFLICT_OUTCOME: ConflictOutcomeId = 'keep:ap-lead';
 
-/** What a set-up screen opens on during a tour step: a request, a case or a list. */
-export type SetupTourView = 'list' | 'request' | 'assignment' | 'move-up';
+/** What a set-up screen opens on during a tour step: a request, a case, a list, or the choice of a digital employee for a role (s7). */
+export type SetupTourView = 'list' | 'request' | 'propose' | 'assignment' | 'move-up';
+
+/** The role whose choice the Digital employees screen opens for `view` (s7): the tour's digital employee's role, or null. */
+export function setupTourChooseRoleId(view: SetupTourView | null): RoleId | null {
+  return view === 'propose' ? (catalogueEntry(SETUP_TOUR_EMPLOYEE_ID)?.runsUnderRoleId ?? null) : null;
+}
 
 /** The role whose access request the People screen opens for `view`, or null for the list. */
 export function setupTourRequestRoleId(view: SetupTourView | null): RoleId | null {
