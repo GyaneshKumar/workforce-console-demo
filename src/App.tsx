@@ -82,6 +82,20 @@ import { SetupCaseOpener } from './components/setup/SetupCaseLink';
 import { SetupCasePage } from './pages/setup/SetupCasePage';
 import { DigitalEmployeeJoiningPage } from './pages/setup/DigitalEmployeeJoiningPage';
 import { WelcomePage } from './pages/WelcomePage';
+import { PeopleChangesPage } from './pages/organisation/PeopleChangesPage';
+import {
+  categoryChanges,
+  joinRefusal,
+  leaveRefusal,
+  moveRefusal,
+  personJoins,
+  personLeaves,
+  whatThisLeavesOpen,
+  type PeopleChangeContext,
+  type PeopleChangeOutcome,
+  type PeopleChangeRow,
+} from './access/peopleChanges';
+import { DIRECTORY_SOURCE_NAME } from './data/access/directory';
 import { raiseRoleChangeRequest, welcomeAssignments } from './data/setup/welcome';
 import { applyFirstReviewOutcome, firstReviewRefusal, joiningChip, joiningRecord, raiseFirstReviews } from './data/setup/joining';
 import { OnboardingDemoContext, type OnboardingDemoControl } from './components/OnboardingDemoControls';
@@ -570,6 +584,54 @@ export default function App() {
     }
   };
 
+  /** EO-05: rows of People changes, and the people who left at a sync. Reset demo clears them. */
+  const [peopleChangeRows, setPeopleChangeRows] = useState<PeopleChangeRow[]>([]);
+  const [leftPersonIds, setLeftPersonIds] = useState<string[]>([]);
+  const peopleChangeContext = (): PeopleChangeContext => ({
+    assignments: peopleAccess.state.assignments,
+    cases,
+    requests: peopleAccess.state.requests,
+    stops,
+    rows: peopleChangeRows,
+    people: PEOPLE,
+    at: demoNow(),
+  });
+  /** EO-05 Demo controls: one directory change, applied at the sync, every effect logged with actor System. */
+  const runPeopleChange = (change: (ctx: PeopleChangeContext) => PeopleChangeOutcome) => {
+    const r = change(peopleChangeContext());
+    if (!r.ok) {
+      setDemoToast(r.reason);
+      return;
+    }
+    peopleAccess.applyDirectoryChange(r.assignments, r.requests);
+    setCases(r.cases);
+    setStops(r.stops);
+    setPeopleChangeRows((prev) => [...prev, r.row]);
+    if (r.leftId) {
+      const left = r.leftId;
+      setLeftPersonIds((prev) => [...prev, left]);
+      if (currentUser.id === left) setCurrentUser(PEOPLE[0]);
+    }
+    void appendLogs(
+      r.logs.map((l, i) => ({
+        id: `log-people-change-${Date.now()}-${i}`,
+        tab: 'Activity' as const,
+        flow: 'Source to Pay',
+        process: 'source-to-pay' as const,
+        department: 'Oversight' as const,
+        actor: `${DIRECTORY_SOURCE_NAME} sync`,
+        actorType: 'System' as const,
+        actorRole: 'scheduled',
+        event: l.event,
+        outcome: 'Completed' as const,
+        ...(l.caseId ? { caseId: l.caseId } : {}),
+      })),
+    );
+    setDemoDrawerOpen(false);
+    navigate('people-changes');
+    setDemoToast(`${r.row.name}: ${r.row.kind === 'joined' ? 'joined' : r.row.kind === 'left' ? 'left' : 'moved'} at the sync`);
+  };
+
   /** EO-02 "Ask <owner> to change it": an access-request case for the owner of the role; it changes nothing itself. */
   const handleAskRoleChange = (roleId: RoleId, what: string): string | null => {
     const raised = raiseRoleChangeRequest(setup, currentUser.id, roleId, what, cases, demoNow());
@@ -881,6 +943,8 @@ export default function App() {
     setAccessMatrix(ACCESS_MATRIX_INITIAL);
     setToolCalls(TOOL_CALLS_INITIAL);
     peopleAccess.reset();
+    setPeopleChangeRows([]);
+    setLeftPersonIds([]);
     void resetLedger(demoResetEntry(), LOG_ENTRIES_BASE);
     setSetup(SETUP_INITIAL);
     directoryConnection.reset();
@@ -1028,6 +1092,11 @@ export default function App() {
     if (!result || !result.ok) return;
     // K9: only an approval applies a configuration change; a rejection leaves the version in use.
     if (pending.kind === 'carry-out' && target.configChange) applyApprovedConfigChange(target, pending.person, pending.roleId);
+    // EO-05: the owner's case for a joiner or a widened scope decides the People and access request.
+    if (target.peopleRequest) {
+      const why = peopleAccess.decide(pending.person, target.peopleRequest.requestId, pending.kind === 'carry-out' ? 'approve' : 'reject', pending.reason);
+      if (why) setDemoToast(why);
+    }
     // EO-04: the owner's first review decision changes the joining record (keep, pause, or raise the move-up).
     if (target.firstReview) applySetupStep(applyFirstReviewOutcome(setup, target.firstReview, target.id, pending.outcomeId, pending.person.id, pending.reason));
     const raised = result.cases.find((c) => c.id === result.followOnId);
@@ -1675,6 +1744,18 @@ export default function App() {
         );
       case 'setup':
         return renderSetupPage();
+      case 'people-changes':
+        return (
+          <PeopleChangesPage
+            rows={peopleChangeRows}
+            checks={whatThisLeavesOpen(peopleAccess.state.assignments, stops)}
+            lastSyncLabel={peopleChangeRows.length ? dayAndTime(peopleChangeRows[peopleChangeRows.length - 1].at) : null}
+            nameOf={(id) => PEOPLE.find((p) => p.id === id)?.name ?? id}
+            isOpen={(id) => cases.some((c) => c.id === id && c.status === 'Needs a person')}
+            onOpenCase={openCasePage}
+            onOpenPeopleAccess={() => navigate('directory')}
+          />
+        );
       case 'welcome':
         return (
           <WelcomePage
@@ -1706,7 +1787,12 @@ export default function App() {
   const onSetupScreen = currentRoute === 'setup';
   // K13, SU-01: during set-up Switch person offers only the people with an account, and the pane shows the stage.
   const signInIds = setupSignInIds(setup);
-  const switchablePeople = signInIds ? PEOPLE.filter((p) => signInIds.includes(p.id)).sort((a, b) => signInIds.indexOf(a.id) - signInIds.indexOf(b.id)) : null;
+  // EO-05: a person who left at a sync is gone from Switch person.
+  const switchablePeople = signInIds
+    ? PEOPLE.filter((p) => signInIds.includes(p.id)).sort((a, b) => signInIds.indexOf(a.id) - signInIds.indexOf(b.id))
+    : leftPersonIds.length
+      ? PEOPLE.filter((p) => !leftPersonIds.includes(p.id))
+      : null;
 
   // EO-04, EO-05: the onboarding Demo controls (mounted in Demo controls as <OnboardingDemoControls />).
   const onboardingDemoControls: OnboardingDemoControl[] = [
@@ -1717,6 +1803,19 @@ export default function App() {
       why: firstReviewRefusal(setup),
       run: handleJumpToFirstReview,
     },
+    ...(
+      [
+        { id: 'join', label: 'A person joins a kept group', help: 'The directory adds a person to a kept group. The sync gives no access: the owner of the role gets a case.', refusal: joinRefusal, change: personJoins },
+        { id: 'leave', label: 'A person leaves', help: 'An account is disabled. Access ends at the sync; claimed cases go back to the role queue. With no holder left, the digital employee under the role pauses.', refusal: leaveRefusal, change: personLeaves },
+        { id: 'move', label: "A person's category changes", help: 'A purchasing category changes. The narrowing applies at the sync; the widening waits for the owner of the role.', refusal: moveRefusal, change: categoryChanges },
+      ] as const
+    ).map((c) => ({
+      id: c.id,
+      label: c.label,
+      help: c.help,
+      why: setupInProgress(setup) ? 'After go-live: during set-up people join through stage 6.' : c.refusal(peopleChangeContext()),
+      run: () => runPeopleChange(c.change),
+    })),
   ];
 
   return (

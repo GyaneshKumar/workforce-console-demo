@@ -353,6 +353,9 @@ export function usePeopleAccess({ onReleaseClaims, toast }: Options) {
 
   const setSource = (source: RoleSource) => setState((s) => ({ ...s, source }));
 
+  /** EO-05: a directory change applied at the sync (peopleChanges.ts): the new assignments and requests, written where can() reads them. */
+  const applyDirectoryChange = (assignments: RoleAssignment[], requests: AccessRequest[]) => commit({ ...state, assignments, requests });
+
   /**
    * "A new person joins" (UI-14): the seeded demo with `personId`'s access not given yet, so the
    * next sync finds them as a joiner from their directory group. Reset demo gives it back.
@@ -368,7 +371,7 @@ export function usePeopleAccess({ onReleaseClaims, toast }: Options) {
     setState(initialState());
   }, []);
 
-  return { state, syncNow, proposeRole, requestException, decide, removeAccessFor, setSource, reset, startJoiner };
+  return { state, syncNow, proposeRole, requestException, decide, removeAccessFor, setSource, reset, startJoiner, applyDirectoryChange };
 }
 
 export type PeopleAccess = ReturnType<typeof usePeopleAccess>;

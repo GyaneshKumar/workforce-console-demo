@@ -120,7 +120,7 @@ function breadcrumbFor(route: RouteId, setupStageId?: SetupStageId | null): stri
  * the set-up screens, Home, Inbox, Cases, Logs and People and access open with their own h1, so the Shell adds none there.
  */
 function pageTitleFor(route: RouteId, hasCaseCrumb: boolean): string | null {
-  if (route === 'setup' || route === 'welcome' || route === 'home' || route === 'inbox' || route === 's2p-cases' || route === 'logs' || route === 'directory' || hasCaseCrumb) return null;
+  if (route === 'setup' || route === 'welcome' || route === 'people-changes' || route === 'home' || route === 'inbox' || route === 's2p-cases' || route === 'logs' || route === 'directory' || hasCaseCrumb) return null;
   const crumbs = breadcrumbFor(route);
   return crumbs[crumbs.length - 1];
 }

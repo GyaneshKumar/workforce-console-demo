@@ -30,7 +30,8 @@ export type RouteId =
   | 'logs'
   | 'employee-profile'
   | 'setup'
-  | 'welcome';
+  | 'welcome'
+  | 'people-changes';
 
 export type LlmMode = 'Off' | 'Recorded' | 'Live';
 
@@ -204,6 +205,8 @@ export interface OperationalCase {
   configChange?: ConfigChangePayload;
   /** EO-04: the 30-day first review of a digital employee's joining (an `agent-assignment` case). */
   firstReview?: { employeeId: string; assignmentId: string };
+  /** EO-05: the K10 access request (People and access) this owner's case decides. */
+  peopleRequest?: { requestId: string };
 }
 
 /** K9: the proposed change a `config-change` case holds. Nothing takes effect until approval. */
