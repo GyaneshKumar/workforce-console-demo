@@ -247,8 +247,10 @@ export interface LogEntry {
   department: Department;
   actor: string;
   actorType: 'Digital' | 'Person' | 'System';
+  /** The role a person acted in, shown in place of the actor type: "Priya Raman (Trade compliance lead)". */
+  actorRole?: string;
   event: string;
-  outcome: 'Completed' | 'Escalated' | 'Blocked' | 'Verified';
+  outcome: 'Completed' | 'Escalated' | 'Blocked' | 'Verified' | 'Approved' | 'Sent back' | 'Returned';
   checksum: string;
 }
 

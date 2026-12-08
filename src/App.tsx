@@ -95,7 +95,9 @@ import {
   TourTrackId,
 } from './types/console';
 import { countNeedsAPerson } from './utils/caseCounts';
-import { statusAfterDecision } from './utils/caseView';
+import { casesVisibleTo } from './utils/visibleCases';
+import { clockTime, statusAfterDecision } from './utils/caseView';
+import { S2P_STORY } from './data/s2pStory';
 import { formatProcessLabel } from './utils/format';
 import { getDecisionsForUser } from './utils/inboxDecisions';
 import { describeAccess } from './access/describe';
@@ -179,6 +181,15 @@ function parseHashLocation(): HashLocation {
     return stage
       ? { route: 'setup', employeeId: null, setupStageId: stage.id, redirectHome: false }
       : { route: 'home', employeeId: null, redirectHome: true };
+  }
+  // The short address of Integrations opens its page (which refuses people without access).
+  if (cleanHash === '#/integrations') {
+    window.history.replaceState(
+      window.history.state,
+      '',
+      `${window.location.pathname}${window.location.search}${ROUTE_PATHS.integrations}`
+    );
+    return { route: 'integrations', employeeId: null, redirectHome: false };
   }
   if (
     cleanHash === '#/flows/source-to-pay/ask' ||
@@ -635,16 +646,9 @@ export default function App() {
     const target = cases.find((c) => c.id === caseId);
     if (!target) return;
 
-    const now = new Date();
-    const timeShort = now.toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-    const timeSec = now.toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
+    // The demo clock (S2P_STORY.now, 11:30), in the style of the seeded rows.
+    const timeShort = clockTime(S2P_STORY.now);
+    const timeSec = `${timeShort}:00`;
 
     setCases((prev) =>
       prev.map((c) =>
@@ -716,8 +720,9 @@ export default function App() {
       department: target.department,
       actor: actor.name,
       actorType: 'Person',
+      actorRole: actorRoleName,
       event: reason ? `${proposalText} Reason: ${reason}` : proposalText,
-      outcome: approved ? 'Completed' : 'Escalated',
+      outcome: approved ? 'Approved' : sentBack ? 'Sent back' : 'Returned',
       checksum,
     };
     setCustomLogs((prev) => [logEntry, ...prev]);
@@ -955,8 +960,8 @@ export default function App() {
   );
 
   const needsAPersonCaseCount = useMemo(
-    () => countNeedsAPerson(cases, 'source-to-pay'),
-    [cases]
+    () => countNeedsAPerson(casesVisibleTo(currentUser, cases, 'source-to-pay'), 'source-to-pay'),
+    [cases, currentUser]
   );
 
   const supervisorIncidentCount = SUPERVISOR_INCIDENTS.filter(
@@ -1040,6 +1045,7 @@ export default function App() {
         ) : (
           <CasesPage
             flowId="source-to-pay"
+            currentUser={currentUser}
             cycleRan={cycleRan}
             cases={cases}
             tourTargetId={activeTourTargetId}

@@ -192,7 +192,7 @@ export const LogsPage: React.FC<LogsPageProps> = ({
                     <td className="py-3 pr-4 min-w-[130px] whitespace-nowrap">{entry.flow}</td>
                     <td className="py-3 pr-4 min-w-[120px] whitespace-nowrap">{entry.department}</td>
                     <td className="py-3 pr-4 font-medium min-w-[180px] whitespace-nowrap">
-                      {entry.actor} ({entry.actorType})
+                      {entry.actor} ({entry.actorRole ?? entry.actorType})
                     </td>
                     <td className="py-3 pr-4 min-w-[240px] max-w-[360px]">
                       <div className="line-clamp-2" title={entry.event}>
@@ -203,7 +203,7 @@ export const LogsPage: React.FC<LogsPageProps> = ({
                       <span className="wc-badge">
                         <span
                           className={`wc-dot ${
-                            entry.outcome === 'Escalated' ? 'wc-dot-tan' : 'wc-dot-sage'
+                            entry.outcome === 'Escalated' || entry.outcome === 'Sent back' || entry.outcome === 'Returned' ? 'wc-dot-tan' : 'wc-dot-sage'
                           }`}
                           aria-hidden="true"
                         />

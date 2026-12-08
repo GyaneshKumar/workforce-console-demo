@@ -3,7 +3,7 @@ import { ArrowRight } from 'lucide-react';
 import { ChipDot, SETUP_BUTTON, SetupStageHeader } from '../../components/setup/SetupStageHeader';
 import { NORVIK_US } from '../../data/access/assignments';
 import { ROLES_BY_ID } from '../../data/access/roles';
-import { holdsRole } from '../../access/can';
+import { can } from '../../access/can';
 import { joinAnd } from '../../access/wording';
 import {
   approveMapping,
@@ -58,7 +58,8 @@ export const SetupRolesPage: React.FC<SetupRolesPageProps> = ({ setup, personId,
   const sendRefusal = sendMappingRefusal(setup, personId);
   const approveRefusal = approveMappingRefusal(setup, personId);
   const approverId = mappingApproverId();
-  const isAdmin = holdsRole({ id: personId }, 'admin');
+  // Sending the directory conflict to its decider proposes a change to people and access.
+  const canSendChoice = can({ id: personId }, 'people.propose').allowed;
   const chosen = outcomes.find((o) => o.id === choice) ?? null;
   const decided = outcomes.find((o) => o.id === conflict.outcome) ?? null;
   const reasonMissing = Boolean(chosen?.reasonRequired && !reason.trim());
@@ -287,7 +288,7 @@ export const SetupRolesPage: React.FC<SetupRolesPageProps> = ({ setup, personId,
                     Waiting on {deciderId ? personWithRole(deciderId) : deciderName}
                   </span>
                 ) : (
-                  isAdmin && (
+                  canSendChoice && (
                     <button
                       type="button"
                       onClick={() => onStep(sendConflictToDecider(setup, personId))}

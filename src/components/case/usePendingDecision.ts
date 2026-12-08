@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { S2P_STORY } from '../../data/s2pStory';
+import { clockTime } from '../../utils/caseView';
 import type { CaseDecisionOutcome, PersonProfile } from '../../types/console';
 
 /** Seconds a decision waits before it is written, so it can be undone (UI-03). */
@@ -37,7 +39,8 @@ export function usePendingDecision(write: (decision: PendingDecision) => void) {
   }, [write]);
   const commit = useCallback((decision: PendingDecision) => {
     writeRef.current(decision);
-    const writtenAt = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+    // The demo clock, not the real one.
+    const writtenAt = clockTime(S2P_STORY.now);
     setWritten((prev) => [{ ...decision, writtenAt }, ...prev]);
   }, []);
 

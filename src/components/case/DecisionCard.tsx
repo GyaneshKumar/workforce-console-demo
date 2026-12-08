@@ -152,7 +152,14 @@ export const DecisionCard: React.FC<DecisionCardProps> = ({
       />
 
       {pending ? (
-        <UndoBar pending={pending} onUndo={onUndo} />
+        <UndoBar
+          pending={pending}
+          onUndo={() => {
+            // Undo clears the chosen outcome; the reason stays for a second try.
+            setSelected(null);
+            onUndo();
+          }}
+        />
       ) : (
         <button
           type="button"
