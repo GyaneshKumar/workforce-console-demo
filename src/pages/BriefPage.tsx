@@ -41,11 +41,7 @@ export const BriefPage: React.FC<BriefPageProps> = ({
             Weekly brief
           </h2>
           <p className="text-[13px] mt-1 wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-            {flowId === 'inventory'
-              ? 'Compiled by Daily briefing assistant and verified by Supervisor.'
-              : flowId === 'source-to-pay'
-                ? 'Norvik Technologies operational digest across Source 2.7 and Pay 6.1.'
-                : 'Compiled by Trade compliance analyst and verified by Supervisor · 37 screenings, 1 duty variance, 0 hits, 1 tariff watch.'}{' '}
+            Norvik Technologies operational digest across Source 2.7 and Pay 6.1.{' '}
             {cycleRan ? 'Latest operational cycle included.' : 'Weekly baseline digest.'}
           </p>
         </div>

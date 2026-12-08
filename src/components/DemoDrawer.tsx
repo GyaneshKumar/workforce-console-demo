@@ -86,7 +86,7 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
           </div>
           <p className="text-[15px] leading-relaxed wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
             {cycleRan
-              ? 'Today’s operational cycle has completed across Inventory and Source to Pay.'
+              ? 'Today’s operational cycle has completed across Source to Pay.'
               : 'No cycle has run yet on this business day.'}
           </p>
           <div className="flex flex-wrap gap-2">
@@ -187,19 +187,9 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
             {(
               [
                 {
-                  key: 'dataFeedDelay' as const,
-                  label: 'Plant South ERP feed delay',
-                  detail: 'Holds Inventory data quality analyst Stage 1 sign-off and alerts Supervisor.',
-                },
-                {
                   key: 'supervisorEscalation' as const,
                   label: 'Supervisor escalation threshold test',
                   detail: 'Raises a Supervisor policy review incident banner.',
-                },
-                {
-                  key: 'depotRunFailure' as const,
-                  label: 'Replenishment planner failed run',
-                  detail: 'Increments Failed runs and marks Replenishment planner Attention.',
                 },
               ] as const
             ).map((item) => {

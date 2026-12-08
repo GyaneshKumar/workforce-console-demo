@@ -5,11 +5,11 @@
  * UI & Text Overflow QA Checklist (verified at 360, 768, 1024, 1440px):
  * - Ground & Cards: Porcelain and cobalt (src/styles/tokens.css): porcelain ground, white cards with a 1px line; cobalt only for action and selection.
  * - Badges & Status: Soft-tone chips (ok = good/Live/Connected/Approved, amber = needs a person/Degraded/In review/Propose, bad = problems/Disabled/Error); neutral chip for plain data.
- * - Job Titles: Plain job titles with no internal codenames (Supervisor, Inventory data quality analyst, Inventory enquiries assistant, Inventory risk analyst, Daily briefing assistant, Replenishment planner, Onboarding specialist, Exceptions analyst, Trade compliance analyst).
- * - Screens & Overlays Audited: SignInPage, HomePage, InboxPage, FlowOverviewPage, CasesPage, DigitalEmployeesPage, BriefPage, AskPage, SourceToPayFlowPage (By stage + Whole map + StepDetailPanel + WorkflowBuilder + Publish/History), SupervisorPage, GovernancePage, IntegrationsPage (Connectors + MCP servers + Access + Health & logs + Drawers/Modals), ChangeRequestsPage, LogsPage, ArchitecturePage, DemoDrawer, TourOverlay.
+ * - Job Titles: Plain job titles with no internal codenames (Supervisor, Onboarding specialist, Exceptions analyst, Trade compliance analyst).
+ * - Screens & Overlays Audited: SignInPage, HomePage, InboxPage, CasesPage, DigitalEmployeesPage, BriefPage, AskPage, SourceToPayFlowPage (By stage + Whole map + StepDetailPanel + WorkflowBuilder + Publish/History), SupervisorPage, GovernancePage, IntegrationsPage (Connectors + MCP servers + Access + Health & logs + Drawers/Modals), ChangeRequestsPage, LogsPage, ArchitecturePage, DemoDrawer, TourOverlay.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CaseDecisionModal } from './components/CaseDecisionModal';
 import { DemoDrawer } from './components/DemoDrawer';
 import { Shell } from './components/Shell';
@@ -42,7 +42,6 @@ import { ChangeRequestsPage } from './pages/ChangeRequestsPage';
 import { DigitalEmployeesPage } from './pages/DigitalEmployeesPage';
 import { DirectoryPage } from './pages/DirectoryPage';
 import { EmployeeProfilePage } from './pages/EmployeeProfilePage';
-import { FlowOverviewPage } from './pages/FlowOverviewPage';
 import { GovernancePage } from './pages/GovernancePage';
 import { HomePage } from './pages/HomePage';
 import { InboxPage } from './pages/InboxPage';
@@ -51,7 +50,6 @@ import { LogsPage } from './pages/LogsPage';
 import { SignInPage } from './pages/SignInPage';
 import { SourceToPayFlowPage } from './pages/SourceToPayFlowPage';
 import { SupervisorPage } from './pages/SupervisorPage';
-import { TradeComplianceFlowPage } from './pages/TradeComplianceFlowPage';
 import {
   AccessLevel,
   CaseDecisionOutcome,
@@ -64,17 +62,16 @@ import {
   McpServerRecord,
   OperationalCase,
   PersonProfile,
-  ProcessScope,
   ProposalDecision,
   RouteId,
   SystemConnector,
+  FlowId,
   ToolCallLogEntry,
   TourTrackId,
 } from './types/console';
 import { formatProcessLabel } from './utils/format';
 import { getDecisionsForUser } from './utils/inboxDecisions';
 
-const PROCESS_STORAGE_KEY = 'wc_process_scope_v1';
 const S2P_VERSIONS_STORAGE_KEY = 'wc_s2p_workflow_versions_v1';
 const S2P_LIMITS_CHANGED_KEY = 'wc_s2p_limits_changed_v1';
 
@@ -119,19 +116,6 @@ function loadInitialLimitsChangedCount(): number {
   return 2;
 }
 
-function isValidProcessScope(val: string | null): val is ProcessScope {
-  return (
-    val === 'all' ||
-    val === 'inventory' ||
-    val === 'source-to-pay' ||
-    val === 'trade-compliance'
-  );
-}
-
-function resolveInitialProcessScope(): ProcessScope {
-  return 'all';
-}
-
 function parseHashLocation(): { route: RouteId; employeeId: string | null } {
   const rawHash = window.location.hash || '#/home';
   const cleanHash = rawHash.split('?')[0];
@@ -140,16 +124,13 @@ function parseHashLocation(): { route: RouteId; employeeId: string | null } {
     if (empId) return { route: 'employee-profile', employeeId: empId };
   }
   if (
-    cleanHash === '#/flows/inventory/ask' ||
     cleanHash === '#/flows/source-to-pay/ask' ||
-    cleanHash === '#/flows/trade-compliance/ask' ||
-    cleanHash === '#/inventory/ask' ||
     cleanHash === '#/s2p/ask' ||
-    cleanHash === '#/tc/ask' ||
     cleanHash === '#/ask'
   ) {
     return { route: 'ask', employeeId: null };
   }
+  // Unknown paths, including addresses of removed processes, open Home.
   const entry = (Object.entries(ROUTE_PATHS) as [RouteId, string][]).find(
     ([, path]) => path === cleanHash
   );
@@ -160,14 +141,11 @@ export default function App() {
   const initialLocation = useMemo(() => parseHashLocation(), []);
   const [currentRoute, setCurrentRoute] = useState<RouteId>(initialLocation.route);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>(
-    initialLocation.employeeId ?? 'emp-inventory-data-quality-analyst'
+    initialLocation.employeeId ?? 'emp-trade-compliance-analyst'
   );
   const [previousRoute, setPreviousRoute] = useState<RouteId>('home');
   const [selectedDirectoryPersonId, setSelectedDirectoryPersonId] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<PersonProfile>(PEOPLE[0]);
-  const [unlockedProcessScope, setUnlockedProcessScope] = useState<ProcessScope>(() =>
-    resolveInitialProcessScope()
-  );
   const [businessDay, setBusinessDay] = useState<number>(1);
   const [cycleRan, setCycleRan] = useState<boolean>(false);
   const [llmMode, setLlmMode] = useState<LlmMode>('Recorded');
@@ -202,7 +180,7 @@ export default function App() {
   const [demoDrawerOpen, setDemoDrawerOpen] = useState<boolean>(false);
   const [tourOpen, setTourOpen] = useState<boolean>(false);
   const [tourMenuOpen, setTourMenuOpen] = useState<boolean>(false);
-  const [activeTourId, setActiveTourId] = useState<TourTrackId>('full-story');
+  const [activeTourId, setActiveTourId] = useState<TourTrackId>('source-to-pay');
   const [tourStepIndex, setTourStepIndex] = useState<number>(0);
 
   const activeTourTrack = useMemo(
@@ -216,32 +194,10 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [demoToast]);
 
-  const processLocked = Boolean(currentUser.lockedProcess);
-  const effectiveProcess: ProcessScope = currentUser.lockedProcess ?? unlockedProcessScope;
-
-  const syncProcessToUrlAndStorage = useCallback((next: ProcessScope, persistToStorage: boolean) => {
-    try {
-      if (persistToStorage) {
-        localStorage.setItem(PROCESS_STORAGE_KEY, next);
-      }
-      const url = new URL(window.location.href);
-      if (url.searchParams.get('process') !== next) {
-        url.searchParams.set('process', next);
-        window.history.replaceState(null, '', url.toString());
-      }
-    } catch {
-      // Ignore URL/storage write failures
-    }
-  }, []);
-
-  useEffect(() => {
-    syncProcessToUrlAndStorage(effectiveProcess, !processLocked);
-  }, [effectiveProcess, processLocked, syncProcessToUrlAndStorage]);
-
   useEffect(() => {
     const syncFromHash = () => {
       const parsed = parseHashLocation();
-      if (parsed.route === 'inventory-ask' || parsed.route === 's2p-ask') {
+      if (parsed.route === 's2p-ask') {
         window.location.hash = ROUTE_PATHS.ask;
         setCurrentRoute('ask');
         return;
@@ -256,11 +212,6 @@ export default function App() {
     };
     const onPopState = () => {
       syncFromHash();
-      const params = new URLSearchParams(window.location.search);
-      const fromUrl = params.get('process');
-      if (isValidProcessScope(fromUrl) && !currentUser.lockedProcess) {
-        setUnlockedProcessScope(fromUrl);
-      }
     };
     window.addEventListener('hashchange', onHashChange);
     window.addEventListener('popstate', onPopState);
@@ -271,11 +222,11 @@ export default function App() {
       window.removeEventListener('hashchange', onHashChange);
       window.removeEventListener('popstate', onPopState);
     };
-  }, [currentUser.lockedProcess]);
+  }, []);
 
   const navigate = (route: RouteId) => {
     let targetRoute = route;
-    if (targetRoute === 'inventory-ask' || targetRoute === 's2p-ask') {
+    if (targetRoute === 's2p-ask') {
       targetRoute = 'ask';
     }
     if (targetRoute !== 'integrations') {
@@ -312,19 +263,8 @@ export default function App() {
     navigate('directory');
   };
 
-  const handleChangeProcessScope = (next: ProcessScope) => {
-    if (currentUser.lockedProcess) return;
-    setUnlockedProcessScope(next);
-    syncProcessToUrlAndStorage(next, true);
-  };
-
   const handleSelectUser = (person: PersonProfile) => {
     setCurrentUser(person);
-    if (person.lockedProcess) {
-      syncProcessToUrlAndStorage(person.lockedProcess, false);
-    } else {
-      syncProcessToUrlAndStorage(unlockedProcessScope, true);
-    }
     navigate('home');
   };
 
@@ -337,8 +277,6 @@ export default function App() {
     if (targetPerson && currentUser.id !== targetPerson.id) {
       setCurrentUser(targetPerson);
     }
-    setUnlockedProcessScope('all');
-    syncProcessToUrlAndStorage('all', true);
     setActiveTourId(track.id);
     setTourStepIndex(0);
     setTourMenuOpen(false);
@@ -389,8 +327,6 @@ export default function App() {
 
   const handleResetDemo = () => {
     setCurrentUser(PEOPLE[0]);
-    setUnlockedProcessScope('all');
-    syncProcessToUrlAndStorage('all', true);
     setBusinessDay(1);
     setCycleRan(false);
     setLlmMode('Recorded');
@@ -425,7 +361,7 @@ export default function App() {
     setDemoDrawerOpen(false);
     setTourOpen(false);
     setTourMenuOpen(false);
-    setActiveTourId('full-story');
+    setActiveTourId('source-to-pay');
     navigate('home');
     setDemoToast('Demo reset');
   };
@@ -647,7 +583,7 @@ export default function App() {
   };
 
   const appendChangeLog = (params: {
-    process: ProcessScope;
+    process: FlowId;
     department: LogEntry['department'];
     event: string;
     outcome?: LogEntry['outcome'];
@@ -754,12 +690,7 @@ export default function App() {
     nextLevel: AccessLevel,
     reason: string
   ) => {
-    const allEmployees = [
-      ...FLOWS.inventory.activeEmployees,
-      ...FLOWS['source-to-pay'].activeEmployees,
-      ...FLOWS['trade-compliance'].activeEmployees,
-    ];
-    const emp = allEmployees.find((e) => e.id === employeeId);
+    const emp = FLOWS['source-to-pay'].activeEmployees.find((e) => e.id === employeeId);
     const srv = mcpServers.find((s) => s.id === serverId);
     setAccessMatrix((prev) => ({
       ...prev,
@@ -784,7 +715,6 @@ export default function App() {
         currentUser,
         cycleRan,
         cases,
-        processScope: 'all',
       }).length,
     [cycleRan, cases, currentUser]
   );
@@ -808,7 +738,6 @@ export default function App() {
             cases={cases}
             decisions={inboxDecisions}
             dutyDecisionOutcome={dutyDecisionOutcome}
-            processScope={effectiveProcess}
             limitsChangedCount={limitsChangedCount}
             tourTargetId={activeTourTargetId}
             onRunCycle={handleRunCycle}
@@ -824,54 +753,13 @@ export default function App() {
             cycleRan={cycleRan}
             cases={cases}
             decisions={inboxDecisions}
-            processScope={effectiveProcess}
             tourTargetId={activeTourTargetId}
             onNavigate={navigate}
             onOpenCaseModal={setActiveCaseModalId}
             onOpenEmployeeProfile={openEmployeeProfile}
           />
         );
-      case 'inventory-flow':
-        return (
-          <FlowOverviewPage
-            flowId="inventory"
-            tourTargetId={activeTourTargetId}
-            onOpenEmployeeProfile={openEmployeeProfile}
-          />
-        );
-      case 'inventory-cases':
-        return (
-          <CasesPage
-            flowId="inventory"
-            cycleRan={cycleRan}
-            cases={cases}
-            tourTargetId={activeTourTargetId}
-            onResolveCase={handleResolveCase}
-            onOpenEmployeeProfile={openEmployeeProfile}
-          />
-        );
-      case 'inventory-employees':
-        return (
-          <DigitalEmployeesPage
-            flowId="inventory"
-            cycleRan={cycleRan}
-            emergencyStop={emergencyStop}
-            faults={faults}
-            tourTargetId={activeTourTargetId}
-            onOpenEmployeeProfile={openEmployeeProfile}
-          />
-        );
-      case 'inventory-brief':
-        return (
-          <BriefPage
-            flowId="inventory"
-            businessDay={businessDay}
-            cycleRan={cycleRan}
-            tourTargetId={activeTourTargetId}
-          />
-        );
       case 'ask':
-      case 'inventory-ask':
         return (
           <AskPage
             llmMode={llmMode}
@@ -935,46 +823,6 @@ export default function App() {
             onNavigate={navigate}
           />
         );
-      case 'tc-flow':
-        return (
-          <TradeComplianceFlowPage
-            cycleRan={cycleRan}
-            tourTargetId={activeTourTargetId}
-            onNavigate={navigate}
-            onOpenEmployeeProfile={openEmployeeProfile}
-          />
-        );
-      case 'tc-cases':
-        return (
-          <CasesPage
-            flowId="trade-compliance"
-            cycleRan={cycleRan}
-            cases={cases}
-            tourTargetId={activeTourTargetId}
-            onResolveCase={handleResolveCase}
-            onOpenEmployeeProfile={openEmployeeProfile}
-          />
-        );
-      case 'tc-employees':
-        return (
-          <DigitalEmployeesPage
-            flowId="trade-compliance"
-            cycleRan={cycleRan}
-            emergencyStop={emergencyStop}
-            faults={faults}
-            tourTargetId={activeTourTargetId}
-            onOpenEmployeeProfile={openEmployeeProfile}
-          />
-        );
-      case 'tc-brief':
-        return (
-          <BriefPage
-            flowId="trade-compliance"
-            businessDay={businessDay}
-            cycleRan={cycleRan}
-            tourTargetId={activeTourTargetId}
-          />
-        );
       case 'supervisor':
         return (
           <SupervisorPage
@@ -982,7 +830,6 @@ export default function App() {
             emergencyStop={emergencyStop}
             faults={faults}
             proposalDecisions={proposalDecisions}
-            processScope={effectiveProcess}
             tourTargetId={activeTourTargetId}
             onOpenEmployeeProfile={openEmployeeProfile}
           />
@@ -990,7 +837,6 @@ export default function App() {
       case 'directory':
         return (
           <DirectoryPage
-            processScope={effectiveProcess}
             initialPersonId={selectedDirectoryPersonId}
             tourTargetId={activeTourTargetId}
             onClearInitialPersonId={() => setSelectedDirectoryPersonId(null)}
@@ -1001,7 +847,6 @@ export default function App() {
         return (
           <GovernancePage
             emergencyStop={emergencyStop}
-            processScope={effectiveProcess}
             onToggleEmergencyStop={() => setEmergencyStop((prev) => !prev)}
             canAccessIntegrations={
               currentUser.role.toLowerCase() === 'admin' ||
@@ -1020,7 +865,6 @@ export default function App() {
         return (
           <IntegrationsPage
             currentUser={currentUser}
-            processScope={effectiveProcess}
             initialTab={integrationsTab}
             dataSource={dataSource}
             tourTargetId={activeTourTargetId}
@@ -1039,7 +883,6 @@ export default function App() {
       case 'change-requests':
         return (
           <ChangeRequestsPage
-            processScope={effectiveProcess}
             tourTargetId={activeTourTargetId}
           />
         );
@@ -1047,7 +890,6 @@ export default function App() {
         return (
           <LogsPage
             cycleRan={cycleRan}
-            processScope={effectiveProcess}
             extraLogs={customLogs}
             tourTargetId={activeTourTargetId}
           />
@@ -1074,9 +916,6 @@ export default function App() {
         businessDay={businessDay}
         inboxCount={inboxCount}
         emergencyStop={emergencyStop}
-        processScope={effectiveProcess}
-        processLocked={processLocked}
-        onChangeProcessScope={handleChangeProcessScope}
         tourTracks={TOUR_TRACKS}
         tourMenuOpen={tourMenuOpen}
         onToggleTourMenu={() => setTourMenuOpen((prev) => !prev)}

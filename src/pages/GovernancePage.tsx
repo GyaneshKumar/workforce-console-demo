@@ -1,13 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { OctagonAlert, ShieldCheck } from 'lucide-react';
 import { DepartmentFilter, DepartmentFilterRow } from '../components/DepartmentFilterRow';
-import { FLOWS, PEOPLE } from '../data/mockData';
-import { ProcessScope } from '../types/console';
+import { FLOWS, SOURCE_TO_PAY_PEOPLE } from '../data/mockData';
 import { formatProcessLabel } from '../utils/format';
 
 interface GovernancePageProps {
   emergencyStop: boolean;
-  processScope: ProcessScope;
   onToggleEmergencyStop: () => void;
   canAccessIntegrations?: boolean;
   onOpenIntegrationsAccess?: () => void;
@@ -16,7 +14,6 @@ interface GovernancePageProps {
 
 export const GovernancePage: React.FC<GovernancePageProps> = ({
   emergencyStop,
-  processScope,
   onToggleEmergencyStop,
   canAccessIntegrations = false,
   onOpenIntegrationsAccess,
@@ -24,23 +21,13 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({
 }) => {
   const [departmentFilter, setDepartmentFilter] = useState<DepartmentFilter>('All');
 
-  const allActiveEmployees = useMemo(() => {
-    const merged = [
-      ...FLOWS.inventory.activeEmployees,
-      ...FLOWS['source-to-pay'].activeEmployees,
-      ...FLOWS['trade-compliance'].activeEmployees,
-    ];
-    return Array.from(new Map(merged.map((emp) => [emp.id, emp])).values());
-  }, []);
+  const allActiveEmployees = FLOWS['source-to-pay'].activeEmployees;
 
   const filteredEmployees = useMemo(() => {
-    return allActiveEmployees.filter((emp) => {
-      const procMatch =
-        processScope === 'all' || emp.process === 'all' || emp.process === processScope;
-      const deptMatch = departmentFilter === 'All' || emp.department === departmentFilter;
-      return procMatch && deptMatch;
-    });
-  }, [allActiveEmployees, processScope, departmentFilter]);
+    return allActiveEmployees.filter(
+      (emp) => departmentFilter === 'All' || emp.department === departmentFilter
+    );
+  }, [allActiveEmployees, departmentFilter]);
 
   const highlightStyle =
     tourTargetId === 'governance-region'
@@ -81,7 +68,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({
               </span>
             </div>
             <p className="text-[15px] mt-1 leading-relaxed wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-              Immediately halts automated runs and auto-releases across Inventory, Source to Pay, and Trade compliance. People retain full manual read and approval access.
+              Immediately halts automated runs and auto-releases across Source to Pay. People retain full manual read and approval access.
             </p>
           </div>
         </div>
@@ -234,7 +221,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({
               </tr>
             </thead>
             <tbody>
-              {PEOPLE.map((person) => (
+              {SOURCE_TO_PAY_PEOPLE.map((person) => (
                 <tr key={person.id}>
                   <td className="py-3 pr-4 font-medium wc-sticky-col min-w-[180px] whitespace-nowrap">
                     {person.name}

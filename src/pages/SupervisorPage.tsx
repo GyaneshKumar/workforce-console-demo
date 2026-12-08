@@ -6,7 +6,7 @@ import {
   SUPERVISOR_INCIDENTS,
   SUPERVISOR_RULES,
 } from '../data/mockData';
-import { DemoFaults, DigitalEmployeeRecord, ProcessScope, ProposalDecision } from '../types/console';
+import { DemoFaults, DigitalEmployeeRecord, ProposalDecision } from '../types/console';
 import { formatProcessLabel, pluralize } from '../utils/format';
 
 interface SupervisorPageProps {
@@ -14,7 +14,6 @@ interface SupervisorPageProps {
   emergencyStop: boolean;
   faults: DemoFaults;
   proposalDecisions: ProposalDecision[];
-  processScope: ProcessScope;
   tourTargetId?: string;
   onOpenEmployeeProfile: (employeeIdOrTitle: string) => void;
 }
@@ -24,7 +23,6 @@ export const SupervisorPage: React.FC<SupervisorPageProps> = ({
   emergencyStop,
   faults,
   proposalDecisions,
-  processScope,
   tourTargetId,
   onOpenEmployeeProfile,
 }) => {
@@ -36,8 +34,7 @@ export const SupervisorPage: React.FC<SupervisorPageProps> = ({
     }
   }, [tourTargetId]);
 
-  const matchesProcess = (p: string) =>
-    processScope === 'all' || p === 'all' || p === processScope;
+  const matchesProcess = (p: string) => p === 'source-to-pay';
   const matchesDept = (d: string) => departmentFilter === 'All' || d === departmentFilter;
 
   const activeIncidents = useMemo(() => {
@@ -45,53 +42,24 @@ export const SupervisorPage: React.FC<SupervisorPageProps> = ({
       if (inc.triggeredByFault && !faults[inc.triggeredByFault]) return false;
       return matchesProcess(inc.process) && matchesDept(inc.department);
     });
-  }, [faults, processScope, departmentFilter]);
-
-  const inventoryEmployees = useMemo(
-    () =>
-      processScope === 'all' || processScope === 'inventory'
-        ? FLOWS.inventory.activeEmployees.filter((e) => matchesDept(e.department))
-        : [],
-    [processScope, departmentFilter]
-  );
+  }, [faults, departmentFilter]);
 
   const s2pEmployees = useMemo(
-    () =>
-      processScope === 'all' || processScope === 'source-to-pay'
-        ? FLOWS['source-to-pay'].activeEmployees.filter((e) => matchesDept(e.department))
-        : [],
-    [processScope, departmentFilter]
+    () => FLOWS['source-to-pay'].activeEmployees.filter((e) => matchesDept(e.department)),
+    [departmentFilter]
   );
 
-  const tcEmployees = useMemo(
-    () =>
-      processScope === 'all' || processScope === 'trade-compliance'
-        ? FLOWS['trade-compliance'].activeEmployees.filter((e) => matchesDept(e.department))
-        : [],
-    [processScope, departmentFilter]
+  const designedEmployees = useMemo(
+    () => FLOWS['source-to-pay'].designedEmployees.filter((d) => matchesDept(d.department)),
+    [departmentFilter]
   );
-
-  const designedEmployees = useMemo(() => {
-    const raw = [
-      ...(processScope === 'all' || processScope === 'inventory'
-        ? FLOWS.inventory.designedEmployees
-        : []),
-      ...(processScope === 'all' || processScope === 'source-to-pay'
-        ? FLOWS['source-to-pay'].designedEmployees
-        : []),
-      ...(processScope === 'all' || processScope === 'trade-compliance'
-        ? FLOWS['trade-compliance'].designedEmployees
-        : []),
-    ].filter((d) => matchesDept(d.department));
-    return Array.from(new Map(raw.map((d) => [d.id, d])).values());
-  }, [processScope, departmentFilter]);
 
   const filteredProposals = useMemo(
     () =>
       proposalDecisions.filter(
         (item) => matchesProcess(item.process) && matchesDept(item.department)
       ),
-    [proposalDecisions, processScope, departmentFilter]
+    [proposalDecisions, departmentFilter]
   );
 
   const filteredRules = useMemo(
@@ -99,7 +67,7 @@ export const SupervisorPage: React.FC<SupervisorPageProps> = ({
       SUPERVISOR_RULES.filter(
         (rule) => matchesProcess(rule.process) && matchesDept(rule.department)
       ),
-    [processScope, departmentFilter]
+    [departmentFilter]
   );
 
   const getEmployeeStatus = (emp: DigitalEmployeeRecord) => {
@@ -176,11 +144,7 @@ export const SupervisorPage: React.FC<SupervisorPageProps> = ({
     );
   };
 
-  const totalEmployeesShown = new Set([
-    ...inventoryEmployees.map((e) => e.id),
-    ...s2pEmployees.map((e) => e.id),
-    ...tcEmployees.map((e) => e.id),
-  ]).size;
+  const totalEmployeesShown = s2pEmployees.length;
 
   return (
     <div id="supervisor-region" className="space-y-5">
@@ -275,65 +239,11 @@ export const SupervisorPage: React.FC<SupervisorPageProps> = ({
               color: 'var(--wc-navy-muted)',
             }}
           >
-            No digital employees match the selected process and department filter.
-          </div>
-        ) : processScope === 'all' ? (
-          <div className="space-y-6">
-            {inventoryEmployees.length > 0 && (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between border-b pb-1.5" style={{ borderColor: 'var(--wc-border)' }}>
-                  <h4 className="text-[13px] font-medium uppercase tracking-wide" style={{ color: 'var(--wc-navy-muted)' }}>
-                    Inventory
-                  </h4>
-                  <span className="text-[13px] font-medium tabular-nums" style={{ color: 'var(--wc-navy-muted)' }}>
-                    {inventoryEmployees.length}
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-                  {inventoryEmployees.map(renderEmployeeCard)}
-                </div>
-              </div>
-            )}
-
-            {s2pEmployees.length > 0 && (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between border-b pb-1.5" style={{ borderColor: 'var(--wc-border)' }}>
-                  <h4 className="text-[13px] font-medium uppercase tracking-wide" style={{ color: 'var(--wc-navy-muted)' }}>
-                    Source to Pay
-                  </h4>
-                  <span className="text-[13px] font-medium tabular-nums" style={{ color: 'var(--wc-navy-muted)' }}>
-                    {s2pEmployees.length}
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-                  {s2pEmployees.map(renderEmployeeCard)}
-                </div>
-              </div>
-            )}
-
-            {tcEmployees.length > 0 && (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between border-b pb-1.5" style={{ borderColor: 'var(--wc-border)' }}>
-                  <h4 className="text-[13px] font-medium uppercase tracking-wide" style={{ color: 'var(--wc-navy-muted)' }}>
-                    Trade compliance
-                  </h4>
-                  <span className="text-[13px] font-medium tabular-nums" style={{ color: 'var(--wc-navy-muted)' }}>
-                    {tcEmployees.length}
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-                  {tcEmployees.map(renderEmployeeCard)}
-                </div>
-              </div>
-            )}
+            No digital employees match the selected department filter.
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-            {Array.from(
-              new Map(
-                [...inventoryEmployees, ...s2pEmployees, ...tcEmployees].map((e) => [e.id, e])
-              ).values()
-            ).map(renderEmployeeCard)}
+            {s2pEmployees.map(renderEmployeeCard)}
           </div>
         )}
       </section>
@@ -345,7 +255,7 @@ export const SupervisorPage: React.FC<SupervisorPageProps> = ({
             Designed roster (not onboarded yet)
           </h3>
           <p className="text-[13px] mt-0.5 wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-            Scoped digital employees across Inventory, Source to Pay, and Trade compliance awaiting build and governance approval.
+            Scoped Source to Pay digital employees awaiting build and governance approval.
           </p>
         </div>
 

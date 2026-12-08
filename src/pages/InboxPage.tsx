@@ -6,7 +6,6 @@ import {
   InboxDecision,
   OperationalCase,
   PersonProfile,
-  ProcessScope,
   RouteId,
 } from '../types/console';
 import { formatProcessLabel, pluralize } from '../utils/format';
@@ -17,7 +16,6 @@ interface InboxPageProps {
   cycleRan: boolean;
   cases: OperationalCase[];
   decisions: InboxDecision[];
-  processScope: ProcessScope;
   tourTargetId?: string;
   onNavigate: (route: RouteId) => void;
   onOpenCaseModal: (caseId: string) => void;
@@ -37,7 +35,6 @@ export const InboxPage: React.FC<InboxPageProps> = ({
   cycleRan,
   cases,
   decisions,
-  processScope,
   tourTargetId,
   onNavigate,
   onOpenCaseModal,
@@ -49,7 +46,6 @@ export const InboxPage: React.FC<InboxPageProps> = ({
     currentUser,
     cycleRan,
     cases,
-    processScope,
   });
 
   const isTourDutyStep = tourTargetId === 'tour-inbox-duty-decision';
@@ -62,11 +58,11 @@ export const InboxPage: React.FC<InboxPageProps> = ({
       : baseNeedsCurrentUser;
 
   const filteredDecisions = decisions.filter(
-    (d) => d.period === tab && (processScope === 'all' || d.process === processScope)
+    (d) => d.period === tab && d.process === 'source-to-pay'
   );
 
-  const handledItems = HANDLED_WITHOUT_YOU_TODAY.filter((item) =>
-    processScope === 'all' ? true : item.process === processScope
+  const handledItems = HANDLED_WITHOUT_YOU_TODAY.filter(
+    (item) => item.process === 'source-to-pay'
   );
 
   return (
@@ -258,42 +254,13 @@ export const InboxPage: React.FC<InboxPageProps> = ({
             <h3 className="font-display text-[20px] font-medium">What reaches your inbox</h3>
           </div>
           <ul className="space-y-2.5 text-[15px] leading-relaxed" style={{ color: 'var(--wc-navy-muted)' }}>
-            {(processScope === 'all' || processScope === 'inventory') && (
-              <>
-                <li className="wc-tile-blue p-4 space-y-1.5 min-w-0" style={{ color: 'var(--wc-navy)' }}>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-medium wc-wrap-anywhere">Over-limit proposals</span>
-                    <ProcessBadge process="inventory" />
-                  </div>
-                  <div className="wc-wrap-anywhere">Replenishment POs above $4,000 or orders breaching daily spend caps.</div>
-                </li>
-                <li className="wc-tile-blue p-4 space-y-1.5 min-w-0" style={{ color: 'var(--wc-navy)' }}>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-medium wc-wrap-anywhere">Trusted position holds</span>
-                    <ProcessBadge process="inventory" />
-                  </div>
-                  <div className="wc-wrap-anywhere">Negative bin counts, unit mismatches, lot origin conflicts, or stale plant feeds flagged by the Inventory data quality analyst.</div>
-                </li>
-              </>
-            )}
-            {(processScope === 'all' || processScope === 'source-to-pay') && (
-              <li className="wc-tile-blue p-4 space-y-1.5 min-w-0" style={{ color: 'var(--wc-navy)' }}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-medium wc-wrap-anywhere">Norvik compliance holds</span>
-                  <ProcessBadge process="source-to-pay" />
-                </div>
-                <div className="wc-wrap-anywhere">Source 2.7 bank/origin holds and Pay 6.1 four-way match / duty variances above $25 / 1%.</div>
-              </li>
-            )}
-            {(processScope === 'all' || processScope === 'trade-compliance') && (
-              <li className="wc-tile-blue p-4 space-y-1.5 min-w-0" style={{ color: 'var(--wc-navy)' }}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-medium wc-wrap-anywhere">Trade compliance holds</span>
-                  <ProcessBadge process="trade-compliance" />
-                </div>
-                <div className="wc-wrap-anywhere">Broker corrections above $1,000, HTS classification changes, and restricted-party or 50% rule hits.</div>
-              </li>
-            )}
+            <li className="wc-tile-blue p-4 space-y-1.5 min-w-0" style={{ color: 'var(--wc-navy)' }}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-medium wc-wrap-anywhere">Norvik compliance holds</span>
+                <ProcessBadge process="source-to-pay" />
+              </div>
+              <div className="wc-wrap-anywhere">Source 2.7 bank/origin holds and Pay 6.1 four-way match / duty variances above $25 / 1%.</div>
+            </li>
           </ul>
         </div>
       </aside>

@@ -13,10 +13,9 @@ import {
   InboxDecision,
   OperationalCase,
   PersonProfile,
-  ProcessScope,
   RouteId,
 } from '../types/console';
-import { formatProcessLabel, pluralize } from '../utils/format';
+import { pluralize } from '../utils/format';
 import { getDecisionsForUser } from '../utils/inboxDecisions';
 
 export interface S2PMoveSummary {
@@ -47,7 +46,6 @@ const CASE_DECISION_META: Record<string, { amount: string; stepLabel: string }> 
   'S2P-6104': { amount: '$42,000 · illustrative', stepLabel: 'Source 2.7' },
   'S2P-6105': { amount: '$10,500 · illustrative', stepLabel: 'Pay 6.1' },
   'S2P-3102': { amount: '$42,000 · illustrative', stepLabel: 'Order 3.1' },
-  'STK-2042': { amount: '$11,200 · illustrative', stepLabel: 'Inventory Act' },
 };
 
 export function buildS2PSixMoves(cycleRan: boolean, seedWeekHistory = false): S2PMoveSummary[] {
@@ -127,12 +125,7 @@ export const DigitalEmployeeTodayItem: React.FC<{
         style={{ color: 'var(--wc-navy-muted)' }}
       >
         <span className="min-w-0">
-          {emp.process === 'all'
-            ? 'Shared (Inv, S2P & Trade)'
-            : emp.flowId === 'source-to-pay'
-              ? 'Norvik S2P'
-              : formatProcessLabel(emp.flowId)}{' '}
-          · {emp.role}
+          Norvik S2P · {emp.role}
         </span>
         <span className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
           {hasIssue && <span className="wc-dot wc-dot-brick" />}
@@ -198,7 +191,6 @@ interface CfoHomeViewProps {
   cases: OperationalCase[];
   decisions: InboxDecision[];
   dutyDecisionOutcome: 'pending' | 'approved' | 'rejected';
-  processScope: ProcessScope;
   scopedEmployees: DigitalEmployeeRecord[];
   limitsChangedCount?: number;
   tourTargetId?: string;
@@ -225,7 +217,6 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
     currentUser,
     cycleRan,
     cases,
-    processScope: 'all',
   });
 
   const visibleDecisions = decisionCases.map((c, idx) => {
@@ -237,11 +228,7 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
       amount: meta?.amount ?? fallback?.amount ?? 'illustrative',
       proposedBy: c.digitalEmployee,
       stepLabel: meta?.stepLabel ?? c.scope,
-      targetRoute: (c.flowId === 'inventory'
-        ? 'inventory-cases'
-        : c.flowId === 'trade-compliance'
-          ? 'tc-cases'
-          : 's2p-cases') as RouteId,
+      targetRoute: 's2p-cases' satisfies RouteId,
     };
   });
 
@@ -249,8 +236,9 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
     .filter((d) => d.period === 'Today')
     .slice(0, 3);
 
+  const lastStoryStep = CFO_END_TO_END_STORY.length;
   const endToEndStory = CFO_END_TO_END_STORY.map((step) => {
-    if (step.stepNumber !== 6) return step;
+    if (step.stepNumber !== lastStoryStep) return step;
     if (dutyDecisionOutcome === 'approved') {
       return {
         ...step,
@@ -294,7 +282,7 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
           <p className="text-[13px] leading-snug" style={{ color: 'var(--wc-navy-muted)' }}>
             {emergencyStop
               ? 'Digital employees are paused under Governance emergency stop.'
-              : `This week your digital employees handled the routine work across inventory, procurement and trade compliance. ${visibleDecisions.length} ${visibleDecisions.length === 1 ? 'decision needs' : 'decisions need'} you.`}
+              : `This week your digital employees handled the routine work across Source to Pay. ${visibleDecisions.length} ${visibleDecisions.length === 1 ? 'decision needs' : 'decisions need'} you.`}
           </p>
         </div>
       </section>
@@ -342,7 +330,7 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
         ))}
       </section>
 
-      {/* BY PILLAR ROW (3 equal cards: Procurement, Inventory, Trade compliance) */}
+      {/* BY PILLAR ROW */}
       <section aria-label="By pillar" className="space-y-1.5 min-w-0">
         <div className="flex items-center justify-between gap-2 px-0.5">
           <h3 className="font-display text-[17px] font-medium leading-tight">By pillar</h3>
@@ -563,7 +551,7 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
             </span>
           </div>
 
-          {/* Top section: Handled without you (Inventory, Source to Pay, Trade compliance) */}
+          {/* Top section: Handled without you */}
           <div className="space-y-1">
             <div
               className="text-[12px] font-medium"
@@ -573,21 +561,9 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
             </div>
             <div className="space-y-1">
               <div className="flex items-baseline justify-between gap-2 text-[12.5px] py-0.5">
-                <span className="font-medium whitespace-nowrap">212 stock checks</span>
-                <span className="text-[11.5px] truncate text-right" style={{ color: 'var(--wc-navy-muted)' }}>
-                  Inventory · positions &amp; bounded restocks
-                </span>
-              </div>
-              <div className="flex items-baseline justify-between gap-2 text-[12.5px] py-0.5">
                 <span className="font-medium whitespace-nowrap">148 invoices</span>
                 <span className="text-[11.5px] truncate text-right" style={{ color: 'var(--wc-navy-muted)' }}>
                   Source to Pay · within $25 / 1% tolerance
-                </span>
-              </div>
-              <div className="flex items-baseline justify-between gap-2 text-[12.5px] py-0.5">
-                <span className="font-medium whitespace-nowrap">37 screenings</span>
-                <span className="text-[11.5px] truncate text-right" style={{ color: 'var(--wc-navy-muted)' }}>
-                  Trade compliance · 0 hits &amp; origin checks
                 </span>
               </div>
             </div>

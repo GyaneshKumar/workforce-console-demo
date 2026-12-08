@@ -206,7 +206,7 @@ const INITIAL_MESSAGES: ChatMessage[] = [
   {
     id: 'm-welcome',
     sender: 'assistant',
-    text: "Good morning. I answer questions across Inventory, Source to Pay, and Trade compliance, using this week's records. Ask a question below or choose from the suggested questions.",
+    text: "Good morning. I answer questions about Source to Pay, using this week's records. Ask a question below or choose from the suggested questions.",
     timestamp: '08:30',
     sourceNote: "Answer from this week's records",
     actorName: 'Workforce Console',
@@ -219,11 +219,10 @@ export const AskPage: React.FC<AskPageProps> = ({
 }) => {
   const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES);
   const [inputValue, setInputValue] = useState('');
-  const [activeProcessFilter, setActiveProcessFilter] = useState<'All' | AskProcess>('All');
   const [builderOpen, setBuilderOpen] = useState(false);
 
   // Structured query builder state
-  const [builderSubject, setBuilderSubject] = useState('Days of cover');
+  const [builderSubject, setBuilderSubject] = useState('Supplier onboarding');
   const [builderScope, setBuilderScope] = useState('Plant North');
   const [builderTimeframe, setBuilderTimeframe] = useState('Current cycle');
 
@@ -353,7 +352,11 @@ export const AskPage: React.FC<AskPageProps> = ({
     if (builderSubject.includes('Duty') || builderSubject.includes('Customs')) {
       process = 'Trade compliance';
       answer = `Deterministic trade query for ${builderSubject} in ${builderScope} (${builderTimeframe}): $10,500 additional duty assessed under HTS 8542.39 on PO-4471. Sub-tier wafer origin in China requires broker correction sign-off.`;
-    } else if (builderSubject.includes('Invoice') || builderSubject.includes('Supplier')) {
+    } else if (
+      builderSubject.includes('Invoice') ||
+      builderSubject.includes('Supplier') ||
+      builderSubject.includes('match')
+    ) {
       process = 'Source to Pay';
       answer = `Deterministic procurement query for ${builderSubject} in ${builderScope} (${builderTimeframe}): Source 2.7 shows supplier Tembusu Microdevices cleared sanctions; Pay 6.1 shows 148 matched invoices and 1 duty hold.`;
     } else {
@@ -382,19 +385,16 @@ export const AskPage: React.FC<AskPageProps> = ({
     setBuilderOpen(false);
   };
 
-  const filteredSuggested = SUGGESTED_QUESTIONS.filter(
-    (q) => activeProcessFilter === 'All' || q.process === activeProcessFilter
-  );
+  // The demo runs Source to Pay only; questions seeded for other processes are not offered.
+  const filteredSuggested = SUGGESTED_QUESTIONS.filter((q) => q.process === 'Source to Pay');
 
   const getProcessChip = (proc?: AskProcess) => {
-    if (!proc) return null;
-    let dotClass = 'wc-dot-sage';
-    if (proc === 'Source to Pay') dotClass = 'wc-dot-navy';
-    if (proc === 'Trade compliance') dotClass = 'wc-dot-tan';
+    // Only Source to Pay is named as a process on screen.
+    if (proc !== 'Source to Pay') return null;
 
     return (
       <span className="wc-badge shrink-0 py-0.5 px-2.5 text-[11px] font-medium">
-        <span className={`wc-dot ${dotClass}`} />
+        <span className="wc-dot wc-dot-navy" />
         <span>{proc}</span>
       </span>
     );
@@ -414,11 +414,11 @@ export const AskPage: React.FC<AskPageProps> = ({
             <div className="flex items-center gap-2 text-[12px] font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
               <span>Workforce Console</span>
               <span>·</span>
-              <span>Cross-process intelligence</span>
+              <span>Source to Pay</span>
             </div>
             <h1 className="font-display text-[26px] font-medium leading-tight">Ask</h1>
             <p className="text-[14px]" style={{ color: 'var(--wc-navy-muted)' }}>
-              Read-only answers across Inventory, Source to Pay, and Trade compliance, using this week&apos;s records.
+              Read-only answers about Source to Pay, using this week&apos;s records.
             </p>
           </div>
 
@@ -438,27 +438,6 @@ export const AskPage: React.FC<AskPageProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-[12px] font-semibold tracking-wide uppercase" style={{ color: 'var(--wc-navy-muted)' }}>
               Suggested questions
-            </div>
-            {/* Filter pills */}
-            <div className="flex flex-wrap gap-1 text-[11px]">
-              {(['All', 'Inventory', 'Source to Pay', 'Trade compliance'] as const).map((filter) => {
-                const active = activeProcessFilter === filter;
-                return (
-                  <button
-                    key={filter}
-                    type="button"
-                    onClick={() => setActiveProcessFilter(filter)}
-                    className="px-2.5 py-1 rounded-full font-medium transition-colors cursor-pointer"
-                    style={{
-                      backgroundColor: active ? 'var(--wc-primary)' : 'transparent',
-                      color: active ? 'var(--wc-card)' : 'var(--wc-navy-muted)',
-                      border: active ? '1px solid var(--wc-primary)' : '1px solid var(--wc-border)',
-                    }}
-                  >
-                    {filter}
-                  </button>
-                );
-              })}
             </div>
           </div>
 
@@ -624,12 +603,8 @@ export const AskPage: React.FC<AskPageProps> = ({
                   color: 'var(--wc-navy)',
                 }}
               >
-                <option value="Days of cover">Days of cover (Inventory)</option>
-                <option value="Lot origin holds">Lot origin holds (Trade)</option>
-                <option value="Shortage requisitions">Shortage requisitions (Inventory)</option>
                 <option value="Supplier onboarding">Supplier onboarding (Source to Pay)</option>
                 <option value="Four-way match">Four-way match (Source to Pay)</option>
-                <option value="Customs duty variances">Customs duty variances (Trade)</option>
               </select>
             </label>
 

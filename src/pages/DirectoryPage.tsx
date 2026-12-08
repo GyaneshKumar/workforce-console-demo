@@ -13,13 +13,12 @@ import {
   X,
 } from 'lucide-react';
 import { DepartmentFilter, DepartmentFilterRow } from '../components/DepartmentFilterRow';
-import { DIGITAL_EMPLOYEES_ROSTER } from '../data/employeeRoster';
-import { PEOPLE } from '../data/mockData';
-import { Department, PersonProfile, ProcessScope } from '../types/console';
+import { SOURCE_TO_PAY_ROSTER } from '../data/employeeRoster';
+import { SOURCE_TO_PAY_PEOPLE as S2P_PEOPLE } from '../data/mockData';
+import { Department, PersonProfile } from '../types/console';
 import { pluralize } from '../utils/format';
 
 interface DirectoryPageProps {
-  processScope: ProcessScope;
   initialPersonId?: string | null;
   tourTargetId?: string;
   onClearInitialPersonId?: () => void;
@@ -60,7 +59,6 @@ function getPersonDepartment(person: PersonProfile): Department {
     return 'Trade compliance';
   }
   if (
-    lower.includes('inventory') ||
     lower.includes('supply planner') ||
     lower.includes('data steward') ||
     lower.includes('receiving clerk') ||
@@ -72,7 +70,6 @@ function getPersonDepartment(person: PersonProfile): Department {
 }
 
 export const DirectoryPage: React.FC<DirectoryPageProps> = ({
-  processScope,
   initialPersonId,
   tourTargetId,
   onClearInitialPersonId,
@@ -91,7 +88,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
 
   useEffect(() => {
     if (!initialPersonId) return;
-    const matched = PEOPLE.find((p) => p.id === initialPersonId) ?? null;
+    const matched = S2P_PEOPLE.find((p) => p.id === initialPersonId) ?? null;
     if (matched) {
       setSelectedPerson(matched);
     }
@@ -110,20 +107,8 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
         return { department: dept, peopleWithReports: [], unassignedEmployees: [] };
       }
 
-      const deptPeople = PEOPLE.filter((p) => getPersonDepartment(p) === dept);
-      const deptEmployees = DIGITAL_EMPLOYEES_ROSTER.filter((e) => e.department === dept);
-
-      const filteredEmployees = deptEmployees.filter((e) => {
-        if (processScope === 'all') return true;
-        if (e.process === 'all') return true;
-        return e.process === processScope;
-      });
-
-      const filteredPeople = deptPeople.filter((p) => {
-        if (processScope === 'all') return true;
-        if (!p.lockedProcess) return true;
-        return p.lockedProcess === processScope;
-      });
+      const filteredPeople = S2P_PEOPLE.filter((p) => getPersonDepartment(p) === dept);
+      const filteredEmployees = SOURCE_TO_PAY_ROSTER.filter((e) => e.department === dept);
 
       const visiblePeopleIds = new Set(filteredPeople.map((p) => p.id));
 
@@ -131,10 +116,10 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
         string,
         {
           person: PersonProfile;
-          reportingEmployees: typeof DIGITAL_EMPLOYEES_ROSTER;
+          reportingEmployees: typeof SOURCE_TO_PAY_ROSTER;
           reportingPeople: {
             person: PersonProfile;
-            reportingEmployees: typeof DIGITAL_EMPLOYEES_ROSTER;
+            reportingEmployees: typeof SOURCE_TO_PAY_ROSTER;
           }[];
         }
       >();
@@ -160,10 +145,10 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
 
       const topLevelNodes: Array<{
         person: PersonProfile;
-        reportingEmployees: typeof DIGITAL_EMPLOYEES_ROSTER;
+        reportingEmployees: typeof SOURCE_TO_PAY_ROSTER;
         reportingPeople: {
           person: PersonProfile;
-          reportingEmployees: typeof DIGITAL_EMPLOYEES_ROSTER;
+          reportingEmployees: typeof SOURCE_TO_PAY_ROSTER;
         }[];
       }> = [];
 
@@ -192,7 +177,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
         p.role.toLowerCase().includes(query) ||
         p.scope.toLowerCase().includes(query);
 
-      const matchesEmp = (emp: (typeof DIGITAL_EMPLOYEES_ROSTER)[number]) =>
+      const matchesEmp = (emp: (typeof SOURCE_TO_PAY_ROSTER)[number]) =>
         !query ||
         emp.title.toLowerCase().includes(query) ||
         emp.brief.toLowerCase().includes(query) ||
@@ -220,7 +205,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
             })
             .filter(Boolean) as {
             person: PersonProfile;
-            reportingEmployees: typeof DIGITAL_EMPLOYEES_ROSTER;
+            reportingEmployees: typeof SOURCE_TO_PAY_ROSTER;
           }[];
 
           if (personMatches || matchingEmps.length > 0 || matchingSubPeople.length > 0) {
@@ -234,10 +219,10 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
         })
         .filter(Boolean) as Array<{
         person: PersonProfile;
-        reportingEmployees: typeof DIGITAL_EMPLOYEES_ROSTER;
+        reportingEmployees: typeof SOURCE_TO_PAY_ROSTER;
         reportingPeople: {
           person: PersonProfile;
-          reportingEmployees: typeof DIGITAL_EMPLOYEES_ROSTER;
+          reportingEmployees: typeof SOURCE_TO_PAY_ROSTER;
         }[];
       }>;
 
@@ -251,23 +236,10 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
     }).filter(
       (g) => g.peopleWithReports.length > 0 || g.unassignedEmployees.length > 0
     );
-  }, [processScope, selectedDept, searchQuery]);
+  }, [selectedDept, searchQuery]);
 
-  const totalEmployeesCount = useMemo(() => {
-    return DIGITAL_EMPLOYEES_ROSTER.filter((e) => {
-      if (processScope === 'all') return true;
-      if (e.process === 'all') return true;
-      return e.process === processScope;
-    }).length;
-  }, [processScope]);
-
-  const totalPeopleCount = useMemo(() => {
-    return PEOPLE.filter((p) => {
-      if (processScope === 'all') return true;
-      if (!p.lockedProcess) return true;
-      return p.lockedProcess === processScope;
-    }).length;
-  }, [processScope]);
+  const totalEmployeesCount = SOURCE_TO_PAY_ROSTER.length;
+  const totalPeopleCount = S2P_PEOPLE.length;
 
   return (
     <div className="space-y-5">
@@ -788,10 +760,10 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
 
             {/* Reporting People & Digital Employees Section */}
             {(() => {
-              const reportingPeople = PEOPLE.filter(
+              const reportingPeople = S2P_PEOPLE.filter(
                 (p) => p.reportsToPersonId === selectedPerson.id
               );
-              const reporting = DIGITAL_EMPLOYEES_ROSTER.filter((emp) => {
+              const reporting = SOURCE_TO_PAY_ROSTER.filter((emp) => {
                 const rep = emp.reportsTo.toLowerCase();
                 const pName = selectedPerson.name.toLowerCase();
                 const pId = selectedPerson.id.toLowerCase();

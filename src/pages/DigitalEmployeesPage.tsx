@@ -31,7 +31,7 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
     (sum, e) => sum + e.sentToPeopleAfterCycle,
     0
   );
-  const failedRunsCount = flowId === 'inventory' && faults.depotRunFailure ? 1 : 0;
+  const failedRunsCount = 0;
 
   const highlightStyle =
     tourTargetId === 'employees-region'
@@ -112,7 +112,7 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
         <div className="space-y-3">
           {flow.activeEmployees.map((emp) => {
             const runs = cycleRan ? emp.runsTodayAfterCycle : emp.runsTodayBase;
-            const isFault = flowId === 'inventory' && faults.depotRunFailure && emp.id === 'emp-depot';
+            const isFault = false;
             const rowStatus = emergencyStop ? 'Stopped' : isFault ? 'Failed run' : emp.status;
             const profileTarget = emp.profileId ?? emp.name;
             return (

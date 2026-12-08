@@ -1,4 +1,4 @@
-import { RouteId } from '../types/console';
+import { FlowId, RouteId } from '../types/console';
 
 export interface CfoValueTile {
   id: string;
@@ -6,7 +6,7 @@ export interface CfoValueTile {
   value: string;
   note: string;
   sparkline: number[];
-  process: 'all' | 'inventory' | 'source-to-pay' | 'trade-compliance';
+  process: FlowId;
 }
 
 export interface CfoPillarMetric {
@@ -17,7 +17,7 @@ export interface CfoPillarMetric {
 }
 
 export interface CfoPillarCard {
-  id: 'procurement' | 'inventory' | 'trade-compliance';
+  id: 'procurement';
   name: string;
   status: 'On track' | 'Watch';
   statusTone: 'sage' | 'tan';
@@ -31,7 +31,7 @@ export interface CfoDecisionItem {
   amount: string;
   proposedBy: string;
   stepLabel: string;
-  process: 'inventory' | 'source-to-pay' | 'trade-compliance';
+  process: FlowId;
   targetRoute: RouteId;
 }
 
@@ -49,7 +49,7 @@ export interface CfoHandledWeekItem {
   label: string;
   count: string;
   detail: string;
-  process: 'inventory' | 'source-to-pay' | 'trade-compliance';
+  process: FlowId;
 }
 
 export interface CfoControlItem {
@@ -67,7 +67,7 @@ export const CFO_VALUE_TILES: CfoValueTile[] = [
     value: '$10,500',
     note: 'lot L-2211, four-way match',
     sparkline: [1200, 1800, 900, 2400, 1600, 3100, 2200, 10500],
-    process: 'all',
+    process: 'source-to-pay',
   },
   {
     id: 'stock-at-risk',
@@ -75,7 +75,7 @@ export const CFO_VALUE_TILES: CfoValueTile[] = [
     value: '$186,000',
     note: 'NVK-IC-2207 shortage at Plant North, covered by second source',
     sparkline: [92, 110, 105, 134, 152, 178, 194, 186],
-    process: 'all',
+    process: 'source-to-pay',
   },
   {
     id: 'cost-per-invoice',
@@ -83,7 +83,7 @@ export const CFO_VALUE_TILES: CfoValueTile[] = [
     value: '$3.10',
     note: 'was $9.40',
     sparkline: [9.4, 8.3, 7.1, 6.2, 5.1, 4.3, 3.6, 3.1],
-    process: 'all',
+    process: 'source-to-pay',
   },
   {
     id: 'touchless-invoices',
@@ -91,7 +91,7 @@ export const CFO_VALUE_TILES: CfoValueTile[] = [
     value: '71%',
     note: 'up from 38% in 8 weeks',
     sparkline: [38, 42, 47, 53, 58, 63, 68, 71],
-    process: 'all',
+    process: 'source-to-pay',
   },
   {
     id: 'hours-returned',
@@ -99,7 +99,7 @@ export const CFO_VALUE_TILES: CfoValueTile[] = [
     value: '126',
     note: 'to your teams, not headcount',
     sparkline: [52, 64, 71, 84, 92, 105, 118, 126],
-    process: 'all',
+    process: 'source-to-pay',
   },
 ];
 
@@ -114,30 +114,6 @@ export const CFO_PILLAR_CARDS: CfoPillarCard[] = [
       { label: 'Touchless invoices', value: '71%', detail: 'up from 38%', trend: 'up' },
       { label: 'Cost per invoice', value: '$3.10', detail: 'was $9.40', trend: 'down' },
       { label: 'Supplier onboarding', value: '4 days', detail: 'was 11', trend: 'down' },
-    ],
-  },
-  {
-    id: 'inventory',
-    name: 'Inventory',
-    status: 'Watch',
-    statusTone: 'tan',
-    flowRoute: 'inventory-flow',
-    metrics: [
-      { label: 'Stock at risk', value: '$186,000', detail: 'covered by second source', trend: 'neutral' },
-      { label: 'Shortages seen', value: '3 weeks earlier', trend: 'up' },
-      { label: 'Stock record accuracy', value: '98.6%', trend: 'up' },
-    ],
-  },
-  {
-    id: 'trade-compliance',
-    name: 'Trade compliance',
-    status: 'Watch',
-    statusTone: 'tan',
-    flowRoute: 'tc-flow',
-    metrics: [
-      { label: 'Screenings', value: '37', detail: '0 restricted-party hits', trend: 'up' },
-      { label: 'Duty caught before payment', value: '$10,500', trend: 'up' },
-      { label: 'Parts with origin declaration', value: '92%', trend: 'up' },
     ],
   },
 ];
@@ -170,28 +146,11 @@ export const CFO_NEEDS_DECISION: CfoDecisionItem[] = [
     process: 'source-to-pay',
     targetRoute: 's2p-cases',
   },
-  {
-    id: 'cfo-dec-4',
-    question: 'Release the NX-800 module restock at Plant Central for $11,200?',
-    amount: '$11,200 · illustrative',
-    proposedBy: 'Replenishment planner',
-    stepLabel: 'Inventory Act',
-    process: 'inventory',
-    targetRoute: 'inventory-cases',
-  },
 ];
 
 export const CFO_END_TO_END_STORY: CfoEndToEndStep[] = [
   {
     stepNumber: 1,
-    title: 'Shortage flagged',
-    stageLabel: 'Inventory',
-    statusTone: 'sage',
-    digitalEmployee: 'Replenishment planner',
-    decidedBy: 'Dana Whitfield',
-  },
-  {
-    stepNumber: 2,
     title: 'Supplier onboarded',
     stageLabel: 'Source 2.7',
     statusTone: 'sage',
@@ -199,7 +158,7 @@ export const CFO_END_TO_END_STORY: CfoEndToEndStep[] = [
     decidedBy: 'Rafael Costa',
   },
   {
-    stepNumber: 3,
+    stepNumber: 2,
     title: 'PO issued',
     stageLabel: 'Order 3.1',
     statusTone: 'sage',
@@ -207,7 +166,7 @@ export const CFO_END_TO_END_STORY: CfoEndToEndStep[] = [
     decidedBy: 'Owen Carter',
   },
   {
-    stepNumber: 4,
+    stepNumber: 3,
     title: 'Received, lot L-2211',
     stageLabel: 'Receive 4.1',
     statusTone: 'sage',
@@ -215,7 +174,7 @@ export const CFO_END_TO_END_STORY: CfoEndToEndStep[] = [
     decidedBy: 'Tom Gallagher',
   },
   {
-    stepNumber: 5,
+    stepNumber: 4,
     title: 'Duty difference caught',
     stageLabel: 'Pay 6.1, four-way match',
     statusTone: 'tan',
@@ -223,7 +182,7 @@ export const CFO_END_TO_END_STORY: CfoEndToEndStep[] = [
     decidedBy: 'David Patel',
   },
   {
-    stepNumber: 6,
+    stepNumber: 5,
     title: 'Paid, origin evidence requested',
     stageLabel: 'Pay 6.2 · Trade compliance',
     statusTone: 'tan',
@@ -234,25 +193,11 @@ export const CFO_END_TO_END_STORY: CfoEndToEndStep[] = [
 
 export const CFO_HANDLED_THIS_WEEK: CfoHandledWeekItem[] = [
   {
-    id: 'hw-inv',
-    label: 'Inventory',
-    count: '212 checks',
-    detail: 'Stock position checks, cover scans, and bounded replenishment within $4,000 cap',
-    process: 'inventory',
-  },
-  {
     id: 'hw-s2p',
     label: 'Source to Pay',
     count: '148 invoices',
     detail: 'Matched and cleared within $25 / 1% tolerance without human rework',
     process: 'source-to-pay',
-  },
-  {
-    id: 'hw-tc',
-    label: 'Trade compliance',
-    count: '37 screenings',
-    detail: 'Ownership, restricted-party, and country-of-origin checks completed',
-    process: 'trade-compliance',
   },
 ];
 
