@@ -381,7 +381,7 @@ describe('reasons (R3)', () => {
   });
 
   it('a person with no assignment is denied everything with a clear reason', () => {
-    for (const p of [{ id: 'nobody' }, { id: 'sam-okafor' }, person('dana-whitfield')]) {
+    for (const p of [{ id: 'nobody' }, { id: 'sam-okafor' }, { id: 'dana-whitfield' }]) {
       for (const permission of ALL_PERMISSIONS) {
         for (const resource of probes) {
           const result = can(p, permission, resource);
