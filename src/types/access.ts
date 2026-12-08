@@ -1,5 +1,6 @@
-// Access model types (build spec, section 2). All ids are lowercase kebab-case.
-// K1 only adds these types and the data that uses them; nothing reads them yet.
+// Access model types (build spec, section 2, as amended by section 7 "K1 answers").
+// All ids are lowercase kebab-case. Where section 7 differs from section 2, section 7 wins.
+// Nothing outside src/data/access reads these yet; K2 and K4 do.
 
 export type RoleId =
   | 'cfo' | 'controller' | 'trade-compliance-lead' | 'ap-lead' | 'category-manager'
@@ -50,32 +51,117 @@ export type CaseType =
   | 'config-change' | 'access-request' | 'agent-assignment' | 'agent-move-up' | 'go-live';
 
 /**
- * Who decides a row. Besides a role or a digital employee acting within its limit,
- * configuration, access and agent cases are decided by the owner of the role the
- * case concerns (authority table, section 3), which is only known per case.
+ * Who decides a row (A2). Besides a role or a digital employee acting within its limit,
+ * config-change, access-request, agent-assignment and agent-move-up cases are decided by
+ * the owner of the role the case concerns (`concernsRoleId`), which is only known per case.
  */
 export type DecidingParty = RoleId | 'digital-employee' | 'owner-of-role-concerned';
 
+/** The four case types decided by the owner of the role concerned (A2). They carry `concernsRoleId`. */
+export type OwnerDecidedCaseType = 'config-change' | 'access-request' | 'agent-assignment' | 'agent-move-up';
+
 export interface AuthorityRow {       // one row answers: who decides this?
   caseType: CaseType;
-  min: number; max: number | null;    // USD, min inclusive, max exclusive; null = no upper bound
+  /**
+   * USD. A3: "up to" includes the edge. The lookup sorts a case type's rows by `max`
+   * ascending (null last) and takes the first row where amount <= max or max is null.
+   * `min` is the previous row's `max`, for display only ("above $1,000").
+   */
+  min: number; max: number | null;
   decidingRoleId: DecidingParty;
   secondApproverRoleId?: RoleId;
   secondApproverWhen?: 'always' | 'changed-bank-account';
   note?: string;                      // e.g. 'In practice: Treasury'
+  /**
+   * True on a band that never raises a case of this type (A3: a PO up to the buyer limit
+   * is the Buyer's own; a case is raised only above it). The row exists so the edge is data.
+   */
+  noCaseRaised?: true;
 }
 
 export type CaseOutcome = 'approve' | 'reject' | 'send-back';
 
+/**
+ * Routing table row (A1). The role a case goes to after the time limit is the deciding
+ * role's `roleAboveId`; there is no column for it.
+ */
 export interface RoutingRow {
   caseType: CaseType;
-  scopeFrom: 'category' | 'process' | 'cost-centre';
+  /** 'category': informed Category manager is the one whose scope covers the case's category. */
+  scopeFrom: 'category' | 'process';
   informedRoleIds: RoleId[];
-  timeLimitHours: number;             // default 24, counted from raisedAt
+  timeLimitHours: number;             // 24 unless stated, counted from raisedAt
   outcomes: CaseOutcome[];
 }
 
 export interface ConflictPair { a: RoleId | 'any-deciding-role' | 'any-other-role'; b: RoleId; reason: string; }
+
+/** Accepted and compensated conflict (A5): flagged, not blocked, with the control that compensates. */
+export interface AcceptedConflictPair extends ConflictPair { compensatingControl: string; }
+
+/**
+ * Case status (A8): one type, using the words on screen. Claim and second approval are
+ * fields (`claimedBy`, `firstApproval`), not statuses.
+ * Named so it does not collide with `CaseStatus` in src/types/console.ts, which K4 replaces
+ * with this type.
+ */
+export type CaseStatusName =
+  | 'Needs a person' | 'In progress' | 'Sent back' | 'Returned' | 'Waiting for refund' | 'Resolved';
+
+/** The status names in section 2 of the access spec, kept only to map them (A8). */
+export type Section2CaseStatus =
+  | 'Waiting for a decision' | 'Claimed' | 'Sent back' | 'Returned' | 'Approved'
+  | 'Waiting for second approver' | 'Completed';
+
+/** How one section 2 status is expressed now (A8). */
+export interface StatusMapping {
+  status: CaseStatusName;
+  /** Case types that take a different status, e.g. the duty case: 'Waiting for refund'. */
+  statusByCaseType?: Partial<Record<CaseType, CaseStatusName>>;
+  /** 'empty' or 'set': what `claimedBy` holds. Omitted: not determined by this status. */
+  claimedBy?: 'empty' | 'set';
+  /** Waiting for second approver: `decidingRoleId` moves to the second approver's role and `firstApproval` is filled. */
+  firstApproval?: 'filled';
+  note: string;
+}
+
+/** Rohan's case type names (rohan-s2p-process.md), kept only to map them to `CaseType` (A8). */
+export type RohanCaseTypeName =
+  | 'duty-refund-claim' | 'bank-detail-change' | 'po-approval' | 'supplier-activation'
+  | 'duplicate-invoice' | 'no-decision';
+
+/**
+ * Access and routing fields of a case (section 2 "OperationalCase: add", as amended by A2
+ * and A8). K4 adds these to `OperationalCase` in src/types/console.ts.
+ */
+export interface CaseAccessFields {
+  caseType: CaseType;
+  stage: S2PStage;
+  amount?: number;
+  category?: string;
+  entity: string;
+  raisedAt: string;
+  raisedBy: { kind: 'digital' | 'person'; id: string; runningUnderRoleId?: RoleId };
+  status: CaseStatusName;
+  /**
+   * A8. False: `route()` is not called for a decider, `decidingRoleId` is null, no decision
+   * panel shows, and the informed role is the one the digital employee ran under.
+   */
+  needsDecision: boolean;
+  /** Derived by route(), never typed by hand. Null exactly when `needsDecision` is false. */
+  decidingRoleId: RoleId | null;
+  /** A2: set on the four owner-decided case types (`OwnerDecidedCaseType`). */
+  concernsRoleId?: RoleId;
+  informedRoleIds: RoleId[];
+  /** A claim is a field, not a status (A8). */
+  claimedBy?: { personId: string; at: string };
+  /** Null when `needsDecision` is false: nothing waits on a person. */
+  timeLimitAt: string | null;
+  /** A8: filled when the first approver approves a case that needs a second approver. */
+  firstApproval?: { personId: string; roleId: RoleId; at: string };
+  /** The second approver's role once known by route(); person and time when they approve. */
+  secondApproval?: { roleId: RoleId; personId?: string; at?: string };
+}
 
 // Runtime lists of the unions above. The Record keys make the compiler fail if a
 // member is added to a union and not here.
@@ -97,3 +183,13 @@ const CASE_TYPE_KEYS: Record<CaseType, true> = {
 export const ALL_CASE_TYPES = Object.keys(CASE_TYPE_KEYS) as CaseType[];
 
 export const ALL_S2P_STAGES: S2PStage[] = ['need', 'source', 'order', 'receive', 'invoice', 'pay'];
+
+const CASE_STATUS_KEYS: Record<CaseStatusName, true> = {
+  'Needs a person': true, 'In progress': true, 'Sent back': true, Returned: true,
+  'Waiting for refund': true, Resolved: true,
+};
+export const ALL_CASE_STATUSES = Object.keys(CASE_STATUS_KEYS) as CaseStatusName[];
+
+export const OWNER_DECIDED_CASE_TYPES: readonly OwnerDecidedCaseType[] = [
+  'config-change', 'access-request', 'agent-assignment', 'agent-move-up',
+];

@@ -1,8 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { ALL_CASE_TYPES, ALL_ROLE_IDS, type ConflictPair, type RoleId } from '../../types/access';
+import {
+  ALL_CASE_STATUSES,
+  ALL_CASE_TYPES,
+  ALL_ROLE_IDS,
+  OWNER_DECIDED_CASE_TYPES,
+  type CaseType,
+  type ConflictPair,
+  type DecidingParty,
+  type RoleId,
+} from '../../types/access';
 import { PEOPLE } from '../mockData';
+import { S2P_STORY } from '../s2pStory';
 import { ROLE_ASSIGNMENTS, S2P_PERSONA_IDS } from './assignments';
-import { AUTHORITY_ROWS, CASE_TYPE_FLOOR } from './authority';
+import { AUTHORITY_ROWS, authorityRowsInLookupOrder, findAuthorityRow, ownerDecidingRoleId } from './authority';
+import {
+  IN_PROGRESS_FILTER_STATUSES,
+  ROHAN_CASE_TYPE_TO_CASE_TYPE,
+  SECTION2_STATUS_TO_CASE_STATUS,
+  TO_DECIDE_STATUS,
+} from './caseNames';
 import { ACCEPTED_CONFLICT_PAIRS, CONFLICT_PAIRS } from './conflicts';
 import { ROLES, ROLES_BY_ID } from './roles';
 import { DEFAULT_TIME_LIMIT_HOURS, ROUTING_ROWS } from './routing';
@@ -118,7 +134,10 @@ describe('authority table', () => {
     for (const row of AUTHORITY_ROWS) {
       if (row.decidingRoleId !== 'digital-employee' && row.decidingRoleId !== 'owner-of-role-concerned') {
         expect(roleIds.has(row.decidingRoleId), `${row.caseType} ${row.decidingRoleId}`).toBe(true);
-        expect(ROLES_BY_ID[row.decidingRoleId].decidesCases, `${row.caseType} ${row.decidingRoleId}`).toBe(true);
+        // A band that raises no case (the Buyer's own POs) may name a role that does not decide cases.
+        expect(ROLES_BY_ID[row.decidingRoleId].decidesCases, `${row.caseType} ${row.decidingRoleId}`).toBe(
+          !row.noCaseRaised,
+        );
       }
       if (row.secondApproverRoleId) {
         expect(roleIds.has(row.secondApproverRoleId)).toBe(true);
@@ -127,24 +146,120 @@ describe('authority table', () => {
     }
   });
 
-  it.each(ALL_CASE_TYPES)('bands for %s do not overlap and leave no hole from the floor upward', (caseType) => {
-    const rows = AUTHORITY_ROWS.filter((r) => r.caseType === caseType).sort((x, y) => x.min - y.min);
+  it.each(ALL_CASE_TYPES)('bands for %s run from 0 with no overlap or hole and end open', (caseType) => {
+    const rows = authorityRowsInLookupOrder(caseType);
     expect(rows.length).toBeGreaterThan(0);
-    let next = CASE_TYPE_FLOOR[caseType] ?? 0;
+    let previousMax = 0;
     rows.forEach((row, i) => {
-      expect(row.min, `${caseType} band ${i} starts where the last ended`).toBe(next);
+      expect(row.min, `${caseType} band ${i} min is the previous max`).toBe(previousMax);
       if (i < rows.length - 1) {
         expect(row.max, `${caseType} band ${i} is bounded`).not.toBeNull();
         expect(row.max as number).toBeGreaterThan(row.min);
-        next = row.max as number;
+        previousMax = row.max as number;
       } else {
         expect(row.max, `${caseType} last band is open-ended`).toBeNull();
       }
     });
   });
 
-  it('only po-above-buyer-cap starts above 0', () => {
-    expect(Object.keys(CASE_TYPE_FLOOR)).toEqual(['po-above-buyer-cap']);
+  it('only the Buyer band of po-above-buyer-cap raises no case', () => {
+    expect(AUTHORITY_ROWS.filter((r) => r.noCaseRaised).map((r) => [r.caseType, r.max, r.decidingRoleId])).toEqual([
+      ['po-above-buyer-cap', 25_000, 'buyer'],
+    ]);
+  });
+});
+
+describe('findAuthorityRow (A3: "up to" includes the edge)', () => {
+  const decides = (caseType: CaseType, amount: number): DecidingParty =>
+    findAuthorityRow(caseType, amount).decidingRoleId;
+
+  it.each<[CaseType, number, DecidingParty]>([
+    ['duty-correction', 0, 'digital-employee'],
+    ['duty-correction', 1_000, 'digital-employee'],
+    ['duty-correction', 1_000.01, 'trade-compliance-lead'],
+    ['duty-correction', 25_000, 'trade-compliance-lead'],
+    ['duty-correction', 25_000.01, 'controller'],
+    ['duty-correction', 100_000, 'controller'],
+    ['duty-correction', 100_000.01, 'cfo'],
+    ['duty-correction', 1_000_000, 'cfo'],
+    ['duty-correction', 1_000_000.01, 'cfo'],
+    ['po-above-buyer-cap', 25_000, 'buyer'],
+    ['po-above-buyer-cap', 25_000.01, 'procurement-operations-lead'],
+    ['po-above-buyer-cap', 100_000, 'procurement-operations-lead'],
+    ['po-above-buyer-cap', 100_000.01, 'procurement-operations-lead'],
+    ['invoice-without-po', 1_000, 'budget-owner'],
+    ['invoice-without-po', 1_000.01, 'budget-owner'],
+    ['invoice-without-po', 25_000, 'budget-owner'],
+    ['invoice-without-po', 25_000.01, 'budget-owner'],
+    ['invoice-without-po', 50_000, 'budget-owner'],
+    ['invoice-without-po', 50_000.01, 'cfo'],
+    ['payment-run-release', 1_000_000, 'controller'],
+    ['payment-run-release', 1_000_000.01, 'controller'],
+  ])('%s at %d: %s', (caseType, amount, party) => {
+    expect(decides(caseType, amount)).toBe(party);
+  });
+
+  it('the second approver changes at the edges', () => {
+    expect(findAuthorityRow('duty-correction', 25_000).secondApproverRoleId).toBeUndefined();
+    expect(findAuthorityRow('duty-correction', 25_000.01).secondApproverRoleId).toBe('trade-compliance-lead');
+    expect(findAuthorityRow('duty-correction', 100_000).secondApproverRoleId).toBe('trade-compliance-lead');
+    expect(findAuthorityRow('duty-correction', 100_000.01).secondApproverRoleId).toBeUndefined();
+    expect(findAuthorityRow('payment-run-release', 1_000_000).secondApproverWhen).toBe('changed-bank-account');
+    expect(findAuthorityRow('payment-run-release', 1_000_000.01).secondApproverWhen).toBe('always');
+  });
+
+  it('exactly $25,000 raises no PO case; a cent more does', () => {
+    expect(findAuthorityRow('po-above-buyer-cap', 25_000).noCaseRaised).toBe(true);
+    expect(findAuthorityRow('po-above-buyer-cap', 25_000.01).noCaseRaised).toBeUndefined();
+  });
+
+  it('every case type finds exactly one row at every probe amount', () => {
+    for (const caseType of ALL_CASE_TYPES) {
+      for (const amount of [0, 1_000, 1_000.01, 25_000, 25_000.01, 100_000, 100_000.01, 1_000_000, 1_000_000.01]) {
+        expect(() => findAuthorityRow(caseType, amount), `${caseType} ${amount}`).not.toThrow();
+      }
+    }
+  });
+
+  it('throws when no row matches (a case type with no rows)', () => {
+    expect(() => findAuthorityRow('no-such-type' as CaseType, 1)).toThrow(/No authority row/);
+  });
+});
+
+describe('cross-check with the Source to Pay story', () => {
+  it('the story buyer limit is the upper edge of the Buyer band for po-above-buyer-cap', () => {
+    const buyerBand = authorityRowsInLookupOrder('po-above-buyer-cap').find((r) => r.decidingRoleId === 'buyer');
+    expect(buyerBand?.max).toBe(S2P_STORY.buyerLimit);
+    expect(findAuthorityRow('po-above-buyer-cap', S2P_STORY.buyerLimit).decidingRoleId).toBe('buyer');
+  });
+
+  it('the $10,500 duty on S2P-6105 routes to the Trade compliance lead', () => {
+    expect(S2P_STORY.po4471.entrySummary.duty).toBe(10_500);
+    expect(findAuthorityRow('duty-correction', S2P_STORY.po4471.entrySummary.duty).decidingRoleId).toBe(
+      'trade-compliance-lead',
+    );
+  });
+});
+
+describe('owner-decided cases (A2)', () => {
+  it('are the four owner-decided case types, each decided by the owner of the role concerned', () => {
+    expect([...OWNER_DECIDED_CASE_TYPES].sort()).toEqual(
+      AUTHORITY_ROWS.filter((r) => r.decidingRoleId === 'owner-of-role-concerned').map((r) => r.caseType).sort(),
+    );
+  });
+
+  it.each<[RoleId, boolean, RoleId]>([
+    ['ap-lead', false, 'controller'],
+    ['ap-lead', true, 'cfo'],
+    ['category-manager', false, 'procurement-operations-lead'],
+    ['category-manager', true, 'controller'],
+    ['procurement-operations-lead', false, 'cfo'],
+    ['procurement-operations-lead', true, 'controller'],
+    ['controller', false, 'cfo'],
+    ['cfo', false, 'controller'],
+    ['cfo', true, 'controller'],
+  ])('concerning %s, raised by an owner-role holder %s: %s decides', (concerns, raiserHoldsOwner, decider) => {
+    expect(ownerDecidingRoleId(concerns, raiserHoldsOwner)).toBe(decider);
   });
 });
 
@@ -154,12 +269,65 @@ describe('routing table', () => {
     for (const row of ROUTING_ROWS) {
       for (const id of row.informedRoleIds) expect(roleIds.has(id), `${row.caseType} ${id}`).toBe(true);
       expect(row.timeLimitHours).toBe(DEFAULT_TIME_LIMIT_HOURS);
-      expect(row.outcomes).toEqual(['approve', 'reject', 'send-back']);
+      expect(row.outcomes.slice(0, 2), row.caseType).toEqual(['approve', 'reject']);
     }
   });
 
-  it('informs the AP lead on invoice-without-po', () => {
-    expect(ROUTING_ROWS.find((r) => r.caseType === 'invoice-without-po')?.informedRoleIds).toEqual(['ap-lead']);
+  it('informs the CFO nowhere and uses no cost-centre scope', () => {
+    for (const row of ROUTING_ROWS) {
+      expect(row.informedRoleIds, row.caseType).not.toContain('cfo');
+      expect(['category', 'process'], row.caseType).toContain(row.scopeFrom);
+    }
+  });
+
+  it('the escalation role of every deciding role in the authority table is its roleAboveId (A1)', () => {
+    for (const row of AUTHORITY_ROWS) {
+      if (row.noCaseRaised || row.decidingRoleId === 'digital-employee' || row.decidingRoleId === 'owner-of-role-concerned') continue;
+      const above = ROLES_BY_ID[row.decidingRoleId].roleAboveId;
+      if (above !== null) expect(roleIds.has(above), row.caseType).toBe(true);
+    }
+    // A4: a Budget owner case goes to the Controller at the time limit.
+    expect(ROLES_BY_ID['budget-owner'].roleAboveId).toBe('controller');
+  });
+});
+
+describe('case names (A8)', () => {
+  it('has the six on-screen statuses', () => {
+    expect(ALL_CASE_STATUSES).toEqual(['Needs a person', 'In progress', 'Sent back', 'Returned', 'Waiting for refund', 'Resolved']);
+  });
+
+  it('maps every section 2 status', () => {
+    const mapped = Object.fromEntries(
+      Object.entries(SECTION2_STATUS_TO_CASE_STATUS).map(([from, m]) => [
+        from,
+        [m.status, m.statusByCaseType ?? null, m.claimedBy ?? null, m.firstApproval ?? null],
+      ]),
+    );
+    expect(mapped).toEqual({
+      'Waiting for a decision': ['Needs a person', null, 'empty', null],
+      Claimed: ['Needs a person', null, 'set', null],
+      'Waiting for second approver': ['Needs a person', null, null, 'filled'],
+      Approved: ['In progress', { 'duty-correction': 'Waiting for refund' }, null, null],
+      'Sent back': ['Sent back', null, null, null],
+      Returned: ['Returned', null, null, null],
+      Completed: ['Resolved', null, null, null],
+    });
+    expect(TO_DECIDE_STATUS).toBe('Needs a person');
+    expect(IN_PROGRESS_FILTER_STATUSES).toEqual(['In progress', 'Waiting for refund']);
+  });
+
+  it("maps Rohan's case type names; no-decision is not a case type", () => {
+    expect(ROHAN_CASE_TYPE_TO_CASE_TYPE).toEqual({
+      'duty-refund-claim': 'duty-correction',
+      'bank-detail-change': 'supplier-bank-change',
+      'po-approval': 'po-above-buyer-cap',
+      'supplier-activation': 'supplier-activation',
+      'duplicate-invoice': 'duplicate-invoice',
+      'no-decision': null,
+    });
+    for (const id of Object.values(ROHAN_CASE_TYPE_TO_CASE_TYPE)) {
+      if (id !== null) expect(ALL_CASE_TYPES).toContain(id);
+    }
   });
 });
 
@@ -185,6 +353,10 @@ describe('conflict pairs', () => {
       (p.a === 'supplier-master-lead' && p.b === 'controller') || (p.a === 'controller' && p.b === 'supplier-master-lead');
     expect(ACCEPTED_CONFLICT_PAIRS.some(smlController)).toBe(true);
     expect(CONFLICT_PAIRS.some(smlController)).toBe(false);
+  });
+
+  it('every accepted pair names its compensating control (A5)', () => {
+    for (const pair of ACCEPTED_CONFLICT_PAIRS) expect(pair.compensatingControl.length, `${pair.a} ${pair.b}`).toBeGreaterThan(0);
   });
 
   it('the check catches a person holding a blocking pair', () => {
