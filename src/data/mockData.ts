@@ -255,11 +255,15 @@ export const PEOPLE: PersonProfile[] = [
 ];
 
 /**
- * The people the demo lists outside the sign-in picker. People of removed processes stay
- * in PEOPLE until prompt R2 deletes them.
+ * Ids of the people the demo lists outside the sign-in picker: the Source to Pay people
+ * with access roles, plus Sam Okafor (Engineer), who owns connectors and ships rule changes
+ * (build spec 3.2). Prompt R2 deletes the four people of removed processes from PEOPLE,
+ * and this filter with them.
  */
+export const SOURCE_TO_PAY_PERSON_IDS: readonly string[] = [...S2P_PERSONA_IDS, 'sam-okafor'];
+
 export const SOURCE_TO_PAY_PEOPLE: PersonProfile[] = PEOPLE.filter((p) =>
-  (S2P_PERSONA_IDS as readonly string[]).includes(p.id)
+  SOURCE_TO_PAY_PERSON_IDS.includes(p.id)
 );
 
 export const NORVIK_CAST = [

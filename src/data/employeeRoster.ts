@@ -18,7 +18,6 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     reportsToRole: 'Trade compliance lead',
     reportsToPersonId: 'priya-raman',
     state: 'Live',
-    isShared: true,
     brief: "Keeps every bought part's origin, tariff code and duty right, from supplier onboarding to payment.",
     responsibilities: [
       "Screens new suppliers' owners against restricted-party lists.",
@@ -1196,7 +1195,6 @@ export function getRosterActiveEmployeesForFlow(flowId: FlowId): DigitalEmployee
       sentToPeopleAfterCycle: meta.sentAfter?.[flowId] ?? 0,
       whoWorkGoesTo: meta.whoWorkGoesTo?.[flowId] ?? `${p.reportsTo} (${p.reportsToRole})`,
       reportsTo: `${p.reportsTo} (${p.reportsToRole})`,
-      isShared: Boolean(p.isShared),
       status: 'Active',
       autonomy: meta.autonomy ?? 'Acts within its limits',
       healthNote: p.healthNote ?? p.brief,
@@ -1227,7 +1225,6 @@ export function getRosterDesignedEmployeesForFlow(flowId: FlowId): DesignedEmplo
           ? `Est. ${p.measures[0].value} (${p.measures[0].label.toLowerCase()}, illustrative)`
           : 'Est. illustrative'),
       reportsTo: `${p.reportsTo} (${p.reportsToRole})`,
-      isShared: Boolean(p.isShared),
     };
   });
 }

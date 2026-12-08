@@ -8,7 +8,7 @@ import {
 } from '../components/CfoHomeView';
 import { SOURCE_TO_PAY_ROSTER } from '../data/employeeRoster';
 import { BUSINESS_DAYS, FLOWS } from '../data/mockData';
-import { DemoFaults, InboxDecision, OperationalCase, PersonProfile, RouteId } from '../types/console';
+import { InboxDecision, OperationalCase, PersonProfile, RouteId } from '../types/console';
 import { formatProcessLabel } from '../utils/format';
 import { getDecisionsForUser } from '../utils/inboxDecisions';
 
@@ -17,7 +17,6 @@ interface HomePageProps {
   businessDay: number;
   cycleRan: boolean;
   emergencyStop: boolean;
-  faults: DemoFaults;
   cases: OperationalCase[];
   decisions: InboxDecision[];
   dutyDecisionOutcome: 'pending' | 'approved' | 'rejected';
@@ -34,7 +33,6 @@ export const HomePage: React.FC<HomePageProps> = ({
   businessDay,
   cycleRan,
   emergencyStop,
-  faults,
   cases,
   decisions,
   dutyDecisionOutcome,
@@ -73,7 +71,6 @@ export const HomePage: React.FC<HomePageProps> = ({
         businessDay={businessDay}
         cycleRan={cycleRan}
         emergencyStop={emergencyStop}
-        faults={faults}
         cases={cases}
         decisions={decisions}
         dutyDecisionOutcome={dutyDecisionOutcome}
@@ -368,14 +365,12 @@ export const HomePage: React.FC<HomePageProps> = ({
             <div className="space-y-2">
               {topSixEmployees.map((emp) => {
                 const runs = cycleRan ? emp.runsTodayAfterCycle : emp.runsTodayBase;
-                const isDepotFault = faults.depotRunFailure && emp.id === 'emp-depot';
                 return (
                   <DigitalEmployeeTodayItem
                     key={emp.id}
                     emp={emp}
                     runs={runs}
                     emergencyStop={emergencyStop}
-                    isDepotFault={isDepotFault}
                     onClick={() => onOpenEmployeeProfile(emp.profileId ?? emp.name)}
                   />
                 );

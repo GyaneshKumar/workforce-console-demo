@@ -123,9 +123,6 @@ export const StepBoxCard: React.FC<StepBoxCardProps> = ({
                 <span>Live</span>
               </span>
             )}
-            {step.actorKind === 'digital' && step.jobTitle === 'Trade compliance analyst' && (
-              <span className="wc-badge-data leading-none">Shared</span>
-            )}
             {isInactiveStep && (
               <span
                 className="wc-badge leading-none"

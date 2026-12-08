@@ -9,22 +9,6 @@ export interface CfoValueTile {
   process: FlowId;
 }
 
-export interface CfoPillarMetric {
-  label: string;
-  value: string;
-  detail?: string;
-  trend: 'up' | 'down' | 'neutral';
-}
-
-export interface CfoPillarCard {
-  id: 'procurement';
-  name: string;
-  status: 'On track' | 'Watch';
-  statusTone: 'sage' | 'tan';
-  flowRoute: RouteId;
-  metrics: [CfoPillarMetric, CfoPillarMetric, CfoPillarMetric];
-}
-
 export interface CfoDecisionItem {
   id: string;
   question: string;
@@ -70,14 +54,6 @@ export const CFO_VALUE_TILES: CfoValueTile[] = [
     process: 'source-to-pay',
   },
   {
-    id: 'stock-at-risk',
-    label: 'Stock protected',
-    value: '$186,000',
-    note: 'NVK-IC-2207 shortage at Plant North, covered by second source',
-    sparkline: [92, 110, 105, 134, 152, 178, 194, 186],
-    process: 'source-to-pay',
-  },
-  {
     id: 'cost-per-invoice',
     label: 'Cost per invoice',
     value: '$3.10',
@@ -100,21 +76,6 @@ export const CFO_VALUE_TILES: CfoValueTile[] = [
     note: 'to your teams, not headcount',
     sparkline: [52, 64, 71, 84, 92, 105, 118, 126],
     process: 'source-to-pay',
-  },
-];
-
-export const CFO_PILLAR_CARDS: CfoPillarCard[] = [
-  {
-    id: 'procurement',
-    name: 'Procurement',
-    status: 'On track',
-    statusTone: 'sage',
-    flowRoute: 's2p-flow',
-    metrics: [
-      { label: 'Touchless invoices', value: '71%', detail: 'up from 38%', trend: 'up' },
-      { label: 'Cost per invoice', value: '$3.10', detail: 'was $9.40', trend: 'down' },
-      { label: 'Supplier onboarding', value: '4 days', detail: 'was 11', trend: 'down' },
-    ],
   },
 ];
 

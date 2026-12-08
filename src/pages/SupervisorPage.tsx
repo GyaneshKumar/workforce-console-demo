@@ -1,18 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Activity, AlertTriangle, ArrowUpRight, CheckCircle2, Share2 } from 'lucide-react';
+import { Activity, AlertTriangle, ArrowUpRight, CheckCircle2 } from 'lucide-react';
 import { DepartmentFilter, DepartmentFilterRow } from '../components/DepartmentFilterRow';
 import {
   FLOWS,
   SUPERVISOR_INCIDENTS,
   SUPERVISOR_RULES,
 } from '../data/mockData';
-import { DemoFaults, DigitalEmployeeRecord, ProposalDecision } from '../types/console';
+import { Department, DigitalEmployeeRecord, ProposalDecision } from '../types/console';
 import { formatProcessLabel, pluralize } from '../utils/format';
 
 interface SupervisorPageProps {
   cycleRan: boolean;
   emergencyStop: boolean;
-  faults: DemoFaults;
   proposalDecisions: ProposalDecision[];
   tourTargetId?: string;
   onOpenEmployeeProfile: (employeeIdOrTitle: string) => void;
@@ -21,7 +20,6 @@ interface SupervisorPageProps {
 export const SupervisorPage: React.FC<SupervisorPageProps> = ({
   cycleRan,
   emergencyStop,
-  faults,
   proposalDecisions,
   tourTargetId,
   onOpenEmployeeProfile,
@@ -38,11 +36,10 @@ export const SupervisorPage: React.FC<SupervisorPageProps> = ({
   const matchesDept = (d: string) => departmentFilter === 'All' || d === departmentFilter;
 
   const activeIncidents = useMemo(() => {
-    return SUPERVISOR_INCIDENTS.filter((inc) => {
-      if (inc.triggeredByFault && !faults[inc.triggeredByFault]) return false;
-      return matchesProcess(inc.process) && matchesDept(inc.department);
-    });
-  }, [faults, departmentFilter]);
+    return SUPERVISOR_INCIDENTS.filter(
+      (inc) => matchesProcess(inc.process) && matchesDept(inc.department)
+    );
+  }, [departmentFilter]);
 
   const s2pEmployees = useMemo(
     () => FLOWS['source-to-pay'].activeEmployees.filter((e) => matchesDept(e.department)),
@@ -70,10 +67,19 @@ export const SupervisorPage: React.FC<SupervisorPageProps> = ({
     [departmentFilter]
   );
 
+  // A department gets a chip only when a digital employee, rule or incident sits behind it.
+  const departmentsWithData = useMemo(() => {
+    const flow = FLOWS['source-to-pay'];
+    return new Set<Department>([
+      ...flow.activeEmployees.map((e) => e.department),
+      ...flow.designedEmployees.map((d) => d.department),
+      ...SUPERVISOR_RULES.filter((r) => matchesProcess(r.process)).map((r) => r.department),
+      ...SUPERVISOR_INCIDENTS.filter((i) => matchesProcess(i.process)).map((i) => i.department),
+    ]);
+  }, []);
+
   const getEmployeeStatus = (emp: DigitalEmployeeRecord) => {
     if (emergencyStop) return 'Stopped';
-    if (faults.depotRunFailure && emp.id === 'emp-depot') return 'Failed run';
-    if (faults.dataFeedDelay && emp.id === 'emp-sentry') return 'Waiting feed';
     if (
       emp.id === 'emp-onboarding-assistant' &&
       activeIncidents.some((inc) => inc.id === 'inc-s2p-bank')
@@ -85,11 +91,7 @@ export const SupervisorPage: React.FC<SupervisorPageProps> = ({
 
   const renderEmployeeCard = (emp: DigitalEmployeeRecord) => {
     const status = getEmployeeStatus(emp);
-    const problem =
-      status === 'Failed run' ||
-      status === 'Attention' ||
-      status === 'Stopped' ||
-      status === 'Waiting feed';
+    const problem = status === 'Attention' || status === 'Stopped';
     const profileTarget = emp.profileId ?? emp.name;
 
     return (
@@ -107,12 +109,6 @@ export const SupervisorPage: React.FC<SupervisorPageProps> = ({
               >
                 {emp.name}
               </button>
-              {emp.isShared && (
-                <span className="wc-badge-data shrink-0 inline-flex items-center gap-1">
-                  <Share2 size={12} aria-hidden="true" />
-                  <span>Shared</span>
-                </span>
-              )}
             </div>
             <span className="wc-badge shrink-0">
               <span className={`wc-dot ${problem ? 'wc-dot-brick' : 'wc-dot-sage'}`} />
@@ -150,7 +146,11 @@ export const SupervisorPage: React.FC<SupervisorPageProps> = ({
     <div id="supervisor-region" className="space-y-5">
       {/* Secondary Department Filter Chip Row */}
       <section className="wc-card px-5 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
-        <DepartmentFilterRow value={departmentFilter} onChange={setDepartmentFilter} />
+        <DepartmentFilterRow
+          value={departmentFilter}
+          onChange={setDepartmentFilter}
+          available={departmentsWithData}
+        />
         <span className="text-[13px] font-medium tabular-nums" style={{ color: 'var(--wc-navy-muted)' }}>
           {pluralize(totalEmployeesShown, 'live digital employee')} ·{' '}
           {pluralize(designedEmployees.length, 'designed role')} ·{' '}
@@ -403,7 +403,11 @@ export const SupervisorPage: React.FC<SupervisorPageProps> = ({
       <section className="wc-card p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className="font-display text-[20px] font-medium">Supervisor rules</h3>
-          <DepartmentFilterRow value={departmentFilter} onChange={setDepartmentFilter} />
+          <DepartmentFilterRow
+          value={departmentFilter}
+          onChange={setDepartmentFilter}
+          available={departmentsWithData}
+        />
         </div>
         <div className="wc-table-wrap">
           <table className="wc-table">

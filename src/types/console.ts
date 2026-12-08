@@ -85,7 +85,6 @@ export interface DigitalEmployeeRecord {
   sentToPeopleAfterCycle: number;
   whoWorkGoesTo: string;
   reportsTo?: string;
-  isShared?: boolean;
   profileId?: string;
   status: 'Active' | 'Paused' | 'Attention';
   autonomy: 'Acts within its limits' | 'Reports only';
@@ -105,7 +104,6 @@ export interface DesignedEmployeeRecord {
   plannedJob: string;
   projectedNote: string;
   reportsTo?: string;
-  isShared?: boolean;
   profileId?: string;
 }
 
@@ -166,7 +164,6 @@ export interface SupervisorIncident {
   department: Department;
   severity: 'High' | 'Medium';
   owner: string;
-  triggeredByFault?: keyof DemoFaults;
 }
 
 export interface SupervisorRule {
@@ -252,12 +249,6 @@ export interface TourTrackConfig {
   completionTitle: string;
   completionBody: string;
   steps: TourStep[];
-}
-
-export interface DemoFaults {
-  dataFeedDelay: boolean;
-  supervisorEscalation: boolean;
-  depotRunFailure: boolean;
 }
 
 export interface BriefContent {
@@ -398,7 +389,6 @@ export interface DigitalEmployeeProfile {
   reportsToRole: string;
   reportsToPersonId?: string;
   state: 'Live' | 'Designed';
-  isShared?: boolean;
   brief: string;
   responsibilities: string[];
   decisionTiers: {

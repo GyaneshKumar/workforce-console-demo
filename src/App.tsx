@@ -14,7 +14,11 @@ import { CaseDecisionModal } from './components/CaseDecisionModal';
 import { DemoDrawer } from './components/DemoDrawer';
 import { Shell } from './components/Shell';
 import { TourOverlay } from './components/TourOverlay';
-import { getDigitalEmployeeProfile, getDigitalEmployeeProfileByTitle } from './data/employeeRoster';
+import {
+  getDigitalEmployeeProfile,
+  getDigitalEmployeeProfileByTitle,
+  SOURCE_TO_PAY_ROSTER,
+} from './data/employeeRoster';
 import {
   ACCESS_MATRIX_INITIAL,
   CONNECTORS_INITIAL,
@@ -53,7 +57,6 @@ import { SupervisorPage } from './pages/SupervisorPage';
 import {
   AccessLevel,
   CaseDecisionOutcome,
-  DemoFaults,
   InboxDecision,
   DataSource,
   LlmMode,
@@ -116,25 +119,45 @@ function loadInitialLimitsChangedCount(): number {
   return 2;
 }
 
-function parseHashLocation(): { route: RouteId; employeeId: string | null } {
+const SOURCE_TO_PAY_EMPLOYEE_IDS = new Set(SOURCE_TO_PAY_ROSTER.map((p) => p.id));
+
+interface HashLocation {
+  route: RouteId;
+  employeeId: string | null;
+  /** True when the address is unknown or removed, or names a profile outside Source to Pay. */
+  redirectHome: boolean;
+}
+
+function parseHashLocation(): HashLocation {
   const rawHash = window.location.hash || '#/home';
   const cleanHash = rawHash.split('?')[0];
   if (cleanHash.startsWith('#/employees/')) {
     const empId = decodeURIComponent(cleanHash.slice('#/employees/'.length)).trim();
-    if (empId) return { route: 'employee-profile', employeeId: empId };
+    if (empId && SOURCE_TO_PAY_EMPLOYEE_IDS.has(empId)) {
+      return { route: 'employee-profile', employeeId: empId, redirectHome: false };
+    }
+    return { route: 'home', employeeId: null, redirectHome: true };
   }
   if (
     cleanHash === '#/flows/source-to-pay/ask' ||
     cleanHash === '#/s2p/ask' ||
     cleanHash === '#/ask'
   ) {
-    return { route: 'ask', employeeId: null };
+    return { route: 'ask', employeeId: null, redirectHome: false };
   }
   // Unknown paths, including addresses of removed processes, open Home.
   const entry = (Object.entries(ROUTE_PATHS) as [RouteId, string][]).find(
     ([, path]) => path === cleanHash
   );
-  return { route: entry ? entry[0] : 'home', employeeId: null };
+  return entry
+    ? { route: entry[0], employeeId: null, redirectHome: false }
+    : { route: 'home', employeeId: null, redirectHome: true };
+}
+
+/** Puts #/home in the address bar in place of the current entry, so Back does not loop. */
+function replaceHashWithHome() {
+  const url = `${window.location.pathname}${window.location.search}${ROUTE_PATHS.home}`;
+  window.history.replaceState(window.history.state, '', url);
 }
 
 export default function App() {
@@ -151,11 +174,6 @@ export default function App() {
   const [llmMode, setLlmMode] = useState<LlmMode>('Recorded');
   const [dataSource, setDataSource] = useState<DataSource>('Seeded');
   const [emergencyStop, setEmergencyStop] = useState<boolean>(false);
-  const [faults, setFaults] = useState<DemoFaults>({
-    dataFeedDelay: false,
-    supervisorEscalation: false,
-    depotRunFailure: false,
-  });
   const [cases, setCases] = useState<OperationalCase[]>(POST_CYCLE_CASES);
   const [inboxDecisions, setInboxDecisions] = useState<InboxDecision[]>(INBOX_DECISIONS_INITIAL);
   const [proposalDecisions, setProposalDecisions] = useState<ProposalDecision[]>(
@@ -197,6 +215,9 @@ export default function App() {
   useEffect(() => {
     const syncFromHash = () => {
       const parsed = parseHashLocation();
+      if (parsed.redirectHome) {
+        replaceHashWithHome();
+      }
       if (parsed.route === 's2p-ask') {
         window.location.hash = ROUTE_PATHS.ask;
         setCurrentRoute('ask');
@@ -217,6 +238,8 @@ export default function App() {
     window.addEventListener('popstate', onPopState);
     if (!window.location.hash) {
       window.location.hash = ROUTE_PATHS.home;
+    } else if (parseHashLocation().redirectHome) {
+      replaceHashWithHome();
     }
     return () => {
       window.removeEventListener('hashchange', onHashChange);
@@ -332,11 +355,6 @@ export default function App() {
     setLlmMode('Recorded');
     setDataSource('Seeded');
     setEmergencyStop(false);
-    setFaults({
-      dataFeedDelay: false,
-      supervisorEscalation: false,
-      depotRunFailure: false,
-    });
     setCases(POST_CYCLE_CASES);
     setInboxDecisions(INBOX_DECISIONS_INITIAL);
     setProposalDecisions(PROPOSAL_DECISIONS_POST_CYCLE);
@@ -734,7 +752,6 @@ export default function App() {
             businessDay={businessDay}
             cycleRan={cycleRan}
             emergencyStop={emergencyStop}
-            faults={faults}
             cases={cases}
             decisions={inboxDecisions}
             dutyDecisionOutcome={dutyDecisionOutcome}
@@ -800,7 +817,6 @@ export default function App() {
             flowId="source-to-pay"
             cycleRan={cycleRan}
             emergencyStop={emergencyStop}
-            faults={faults}
             tourTargetId={activeTourTargetId}
             onOpenEmployeeProfile={openEmployeeProfile}
           />
@@ -828,7 +844,6 @@ export default function App() {
           <SupervisorPage
             cycleRan={cycleRan}
             emergencyStop={emergencyStop}
-            faults={faults}
             proposalDecisions={proposalDecisions}
             tourTargetId={activeTourTargetId}
             onOpenEmployeeProfile={openEmployeeProfile}
@@ -933,12 +948,10 @@ export default function App() {
         cycleRan={cycleRan}
         llmMode={llmMode}
         dataSource={dataSource}
-        faults={faults}
         onGoToDay2={handleGoToDay2}
         onRunCycle={handleRunCycle}
         onSetLlmMode={setLlmMode}
         onSetDataSource={setDataSource}
-        onToggleFault={(key) => setFaults((prev) => ({ ...prev, [key]: !prev[key] }))}
         onResetDemo={handleResetDemo}
       />
 

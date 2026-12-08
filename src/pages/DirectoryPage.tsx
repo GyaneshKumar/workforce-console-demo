@@ -7,7 +7,6 @@ import {
   Eye,
   KeyRound,
   Search,
-  Share2,
   User,
   Users,
   X,
@@ -563,13 +562,6 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                                           }}
                                         >
                                           Designed
-                                        </span>
-                                      )}
-
-                                      {emp.isShared && (
-                                        <span className="wc-badge-data inline-flex items-center gap-1">
-                                          <Share2 size={12} aria-hidden="true" />
-                                          <span>Shared</span>
                                         </span>
                                       )}
                                     </div>
