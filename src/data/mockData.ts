@@ -1612,7 +1612,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
       {
         stepNumber: 50,
         title: 'The role owners have decided',
-        body: 'Back to Morgan Ellis. Two digital employees approved, both in "proposes only", and none waiting. Approve the stage, or press Next.',
+        body: 'Back to Morgan Ellis. Two digital employees approved, both in "proposes only", and none waiting. Close the stage, or press Next.',
         route: 'setup',
         setupStageId: 'digital-employees',
         setupView: 'list',

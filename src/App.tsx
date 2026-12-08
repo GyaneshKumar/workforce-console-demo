@@ -19,7 +19,6 @@ import { TourOverlay } from './components/TourOverlay';
 import {
   getDigitalEmployeeProfile,
   getDigitalEmployeeProfileByTitle,
-  setDemoSwitchedOnIds,
   SOURCE_TO_PAY_ROSTER,
 } from './data/employeeRoster';
 import {
@@ -165,7 +164,7 @@ import { casesInView, listedCases } from './utils/casesInView';
 import { activityLogEntries, caseContext, clockTime, withEvidenceReceived } from './utils/caseView';
 import { S2P_STORY } from './data/s2pStory';
 import { demoNow, setDemoNow, setFirstDayClock } from './utils/demoClock';
-import { isSwitchedOn, SWITCH_ON_TOAST, switchedOnIds, switchOnMoreDigitalEmployees } from './domain/switchOn';
+import { isLive, isSwitchedOn, SWITCH_ON_TOAST, switchOnMoreDigitalEmployees } from './domain/switchOn';
 import { appendLogs, initLedger, resetLedger, useLedger, verifyStoredLedger } from './audit/ledgerStore';
 import { isoFromDateLabel, logDayLabel } from './audit/ledger';
 import { isEmployeeStopped, isProcessStopped, NO_STOPS, requestStop, withoutStoppedWork, type Stops, type StopTarget } from './access/stops';
@@ -366,8 +365,6 @@ export default function App() {
   // R9: on the first day after go-live the demo clock reads the set-up date (Mon 15 June).
   const firstDayShown = setup.goLive.firstDayShown;
   useLayoutEffect(() => setFirstDayClock(firstDayShown), [firstDayShown]);
-  // D3: a job card read by id (the profile page) reads the three switched-on digital employees as live.
-  setDemoSwitchedOnIds(switchedOnIds(cases));
   const [inboxDecisions, setInboxDecisions] = useState<InboxDecision[]>(INBOX_DECISIONS_INITIAL);
   const [proposalDecisions, setProposalDecisions] = useState<ProposalDecision[]>(
     PROPOSAL_DECISIONS_POST_CYCLE
@@ -1966,6 +1963,7 @@ export default function App() {
             initialPersonId={selectedDirectoryPersonId}
             onClearInitialPersonId={() => setSelectedDirectoryPersonId(null)}
             onOpenEmployeeProfile={openEmployeeProfile}
+            cases={cases}
           />
         );
       case 'governance':
@@ -2055,6 +2053,7 @@ export default function App() {
             onBack={() => navigate(previousRoute)}
             onOpenPerson={openDirectoryPerson}
             joining={profileJoining(selectedEmployeeId)}
+            live={isLive(selectedEmployeeId, cases)}
           />
         );
     }

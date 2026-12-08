@@ -1,3 +1,4 @@
+import type { OperationalCase } from '../types/console';
 import React, { useEffect, useId, useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import { rolesOf } from '../access/can';
@@ -26,6 +27,8 @@ interface Props {
   initialPersonId?: string | null;
   onClearInitialPersonId?: () => void;
   onOpenEmployeeProfile: (employeeId: string) => void;
+  /** D3: the cases, so the Digital employees tab reads the three switched on as live (`employeeListsFor`). */
+  cases: readonly OperationalCase[];
 }
 
 /** Everyone People and access lists: the directory first, then any console person not in it. */
@@ -40,7 +43,7 @@ function listedPersonIds(): string[] {
  * directory, with the access requests role owners decide. Tabs: People, Digital employees,
  * Roles, Conflict rules. Nothing here edits access directly: every change is a request.
  */
-export const PeopleAccessPage: React.FC<Props> = ({ viewer, access, initialPersonId, onClearInitialPersonId, onOpenEmployeeProfile }) => {
+export const PeopleAccessPage: React.FC<Props> = ({ viewer, access, initialPersonId, onClearInitialPersonId, onOpenEmployeeProfile, cases }) => {
   const { state } = access;
   const [tab, setTab] = useState<TabId>('people');
   const [query, setQuery] = useState('');
@@ -95,7 +98,7 @@ export const PeopleAccessPage: React.FC<Props> = ({ viewer, access, initialPerso
   const withAccess = listedPersonIds().filter((id) => rolesOf({ id }).length > 0).length;
   const tabs: { id: TabId; label: string; count: number }[] = [
     { id: 'people', label: 'People', count: withAccess },
-    { id: 'digital', label: 'Digital employees', count: sourceToPayEmployees().length },
+    { id: 'digital', label: 'Digital employees', count: sourceToPayEmployees(cases).length },
     { id: 'roles', label: 'Roles', count: ROLES.length },
     { id: 'conflicts', label: 'Conflict rules', count: CONFLICT_PAIRS.length },
   ];
@@ -254,7 +257,7 @@ export const PeopleAccessPage: React.FC<Props> = ({ viewer, access, initialPerso
             {selectedId && <PersonPanel personId={selectedId} viewer={viewer} access={access} onClose={() => select(null)} />}
           </div>
         )}
-        {tab === 'digital' && <DigitalEmployeesTab onOpenEmployeeProfile={onOpenEmployeeProfile} />}
+        {tab === 'digital' && <DigitalEmployeesTab cases={cases} onOpenEmployeeProfile={onOpenEmployeeProfile} />}
         {tab === 'roles' && <RolesTab />}
         {tab === 'conflicts' && <ConflictRulesTab />}
       </div>

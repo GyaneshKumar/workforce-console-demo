@@ -1503,7 +1503,7 @@ export const SetupDigitalEmployeesPage: React.FC<SetupDigitalEmployeesPageProps>
             ) : (
               <div className="mt-2 flex flex-wrap items-center gap-3">
                 <p className="text-[13.5px]">
-                  The role owners have decided: {counts.assigned} assigned. Approve the stage to go on to {nextStage?.name}.
+                  The role owners have decided: {counts.assigned} assigned. Close this stage to go on to {nextStage?.name}.
                 </p>
                 <button
                   type="button"
@@ -1514,7 +1514,7 @@ export const SetupDigitalEmployeesPage: React.FC<SetupDigitalEmployeesPageProps>
                   }}
                   className={`wc-btn-primary ${SETUP_BUTTON} cursor-pointer inline-flex items-center gap-1.5`}
                 >
-                  Approve Digital employees <ArrowRight size={14} aria-hidden="true" />
+                  Close this stage <ArrowRight size={14} aria-hidden="true" />
                 </button>
               </div>
             )}

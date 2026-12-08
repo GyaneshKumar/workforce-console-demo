@@ -757,19 +757,9 @@ export function getRosterDesignedEmployeesForFlow(flowId: FlowId, switchedOnIds:
   });
 }
 
-/**
- * D3: the digital employees switched on in the demo right now. App sets it from its cases on every
- * render (`isSwitchedOn` in `src/domain/switchOn.ts`), so a page that reads a job card by id, such
- * as the profile page, reads it as live. Pages that hold the cases call `isLive(id, cases)` instead.
- */
-let demoSwitchedOnIds: readonly string[] = [];
-export function setDemoSwitchedOnIds(ids: readonly string[]): void {
-  demoSwitchedOnIds = ids;
-}
-
+/** A job card by id, as designed. Whether it is live in this state is `isLive(id, cases)` (D3), passed as data. */
 export function getDigitalEmployeeProfile(id: string): DigitalEmployeeProfile | undefined {
-  const p = DIGITAL_EMPLOYEES_ROSTER.find((e) => e.id === id);
-  return p && demoSwitchedOnIds.includes(p.id) ? asSwitchedOn(p) : p;
+  return DIGITAL_EMPLOYEES_ROSTER.find((e) => e.id === id);
 }
 
 export function getDigitalEmployeeProfileByTitle(title: string): DigitalEmployeeProfile | undefined {

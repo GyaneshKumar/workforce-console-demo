@@ -2,7 +2,8 @@ import React from 'react';
 import { holdersOf } from '../../access/can';
 import { ACCEPTED_CONFLICT_PAIRS, CONFLICT_PAIRS } from '../../data/access/conflicts';
 import { ROLES, ROLES_BY_ID } from '../../data/access/roles';
-import { getRosterActiveEmployeesForFlow, getRosterDesignedEmployeesForFlow } from '../../data/employeeRoster';
+import { employeeListsFor } from '../../domain/switchOn';
+import type { OperationalCase } from '../../types/console';
 import type { ConflictPair } from '../../types/access';
 import { personNameOf } from './usePeopleAccess';
 
@@ -14,13 +15,17 @@ const Th: React.FC<{ children: React.ReactNode; className?: string }> = ({ child
   </th>
 );
 
-/** Live and designed digital employees of Source to Pay, in that order. */
-export function sourceToPayEmployees() {
-  return [...getRosterActiveEmployeesForFlow('source-to-pay'), ...getRosterDesignedEmployeesForFlow('source-to-pay')];
+/**
+ * Live and designed digital employees of Source to Pay, in that order. D3 (rohan-digital-employees.md
+ * section 7, D3 item 5): after "Switch on three more digital employees" the three read live, in proposes only.
+ */
+export function sourceToPayEmployees(cases: readonly OperationalCase[]) {
+  const lists = employeeListsFor(cases);
+  return [...lists.live, ...lists.designed];
 }
 
 /** Digital employees: each runs under one role, with its mode (K3). */
-export const DigitalEmployeesTab: React.FC<{ onOpenEmployeeProfile: (id: string) => void }> = ({ onOpenEmployeeProfile }) => (
+export const DigitalEmployeesTab: React.FC<{ cases: readonly OperationalCase[]; onOpenEmployeeProfile: (id: string) => void }> = ({ cases, onOpenEmployeeProfile }) => (
   <section className="wc-card overflow-hidden" aria-label="Digital employees">
     <div className="overflow-x-auto">
       <table className="w-full text-left text-[14px]">
@@ -33,7 +38,7 @@ export const DigitalEmployeesTab: React.FC<{ onOpenEmployeeProfile: (id: string)
           </tr>
         </thead>
         <tbody>
-          {sourceToPayEmployees().map((e) => {
+          {sourceToPayEmployees(cases).map((e) => {
             const holders = holdersOf(e.runsUnderRoleId).map(personNameOf);
             return (
               <tr key={e.id} style={{ borderTop: '1px solid var(--wc-line)' }}>

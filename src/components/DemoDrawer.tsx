@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { Building2, Calendar, Clock, Database, FileCheck2, Power, RotateCcw, X } from 'lucide-react';
 import { SWITCH_ON_DONE, SWITCH_ON_HELP } from '../domain/switchOn';
+import { OnboardingDemoControls } from './OnboardingDemoControls';
 import { BUSINESS_DAYS } from '../data/mockData';
 import { personName, SETUP_BOOTSTRAP } from '../data/setupData';
 import { DataSource, LlmMode } from '../types/console';
@@ -175,6 +176,9 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
             Move time forward 24 hours
           </button>
         </section>
+
+        {/* EO-04, EO-05: the first review, and a person joins, leaves or moves, after go-live */}
+        <OnboardingDemoControls />
 
         {/* Business Day */}
         <section className="wc-tile-green p-5 space-y-3 min-w-0">

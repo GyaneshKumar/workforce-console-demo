@@ -845,7 +845,7 @@ export const PAYMENT_RUN_RELEASE: CaseTypeDef = {
 // approves; the caller carries out the approval. Raised by `setupApprovalCase()` in
 // src/domain/setupApproval.ts.
 
-function approvalType(id: CaseType, what: string): CaseTypeDef {
+function approvalType(id: CaseType, what: string, effect: string): CaseTypeDef {
   return {
     id,
     intro: 'Nothing changes until you approve. The person who proposed it cannot approve it.',
@@ -856,7 +856,7 @@ function approvalType(id: CaseType, what: string): CaseTypeDef {
         buttonLabel: `Approve the ${what}`,
         kind: 'carry-out',
         reasonRequired: false,
-        sentence: () => `The ${what} takes effect at once and is written to the log.`,
+        sentence: () => effect,
         availableWhen: () => ({ ok: true }),
         resultState: 'Resolved',
         activity: (actor, reason, at) => [
@@ -880,9 +880,11 @@ function approvalType(id: CaseType, what: string): CaseTypeDef {
   };
 }
 
-export const ACCESS_REQUEST = approvalType('access-request', 'access change');
-export const AGENT_ASSIGNMENT = approvalType('agent-assignment', 'digital employee assignment');
-export const GO_LIVE = approvalType('go-live', 'go-live');
+// IN-01: an access change (a joiner, a widened scope) waits for this approval; the wording never
+// says the change is immediate, since giving or widening access always waits for the owner.
+export const ACCESS_REQUEST = approvalType('access-request', 'access change', 'Approving gives the access as proposed, with the same checks as in set-up. Your decision is written to the log.');
+export const AGENT_ASSIGNMENT = approvalType('agent-assignment', 'digital employee assignment', 'Approving lets it work under the role in "proposes only". Your decision is written to the log.');
+export const GO_LIVE = approvalType('go-live', 'go-live', 'Approving records your signature. Your decision is written to the log.');
 
 /**
  * EO-04 with Kiran's ruling: the 30-day first review is an `agent-assignment` case with its own

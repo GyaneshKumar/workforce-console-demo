@@ -14,7 +14,7 @@ import {
   User,
 } from 'lucide-react';
 import { DigitalEmployeeProfile, PersonProfile } from '../types/console';
-import { getDigitalEmployeeProfile } from '../data/employeeRoster';
+import { asSwitchedOn, getDigitalEmployeeProfile } from '../data/employeeRoster';
 import { PEOPLE } from '../data/mockData';
 import { ROLES_BY_ID } from '../data/access/roles';
 import { holdersOf } from '../access/can';
@@ -27,6 +27,8 @@ interface EmployeeProfilePageProps {
   onOpenPerson?: (personId: string) => void;
   /** EO-04: its joining record during or after set-up, once the owner of a role approved it. */
   joining?: { roleName: string; chipText: string; tone: 'amber' | 'bad' | 'ok'; onOpen: () => void } | null;
+  /** D3: `isLive(employeeId, cases)` from the caller: one of the three switched on reads as live, in proposes only. */
+  live?: boolean;
 }
 
 export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
@@ -34,8 +36,10 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
   onBack,
   onOpenPerson,
   joining = null,
+  live = false,
 }) => {
-  const profile: DigitalEmployeeProfile | undefined = getDigitalEmployeeProfile(employeeId);
+  const card = getDigitalEmployeeProfile(employeeId);
+  const profile: DigitalEmployeeProfile | undefined = card && live && card.state !== 'Live' ? asSwitchedOn(card) : card;
 
   if (!profile) {
     return (

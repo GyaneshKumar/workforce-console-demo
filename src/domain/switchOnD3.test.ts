@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { badgeCount, queueFor } from '../access/queue';
 import { homeCountsFor, homeDigitalEmployees, homeStages, liveStepsOf } from '../data/cfoData';
-import { getDigitalEmployeeProfile, setDemoSwitchedOnIds } from '../data/employeeRoster';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { getDigitalEmployeeProfile } from '../data/employeeRoster';
 import { PEOPLE, POST_CYCLE_CASES, TOUR_TRACKS } from '../data/mockData';
 import { countWord, teamDecisionsFor } from '../data/s2pCases';
 import { countNeedsAPerson } from '../utils/caseCounts';
@@ -47,11 +49,14 @@ describe('D3: one selector for live status', () => {
     expect(isSwitchedOn([...POST_CYCLE_CASES, other])).toBe(false);
   });
 
-  it('the profile read by id follows the demo state App sets, and Reset sets it back', () => {
-    setDemoSwitchedOnIds(switchedOnIds(after));
-    expect(getDigitalEmployeeProfile('emp-payment-assistant')?.state).toBe('Live');
-    setDemoSwitchedOnIds(switchedOnIds(POST_CYCLE_CASES));
+  it('the profile page reads live status as data, isLive(employeeId, cases), with no module-level state', () => {
+    // A job card by id is the designed card; the state of the demo is passed in, so Reset needs nothing extra.
     expect(getDigitalEmployeeProfile('emp-payment-assistant')?.state).toBe('Designed');
+    expect(liveProfile(getDigitalEmployeeProfile('emp-payment-assistant')!, after).state).toBe('Live');
+    expect(liveProfile(getDigitalEmployeeProfile('emp-payment-assistant')!, POST_CYCLE_CASES).state).toBe('Designed');
+    const app = readFileSync(join(__dirname, '../App.tsx'), 'utf8');
+    expect(app).toMatch(/<EmployeeProfilePage[\s\S]*?live=\{isLive\(selectedEmployeeId, cases\)\}/);
+    expect(switchedOnIds(after).length).toBe(3);
   });
 });
 

@@ -462,7 +462,7 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
           </p>
         ) : (
           <div className="mt-2 flex flex-wrap items-center gap-3">
-            <p className="text-[13.5px]">Every role with people is approved. Approve People to open {nextStage?.name}.</p>
+            <p className="text-[13.5px]">Every role with people is approved by its owner. Close this stage to open {nextStage?.name}.</p>
             <button
               type="button"
               onClick={() => {
