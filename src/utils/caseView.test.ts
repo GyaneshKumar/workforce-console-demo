@@ -170,6 +170,11 @@ describe('step line', () => {
     const steps = stepLine({ status: 'In progress', decidingRoleId: null, noDecisionLabel: 'No decision needed yet' });
     expect(steps.map((s) => s.label)).toEqual(['Raised', 'Evidence gathered', 'No decision needed yet']);
   });
+  it('names who decides in step 3 for a watcher, never "Your decision"', () => {
+    const steps = stepLine({ status: 'Needs a person', decidingRoleId: 'ap-lead', viewerDecides: false });
+    expect(steps[2]).toMatchObject({ label: 'Decision', detail: 'AP lead decides', state: 'current' });
+    expect(stepLine({ status: 'Needs a person', decidingRoleId: 'ap-lead', viewerDecides: true })[2].label).toBe('Your decision');
+  });
   it('makes "Your decision" current while a person is needed', () => {
     expect(stepStates('Needs a person', 5)).toEqual(['done', 'done', 'current', 'later', 'later']);
     expect(stepStates('Returned', 3)).toEqual(['done', 'done', 'done']);

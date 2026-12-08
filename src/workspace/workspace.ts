@@ -1,4 +1,5 @@
 import type { LogDraft, OperationalCase } from '../types/console';
+import { FIRST_DAY_LOG_DAY } from '../data/setupData';
 
 /**
  * K19 (Kiran 11): two workspaces that never mix. The sample organisation (Norvik after go-live,
@@ -125,7 +126,7 @@ export const SAMPLE_NAME = 'Norvik Technologies';
 /** The top bar pill. */
 export function workspacePillLabel(id: WorkspaceId, setup: { stage: number; live: boolean; stages: number }): string {
   if (id === 'sample') return `${SAMPLE_NAME} · sample organisation`;
-  if (setup.live) return 'New organisation · live since Mon 15 Jun';
+  if (setup.live) return `New organisation · live since ${FIRST_DAY_LOG_DAY}`;
   return `New organisation · being set up · stage ${Math.min(setup.stage + 1, setup.stages)}`;
 }
 

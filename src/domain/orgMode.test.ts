@@ -19,6 +19,13 @@ import {
   runDryRun,
   runFirstCycle,
   runStopTest,
+  passFirstMonthEnd,
+  requestTimerText,
+  setupEscalation,
+  setupRoleHolderIds,
+  FIRST_DAY_LABEL,
+  FIRST_DAY_LOG_DAY,
+  GO_LIVE_STARTS,
   sendAccessRequests,
   sendScreeningRequest,
   SETUP_INITIAL,
@@ -34,6 +41,8 @@ import { DAY_ZERO_PAGES, dayZeroLogEntries, dayZeroView, firstDayView, firstDayW
 import { welcomePerson } from '../data/setup/welcome';
 import { casesInView } from '../utils/casesInView';
 import { queueFor } from '../access/queue';
+import { workspacePillLabel } from '../workspace/workspace';
+import { ROLES_BY_ID } from '../data/access/roles';
 
 /** Everything a day-zero page shows, as one string. */
 const rendered = (v: ReturnType<typeof dayZeroView>) =>
@@ -190,4 +199,56 @@ describe('QA gate: My role counts what the first-day Inbox shows, for every conf
       if (label === 'after') expect(s.accounts.some((a) => firstDayDecisionsFor(s, a.personId).length === 1)).toBe(true);
     });
   }
+});
+
+describe('QA gate: every first-day page names the same go-live day, for every confirmed person', () => {
+  const live = liveNewOrganisation();
+  const ran = ok(runFirstCycle(live));
+  const monthEnd = ok(passFirstMonthEnd(ran));
+  const dayPattern = /(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]* \d{1,2} [A-Z][a-z]+/g;
+  for (const [label, s] of [['on the first day', live], ['after the first cycle', ran], ['after the first month-end', monthEnd]] as const) {
+    it(`reads ${FIRST_DAY_LABEL} ${label}`, () => {
+      expect(GO_LIVE_STARTS.startsWith(FIRST_DAY_LOG_DAY.slice(0, 6))).toBe(true);
+      expect(workspacePillLabel('new-org', { stage: 8, live: true, stages: 9 })).toContain(`live since ${FIRST_DAY_LOG_DAY}`);
+      for (const a of s.accounts) {
+        for (const page of DAY_ZERO_PAGES) {
+          const v = firstDayView(page, s, a.personId);
+          expect(v.status).toContain(`went live on ${FIRST_DAY_LABEL}:`);
+          if (v.empty) expect(v.empty).toBe(`Nothing yet since go-live on ${FIRST_DAY_LABEL}.`);
+          // Every date a page writes, other than today's heading, is the go-live day.
+          const { dateLabel, ...rest } = v;
+          void dateLabel;
+          for (const d of JSON.stringify(rest).match(dayPattern) ?? []) expect(d).toBe(FIRST_DAY_LABEL);
+        }
+      }
+    });
+  }
+});
+
+describe('A set-up request never passes to the role it is trying to fill (Kiran 10.3 c)', () => {
+  const s0 = withStoryMapping(startSetup());
+  const s: SetupState = {
+    ...s0,
+    stage: 5,
+    roles: { ...s0.roles, mapping: 'approved', mappingApprovedById: 'elena-marsh' },
+    systems: { erpTest: { source: 'simulated', counts: { suppliers: 86, purchaseOrders: 214, receipts: 190, bills: 208 }, note: null } },
+    data: { snapshotAgreedById: 'claire-bennett' },
+    policy: { loadedById: MORGAN, reviewedById: 'claire-bennett', approvedById: 'elena-marsh' },
+  };
+  const sent = ok(sendAccessRequests(s, MORGAN));
+  it('skips the role concerned and any role nobody holds, and stays with the sponsor at the top', () => {
+    const roleIds = accessRequestRoleIds(sent);
+    expect(roleIds).toContain('cfo');
+    for (const roleId of roleIds) {
+      const decider = accessRequestDeciderRoleId(roleId);
+      const esc = setupEscalation(decider, { state: sent, concernedRoleId: roleId });
+      expect(esc.roleId).not.toBe(roleId);
+      if (esc.roleId) expect(setupRoleHolderIds(sent, esc.roleId).length).toBeGreaterThan(0);
+      const text = requestTimerText(decider, { state: sent, concernedRoleId: roleId });
+      expect(text).not.toMatch(new RegExp(`then ${ROLES_BY_ID[roleId].name}\\b`));
+    }
+    const cfo = requestTimerText(accessRequestDeciderRoleId('cfo'), { state: sent, concernedRoleId: 'cfo' });
+    expect(cfo).toContain('stays with the sponsor, Elena Marsh');
+    expect(cfo).toContain('This request is what fills the CFO role.');
+  });
 });

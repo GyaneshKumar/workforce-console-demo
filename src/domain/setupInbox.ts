@@ -150,7 +150,7 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
       raisedAt: isoAt('Tue 2 Jun', '09:40'), beforeRolesExist: true, stageLine: 'Set-up stage 2 · Roles and scope',
       summary: `${c.name} would hold ${roleName(c.roleIds[0])} and ${roleName(c.roleIds[1])}: ${c.reason}`,
     });
-    items.push({ id, kind: 'mapping-conflict', inboxKind: 'decision', stageId: 'roles-and-scope', question, sentLine: `${adminLabel} · Tue 2 Jun, 09:40`, timer: requestTimerText(record.decidingRoleId ?? 'cfo'), record, key: c.key, deciderIds, waitsOnRoleId: record.decidingRoleId ?? null });
+    items.push({ id, kind: 'mapping-conflict', inboxKind: 'decision', stageId: 'roles-and-scope', question, sentLine: `${adminLabel} · Tue 2 Jun, 09:40`, timer: requestTimerText(record.decidingRoleId ?? 'cfo', { state }), record, key: c.key, deciderIds, waitsOnRoleId: record.decidingRoleId ?? null });
   }
   if (state.roles.mapping === 'sent') {
     const id = 'MAP-0001';
@@ -159,7 +159,7 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
       id, kind: 'role-mapping', question, raisedBy: adminRaiser, raisedByLabel: adminLabel, raiserRoleIds: ['admin'],
       raisedAt: isoAt('Tue 2 Jun', '11:20'), beforeRolesExist: true, stageLine: 'Set-up stage 2 · Roles and scope', summary: mappingSummary(state),
     });
-    items.push({ id, kind: 'role-mapping', inboxKind: 'decision', stageId: 'roles-and-scope', question, sentLine: `${adminLabel} · Tue 2 Jun, 11:20`, timer: requestTimerText(record.decidingRoleId ?? 'cfo'), record, deciderIds: whoMay(state, (p) => approveMappingRefusal(state, p) === null), waitsOnRoleId: record.decidingRoleId ?? null });
+    items.push({ id, kind: 'role-mapping', inboxKind: 'decision', stageId: 'roles-and-scope', question, sentLine: `${adminLabel} · Tue 2 Jun, 11:20`, timer: requestTimerText(record.decidingRoleId ?? 'cfo', { state }), record, deciderIds: whoMay(state, (p) => approveMappingRefusal(state, p) === null), waitsOnRoleId: record.decidingRoleId ?? null });
   }
 
   // Stage 3: read access to the ERP, once its test has passed.
@@ -175,7 +175,7 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
       raisedAt: isoAt('Wed 3 Jun', at), stage: 'invoice', stageLine: 'Set-up stage 3 · Systems',
       summary: `${sentSystemLines(state).join('; ')}. ${SETUP_ERP_CONNECTION.callsAllowed}. ${SETUP_ERP_CONNECTION.keys}.`,
     });
-    items.push({ id, kind: 'system-access', inboxKind: 'decision', stageId: 'systems', question, sentLine: `${adminLabel} · Wed 3 Jun, ${at}`, timer: requestTimerText(ERP_APPROVER_ROLE_ID), record, deciderIds: whoMay(state, (p) => approveErpAccessRefusal(state, p) === null), waitsOnRoleId: ERP_APPROVER_ROLE_ID });
+    items.push({ id, kind: 'system-access', inboxKind: 'decision', stageId: 'systems', question, sentLine: `${adminLabel} · Wed 3 Jun, ${at}`, timer: requestTimerText(ERP_APPROVER_ROLE_ID, { state }), record, deciderIds: whoMay(state, (p) => approveErpAccessRefusal(state, p) === null), waitsOnRoleId: ERP_APPROVER_ROLE_ID });
   }
 
   // Stage 4: the data report, for the Controller to accept.
@@ -188,7 +188,7 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
       id, kind: 'data-report', question, concernsRoleId: 'ap-lead', raisedBy: adminRaiser, raisedByLabel: adminLabel, raiserRoleIds: ['admin'],
       raisedAt: isoAt('Thu 4 Jun', sentAt), stage: 'invoice', stageLine: 'Set-up stage 4 · Data in step',
     });
-    items.push({ id, kind: 'data-report', inboxKind: 'decision', stageId: 'data-in-step', question, sentLine: `${adminLabel} · Thu 4 Jun, ${sentAt}`, timer: requestTimerText(record.decidingRoleId ?? 'controller'), record, deciderIds: whoMay(state, (p) => agreeSnapshotRefusal(state, p) === null), waitsOnRoleId: record.decidingRoleId ?? null });
+    items.push({ id, kind: 'data-report', inboxKind: 'decision', stageId: 'data-in-step', question, sentLine: `${adminLabel} · Thu 4 Jun, ${sentAt}`, timer: requestTimerText(record.decidingRoleId ?? 'controller', { state }), record, deciderIds: whoMay(state, (p) => agreeSnapshotRefusal(state, p) === null), waitsOnRoleId: record.decidingRoleId ?? null });
   }
 
   // Stage 5: the approval policy, reviewed by the Controller, then approved by the sponsor (CFO).
@@ -205,7 +205,7 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
     items.push({
       id, kind: 'policy', inboxKind: 'decision', stageId: 'process-and-policy', question,
       sentLine: reviewed && state.policy.reviewedById ? `${setupPersonWithLabel(state, state.policy.reviewedById)} reviewed it · Fri 5 Jun, 15:10` : `${loader} · Fri 5 Jun, 09:20`,
-      timer: requestTimerText(deciding), record,
+      timer: requestTimerText(deciding, { state }), record,
       deciderIds: whoMay(state, (p) => (reviewed ? approvePolicyRefusal(state, p) : reviewPolicyRefusal(state, p)) === null),
       waitsOnRoleId: deciding,
     });
@@ -226,7 +226,7 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
       items.push({
         id: request.id, kind: 'people', inboxKind: 'decision', stageId: 'people', question,
         sentLine: `${setupPersonWithLabel(state, request.sentById)} · ${request.askedAt}${request.round > 1 ? ` · round ${request.round}` : ''}${request.reopenedReason ? ` · reopened: ${request.reopenedReason}` : ''}`,
-        timer: requestTimerText(decider), record, roleId, deciderIds: whoMay(state, (p) => accessRequestRefusal(state, p, roleId) === null), waitsOnRoleId: decider,
+        timer: requestTimerText(decider, { state, concernedRoleId: roleId }), record, roleId, deciderIds: whoMay(state, (p) => accessRequestRefusal(state, p, roleId) === null), waitsOnRoleId: decider,
       });
     } else if (request.status === 'sent-back') {
       const owner = request.decidedById ? personName(request.decidedById) : roleName(setupRequestDecider(state, roleId).roleId);
@@ -251,7 +251,7 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
       raisedAt: isoAt('Tue 9 Jun', sentAt), stage: 'invoice', stageLine: 'Set-up stage 7 · Digital employees',
       summary: `${screening.name} reads ${screening.reads.toLowerCase()}. Read only. Once approved, every recommendation that needs it is worked out again.`,
     });
-    items.push({ id, kind: 'screening', inboxKind: 'decision', stageId: 'digital-employees', question, sentLine: `${adminLabel} · Tue 9 Jun, ${sentAt}`, timer: requestTimerText(SCREENING_APPROVER_ROLE_ID), record, deciderIds: whoMay(state, (p) => approveScreeningRefusal(state, p) === null), waitsOnRoleId: SCREENING_APPROVER_ROLE_ID });
+    items.push({ id, kind: 'screening', inboxKind: 'decision', stageId: 'digital-employees', question, sentLine: `${adminLabel} · Tue 9 Jun, ${sentAt}`, timer: requestTimerText(SCREENING_APPROVER_ROLE_ID, { state }), record, deciderIds: whoMay(state, (p) => approveScreeningRefusal(state, p) === null), waitsOnRoleId: SCREENING_APPROVER_ROLE_ID });
   }
   for (const a of state.digital.assignments) {
     const name = catalogueEntry(a.employeeId)?.name ?? a.employeeId;
@@ -263,7 +263,7 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
         stage: 'invoice', stageLine: 'Set-up stage 7 · Digital employees',
       });
       const decider = setupRequestDecider(state, a.roleId).roleId;
-      items.push({ id: a.id, kind: 'agent-assignment', inboxKind: 'decision', stageId: 'digital-employees', question, sentLine: `${setupPersonWithLabel(state, a.proposedById)} · Tue 9 Jun, ${a.proposedAt}`, timer: requestTimerText(decider), record, roleId: a.roleId, assignmentId: a.id, deciderIds: whoMay(state, (p) => decideAssignmentRefusal(state, p, a.id) === null), waitsOnRoleId: decider });
+      items.push({ id: a.id, kind: 'agent-assignment', inboxKind: 'decision', stageId: 'digital-employees', question, sentLine: `${setupPersonWithLabel(state, a.proposedById)} · Tue 9 Jun, ${a.proposedAt}`, timer: requestTimerText(decider, { state }), record, roleId: a.roleId, assignmentId: a.id, deciderIds: whoMay(state, (p) => decideAssignmentRefusal(state, p, a.id) === null), waitsOnRoleId: decider });
     }
     // QA: a proposal the owner sent back is a request in the Admin's Inbox, to change and propose again.
     if (a.status === 'sent-back' && state.stage === 6) {
@@ -288,7 +288,7 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
       const mu = a.moveUp;
       items.push({
         id: mu.id, kind: 'move-up', inboxKind: 'decision', stageId: 'digital-employees', question: `Move the ${name} up from "proposes only"?`,
-        sentLine: `${setupPersonWithLabel(state, mu.proposedById)}`, timer: state.goLive.monthEndPassed ? requestTimerText(mu.decidingRoleId) : null, record: null,
+        sentLine: `${setupPersonWithLabel(state, mu.proposedById)}`, timer: state.goLive.monthEndPassed ? requestTimerText(mu.decidingRoleId, { state }) : null, record: null,
         roleId: a.roleId, assignmentId: a.id, deciderIds: whoMay(state, (p) => decideMoveUpRefusal(state, p, mu.id) === null), waitsOnRoleId: mu.decidingRoleId,
       });
     }
@@ -328,7 +328,7 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
         summary: `Nobody holds ${roleName(roleId)}. Its owner can accept the gap with a reason; it is then shown as accepted on the go-live record, never as passed.`,
       });
       const owner = setupRequestDecider(state, roleId).roleId;
-      items.push({ id, kind: 'gap', inboxKind: 'decision', stageId: 'go-live', question, sentLine: 'Go-live checklist · Wed 10 Jun, 10:00', timer: requestTimerText(owner), record, roleId, deciderIds: whoMay(state, (p) => acceptGapRefusal(state, p, roleId) === null), waitsOnRoleId: owner });
+      items.push({ id, kind: 'gap', inboxKind: 'decision', stageId: 'go-live', question, sentLine: 'Go-live checklist · Wed 10 Jun, 10:00', timer: requestTimerText(owner, { state }), record, roleId, deciderIds: whoMay(state, (p) => acceptGapRefusal(state, p, roleId) === null), waitsOnRoleId: owner });
     }
     const signers = whoMay(state, (p) => signGoLiveRefusal(state, p, log) === null);
     if (signers.length > 0) {
@@ -340,7 +340,7 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
         raisedAt: isoAt('Thu 11 Jun', '09:00'), stage: 'invoice', stageLine: 'Set-up stage 8 · Go-live',
       });
       const deciding = second ? GO_LIVE_SIGNERS.second : GO_LIVE_SIGNERS.first;
-      items.push({ id, kind: 'go-live', inboxKind: 'decision', stageId: 'go-live', question, sentLine: `${adminLabel} · Thu 11 Jun, 09:00`, timer: requestTimerText(deciding), record, deciderIds: signers, waitsOnRoleId: deciding });
+      items.push({ id, kind: 'go-live', inboxKind: 'decision', stageId: 'go-live', question, sentLine: `${adminLabel} · Thu 11 Jun, 09:00`, timer: requestTimerText(deciding, { state }), record, deciderIds: signers, waitsOnRoleId: deciding });
     }
     const carriers = whoMay(state, (p) => carryOutRefusal(state, p) === null);
     if (carriers.length > 0 && state.goLive.cfoSignedById) {

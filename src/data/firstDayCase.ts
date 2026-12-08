@@ -1,4 +1,8 @@
 import { S2P_STORY } from './s2pStory';
+import { dayShort } from '../utils/dayLabel';
+
+/** The new organisation's go-live day, ISO: every go-live date on screen is written from it. */
+export const GO_LIVE_DAY_ISO = '2026-06-15';
 
 /**
  * The first case after go-live (S2P-0001, Mon 15 June): an invoice that matches a bill already
@@ -13,7 +17,7 @@ export const FIRST_DAY_DUPLICATE = {
   amount: 8_900,
   /** The purchase order on the bill already paid; the new invoice quotes none. */
   po: S2P_STORY.duplicateInvoice.po,
-  receivedAt: 'Mon 15 Jun 08:14',
+  receivedAt: `${dayShort(GO_LIVE_DAY_ISO)} 08:14`,
   paidOn: 'Thu 28 May',
 } as const;
 
@@ -22,4 +26,4 @@ export const FIRST_DAY_DUPLICATE = {
  * raised (08:14) and taken (08:20). Decisions on the first day are written at this time, and
  * Home's header shows this date, so first-day mode reads the set-up date throughout.
  */
-export const FIRST_DAY_CLOCK = '2026-06-15T08:30';
+export const FIRST_DAY_CLOCK = `${GO_LIVE_DAY_ISO}T08:30`;

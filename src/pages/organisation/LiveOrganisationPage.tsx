@@ -6,6 +6,7 @@ import {
   foundGroups,
   GO_LIVE_STAGE_NAME,
   GO_LIVE_SIGN_DAY,
+  FIRST_DAY_LOG_DAY,
   GO_LIVE_TIMES,
   personName,
   personWithRole,
@@ -58,7 +59,7 @@ export const LiveOrganisationPage: React.FC<LiveOrganisationPageProps> = ({ orga
           {organisationName}
         </h1>
         <p className="text-[14px]" style={{ color: 'var(--wc-ink)' }}>
-          {GO_LIVE_STAGE_NAME} live since June{laterGoLives.map((r) => `, ${r.stage} since ${r.day.replace(/^\w+ /, '')}`).join('')}. Every change goes through the normal approvals.
+          {GO_LIVE_STAGE_NAME} live since {FIRST_DAY_LOG_DAY.replace(/^\w+ /, '')}{laterGoLives.map((r) => `, ${r.stage} since ${r.day.replace(/^\w+ /, '')}`).join('')}. Every change goes through the normal approvals.
         </p>
       </header>
 

@@ -32,6 +32,8 @@ import { ROLE_ASSIGNMENTS } from './access/assignments';
 import { ROLES_BY_ID } from './access/roles';
 import { briefAttentionItems, countWord, S2P_HISTORY_CASES, S2P_LISTED_CASES, S2P_SECTION10_CASES, S2P_SEEDED_CASES, SUPERVISOR_INCIDENT_CASE_ID, teamDecisionsFor, withHolderNames } from './s2pCases';
 import { money, S2P_STORY } from './s2pStory';
+import { GO_LIVE_DAY_ISO } from './firstDayCase';
+import { dayLong } from '../utils/dayLabel';
 import { RECORDED_ANSWERS } from './askAnswers';
 import { SWITCH_ON_STORY } from './switchOnCases';
 import { employeeListsFor, switchOnMoreDigitalEmployees } from '../domain/switchOn';
@@ -1822,7 +1824,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
       {
         stepNumber: 68,
         title: 'The first cycle runs',
-        body: 'Go-live scheduled the first cycle on Monday 15 June at 08:00, in "proposes only". Go to the first day, or press Next.',
+        body: `Go-live scheduled the first cycle on ${dayLong(GO_LIVE_DAY_ISO)} at 08:00, in "proposes only". Go to the first day, or press Next.`,
         route: 'setup',
         setupStageId: 'go-live',
         targetId: 'tour-setup-go-live-next',
