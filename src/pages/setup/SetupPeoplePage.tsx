@@ -14,6 +14,8 @@ import {
   confirmedMembers,
   movableRoleIds,
   peopleBoardRoleIds,
+  peopleBoardRows,
+  type SetupRoleGap,
   peopleCloseChecks,
   peopleFigures,
   peopleRowState,
@@ -56,7 +58,8 @@ const ROW_BUTTON = 'px-2.5 py-1.5 text-[12.5px] font-semibold whitespace-nowrap'
 const controlStyle: React.CSSProperties = { border: '1px solid var(--wc-line-strong)', color: 'var(--wc-ink)' };
 
 /** The state chip of a role on the board (EO-01). */
-function stateChip(setup: SetupState, roleId: RoleId, state: PeopleRowState, forYou: boolean, isAdmin: boolean): { tone: string; text: string; note?: string } {
+function stateChip(setup: SetupState, roleId: RoleId, state: PeopleRowState, forYou: boolean, isAdmin: boolean, gap: SetupRoleGap | null): { tone: string; text: string; note?: string } {
+  if (gap && (state === 'no-group' || state === 'no-people')) return { tone: 'wc-chip-amber', text: 'Role gap', note: gap.reason };
   const request = setup.people.requests[roleId];
   switch (state) {
     case 'not-sent':
@@ -70,9 +73,8 @@ function stateChip(setup: SetupState, roleId: RoleId, state: PeopleRowState, for
     case 'sent-back':
       return { tone: 'wc-chip-bad', text: isAdmin ? 'Sent back to you' : `Sent back to ${request ? personName(request.sentById) : 'the first administrator'}` };
     case 'no-group':
-      return { tone: 'wc-chip-amber', text: 'No group gives this role' };
     case 'no-people':
-      return { tone: 'wc-chip-amber', text: 'No one proposed' };
+      return { tone: 'wc-chip-neutral', text: 'No one proposed', note: 'not a gap: the process flow does not need it' };
   }
 }
 
@@ -242,6 +244,7 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
   }
 
   const ids = peopleBoardRoleIds();
+  const boardRows = peopleBoardRows(setup);
   const isAdmin = setupHolds(setup, personId, 'admin');
   const stageCurrent = statusOf('people') === 'current';
   const figures = peopleFigures(setup);
@@ -288,7 +291,10 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
 
       <div className="mt-5 grid gap-3 grid-cols-2 md:grid-cols-5">
         <Figure value={`${figures.rolesApproved} of ${figures.roles}`} label="roles approved" />
-        <Figure value={`${figures.canSignIn}`} label={`people can sign in (${figures.read} read)`} />
+        <Figure
+          value={`${figures.canSignIn}`}
+          label={figures.rolesApproved === 0 ? `with a set-up account can sign in; nobody approved yet (${figures.read} read)` : `people can sign in (${figures.read} read)`}
+        />
         <Figure value={figures.waiting} label="requests waiting on an owner" tone={figures.waiting ? 'amber' : undefined} />
         <Figure value={figures.sentBack} label={isAdmin ? 'sent back to you' : 'sent back'} tone={figures.sentBack ? 'bad' : undefined} />
         <Figure value={figures.noRole} label="people in kept groups with no role" />
@@ -301,11 +307,11 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
               Roles
             </h2>
             <span className="text-[13px]" style={muted}>
-              {ids.length} roles
+              {boardRows.length} roles · {boardRows.filter((r) => r.gap).length} gaps
             </span>
           </div>
           <div className="relative overflow-x-auto">
-            <table className="w-full mt-2 text-[13px] border-collapse min-w-[620px]">
+            <table className="w-full mt-2 text-[13px] border-collapse">
               <thead>
                 <tr className="wc-label text-left">
                   <th scope="col" className="font-semibold pl-5 pr-3 py-2">Role</th>
@@ -317,10 +323,10 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
                 </tr>
               </thead>
               <tbody>
-                {ids.map((id) => {
+                {boardRows.map(({ roleId: id, gap }) => {
                   const state = peopleRowState(setup, id);
                   const mine = forYou.includes(id);
-                  const chip = stateChip(setup, id, state, mine, isAdmin);
+                  const chip = stateChip(setup, id, state, mine, isAdmin, gap);
                   const proposed = accessRequestRows(setup, id).length;
                   const approved = state === 'approved' ? confirmedMembers(setup, id).length : null;
                   const open = (label: string, primary = false) => (
@@ -346,17 +352,21 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
                     );
                   else if (state === 'approved') action = open(setup.people.requests[id]?.changes.length ? 'See changes' : 'Open');
                   else if (state === 'sent-back') action = open('Open');
-                  else action = isAdmin && stageCurrent && !setup.iam ? open('Propose by hand') : null;
+                  else action = isAdmin && stageCurrent && !setup.iam && ids.includes(id) ? open('Propose by hand') : null;
                   const reminders = setup.people.requests[id]?.reminders ?? 0;
                   return (
                     <React.Fragment key={id}>
                       <tr style={{ borderTop: '1px solid var(--wc-line)' }}>
                         <th scope="row" className="pl-5 pr-3 py-3 text-left text-[14px] font-semibold">
-                          <button type="button" onClick={() => openRole(id)} className="text-left cursor-pointer hover:underline">
-                            {roleName(id)}
-                          </button>
+                          {ids.includes(id) ? (
+                            <button type="button" onClick={() => openRole(id)} className="text-left cursor-pointer hover:underline">
+                              {roleName(id)}
+                            </button>
+                          ) : (
+                            roleName(id)
+                          )}
                         </th>
-                        <td className="px-3 py-3 whitespace-nowrap">{ownerText(setup, id)}</td>
+                        <td className="px-3 py-3">{ownerText(setup, id)}</td>
                         <td className="px-3 py-3 tabular-nums text-right">{proposed}</td>
                         <td className="px-3 py-3 tabular-nums text-right">{approved ?? <span aria-label="none yet">-</span>}</td>
                         <td className="px-3 py-3">
@@ -374,7 +384,7 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
                             </span>
                           )}
                         </td>
-                        <td className="pl-2 pr-5 py-3 text-right">{action}</td>
+                        <td className="pl-2 pr-4 py-3 text-right">{action}</td>
                       </tr>
                       {state === 'sent-back' && (
                         <tr>

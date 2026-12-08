@@ -33,6 +33,7 @@ import {
   SystemConnectionForm,
   systemFormErrors,
   systemReady,
+  personName,
   testSystemConnection,
 } from '../../data/setupData';
 import { fetchGatewayConnectors, gatewayConfigured } from '../../integrations/gatewayClient';
@@ -472,7 +473,9 @@ export const SetupSystemsPage: React.FC<SetupSystemsPageProps> = ({ setup, perso
             {(sent || done) && (
               <>
                 <p className="mt-2 text-[13px]" style={muted}>
-                  Sent {setup.systems.sentAt ?? ''}. {SETUP_ERP_CONNECTION.keys}.
+                  {approvedById
+                    ? `Read access approved by ${personName(approvedById)}. Keys: ${SETUP_ERP_CONNECTION.keys.charAt(0).toLowerCase()}${SETUP_ERP_CONNECTION.keys.slice(1)}.`
+                    : `Sent ${setup.systems.sentAt ?? ''}. Waiting for the owner's approval. Keys: ${SETUP_ERP_CONNECTION.keys.charAt(0).toLowerCase()}${SETUP_ERP_CONNECTION.keys.slice(1)}.`}
                 </p>
                 <button
                   type="button"

@@ -463,7 +463,7 @@ export const PeopleRequestView: React.FC<PeopleRequestViewProps> = ({ setup, per
                 Add to this request
               </button>
               <button type="button" onClick={() => step(resendAccessRequest(setup, personId, roleId))} className={`wc-btn-primary ${SETUP_BUTTON} cursor-pointer`}>
-                {proposalChanges(setup, roleId).length ? 'Propose again with these changes' : 'Propose again as it is'}
+                Propose again
               </button>
             </div>
           )}
@@ -871,9 +871,26 @@ export const PeopleRequestView: React.FC<PeopleRequestViewProps> = ({ setup, per
               </h2>
               {proposalChanges(setup, roleId).length ? (
                 <ul className="mt-3 grid gap-2 text-[13.5px]">
-                  {proposalChanges(setup, roleId).map((c) => (
-                    <li key={c}>{c}</li>
-                  ))}
+                  {proposalChanges(setup, roleId).map((c, i) => {
+                    // proposalChanges lists this role's moves first, one line each, in the order of the moves.
+                    const move = setup.people.moves.filter((m) => m.toRoleId === roleId || m.fromRoleId === roleId)[i];
+                    const name = move ? (c.split(' moved ')[0] ?? '') : '';
+                    return (
+                      <li key={c} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                        <span>{c}</span>
+                        {move && adminEdit && (
+                          <button
+                            type="button"
+                            onClick={() => step(addPersonToRequest(setup, personId, move.fromRoleId, move.key))}
+                            className="text-[13px] font-semibold cursor-pointer"
+                            style={{ color: 'var(--wc-primary)' }}
+                          >
+                            Put back<span className="sr-only"> {name} in {roleName(move.fromRoleId)}</span>
+                          </button>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
               ) : (
                 <p className="mt-3 text-[13.5px]" style={muted}>
