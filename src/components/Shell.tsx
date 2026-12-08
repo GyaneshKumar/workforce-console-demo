@@ -2,37 +2,40 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity,
   Bot,
+  Check,
   ChevronDown,
-  ChevronRight,
-  Compass,
   FileText,
   FolderKanban,
   GitBranch,
   Home,
   Inbox,
-  Layers,
   Menu,
   MessageSquareText,
   Plug,
   Receipt,
   ScrollText,
   ShieldCheck,
-  SlidersHorizontal,
   Sparkles,
   Users,
-  Wrench,
   X,
 } from 'lucide-react';
-import { ROUTE_PATHS, ROUTE_TITLES } from '../data/mockData';
+import { ROUTE_PATHS, ROUTE_TITLES, PEOPLE } from '../data/mockData';
+import { findSetupStage, SetupStageId } from '../data/setupData';
+import { personLine } from '../utils/personLine';
 import { PersonProfile, RouteId, TourTrackConfig, TourTrackId } from '../types/console';
-import { PersonAvatar } from './PersonAvatar';
 
 interface ShellProps {
   currentRoute: RouteId;
+  /** Set-up stage open at #/setup/<stage>; null or absent on the stage list. */
+  setupStageId?: SetupStageId | null;
   onNavigate: (route: RouteId) => void;
   currentUser: PersonProfile;
   businessDay: number;
   inboxCount: number;
+  /** Source to Pay cases whose status is "Needs a person". */
+  caseCount: number;
+  /** Open Supervisor incidents in Source to Pay. */
+  supervisorCount: number;
   emergencyStop: boolean;
   tourTracks: TourTrackConfig[];
   tourMenuOpen: boolean;
@@ -40,6 +43,7 @@ interface ShellProps {
   onCloseTourMenu: () => void;
   onSelectTour: (trackId: TourTrackId) => void;
   onOpenDemoControls: () => void;
+  onSwitchPerson: (person: PersonProfile) => void;
   children: React.ReactNode;
 }
 
@@ -49,27 +53,91 @@ interface SubNavItem {
   icon: React.ReactNode;
 }
 
+const ICON_SIZE = 17;
+
 const S2P_ITEMS: SubNavItem[] = [
-  { id: 's2p-flow', label: 'Flow', icon: <GitBranch size={18} /> },
-  { id: 's2p-cases', label: 'Cases', icon: <FolderKanban size={18} /> },
-  { id: 's2p-employees', label: 'Digital employees', icon: <Bot size={18} /> },
-  { id: 's2p-brief', label: 'Brief', icon: <FileText size={18} /> },
+  { id: 's2p-flow', label: 'Flow', icon: <GitBranch size={ICON_SIZE} /> },
+  { id: 's2p-cases', label: 'Cases', icon: <FolderKanban size={ICON_SIZE} /> },
+  { id: 's2p-employees', label: 'Digital employees', icon: <Bot size={ICON_SIZE} /> },
+  { id: 's2p-brief', label: 'Brief', icon: <FileText size={ICON_SIZE} /> },
 ];
 
 const OVERSIGHT_ITEMS: SubNavItem[] = [
-  { id: 'supervisor', label: 'Supervisor', icon: <Activity size={18} /> },
-  { id: 'directory', label: 'Directory', icon: <Users size={18} /> },
-  { id: 'governance', label: 'Governance', icon: <ShieldCheck size={18} /> },
-  { id: 'integrations', label: 'Integrations', icon: <Plug size={18} /> },
-  { id: 'change-requests', label: 'Change requests', icon: <Wrench size={18} /> },
-  { id: 'logs', label: 'Logs', icon: <ScrollText size={18} /> },
+  { id: 'supervisor', label: 'Supervisor', icon: <Activity size={ICON_SIZE} /> },
+  { id: 'directory', label: 'People and access', icon: <Users size={ICON_SIZE} /> },
+  { id: 'governance', label: 'Governance', icon: <ShieldCheck size={ICON_SIZE} /> },
+  { id: 'integrations', label: 'Integrations', icon: <Plug size={ICON_SIZE} /> },
+  { id: 'logs', label: 'Logs', icon: <ScrollText size={ICON_SIZE} /> },
 ];
+
+const S2P_CRUMB = 'Source to Pay';
+
+/** Breadcrumb segments for the top bar; the last one is the current page. */
+function breadcrumbFor(route: RouteId, setupStageId?: SetupStageId | null): string[] {
+  switch (route) {
+    case 'setup': {
+      const stage = setupStageId ? findSetupStage(setupStageId) : undefined;
+      return stage ? [ROUTE_TITLES.setup, stage.name] : [ROUTE_TITLES.setup];
+    }
+    case 's2p-flow':
+      return [S2P_CRUMB, 'Flow'];
+    case 's2p-cases':
+      return [S2P_CRUMB, 'Cases'];
+    case 's2p-employees':
+      return [S2P_CRUMB, 'Digital employees'];
+    case 's2p-brief':
+      return [S2P_CRUMB, 'Brief'];
+    case 's2p-ask':
+      return ['Ask'];
+    case 'employee-profile':
+      return [S2P_CRUMB, 'Digital employees', ROUTE_TITLES[route]];
+    default:
+      return [ROUTE_TITLES[route]];
+  }
+}
+
+/** Role and scope line for a person: the role once, then the scope. */
+function roleAndScope(person: PersonProfile): string {
+  return personLine(person.role, person.scope);
+}
+
+/** Pages that sit under a menu item without being one: the item stays highlighted. */
+const NAV_PARENT: Partial<Record<RouteId, RouteId>> = {
+  'employee-profile': 's2p-employees',
+};
+
+const PILL_CLASS =
+  'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12.5px] whitespace-nowrap shrink-0';
+
+const PILL_STYLE: React.CSSProperties = {
+  backgroundColor: 'var(--wc-card)',
+  border: '1px solid var(--wc-line-strong)',
+  color: 'var(--wc-ink)',
+};
+
+const Initials: React.FC<{ person: PersonProfile; size: number }> = ({ person, size }) => (
+  <span
+    aria-hidden="true"
+    className="inline-flex items-center justify-center rounded-full font-semibold shrink-0 select-none text-[12px]"
+    style={{
+      width: size,
+      height: size,
+      backgroundColor: 'var(--wc-side-active)',
+      color: 'var(--wc-ink)',
+    }}
+  >
+    {person.initials}
+  </span>
+);
 
 export const Shell: React.FC<ShellProps> = ({
   currentRoute,
+  setupStageId,
   onNavigate,
   currentUser,
   inboxCount,
+  caseCount,
+  supervisorCount,
   emergencyStop,
   tourTracks,
   tourMenuOpen,
@@ -77,11 +145,37 @@ export const Shell: React.FC<ShellProps> = ({
   onCloseTourMenu,
   onSelectTour,
   onOpenDemoControls,
+  onSwitchPerson,
   children,
 }) => {
-  const [s2pOpen, setS2pOpen] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [personMenuOpen, setPersonMenuOpen] = useState(false);
   const tourMenuRef = useRef<HTMLDivElement | null>(null);
+  const personMenuRef = useRef<HTMLDivElement | null>(null);
+  const personPillRef = useRef<HTMLButtonElement | null>(null);
+  const personItemRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const menuButtonRef = useRef<HTMLButtonElement | null>(null);
+  const drawerCloseRef = useRef<HTMLButtonElement | null>(null);
+  const drawerWasOpen = useRef(false);
+
+  // Mobile nav drawer: focus moves into it on open, Escape closes it, focus returns to the menu button.
+  useEffect(() => {
+    if (!mobileMenuOpen) {
+      if (drawerWasOpen.current) menuButtonRef.current?.focus();
+      drawerWasOpen.current = false;
+      return;
+    }
+    drawerWasOpen.current = true;
+    drawerCloseRef.current?.focus();
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [mobileMenuOpen]);
 
   useEffect(() => {
     if (!tourMenuOpen) return;
@@ -103,19 +197,95 @@ export const Shell: React.FC<ShellProps> = ({
     };
   }, [tourMenuOpen, onCloseTourMenu]);
 
+  // Switch person list: focus the signed-in person on open, close on a click outside.
+  useEffect(() => {
+    if (!personMenuOpen) return;
+    const currentIndex = PEOPLE.findIndex((p) => p.id === currentUser.id);
+    personItemRefs.current[Math.max(0, currentIndex)]?.focus();
+    const handlePointerDown = (e: MouseEvent) => {
+      if (personMenuRef.current && !personMenuRef.current.contains(e.target as Node)) {
+        setPersonMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', handlePointerDown);
+    return () => window.removeEventListener('mousedown', handlePointerDown);
+    // Runs only when the list opens, not when the person changes underneath it.
+  }, [personMenuOpen]);
+
+  const closePersonMenu = (returnFocus: boolean) => {
+    setPersonMenuOpen(false);
+    if (returnFocus) personPillRef.current?.focus();
+  };
+
+  const handlePersonMenuKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const items = personItemRefs.current.filter((el): el is HTMLButtonElement => el !== null);
+    const index = items.findIndex((el) => el === document.activeElement);
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closePersonMenu(true);
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      items[(index + 1) % items.length]?.focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      items[(index - 1 + items.length) % items.length]?.focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      items[0]?.focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      items[items.length - 1]?.focus();
+    } else if (e.key === 'Tab') {
+      setPersonMenuOpen(false);
+    }
+  };
+
+  const handlePickPerson = (person: PersonProfile) => {
+    closePersonMenu(true);
+    setMobileMenuOpen(false);
+    onSwitchPerson(person);
+  };
+
   const handleNav = (route: RouteId) => {
     onNavigate(route);
     setMobileMenuOpen(false);
+  };
+
+  const renderBadge = (count: number, amberWhenAboveZero: boolean, noun: string) => {
+    const amber = amberWhenAboveZero && count > 0;
+    return (
+      <span
+        className="ml-auto shrink-0 rounded-full px-[7px] text-[12px] font-semibold leading-[18px] tabular-nums"
+        style={
+          amber
+            ? {
+                backgroundColor: 'var(--wc-accent-soft)',
+                color: 'var(--wc-accent-ink)',
+                border: '1px solid var(--wc-accent)',
+              }
+            : {
+                backgroundColor: 'transparent',
+                color: 'var(--wc-muted)',
+                border: '1px solid var(--wc-line-strong)',
+              }
+        }
+      >
+        {count}
+        <span className="sr-only"> {noun}</span>
+      </span>
+    );
   };
 
   const renderNavItem = (
     route: RouteId,
     label: string,
     icon: React.ReactNode,
-    badge?: number,
-    compact?: boolean
+    badge?: React.ReactNode,
+    nested?: boolean
   ) => {
-    const active = currentRoute === route;
+    const exact = currentRoute === route;
+    const active = exact || NAV_PARENT[currentRoute] === route;
     return (
       <a
         key={route}
@@ -124,61 +294,45 @@ export const Shell: React.FC<ShellProps> = ({
           e.preventDefault();
           handleNav(route);
         }}
-        className={`relative flex items-center justify-between gap-2.5 ${
-          compact ? 'pl-8 pr-3 py-2 text-[14px]' : 'px-3.5 py-2.5 text-[15px]'
-        } wc-control transition-colors duration-150 whitespace-nowrap overflow-hidden hover:bg-[var(--wc-hover)]`}
+        className={`flex items-center gap-2.5 rounded-[8px] ${
+          nested ? 'px-2.5 py-1.5 text-[14px]' : 'px-2.5 py-2 text-[14.5px]'
+        } transition-colors duration-150 whitespace-nowrap hover:bg-[var(--wc-hover)]`}
         style={{
-          backgroundColor: active ? 'var(--wc-nav-active-bg)' : 'transparent',
+          backgroundColor: active ? 'var(--wc-side-active)' : undefined,
           color: active ? 'var(--wc-primary)' : 'var(--wc-ink)',
           fontWeight: active ? 600 : 400,
         }}
-        aria-current={active ? 'page' : undefined}
+        aria-current={exact ? 'page' : active ? 'true' : undefined}
       >
-        {active && (
-          <span
-            aria-hidden="true"
-            className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-sm"
-            style={{ backgroundColor: 'var(--wc-primary)' }}
-          />
-        )}
-        <span className="flex items-center gap-2.5 min-w-0">
-          <span className="shrink-0 opacity-80">{icon}</span>
-          <span className="truncate">{label}</span>
+        <span className="shrink-0 opacity-80" aria-hidden="true">
+          {icon}
         </span>
-        {typeof badge === 'number' && (
-          <span className="wc-badge tabular-nums shrink-0 py-0.5 px-2">
-            {badge > 0 && <span className="wc-dot wc-dot-tan" />}
-            <span>{badge}</span>
-          </span>
-        )}
+        <span className="truncate">{label}</span>
+        {badge}
       </a>
     );
   };
 
   const navContent = (
-    <div className="flex flex-col h-full">
-      {/* Brand Header */}
-      <div
-        className="flex items-center gap-3 px-4 pt-5 pb-4"
-        style={{ borderBottom: '1px solid var(--wc-border)' }}
-      >
+    <div className="flex flex-col h-full min-h-0">
+      {/* Brand */}
+      <div className="px-4 pt-5 pb-3">
         <a
           href={ROUTE_PATHS.home}
           onClick={(e) => {
             e.preventDefault();
             handleNav('home');
           }}
-          className="flex items-center gap-3 min-w-0"
+          className="flex items-center gap-2.5 min-w-0 rounded-[8px]"
         >
           <span
-            className="w-9 h-9 wc-control flex items-center justify-center shrink-0"
+            className="w-8 h-8 wc-control flex items-center justify-center shrink-0"
             style={{
-              backgroundColor: 'transparent',
-              border: '1px solid var(--wc-border-strong)',
-              color: 'var(--wc-navy)',
+              border: '1px solid var(--wc-line-strong)',
+              color: 'var(--wc-ink)',
             }}
           >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <rect x="3" y="4" width="7" height="7" rx="2" stroke="currentColor" strokeWidth="1.75" />
               <rect x="14" y="4" width="7" height="7" rx="2" stroke="currentColor" strokeWidth="1.75" />
               <rect x="3" y="14" width="7" height="7" rx="2" stroke="currentColor" strokeWidth="1.75" />
@@ -190,62 +344,57 @@ export const Shell: React.FC<ShellProps> = ({
               />
             </svg>
           </span>
-          <span className="font-display text-[20px] font-medium leading-tight tracking-tight truncate">
-            Workforce Console
-          </span>
+          <span className="font-display text-[19px] leading-tight truncate">Workforce Console</span>
         </a>
       </div>
 
-      {/* Navigation Links */}
-      <nav aria-label="Primary" className="flex-1 overflow-y-auto px-3 py-3.5 space-y-5">
-        <div className="space-y-1">
-          {renderNavItem('home', 'Home', <Home size={18} />)}
-          {renderNavItem('inbox', 'Inbox', <Inbox size={18} />, inboxCount)}
-          {renderNavItem('ask', 'Ask', <MessageSquareText size={18} />)}
+      <nav aria-label="Primary" className="flex-1 min-h-0 overflow-y-auto px-3.5 pb-3">
+        {/* My work */}
+        <div className="wc-label px-2.5 pt-1 pb-1.5">My work</div>
+        <div className="space-y-0.5">
+          {renderNavItem('home', 'Home', <Home size={ICON_SIZE} />)}
+          {renderNavItem(
+            'inbox',
+            'Inbox',
+            <Inbox size={ICON_SIZE} />,
+            renderBadge(inboxCount, true, 'waiting for you')
+          )}
+          {renderNavItem('ask', 'Ask', <MessageSquareText size={ICON_SIZE} />)}
         </div>
 
-        {/* Process flows */}
-        <div className="space-y-1.5">
+        {/* Process flow */}
+        <div className="wc-label px-2.5 pt-5 pb-1.5">Process flow</div>
+        <div
+          className="rounded-[10px] px-1.5 pt-1.5 pb-2"
+          style={{ backgroundColor: 'var(--wc-side-group)' }}
+        >
           <div
-            className="px-3 text-[13px] font-medium"
-            style={{ color: 'var(--wc-navy-muted)' }}
+            className="flex items-center gap-2.5 px-1.5 py-1.5 text-[14.5px] font-semibold"
+            style={{ color: 'var(--wc-ink)' }}
           >
-            Process flows
+            <Receipt size={ICON_SIZE} className="shrink-0" style={{ color: 'var(--wc-ink)' }} aria-hidden="true" />
+            <span className="truncate">Source to Pay</span>
           </div>
-
-          {/* Collapsible Source to Pay */}
-          <div>
-            <button
-              type="button"
-              onClick={() => setS2pOpen((prev) => !prev)}
-              aria-expanded={s2pOpen}
-              className="w-full flex items-center justify-between px-3 py-2 text-[15px] font-medium wc-control transition-colors hover:bg-[var(--wc-hover)] cursor-pointer"
-              style={{ color: 'var(--wc-navy)' }}
-            >
-              <span className="flex items-center gap-2 min-w-0">
-                <Receipt size={18} className="shrink-0 opacity-80" />
-                <span className="truncate">Source to Pay</span>
-              </span>
-              {s2pOpen ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
-            </button>
-            {s2pOpen && (
-              <div className="mt-0.5 space-y-0.5">
-                {S2P_ITEMS.map((item) =>
-                  renderNavItem(item.id, item.label, item.icon, undefined, true)
-                )}
-              </div>
+          {/* Four pages indented on a vertical guide line */}
+          <div
+            className="ml-3.5 pl-2 space-y-px"
+            style={{ borderLeft: '1px solid var(--wc-line-strong)' }}
+          >
+            {S2P_ITEMS.map((item) =>
+              renderNavItem(
+                item.id,
+                item.label,
+                item.icon,
+                item.id === 's2p-cases' ? renderBadge(caseCount, false, 'need a person') : undefined,
+                true
+              )
             )}
           </div>
         </div>
 
         {/* Oversight */}
-        <div className="space-y-1">
-          <div
-            className="px-3 text-[13px] font-medium"
-            style={{ color: 'var(--wc-navy-muted)' }}
-          >
-            Oversight
-          </div>
+        <div className="wc-label px-2.5 pt-5 pb-1.5">Oversight</div>
+        <div className="space-y-0.5">
           {OVERSIGHT_ITEMS.filter((item) => {
             if (item.id !== 'integrations') return true;
             const role = currentUser.role.toLowerCase();
@@ -255,52 +404,55 @@ export const Shell: React.FC<ShellProps> = ({
               role === 'auditor' ||
               role === 'cfo'
             );
-          }).map((item) => renderNavItem(item.id, item.label, item.icon))}
-        </div>
-
-        {/* Architecture */}
-        <div className="pt-2" style={{ borderTop: '1px solid var(--wc-border)' }}>
-          {renderNavItem('architecture', 'Architecture', <Layers size={18} />)}
+          }).map((item) =>
+            renderNavItem(
+              item.id,
+              item.label,
+              item.icon,
+              item.id === 'supervisor' ? renderBadge(supervisorCount, false, 'open incident') : undefined
+            )
+          )}
         </div>
       </nav>
 
-      {/* Bottom Sign-in Switcher link */}
-      <div className="p-3" style={{ borderTop: '1px solid var(--wc-border)' }}>
-        <a
-          href={ROUTE_PATHS['sign-in']}
-          onClick={(e) => {
-            e.preventDefault();
-            handleNav('sign-in');
-          }}
-          className="flex items-center justify-between gap-2 px-3 py-2 text-[13px] font-medium wc-control transition-colors hover:bg-[var(--wc-hover)] min-w-0"
-          style={{
-            backgroundColor:
-              currentRoute === 'sign-in' ? 'var(--wc-nav-active-bg)' : 'transparent',
-            border: '1px solid var(--wc-border)',
-            color: 'var(--wc-navy)',
-          }}
-        >
-          <span className="truncate">Switch signed-in person</span>
-          <ChevronRight size={18} className="shrink-0" />
-        </a>
+      {/* Signed-in person */}
+      <div
+        className="mx-3.5 px-2 pt-3.5 pb-4 flex items-center gap-2.5 min-w-0"
+        style={{ borderTop: '1px solid var(--wc-line)' }}
+        aria-label="Signed in"
+        role="group"
+      >
+        <Initials person={currentUser} size={32} />
+        <div className="min-w-0">
+          <div className="text-[14px] font-semibold truncate" style={{ color: 'var(--wc-ink)' }}>
+            {currentUser.name}
+          </div>
+          <div className="text-[12px] leading-snug" style={{ color: 'var(--wc-muted)' }}>
+            {roleAndScope(currentUser)}
+          </div>
+        </div>
       </div>
     </div>
   );
 
+  const crumbs = breadcrumbFor(currentRoute, setupStageId);
+  const crumbText = crumbs.join(' / ');
+
   return (
     <div
-      className="min-h-screen flex p-3 lg:p-5 gap-5"
-      style={{ backgroundColor: 'var(--wc-ground)', color: 'var(--wc-navy)' }}
+      className="min-h-screen flex"
+      style={{ backgroundColor: 'var(--wc-ground)', color: 'var(--wc-ink)' }}
     >
-      {/* Desktop Left Nav Card (248px) */}
+      {/* Desktop left pane */}
       <aside
         aria-label="Console navigation"
-        className="hidden lg:flex flex-col w-[248px] shrink-0 wc-nav-card sticky top-5 max-h-[calc(100vh-2.5rem)]"
+        className="hidden lg:flex flex-col w-[248px] xl:w-[256px] shrink-0 sticky top-0 h-screen"
+        style={{ backgroundColor: 'var(--wc-card)', borderRight: '1px solid var(--wc-line)' }}
       >
         {navContent}
       </aside>
 
-      {/* Mobile Nav Drawer */}
+      {/* Mobile nav drawer */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-40 lg:hidden flex">
           <div
@@ -308,13 +460,20 @@ export const Shell: React.FC<ShellProps> = ({
             style={{ backgroundColor: 'var(--wc-overlay-scrim)' }}
             onClick={() => setMobileMenuOpen(false)}
           />
-          <aside className="relative z-50 w-[264px] max-w-[85vw] m-3 wc-nav-card flex flex-col">
+          <aside
+            aria-label="Console navigation"
+            role="dialog"
+            aria-modal="true"
+            className="relative z-50 w-[264px] max-w-[85vw] h-full flex flex-col"
+            style={{ backgroundColor: 'var(--wc-card)', borderRight: '1px solid var(--wc-line)' }}
+          >
             <button
+              ref={drawerCloseRef}
               type="button"
               onClick={() => setMobileMenuOpen(false)}
               aria-label="Close navigation"
-              className="absolute right-3 top-4 p-1.5 wc-control cursor-pointer"
-              style={{ color: 'var(--wc-navy)' }}
+              className="absolute right-3 top-5 p-1.5 wc-control cursor-pointer"
+              style={{ color: 'var(--wc-ink)' }}
             >
               <X size={18} />
             </button>
@@ -323,43 +482,72 @@ export const Shell: React.FC<ShellProps> = ({
         </div>
       )}
 
-      {/* Main Content Area */}
-      <div className="flex-1 min-w-0 flex flex-col gap-5">
-        {/* Top Bar */}
-        <header className="wc-card px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
-          <div className="flex items-center gap-3 min-w-0 flex-1 basis-[220px]">
+      {/* Main content */}
+      <div className="flex-1 min-w-0 flex flex-col px-4 sm:px-6 xl:px-8">
+        {/* Top bar: breadcrumb left, four pills right */}
+        {/* From lg up the bar stays on one line: the breadcrumb truncates before the pills wrap. */}
+        <header className="min-h-[52px] py-2.5 flex flex-wrap lg:flex-nowrap items-center justify-between gap-x-4 gap-y-2">
+          <div className="flex items-center gap-2.5 min-w-0 lg:flex-1">
             <button
+              ref={menuButtonRef}
               type="button"
+              aria-expanded={mobileMenuOpen}
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Open navigation"
-              className="lg:hidden p-2 wc-btn-outline cursor-pointer shrink-0"
+              className="lg:hidden p-1.5 wc-btn-outline cursor-pointer shrink-0"
             >
               <Menu size={18} />
             </button>
-            <div className="min-w-0">
-              <h1 className="font-display text-[26px] sm:text-[28px] font-medium leading-tight wc-wrap-anywhere">
-                {ROUTE_TITLES[currentRoute]}
-              </h1>
-            </div>
+            <nav aria-label="Breadcrumb" className="min-w-0" title={crumbText}>
+              {/* From lg up the crumbs run as one line of text that ends in an ellipsis when it does not fit. */}
+              <ol
+                className="flex flex-wrap items-center gap-x-2 min-w-0 text-[13.5px] lg:block lg:truncate"
+                style={{ color: 'var(--wc-muted)' }}
+              >
+                {crumbs.map((crumb, i) => {
+                  const last = i === crumbs.length - 1;
+                  return (
+                    <li key={`${crumb}-${i}`} className="flex items-center gap-2 min-w-0 lg:inline">
+                      {last ? (
+                        <h1
+                          className="text-[13.5px] font-semibold truncate lg:inline"
+                          style={{ color: 'var(--wc-ink)' }}
+                          aria-current="page"
+                        >
+                          {crumb}
+                        </h1>
+                      ) : (
+                        <>
+                          <span>{crumb}</span>
+                          <span aria-hidden="true" className="lg:mx-2">/</span>
+                        </>
+                      )}
+                    </li>
+                  );
+                })}
+              </ol>
+            </nav>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 max-w-full min-w-0">
-            {/* Tour menu dropdown (neutral outline style) */}
+          <div className="flex flex-wrap lg:flex-nowrap items-center justify-end gap-1.5 min-w-0 lg:shrink-0">
+            <span className={PILL_CLASS} style={{ ...PILL_STYLE, color: 'var(--wc-muted)' }}>
+              Demo · fictional company, illustrative figures
+            </span>
+
+            {/* Tour */}
             <div ref={tourMenuRef} className="relative shrink-0">
               <button
                 type="button"
                 onClick={onToggleTourMenu}
                 aria-expanded={tourMenuOpen}
                 aria-haspopup="menu"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-medium wc-btn-outline transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className={`${PILL_CLASS} cursor-pointer transition-colors hover:bg-[var(--wc-ground)]`}
                 style={{
-                  borderColor: tourMenuOpen ? 'var(--wc-primary)' : 'var(--wc-border)',
-                  backgroundColor: tourMenuOpen ? 'var(--wc-nav-active-bg)' : undefined,
+                  ...PILL_STYLE,
+                  borderColor: tourMenuOpen ? 'var(--wc-primary)' : 'var(--wc-line-strong)',
                 }}
               >
-                <Compass size={18} />
-                <span>Tour</span>
-                <ChevronDown size={15} />
+                Tour
               </button>
 
               {tourMenuOpen && (
@@ -422,39 +610,107 @@ export const Shell: React.FC<ShellProps> = ({
               )}
             </div>
 
-            {/* Demo controls button (neutral outline style) */}
+            {/* Demo controls */}
             <button
               type="button"
               onClick={onOpenDemoControls}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-medium wc-btn-outline transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              style={{ borderColor: 'var(--wc-border)' }}
+              className={`${PILL_CLASS} cursor-pointer transition-colors hover:bg-[var(--wc-ground)]`}
+              style={PILL_STYLE}
             >
-              <SlidersHorizontal size={18} />
-              <span>Demo controls</span>
+              Demo controls
             </button>
 
-            {/* Signed-in user chip (neutral outline style with small avatar) */}
-            <button
-              type="button"
-              onClick={() => handleNav('sign-in')}
-              title="Switch signed-in person"
-              className="inline-flex items-center gap-2 pl-2 pr-3.5 py-1.5 wc-btn-outline transition-colors max-w-full min-w-0 cursor-pointer"
-              style={{ borderColor: 'var(--wc-border)' }}
-            >
-              <PersonAvatar person={currentUser} size="sm" />
-              <span className="text-[13px] font-medium truncate">{currentUser.name}</span>
-              <span className="text-[13px] truncate" style={{ color: 'var(--wc-navy-muted)' }}>
-                · {currentUser.role}
-              </span>
-            </button>
+            {/* Switch person: the only way to change persona inside the shell */}
+            <div ref={personMenuRef} className="relative shrink-0">
+              <button
+                ref={personPillRef}
+                type="button"
+                data-tour="tour-switch-person"
+                onClick={() => setPersonMenuOpen((prev) => !prev)}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowDown' && !personMenuOpen) {
+                    e.preventDefault();
+                    setPersonMenuOpen(true);
+                  } else if (e.key === 'Escape' && personMenuOpen) {
+                    e.preventDefault();
+                    closePersonMenu(true);
+                  }
+                }}
+                aria-expanded={personMenuOpen}
+                aria-haspopup="menu"
+                aria-controls="switch-person-menu"
+                className={`${PILL_CLASS} cursor-pointer transition-colors hover:bg-[var(--wc-ground)]`}
+                style={{
+                  ...PILL_STYLE,
+                  borderColor: personMenuOpen ? 'var(--wc-primary)' : 'var(--wc-line-strong)',
+                }}
+              >
+                Switch person
+                <ChevronDown size={14} aria-hidden="true" />
+              </button>
+
+              {personMenuOpen && (
+                <div
+                  id="switch-person-menu"
+                  role="menu"
+                  aria-label="Switch person"
+                  onKeyDown={handlePersonMenuKeyDown}
+                  className="absolute right-0 top-full mt-2 w-[360px] max-w-[calc(100vw-2rem)] max-h-[min(70vh,560px)] overflow-y-auto z-50 wc-card p-1.5"
+                  style={{
+                    backgroundColor: 'var(--wc-card)',
+                    borderColor: 'var(--wc-border-strong)',
+                    boxShadow: 'var(--wc-shadow-hover)',
+                  }}
+                >
+                  {PEOPLE.map((person, i) => {
+                    const isCurrent = person.id === currentUser.id;
+                    return (
+                      <button
+                        key={person.id}
+                        ref={(el) => {
+                          personItemRefs.current[i] = el;
+                        }}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={isCurrent}
+                        onClick={() => handlePickPerson(person)}
+                        className="w-full text-left px-2.5 py-2 rounded-[8px] flex items-center gap-2.5 transition-colors hover:bg-[var(--wc-hover)] cursor-pointer"
+                        style={{
+                          backgroundColor: isCurrent ? 'var(--wc-side-active)' : undefined,
+                        }}
+                      >
+                        <Initials person={person} size={30} />
+                        <span className="min-w-0 flex-1">
+                          <span
+                            className="block text-[13.5px] font-semibold truncate"
+                            style={{ color: isCurrent ? 'var(--wc-primary)' : 'var(--wc-ink)' }}
+                          >
+                            {person.name}
+                          </span>
+                          <span className="block text-[12px] leading-snug" style={{ color: 'var(--wc-muted)' }}>
+                            {roleAndScope(person)}
+                          </span>
+                        </span>
+                        {isCurrent && (
+                          <span className="shrink-0 flex items-center gap-1 text-[12px] font-semibold" style={{ color: 'var(--wc-primary)' }}>
+                            <Check size={14} aria-hidden="true" />
+                            Signed in
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         </header>
 
-        {/* Emergency Stop Alert Banner */}
+        {/* Emergency stop banner */}
         {emergencyStop && (
           <div
             role="alert"
-            className="wc-card px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-4"
+            className="wc-card mb-5 px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-4"
             style={{ color: 'var(--wc-navy)', borderColor: 'var(--wc-border-strong)' }}
           >
             <div className="flex items-start gap-2.5 text-[15px] font-medium min-w-0 flex-1">
@@ -474,8 +730,8 @@ export const Shell: React.FC<ShellProps> = ({
           </div>
         )}
 
-        {/* Active Page Canvas */}
-        <main className="flex-1 min-w-0 pb-6">{children}</main>
+        {/* Active page */}
+        <main className="flex-1 min-w-0 pt-2 pb-8">{children}</main>
       </div>
     </div>
   );

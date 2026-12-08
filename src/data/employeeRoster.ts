@@ -6,14 +6,14 @@ import {
 } from '../types/console';
 
 export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
-  // 1. Trade compliance (NEW)
+  // 1. Trade compliance: Trade compliance analyst
   {
     id: 'emp-trade-compliance-analyst',
     name: 'Trade compliance analyst',
     title: 'Trade compliance analyst',
     department: 'Trade compliance',
     process: 'source-to-pay',
-    steps: ['Trade compliance 2.2, 2.3, 3.2', 'Source to Pay 2.4', 'Source to Pay 6.1', 'Inventory Establish'],
+    steps: ['Source to Pay 5.4'],
     reportsTo: 'Priya Raman',
     reportsToRole: 'Trade compliance lead',
     reportsToPersonId: 'priya-raman',
@@ -23,16 +23,16 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
       "Screens new suppliers' owners against restricted-party lists.",
       'Collects and checks origin declarations.',
       'Proposes tariff codes for new parts with evidence.',
-      'Matches customs entries against the PO landed cost.',
+      'Checks the duty on each entry summary against the landed cost (landed cost check).',
       'Re-checks suppliers and parts when rules or lists change.',
     ],
     decisionTiers: {
       actsWithinPolicy: ['Requests missing declarations', 'Re-screens on list updates'],
-      recommendsPersonApproves: ['Tariff code', 'Broker correction', 'Supplier hold'],
+      recommendsPersonApproves: ['Tariff code', 'Refund claim', 'Supplier hold'],
       peopleDecide: ['Disclosure', 'Licence questions', 'Blocking a supplier'],
     },
     systems: {
-      reads: ['Supplier master', 'POs', 'Receipts', 'Customs entries', 'Restricted-party and tariff lists'],
+      reads: ['Supplier master', 'POs', 'Receipts', 'Entry summaries', 'Restricted-party and tariff lists'],
       writes: ['Origin and tariff fields after approval', 'Hold requests'],
     },
     neverDoes: [
@@ -46,154 +46,7 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
       { label: 'Days to clear a new supplier', value: '1.4 days', trend: 'Est. illustrative' },
     ],
     healthStatus: 'Healthy',
-    healthNote: 'Live on Trade compliance 2.2, 2.3 & 3.2, S2P 2.4 & 6.1, and Inventory Stage 1; flagged lot L-2211 origin conflict and caught $10,500 illustrative duty variance before payment.',
-  },
-
-  // 1b. Trade compliance (Designed): Classification assistant
-  {
-    id: 'des-classification-assistant',
-    name: 'Classification assistant',
-    title: 'Classification assistant',
-    department: 'Trade compliance',
-    steps: ['Trade compliance 1.1', 'Trade compliance 4.2'],
-    reportsTo: 'Priya Raman',
-    reportsToRole: 'Trade compliance lead',
-    reportsToPersonId: 'priya-raman',
-    state: 'Designed',
-    brief: 'Proposes HTS tariff codes and export control numbers for new parts, and models FTA regional value qualification.',
-    responsibilities: [
-      'Analyses engineering datasheets and BOMs to propose Harmonized Tariff Schedule (HTS) codes and ECCN numbers.',
-      'Prepares supporting classification rationales (e.g. HTS 8542.39 for NVK-IC-2207 driver chips) for Trade compliance lead sign-off.',
-      'Evaluates NX-800 module bills of materials against free trade agreement rules of origin and regional value thresholds.',
-      'Flags component design revisions that could alter tariff subheadings.',
-    ],
-    decisionTiers: {
-      actsWithinPolicy: [
-        'Drafts HTS and ECCN recommendations with binding-ruling citations',
-        'Computes preliminary regional value content for FTA checks',
-      ],
-      recommendsPersonApproves: [
-        'Proposes new-part HTS and ECCN entries to Priya Raman for sign-off',
-        'Recommends FTA qualification packets when sub-tier wafer origins change',
-      ],
-      peopleDecide: [
-        'Final approval of binding HTS and export control classifications',
-        'Signing formal free trade agreement certificates of origin',
-      ],
-    },
-    systems: {
-      reads: ['Engineering BOMs', 'Component datasheets', 'WCO & EAR schedules', 'FTA rulebooks'],
-      writes: ['Draft classification packets', 'FTA qualification worksheets'],
-    },
-    neverDoes: [
-      'Publish binding tariff or export control codes without Priya Raman approval',
-      'Issue signed FTA certificates to customs authorities',
-    ],
-    measures: [
-      { label: 'Classification turnaround', value: '0.5 days', trend: 'Est. illustrative' },
-      { label: 'Ruling citation coverage', value: '100%', trend: 'Est. illustrative' },
-      { label: 'FTA duty savings scoped', value: '$24,000/yr', trend: 'Est. illustrative' },
-    ],
-    healthStatus: 'Healthy',
-    healthNote: 'Designed capability staged for Trade compliance Steps 1.1 and 4.2.',
-  },
-
-  // 1c. Trade compliance (Designed): Screening specialist
-  {
-    id: 'des-screening-specialist',
-    name: 'Screening specialist',
-    title: 'Screening specialist',
-    department: 'Trade compliance',
-    steps: ['Trade compliance 2.1', 'Trade compliance 4.1'],
-    reportsTo: 'Priya Raman',
-    reportsToRole: 'Trade compliance lead',
-    reportsToPersonId: 'priya-raman',
-    state: 'Designed',
-    brief: 'Screens suppliers and customers against restricted-party lists and watches daily tariff and regulatory rule changes.',
-    responsibilities: [
-      'Screens candidate suppliers, logistics carriers, and customers against OFAC, BIS, and EU restricted-party lists.',
-      'Monitors tariff schedule revisions (e.g. HTS 8542 semiconductor subheadings) and sanctions updates daily.',
-      'Maps regulatory changes to affected Norvik SKUs, open POs, and active suppliers.',
-      'Maintains time-stamped screening audit trails alongside Trade compliance analyst 50% rule checks.',
-    ],
-    decisionTiers: {
-      actsWithinPolicy: [
-        'Executes daily watchlist and tariff-feed scans',
-        'Logs clean restricted-party clearances with zero false-positive hits',
-      ],
-      recommendsPersonApproves: [
-        'Escalates fuzzy restricted-party name matches for Priya Raman adjudication',
-        'Proposes SKU re-checks when tariff schedules change',
-      ],
-      peopleDecide: [
-        'Clearing or blocking flagged counterparties on restricted-party lists',
-        'Determining regulatory exposure responses and voluntary disclosures',
-      ],
-    },
-    systems: {
-      reads: ['Supplier & customer master', 'OFAC/BIS/EU sanctions lists', 'Customs tariff change feeds'],
-      writes: ['Screening clearance logs', 'Tariff watch alert tickets'],
-    },
-    neverDoes: [
-      'Dismiss potential sanctions or restricted-party matches autonomously',
-      'Override supplier onboarding blocks',
-    ],
-    measures: [
-      { label: 'Watchlist rescreen cadence', value: 'Daily', trend: 'Est. illustrative' },
-      { label: 'Tariff alert lead time', value: '14 days ahead', trend: 'Est. illustrative' },
-      { label: 'Restricted-party hit catch rate', value: '100%', trend: 'Est. illustrative' },
-    ],
-    healthStatus: 'Healthy',
-    healthNote: 'Designed capability staged for Trade compliance Steps 2.1 and 4.1.',
-  },
-
-  // 1d. Trade compliance (Designed): Customs entry checker
-  {
-    id: 'des-customs-entry-checker',
-    name: 'Customs entry checker',
-    title: 'Customs entry checker',
-    department: 'Trade compliance',
-    steps: ['Trade compliance 3.1'],
-    reportsTo: 'Priya Raman',
-    reportsToRole: 'Trade compliance lead',
-    reportsToPersonId: 'priya-raman',
-    state: 'Designed',
-    brief: 'Compares broker customs entries line-by-line against purchase orders, declared origin, and expected tariff rates.',
-    responsibilities: [
-      'Ingests customs broker entry summaries (7501 / SAD filings) upon port clearance.',
-      'Reconciles declared HTS code, country of origin, customs value, and duty rate against the PO landed cost model.',
-      'Isolates discrepancies ahead of Pay 6.1 four-way match and Trade compliance analyst duty variance review.',
-      'Tracks missing sub-tier origin certificates referenced on broker filings.',
-    ],
-    decisionTiers: {
-      actsWithinPolicy: [
-        'Verifies customs entry lines matching PO origin and tariff expectations',
-        'Routes customs value or origin discrepancies into Stage 3.2 review',
-      ],
-      recommendsPersonApproves: [
-        'Drafts post-summary correction packets for variances exceeding $1,000',
-        'Recommends broker instruction updates for recurring HTS coding errors',
-      ],
-      peopleDecide: [
-        'Approving customs broker corrections or formal protests above $1,000',
-        'Authorising duty payment disbursements or customs bond adjustments',
-      ],
-    },
-    systems: {
-      reads: ['Customs broker EDI/PDF entries', 'Purchase orders', 'Commercial invoices', 'Origin certificates'],
-      writes: ['Entry pre-audit records', 'Duty discrepancy flags'],
-    },
-    neverDoes: [
-      'Submit binding customs amendments or protests directly to customs authorities',
-      'Release AP invoice payments on held customs entries',
-    ],
-    measures: [
-      { label: 'Entries pre-checked', value: '100% inbound', trend: 'Est. illustrative' },
-      { label: 'Pre-pay mismatch detection', value: '< 1 hour', trend: 'Est. illustrative' },
-      { label: 'Broker rework avoided', value: '6 hrs/wk', trend: 'Est. illustrative' },
-    ],
-    healthStatus: 'Healthy',
-    healthNote: 'Designed capability staged for Trade compliance Step 3.1.',
+    healthNote: 'Live on Source to Pay 5.4, the landed cost check; found the $10,500 duty difference on lot L-2211.',
   },
 
   // 2. Procurement: Sourcing analyst
@@ -257,7 +110,7 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     title: 'Onboarding specialist',
     department: 'Procurement',
     process: 'source-to-pay',
-    steps: ['Source to Pay 2.2', 'Source to Pay 2.4', 'Source to Pay 2.7'],
+    steps: ['Source to Pay 2.3', 'Source to Pay 2.5', 'Source to Pay 2.8', 'Source to Pay 2.9'],
     reportsTo: 'Rafael Costa',
     reportsToRole: 'Supplier master lead',
     reportsToPersonId: 'rafael-costa',
@@ -302,7 +155,7 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
       { label: 'Onboarding cycle time', value: '1.8 days', trend: 'Est. illustrative' },
     ],
     healthStatus: 'Attention',
-    healthNote: 'Live on Source 2.7; cleared 3 supplier packs today and placed payment block on Tembusu Microdevices pending bank callback verification.',
+    healthNote: 'Live on Source and onboard 2.3, 2.5, 2.8 and 2.9; 3 new suppliers in onboarding and 1 bank change waiting on the Supplier master lead.',
   },
 
   // 4. Procurement: Buying assistant
@@ -312,14 +165,14 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     title: 'Buying assistant',
     department: 'Procurement',
     process: 'source-to-pay',
-    steps: ['Source to Pay 1.2', 'Source to Pay 3.1'],
+    steps: ['Source to Pay 3.1'],
     reportsTo: 'Owen Carter',
     reportsToRole: 'Procurement operations lead',
     reportsToPersonId: 'owen-carter',
     state: 'Designed',
     brief: 'Validates cost-centre budget lines for purchase requisitions and generates draft purchase orders within contractual frameworks.',
     responsibilities: [
-      'Ingests operational shortage requisitions from Inventory Act (e.g. 10,000 units of NVK-IC-2207 for Plant North).',
+      'Ingests approved purchase requests (e.g. 10,000 units of NVK-IC-2207 for Plant North).',
       'Validates cost-centre budget headroom and checks open commitments to prevent duplicate requisitions.',
       'Generates draft purchase orders referencing contracted supplier pricing, currency, and landed cost models.',
       'Confirms order quantities against minimum order quantity (MOQ) and packaging reel increments.',
@@ -356,80 +209,26 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
       { label: 'Admin effort saved', value: '$18,000/yr', trend: 'Est. illustrative' },
     ],
     healthStatus: 'Healthy',
-    healthNote: 'Designed capability staged for Source to Pay Steps 1.2 and 3.1.',
+    healthNote: 'Designed capability staged for Source to Pay Step 3.1.',
   },
 
-  // 5. Accounts payable: Receiving & invoice clerk
-  {
-    id: 'emp-receiving-clerk',
-    name: 'Receiving & invoice clerk',
-    title: 'Receiving & invoice clerk',
-    department: 'Accounts payable',
-    process: 'source-to-pay',
-    steps: ['Source to Pay 4.1', 'Source to Pay 5.2'],
-    reportsTo: 'David Patel',
-    reportsToRole: 'AP lead',
-    reportsToPersonId: 'david-patel',
-    state: 'Designed',
-    brief: 'Extracts line items from supplier invoices and pairs inbound receipts with HTS tariff codes and goods receipts.',
-    responsibilities: [
-      'Extracts invoice line items, tax rates, and freight surcharges from inbound digital and scanned PDF invoices.',
-      'Reconciles dock receipts and lot tracking numbers (e.g. lot L-2211) against open purchase orders.',
-      'Pairs supplier invoices with customs entry documents and carrier delivery slips ahead of four-way matching.',
-      'Identifies dock delivery variances, carton damages, and short-shipments for AP review.',
-    ],
-    decisionTiers: {
-      actsWithinPolicy: [
-        'Extracts invoice header and line item data automatically via OCR',
-        'Validates vendor tax registration numbers against supplier master files',
-        'Flags unreceived line items when invoices arrive prior to dock delivery',
-      ],
-      recommendsPersonApproves: [
-        'Proposes quantity adjustments for verified partial dock shipments',
-        'Routes freight surcharge variances to category buyers for approval',
-        'Recommends requesting credit notes for damaged or returned units',
-      ],
-      peopleDecide: [
-        'Acceptance of short-shipments as final order fulfillment',
-        'Manual override of dock receipt inspection holds',
-        'Settlement of delivery disputes with freight carriers',
-      ],
-    },
-    systems: {
-      reads: ['Inbound invoice files', 'Dock receiving logs', 'Open purchase orders', 'Customs entry slips'],
-      writes: ['Extracted invoice vouchers', 'Receipt pairing records', 'Dock variance logs'],
-    },
-    neverDoes: [
-      'Authorise payment disbursements or sign off bank settlements',
-      'Accept physically damaged goods without dock inspection logging',
-      'Alter billed amounts without formal credit note documentation',
-    ],
-    measures: [
-      { label: 'Invoice OCR extraction accuracy', value: '99.1%', trend: 'Est. illustrative' },
-      { label: 'Dock receipt pairing turnaround', value: '1.2 hrs', trend: 'Est. illustrative' },
-      { label: 'Exceptions triaged per month', value: '120 cases', trend: 'Est. illustrative' },
-    ],
-    healthStatus: 'Healthy',
-    healthNote: 'Designed capability staged for Source to Pay Steps 4.1 and 5.2.',
-  },
-
-  // 6. Accounts payable: Exceptions analyst
+  // 5. Accounts payable: Exceptions analyst
   {
     id: 'emp-match-assistant',
     name: 'Exceptions analyst',
     title: 'Exceptions analyst',
     department: 'Accounts payable',
     process: 'source-to-pay',
-    steps: ['Source to Pay 6.1'],
+    steps: ['Source to Pay 5.1', 'Source to Pay 5.2'],
     reportsTo: 'David Patel',
     reportsToRole: 'AP lead',
     reportsToPersonId: 'david-patel',
     state: 'Live',
-    brief: 'Executes automated four-way matching across purchase orders, dock receipts, supplier invoices, and customs entries.',
+    brief: 'Captures supplier invoices, stops duplicates and runs the three-way match across purchase orders, goods receipts and supplier invoices.',
     responsibilities: [
-      'Executes deterministic four-way match across PO price, goods receipt, invoice lines, and customs entries.',
+      'Executes the deterministic three-way match across PO price, goods receipt and invoice lines.',
       'Releases clean supplier invoices within the $25 / 1% price and quantity tolerance band.',
-      'Detects customs duty variances against the landed cost model (e.g. $10,500 additional duty on lot L-2211) and routes to Trade compliance.',
+      'Stops an invoice that was already received before it reaches a payment run.',
       'Halts invoice payments with missing goods receipts, pricing variances, or duplicate invoice numbers.',
       'Prepares detailed exception packets for Accounts Payable lead review and approval.',
     ],
@@ -437,22 +236,22 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
       actsWithinPolicy: [
         'Auto-clears matches within $25 / 1% tolerance up to $15,000 threshold',
         'Releases clean supplier invoice lines when PO, receipt, and invoice match',
-        'Holds invoices with missing receipts or unmodelled customs duty',
+        'Holds invoices with missing receipts',
       ],
       recommendsPersonApproves: [
         'Recommends variance posting approval for minor freight discrepancies under $150',
-        'Routes $10,500 customs duty differences to Priya Raman and David Patel',
+        'Routes match exceptions outside tolerance to David Patel',
         'Proposes credit note offsets for billed quantity variances',
       ],
       peopleDecide: [
         'Approval of price variances exceeding $25 or 1%',
-        'Release of payment holds caused by customs duty disputes',
+        'Release of invoices held for a missing or short receipt',
         'Writing off unresolved supplier billing differences',
       ],
     },
     systems: {
-      reads: ['Purchase orders', 'Goods receipts', 'Supplier invoices', 'Customs broker entries', 'AP tolerance policy'],
-      writes: ['Cleared match vouchers', 'AP exception tickets', 'Duty variance routing packets'],
+      reads: ['Purchase orders', 'Goods receipts', 'Supplier invoices', 'AP tolerance policy'],
+      writes: ['Cleared match vouchers', 'AP exception tickets', 'Duplicate invoice stops'],
     },
     neverDoes: [
       'Disburse funds or release treasury payment files to the bank',
@@ -462,27 +261,27 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     measures: [
       { label: 'Straight-through match rate', value: '88.6%', trend: 'Est. illustrative' },
       { label: 'Tolerance policy compliance', value: '100%', trend: 'Est. illustrative' },
-      { label: 'Customs variances routed before pay', value: '100%', trend: 'Est. illustrative' },
+      { label: 'Duplicate invoices stopped before pay', value: '100%', trend: 'Est. illustrative' },
     ],
     healthStatus: 'Healthy',
-    healthNote: 'Live on Source to Pay Step 6.1; cleared 7 four-way matches ($66,610 illustrative) and routed lot L-2211 duty difference ($10,500 illustrative) to Trade compliance and AP lead.',
+    healthNote: 'Live on Source to Pay 5.1 and 5.2; 148 invoices matched without a person this week and 1 duplicate stopped.',
   },
 
-  // 7. Finance: Payments & close analyst
+  // 6. Finance: Payments & close analyst
   {
     id: 'emp-payment-assistant',
     name: 'Payments & close analyst',
     title: 'Payments & close analyst',
     department: 'Finance',
     process: 'source-to-pay',
-    steps: ['Source to Pay 6.2'],
+    steps: ['Source to Pay 6.1'],
     reportsTo: 'Claire Bennett',
     reportsToRole: 'Controller',
     reportsToPersonId: 'claire-bennett',
     state: 'Designed',
-    brief: 'Assembles twice-weekly payment proposal batches from cleared four-way matches while strictly enforcing bank and duty holds.',
+    brief: 'Prepares the weekly payment proposal from matched invoices while strictly enforcing bank holds.',
     responsibilities: [
-      'Compiles scheduled payment proposal runs exclusively from verified four-way matches.',
+      'Compiles scheduled payment proposals exclusively from matched invoices.',
       'Excludes vendors with unresolved bank verification, tax holds, or compliance blocks.',
       'Prioritises disbursements to capture supplier early-payment discounts.',
       'Enforces dual-control segregation of duties between payment batch drafting and bank release.',
@@ -490,7 +289,7 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     ],
     decisionTiers: {
       actsWithinPolicy: [
-        'Compiles payment proposal batches from cleared 6.1 four-way matches',
+        'Compiles payment proposals from invoices matched at 5.2',
         'Enforces exclusions for any vendor with an active bank verification hold',
         'Calculates early-settlement discounts based on agreed contractual terms',
       ],
@@ -506,7 +305,7 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
       ],
     },
     systems: {
-      reads: ['Cleared four-way matches', 'Supplier bank hold flags', 'Treasury cash schedules', 'Discount calendars'],
+      reads: ['Matched invoices', 'Supplier bank hold flags', 'Treasury cash schedules', 'Discount calendars'],
       writes: ['Draft payment batch files', 'AP accrual ledgers', 'Discount capture summaries'],
     },
     neverDoes: [
@@ -520,524 +319,17 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
       { label: 'Dual-control segregation compliance', value: '100%', trend: 'Est. illustrative' },
     ],
     healthStatus: 'Healthy',
-    healthNote: 'Designed capability staged for Source to Pay Step 6.2; enforces dual control with Controller Claire Bennett.',
+    healthNote: 'Designed capability staged for Source to Pay Step 6.1; the Controller releases the run at 6.2.',
   },
 
-  // 8. Operations: Inventory data quality analyst
-  {
-    id: 'emp-sentry',
-    name: 'Inventory data quality analyst',
-    title: 'Inventory data quality analyst',
-    department: 'Operations',
-    steps: ['Inventory Establish'],
-    reportsTo: 'Mei Tanaka',
-    reportsToRole: 'Data steward',
-    reportsToPersonId: 'mei-tanaka',
-    state: 'Live',
-    brief: 'Reconciles multi-plant ERP snapshots, flags negative balances, UoM mismatches, and lot origin discrepancies.',
-    responsibilities: [
-      'Ingests nightly BIN-level stock snapshots across Plant North, Plant Central, and Plant South at 06:00.',
-      'Validates unit-of-measure conversions, negative balances, and duplicate ERP transaction postings.',
-      'Reconciles inbound lot metadata against customs entries (such as lot L-2211 China vs Malaysia origin conflict).',
-      'Places affected SKU balances into quarantine hold pending Data steward sign-off.',
-      'Produces verified baseline stock ledgers before planning cycles commence.',
-    ],
-    decisionTiers: {
-      actsWithinPolicy: [
-        'Validates nightly snapshot integrity and computes balance hash baselines',
-        'Automatically pauses downstream replenishment when negative balance is detected',
-        'Quarantines lot origin metadata when customs declaration contradicts supplier filing',
-      ],
-      recommendsPersonApproves: [
-        'Recommends inventory adjustments to correct duplicate goods-issue postings',
-        'Proposes lot origin alignment to Data Steward Mei Tanaka and Trade compliance lead Priya Raman',
-        'Suggests cycle count investigations for chronic phantom inventory balances',
-      ],
-      peopleDecide: [
-        'Authorisation of inventory write-offs or physical stock book adjustments',
-        'Manual sign-off on disputed lot country-of-origin classifications',
-        'Overriding Stage 1 data quality holds',
-      ],
-    },
-    systems: {
-      reads: ['ERP stock snapshots', 'Goods receipt records', 'Customs lot declarations', 'BIN movement logs'],
-      writes: ['Trusted stock baseline ledger', 'Quarantine hold flags', 'Data quality exception cases'],
-    },
-    neverDoes: [
-      'Write inventory adjustments directly without Data Steward approval',
-      'Delete historical transaction audit logs',
-      'Release held stock balances without verified documentation',
-    ],
-    measures: [
-      { label: 'Positions verified daily', value: '1,420 SKUs', trend: 'Est. illustrative' },
-      { label: 'Origin conflicts detected', value: '1 lot flagged', trend: 'Est. illustrative' },
-      { label: 'Baseline integrity score', value: '99.9%', trend: 'Est. illustrative' },
-    ],
-    healthStatus: 'Healthy',
-    healthNote: 'Live on Inventory Stage 1; validated 1,420 positions and flagged lot L-2211 origin conflict for Mei Tanaka & Priya Raman.',
-  },
-
-  // 9. Operations: Inventory enquiries assistant
-  {
-    id: 'emp-lantern',
-    name: 'Inventory enquiries assistant',
-    title: 'Inventory enquiries assistant',
-    department: 'Operations',
-    steps: ['Inventory Understand'],
-    reportsTo: 'Arjun Mehta',
-    reportsToRole: 'Inventory lead',
-    reportsToPersonId: 'arjun-mehta',
-    state: 'Live',
-    brief: 'Answers operational inventory queries grounded strictly in trusted plant stock baselines and movement history.',
-    responsibilities: [
-      'Provides deterministic answers to planners regarding plant on-hand stock and cover.',
-      'Explains why specific SKUs are placed on hold or why replenishment proposals were generated.',
-      'Breaks down component availability for key assemblies (e.g. NX-800 module).',
-      'Synthesises structured queries by subject, plant, and timeframe without free-text hallucinations.',
-    ],
-    decisionTiers: {
-      actsWithinPolicy: [
-        'Executes read-only lookups against signed baseline stock ledgers',
-        'Provides citations to source ERP transaction logs and risk scores',
-        'Declines to answer when underlying data feeds are unverified',
-      ],
-      recommendsPersonApproves: [
-        'Highlights recurring plant-level stock imbalances for Inventory lead review',
-        'Suggests structured query templates for recurring morning inquiries',
-      ],
-      peopleDecide: [
-        'Policy changes to stock allocation rules across manufacturing plants',
-        'Customer order prioritisation when inventory is constrained',
-      ],
-    },
-    systems: {
-      reads: ['Trusted stock baseline', 'Days-of-cover scores', 'Replenishment proposals', 'Movement ledger'],
-      writes: ['Query audit records', 'Explanation citations'],
-    },
-    neverDoes: [
-      'Alter stock balances or open replenishment orders',
-      'Speculate on unrecorded inventory quantities',
-      'Bypass security scoping rules between plant facilities',
-    ],
-    measures: [
-      { label: 'Query response latency', value: '320 ms', trend: 'Est. illustrative' },
-      { label: 'Grounded citation rate', value: '100%', trend: 'Est. illustrative' },
-      { label: 'Daily queries handled', value: '38 queries', trend: 'Est. illustrative' },
-    ],
-    healthStatus: 'Healthy',
-    healthNote: 'Live on Inventory Stage 2; answers planner ad-hoc questions with grounded baseline citations.',
-  },
-
-  // 10. Operations: Inventory risk analyst
-  {
-    id: 'emp-scout',
-    name: 'Inventory risk analyst',
-    title: 'Inventory risk analyst',
-    department: 'Operations',
-    steps: ['Inventory Understand'],
-    reportsTo: 'Arjun Mehta',
-    reportsToRole: 'Inventory lead',
-    reportsToPersonId: 'arjun-mehta',
-    state: 'Live',
-    brief: 'Calculates rolling days-of-cover, detects supplier allocation drift, and ranks stockout risks worst-first.',
-    responsibilities: [
-      'Calculates projected days-of-cover across all plant SKU pairs against rolling demand.',
-      'Detects supplier lead-time drift and allocation constraints (e.g. NVK-IC-2207 3-week shortage alert).',
-      'Ranks component shortage risks worst-first based on NX-800 module assembly impact.',
-      'Monitors Plant South test socket buffers and Plant Central board build reserves.',
-    ],
-    decisionTiers: {
-      actsWithinPolicy: [
-        'Computes deterministic 30/60/90-day consumption models',
-        'Flags safety-stock breaches when cover drops below 7-day policy',
-        'Triggers shortage alerts when key suppliers enter allocation',
-      ],
-      recommendsPersonApproves: [
-        'Proposes safety-stock parameter adjustments for long-lead components',
-        'Recommends inter-plant stock rebalancing from surplus to deficit facilities',
-        'Suggests second-source qualification for critical single-sourced parts',
-      ],
-      peopleDecide: [
-        'Approval of permanent safety-stock threshold changes',
-        'Strategic buffer investments for critical semiconductor components',
-        'Production line slowdowns or schedule shifts',
-      ],
-    },
-    systems: {
-      reads: ['Trusted stock baseline', 'Production bills of materials', 'Open PO schedules', 'Supplier lead-time history'],
-      writes: ['Stockout risk register', 'Days-of-cover metrics', 'Shortage alert triggers'],
-    },
-    neverDoes: [
-      'Issue replenishment purchase orders directly',
-      'Alter plant safety-stock configuration without human sign-off',
-      'Suppress high-severity shortage alerts',
-    ],
-    measures: [
-      { label: 'Shortages detected >14 days out', value: '96.4%', trend: 'Est. illustrative' },
-      { label: 'Stockout prediction accuracy', value: '98.2%', trend: 'Est. illustrative' },
-      { label: 'SKU-plant pairs scored', value: '1,420 pairs', trend: 'Est. illustrative' },
-    ],
-    healthStatus: 'Healthy',
-    healthNote: 'Live on Inventory Stage 2; detected 3-week Plant North shortage on NVK-IC-2207 driver chips.',
-  },
-
-  // 11. Operations: Daily briefing assistant
-  {
-    id: 'emp-herald',
-    name: 'Daily briefing assistant',
-    title: 'Daily briefing assistant',
-    department: 'Operations',
-    steps: ['Inventory Watch, govern, close'],
-    reportsTo: 'Arjun Mehta',
-    reportsToRole: 'Inventory lead',
-    reportsToPersonId: 'arjun-mehta',
-    state: 'Live',
-    brief: 'Compiles a concise single-page morning brief summarizing cycle accomplishments, exceptions, and attention items.',
-    responsibilities: [
-      'Aggregates daily cycle metrics across Inventory and Source to Pay after Stage 3 completes.',
-      'Extracts clean automated accomplishments and isolates exceptions requiring human attention.',
-      'Formats plant-by-plant highlights for Plant North, Plant Central, and Plant South operational leads.',
-      'Submits generated digest to Supervisor for policy verification and tamper-evident logging.',
-    ],
-    decisionTiers: {
-      actsWithinPolicy: [
-        'Assembles daily highlights strictly from verified cycle execution ledgers',
-        'Publishes executive briefing digest immediately upon Supervisor sign-off',
-        'Archives daily edition snapshots into immutable audit log',
-      ],
-      recommendsPersonApproves: [
-        'Suggests focus areas for weekly operational leadership meetings',
-        'Recommends escalation items for supply chain governance review',
-      ],
-      peopleDecide: [
-        'Editorial additions or commentary in executive distribution copies',
-        'External distribution of operational summary reports',
-      ],
-    },
-    systems: {
-      reads: ['Cycle run outcomes', 'Resolved case ledgers', 'Supervisor incident logs', 'Plant operational notes'],
-      writes: ['Daily brief editions', 'Tamper-evident digest records'],
-    },
-    neverDoes: [
-      'Include unverified or hallucinated operational figures',
-      'Omit recorded exceptions or unresolved critical incidents',
-      'Execute operational changes or case resolutions',
-    ],
-    measures: [
-      { label: 'Brief publication punctuality', value: '08:15 daily', trend: 'Est. illustrative' },
-      { label: 'Human attention capture', value: '100%', trend: 'Est. illustrative' },
-      { label: 'Reader engagement', value: '92% open rate', trend: 'Est. illustrative' },
-    ],
-    healthStatus: 'Healthy',
-    healthNote: 'Live on Inventory Stage 4; compiled Day 2 operational brief verified by Supervisor.',
-  },
-
-  // 12. Operations: Replenishment planner
-  {
-    id: 'emp-depot',
-    name: 'Replenishment planner',
-    title: 'Replenishment planner',
-    department: 'Operations',
-    steps: ['Inventory Act'],
-    reportsTo: 'Dana Whitfield',
-    reportsToRole: 'Supply planner',
-    reportsToPersonId: 'dana-whitfield',
-    state: 'Live',
-    brief: 'Generates bounded restocking proposals and auto-releases routine purchase orders under $4,000 within strict policy limits.',
-    responsibilities: [
-      'Evaluates inventory cover against replenishment triggers and MOQ requirements.',
-      'Auto-releases routine replenishments under $4,000 per PO (up to $18,000/day limit) passing data quality checks.',
-      'Raises shortage requisitions (e.g. 10,000 units of NVK-IC-2207 for Plant North) and routes to Source to Pay 1.2.',
-      'Escalates over-limit orders ($11,200 illustrative Plant Central order) to human supply planners.',
-    ],
-    decisionTiers: {
-      actsWithinPolicy: [
-        'Auto-commits standard replenishment orders under $4,000 to the ERP order queue',
-        'Raises inter-flow shortage requisitions when supplier allocation threatens assembly',
-        'Halts auto-release when any upstream data quality hold is active',
-      ],
-      recommendsPersonApproves: [
-        'Recommends high-value replenishment POs ($4,000 to $25,000) to Dana Whitfield',
-        'Proposes safety-stock buffer increases for NX-800 module parts',
-        'Suggests split deliveries to manage warehouse bin capacity constraints',
-      ],
-      peopleDecide: [
-        'Approval of purchase orders exceeding $4,000',
-        'Overriding planner spend ceilings or daily aggregate caps',
-        'Emergency spot-buy commitments above contractual prices',
-      ],
-    },
-    systems: {
-      reads: ['Trusted stock baseline', 'Days-of-cover alerts', 'ERP order queue', 'Supplier contracts', 'Governance spend limits'],
-      writes: ['Released replenishment POs', 'Shortage requisitions to S2P', 'Planner approval proposals'],
-    },
-    neverDoes: [
-      'Commit orders exceeding the $4,000 per-PO limit without human approval',
-      'Bypass the master Governance emergency stop control',
-      'Place orders for unapproved or non-contracted components',
-    ],
-    measures: [
-      { label: 'Routine orders auto-released', value: '3 orders ($5,840)', trend: 'Est. illustrative' },
-      { label: 'Governance cap compliance', value: '100%', trend: 'Est. illustrative' },
-      { label: 'Shortage response lead time', value: 'Immediate', trend: 'Est. illustrative' },
-    ],
-    healthStatus: 'Healthy',
-    healthNote: 'Live on Inventory Stage 3; auto-released 3 orders ($5,840 illustrative) and raised NVK-IC-2207 shortage requisition ($42,000 illustrative) to S2P.',
-  },
-
-  // 13. Operations: Data steward assistant
-  {
-    id: 'des-mender',
-    name: 'Data steward assistant',
-    title: 'Data steward assistant',
-    department: 'Operations',
-    steps: ['Inventory Establish'],
-    reportsTo: 'Mei Tanaka',
-    reportsToRole: 'Data steward',
-    reportsToPersonId: 'mei-tanaka',
-    state: 'Designed',
-    brief: 'Automates multi-system catalog deduplication, UoM conversions, and master-data field reconciliation.',
-    responsibilities: [
-      'Scans ERP and WMS databases for duplicate material master records and mismatched part numbers.',
-      'Validates conversion factors between procurement units (e.g. reels of 2,500) and assembly units.',
-      'Reconciles legacy part numbering across Plant North, Plant Central, and Plant South.',
-      'Generates automated master-data cleanup scripts for Data steward approval.',
-    ],
-    decisionTiers: {
-      actsWithinPolicy: [
-        'Scans master records for missing mandatory attributes (tariff, origin, weight)',
-        'Standardises manufacturer part number casing and formatting',
-      ],
-      recommendsPersonApproves: [
-        'Proposes merging duplicate material master records',
-        'Recommends default packaging unit conversion factors',
-      ],
-      peopleDecide: [
-        'Final de-activation of redundant part numbers',
-        'Approval of global master-data schema changes',
-      ],
-    },
-    systems: {
-      reads: ['Material master catalogue', 'Engineering BOMs', 'WMS unit conversion tables'],
-      writes: ['Master-data correction proposals', 'Data quality audit logs'],
-    },
-    neverDoes: [
-      'Delete active material master records',
-      'Modify bill of materials definitions directly',
-    ],
-    measures: [
-      { label: 'Deduplication accuracy', value: '99.7%', trend: 'Est. illustrative' },
-      { label: 'Catalog hygiene index', value: '98.5%', trend: 'Est. illustrative' },
-      { label: 'Stewardship effort saved', value: '$14,000/yr', trend: 'Est. illustrative' },
-    ],
-    healthStatus: 'Healthy',
-    healthNote: 'Designed capability staged for Inventory Stage 1.',
-  },
-
-  // 14. Operations: Cycle count clerk
-  {
-    id: 'des-tally',
-    name: 'Cycle count clerk',
-    title: 'Cycle count clerk',
-    department: 'Operations',
-    steps: ['Inventory Establish'],
-    reportsTo: 'Arjun Mehta',
-    reportsToRole: 'Inventory lead',
-    reportsToPersonId: 'arjun-mehta',
-    state: 'Designed',
-    brief: 'Schedules ABC-stratified cycle counts and verifies physical inventory counts against warehouse ledgers.',
-    responsibilities: [
-      'Generates daily cycle counting schedules based on ABC value and velocity stratification.',
-      'Compares physical barcode scanner logs against ERP BIN inventory records.',
-      'Isolates variance root causes (e.g. unposted scrap, mislocated stock, timing delays).',
-      'Submits small variance adjustment batches within tolerance for inventory lead review.',
-    ],
-    decisionTiers: {
-      actsWithinPolicy: [
-        'Generates blind counting sheets for warehouse staff',
-        'Auto-reconciles counts with 0% variance against system balances',
-      ],
-      recommendsPersonApproves: [
-        'Proposes book-to-physical inventory adjustments within $250',
-        'Recommends recount sweeps for high-value NX-800 modules',
-      ],
-      peopleDecide: [
-        'Approval of count write-offs exceeding $250',
-        'Formal financial book inventory balance adjustments',
-      ],
-    },
-    systems: {
-      reads: ['BIN inventory balances', 'Scanner intake logs', 'ABC classification matrix'],
-      writes: ['Cycle count assignments', 'Variance adjustment proposals'],
-    },
-    neverDoes: [
-      'Write down physical inventory without human supervisory sign-off',
-      'Exempt high-value SKUs from scheduled counting cycles',
-    ],
-    measures: [
-      { label: 'Count coverage accuracy', value: '99.4%', trend: 'Est. illustrative' },
-      { label: 'Variance discovery rate', value: '0.2%', trend: 'Est. illustrative' },
-      { label: 'Annual count compliance', value: '100%', trend: 'Est. illustrative' },
-    ],
-    healthStatus: 'Healthy',
-    healthNote: 'Designed capability staged for Inventory Stage 1.',
-  },
-
-  // 15. Operations: Inventory policy planner
-  {
-    id: 'des-gauge',
-    name: 'Inventory policy planner',
-    title: 'Inventory policy planner',
-    department: 'Operations',
-    steps: ['Inventory Understand'],
-    reportsTo: 'Arjun Mehta',
-    reportsToRole: 'Inventory lead',
-    reportsToPersonId: 'arjun-mehta',
-    state: 'Designed',
-    brief: 'Simulates safety-stock policies and models lead-time buffers across component classifications.',
-    responsibilities: [
-      'Models dynamic safety-stock targets based on supplier delivery variability and forecast variance.',
-      'Simulates service-level tradeoffs for critical NX-800 module hardware components.',
-      'Recommends seasonal lead-time buffer adjustments ahead of winter logistics peaks.',
-      'Maintains optimal reorder points and economic order quantity (EOQ) parameters.',
-    ],
-    decisionTiers: {
-      actsWithinPolicy: [
-        'Calculates safety-stock math using statistical standard deviations',
-        'Generates sensitivity curves for component holding costs vs stockout risk',
-      ],
-      recommendsPersonApproves: [
-        'Proposes updating ERP safety-stock minimums and maximums',
-        'Recommends lead-time buffer increases on overseas sea freight lanes',
-      ],
-      peopleDecide: [
-        'Capital allocation for total company working capital inventory targets',
-        'Service-level target adjustments for tier-1 customer deliverables',
-      ],
-    },
-    systems: {
-      reads: ['Historical demand logs', 'Supplier lead-time actuals', 'Inventory holding cost tables'],
-      writes: ['Safety-stock policy recommendations', 'Working capital forecasts'],
-    },
-    neverDoes: [
-      'Change ERP reorder parameters without Inventory lead approval',
-      'Force capital commitments beyond budgetary policy',
-    ],
-    measures: [
-      { label: 'Working capital optimization', value: '-$120,000', trend: 'Est. illustrative' },
-      { label: 'Stockout mitigation', value: '+18%', trend: 'Est. illustrative' },
-      { label: 'Policy modeling speed', value: 'Minutes', trend: 'Est. illustrative' },
-    ],
-    healthStatus: 'Healthy',
-    healthNote: 'Designed capability staged for Inventory Stage 2.',
-  },
-
-  // 16. Operations: Supplier follow-up specialist
-  {
-    id: 'des-liaison',
-    name: 'Supplier follow-up specialist',
-    title: 'Supplier follow-up specialist',
-    department: 'Operations',
-    steps: ['Inventory Act'],
-    reportsTo: 'Dana Whitfield',
-    reportsToRole: 'Supply planner',
-    reportsToPersonId: 'dana-whitfield',
-    state: 'Designed',
-    brief: 'Tracks supplier PO acknowledgements, expedites delinquent shipments, and flags delivery delays.',
-    responsibilities: [
-      'Monitors supplier electronic acknowledgements for issued purchase orders.',
-      'Tracks supplier shipping notices and advance shipping manifests (ASNs).',
-      'Dispatches automated follow-up reminders when promised ship dates approach.',
-      'Escalates delinquent shipments threatening Plant North or Plant Central assembly lines.',
-    ],
-    decisionTiers: {
-      actsWithinPolicy: [
-        'Sends automated delivery confirmation inquiries 5 days before promised date',
-        'Updates open PO expected delivery dates when confirmed by supplier ASN',
-      ],
-      recommendsPersonApproves: [
-        'Recommends expedited air freight rerouting for delayed critical components',
-        'Proposes supplier performance penalty deductions under service level agreements',
-      ],
-      peopleDecide: [
-        'Approving expedited freight costs above standard contractual allowances',
-        'Cancelling purchase orders due to chronic supplier breach',
-      ],
-    },
-    systems: {
-      reads: ['Open purchase orders', 'Supplier ASN feeds', 'Plant production schedules'],
-      writes: ['PO delivery status updates', 'Expedite request logs', 'Supplier SLA scorecards'],
-    },
-    neverDoes: [
-      'Authorise carrier expedite surcharges without supply planner approval',
-      'Cancel open vendor purchase orders',
-    ],
-    measures: [
-      { label: 'On-time delivery tracking', value: '97.8%', trend: 'Est. illustrative' },
-      { label: 'Delinquency early alert', value: '4.2 days ahead', trend: 'Est. illustrative' },
-      { label: 'Planner follow-up hours saved', value: '14 hrs/wk', trend: 'Est. illustrative' },
-    ],
-    healthStatus: 'Healthy',
-    healthNote: 'Designed capability staged for Inventory Stage 3.',
-  },
-
-  // 17. Operations: Operations control specialist
-  {
-    id: 'des-beacon',
-    name: 'Operations control specialist',
-    title: 'Operations control specialist',
-    department: 'Operations',
-    steps: ['Inventory Understand'],
-    reportsTo: 'Arjun Mehta',
-    reportsToRole: 'Inventory lead',
-    reportsToPersonId: 'arjun-mehta',
-    state: 'Designed',
-    brief: 'Monitors carrier transit milestones, port congestion, and customs clearance queues for inbound freight.',
-    responsibilities: [
-      'Tracks multi-modal shipment status from overseas semiconductor fabs to Norvik plants.',
-      'Monitors seaport and airport customs dwell times and clearance hold status.',
-      'Alerts the Inventory risk analyst when carrier transit delays threaten production schedules.',
-      'Maintains real-time visibility over international container and air-cargo waybills.',
-    ],
-    decisionTiers: {
-      actsWithinPolicy: [
-        'Ingests GPS and carrier webhook milestones across active shipments',
-        'Flags container customs inspection holds exceeding 48 hours',
-      ],
-      recommendsPersonApproves: [
-        'Recommends customs broker escalation for delayed shipments',
-        'Proposes emergency production sequence adjustments to plant managers',
-      ],
-      peopleDecide: [
-        'Re-routing air-freight diversions to alternative regional airports',
-        'Authorising port demurrage and detention charges',
-      ],
-    },
-    systems: {
-      reads: ['Carrier EDI feeds', 'Bill of lading manifests', 'Customs broker clearance statuses'],
-      writes: ['Inbound transit milestones', 'Logistics delay alerts'],
-    },
-    neverDoes: [
-      'Instruct freight forwarders to abandon or re-consign freight without authority',
-      'Execute customs clearance bonds directly',
-    ],
-    measures: [
-      { label: 'Inbound transit visibility', value: '99.1%', trend: 'Est. illustrative' },
-      { label: 'Delay advance warning', value: '3.5 days', trend: 'Est. illustrative' },
-      { label: 'Demurrage cost avoided', value: '$32,000/yr', trend: 'Est. illustrative' },
-    ],
-    healthStatus: 'Healthy',
-    healthNote: 'Designed capability staged for Inventory Stage 2.',
-  },
-
-  // 18. Oversight: Supervisor
+  // 7. Oversight: Supervisor
   {
     id: 'emp-supervisor',
     name: 'Supervisor',
     title: 'Supervisor',
     department: 'Oversight',
     process: 'source-to-pay',
-    steps: ['All flows'],
+    steps: ['Source to Pay'],
     reportsTo: 'Morgan Ellis',
     reportsToRole: 'Governance board',
     reportsToPersonId: 'morgan-ellis',
@@ -1045,7 +337,7 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     brief: 'Oversees workforce boundaries, inspects run outcomes, halts policy violations, and enforces human sign-offs.',
     responsibilities: [
       'Verifies operational boundaries and governance spend limits before any digital employee writes.',
-      'Monitors digital employee health, error rates, and failed run diagnostics across all flows.',
+      'Monitors digital employee health, error rates, and failed run diagnostics across Source to Pay.',
       'Enforces human escalation rules (SUP-01 through SUP-04) whenever actions exceed policy.',
       'Maintains tamper-evident cryptographic checksums for every automated and human decision.',
       'Controls master emergency stop mechanisms and feed delay watch routines.',
@@ -1081,14 +373,12 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
       { label: 'Ledger integrity verification', value: 'Verified intact', trend: 'Est. illustrative' },
     ],
     healthStatus: 'Healthy',
-    healthNote: 'Monitors all digital employee execution runs across Inventory, Source to Pay, and Trade compliance.',
+    healthNote: 'Monitors every digital employee execution run across Source to Pay.',
   },
 ];
 
 /** The profiles the demo lists: everyone in Source to Pay, the Supervisor included. */
-export const SOURCE_TO_PAY_ROSTER: DigitalEmployeeProfile[] = DIGITAL_EMPLOYEES_ROSTER.filter(
-  (p) => p.process === 'source-to-pay'
-);
+export const SOURCE_TO_PAY_ROSTER: DigitalEmployeeProfile[] = DIGITAL_EMPLOYEES_ROSTER;
 
 interface OperationalMeta {
   roleByFlow?: Partial<Record<FlowId, string>>;
@@ -1107,10 +397,10 @@ interface OperationalMeta {
 const OPERATIONAL_META: Record<string, OperationalMeta> = {
   'emp-trade-compliance-analyst': {
     roleByFlow: {
-      'source-to-pay': 'Trade & customs compliance (2.4 & 6.1)',
+      'source-to-pay': 'Landed cost check (Invoice 5.4)',
     },
     stageByFlow: {
-      'source-to-pay': 'Source 2.4 & Pay 6.1',
+      'source-to-pay': 'Invoice · Step 5.4',
     },
     runsBase: { 'source-to-pay': 3 },
     runsAfter: { 'source-to-pay': 3 },
@@ -1121,11 +411,11 @@ const OPERATIONAL_META: Record<string, OperationalMeta> = {
     },
     autonomy: 'Acts within its limits',
     dailyLimit: 'Requests missing declarations and re-screens watchlists; cannot release goods or approve > $1,000 duty corrections',
-    escalationThreshold: 'Origin mismatch (lot L-2211), tariff reclassification, or broker correction > $1,000 ($10,500 illustrative)',
+    escalationThreshold: 'Duty difference above $1,000 on an entry summary (lot L-2211: $10,500)',
   },
   'emp-onboarding-assistant': {
-    roleByFlow: { 'source-to-pay': 'Supplier onboarding (Source 2.2, 2.4, 2.7)' },
-    stageByFlow: { 'source-to-pay': 'Source · Steps 2.2, 2.4, 2.7' },
+    roleByFlow: { 'source-to-pay': 'Supplier onboarding (Source and onboard 2.3, 2.5, 2.8, 2.9)' },
+    stageByFlow: { 'source-to-pay': 'Source and onboard · Steps 2.3, 2.5, 2.8, 2.9' },
     runsBase: { 'source-to-pay': 4 },
     runsAfter: { 'source-to-pay': 4 },
     releasedAfter: { 'source-to-pay': 3 },
@@ -1136,8 +426,8 @@ const OPERATIONAL_META: Record<string, OperationalMeta> = {
     escalationThreshold: 'Bank verification pending, origin conflict, or unverified beneficial owner',
   },
   'emp-match-assistant': {
-    roleByFlow: { 'source-to-pay': 'Four-way match (Pay 6.1)' },
-    stageByFlow: { 'source-to-pay': 'Pay · Step 6.1' },
+    roleByFlow: { 'source-to-pay': 'Invoice capture and three-way match (Invoice 5.1, 5.2)' },
+    stageByFlow: { 'source-to-pay': 'Invoice · Steps 5.1, 5.2' },
     runsBase: { 'source-to-pay': 9 },
     runsAfter: { 'source-to-pay': 9 },
     releasedAfter: { 'source-to-pay': 7 },
@@ -1145,38 +435,33 @@ const OPERATIONAL_META: Record<string, OperationalMeta> = {
     whoWorkGoesTo: { 'source-to-pay': 'David Patel (AP lead) & Priya Raman' },
     autonomy: 'Acts within its limits',
     dailyLimit: 'Auto-clears clean matches up to $15,000 within $25 / 1% tolerance',
-    escalationThreshold: 'Price/qty variance > $25, missing receipt, or unmodelled customs duty',
+    escalationThreshold: 'Price or quantity difference outside tolerance, or a missing receipt',
   },
   'emp-sourcing-analyst': {
-    roleByFlow: { 'source-to-pay': 'Second-source benchmarking (Source 2.1)' },
-    stageByFlow: { 'source-to-pay': 'Source · Step 2.1' },
+    roleByFlow: { 'source-to-pay': 'Second-source benchmarking (Source and onboard 2.1)' },
+    stageByFlow: { 'source-to-pay': 'Source and onboard · Step 2.1' },
     projectedNote: 'Est. 3.2 days faster sourcing turnaround (illustrative)',
   },
   'emp-buying-assistant': {
-    roleByFlow: { 'source-to-pay': 'Requisition & PO drafting (1.2, 3.1)' },
-    stageByFlow: { 'source-to-pay': 'Need 1.2 & Order 3.1' },
+    roleByFlow: { 'source-to-pay': 'Purchase order drafting (Order 3.1)' },
+    stageByFlow: { 'source-to-pay': 'Order · Step 3.1' },
     projectedNote: 'Est. ~$18,000/yr admin effort saved (illustrative)',
   },
-  'emp-receiving-clerk': {
-    roleByFlow: { 'source-to-pay': 'Receipts & invoice capture (4.1, 5.2)' },
-    stageByFlow: { 'source-to-pay': 'Receive 4.1 & Invoice 5.2' },
-    projectedNote: 'Est. ~120 cases triaged/mo (illustrative)',
-  },
   'emp-payment-assistant': {
-    roleByFlow: { 'source-to-pay': 'Payment batching (Pay 6.2)' },
-    stageByFlow: { 'source-to-pay': 'Pay · Step 6.2' },
+    roleByFlow: { 'source-to-pay': 'Payment proposal (Pay 6.1)' },
+    stageByFlow: { 'source-to-pay': 'Pay · Step 6.1' },
     projectedNote: 'Est. ~$48,000/yr early-pay discount capture (illustrative)',
   },
 };
 
-function rosterMatchesFlow(profile: DigitalEmployeeProfile, flowId: FlowId): boolean {
-  if (profile.department === 'Oversight') return false;
-  return profile.process === flowId;
+/** The Supervisor oversees the workforce and is not listed as a worker of the flow. */
+function isFlowWorker(profile: DigitalEmployeeProfile): boolean {
+  return profile.department !== 'Oversight';
 }
 
 export function getRosterActiveEmployeesForFlow(flowId: FlowId): DigitalEmployeeRecord[] {
   return DIGITAL_EMPLOYEES_ROSTER.filter(
-    (p) => p.state === 'Live' && rosterMatchesFlow(p, flowId)
+    (p) => p.state === 'Live' && isFlowWorker(p)
   ).map((p) => {
     const meta = OPERATIONAL_META[p.id] ?? {};
     return {
@@ -1206,7 +491,7 @@ export function getRosterActiveEmployeesForFlow(flowId: FlowId): DigitalEmployee
 
 export function getRosterDesignedEmployeesForFlow(flowId: FlowId): DesignedEmployeeRecord[] {
   return DIGITAL_EMPLOYEES_ROSTER.filter(
-    (p) => p.state === 'Designed' && rosterMatchesFlow(p, flowId)
+    (p) => p.state === 'Designed' && isFlowWorker(p)
   ).map((p) => {
     const meta = OPERATIONAL_META[p.id] ?? {};
     return {

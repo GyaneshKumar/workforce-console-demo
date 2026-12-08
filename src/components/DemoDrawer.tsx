@@ -1,5 +1,5 @@
 import React from 'react';
-import { Calendar, Database, RotateCcw, X } from 'lucide-react';
+import { Building2, Calendar, Database, RotateCcw, X } from 'lucide-react';
 import { BUSINESS_DAYS } from '../data/mockData';
 import { DataSource, LlmMode } from '../types/console';
 
@@ -15,6 +15,7 @@ interface DemoDrawerProps {
   onSetLlmMode: (mode: LlmMode) => void;
   onSetDataSource: (source: DataSource) => void;
   onResetDemo: () => void;
+  onStartSetup: () => void;
 }
 
 export const DemoDrawer: React.FC<DemoDrawerProps> = ({
@@ -29,6 +30,7 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
   onSetLlmMode,
   onSetDataSource,
   onResetDemo,
+  onStartSetup,
 }) => {
   if (!open) return null;
 
@@ -171,6 +173,24 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
               );
             })}
           </div>
+        </section>
+
+        {/* New organisation (set-up) */}
+        <section className="space-y-2.5 min-w-0">
+          <div className="text-[15px] font-medium flex items-center gap-2">
+            <Building2 size={18} />
+            <span>New organisation</span>
+          </div>
+          <p className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+            Opens the set-up of Norvik Technologies as an empty organisation, signed in as the Admin. Reset demo returns to the daily story.
+          </p>
+          <button
+            type="button"
+            onClick={onStartSetup}
+            className="px-4 py-2 text-[13px] font-medium wc-btn-outline cursor-pointer"
+          >
+            Start as a new organisation
+          </button>
         </section>
 
         {/* Reset */}

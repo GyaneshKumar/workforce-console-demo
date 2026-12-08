@@ -1,4 +1,6 @@
 import React from 'react';
+import { S2P_STAGE_NAMES } from '../data/s2pFlowData';
+import { S2PStageName } from '../data/s2pStory';
 import { ArrowRight } from 'lucide-react';
 import {
   CFO_END_TO_END_STORY,
@@ -6,6 +8,7 @@ import {
   CFO_VALUE_TILES,
 } from '../data/cfoData';
 import { DIGITAL_EMPLOYEES_ROSTER } from '../data/employeeRoster';
+import { SUPERVISOR_INCIDENTS } from '../data/mockData';
 import {
   DigitalEmployeeRecord,
   InboxDecision,
@@ -18,18 +21,15 @@ import { getDecisionsForUser } from '../utils/inboxDecisions';
 
 export interface S2PMoveSummary {
   moveNumber: number;
-  name: 'Need' | 'Source' | 'Order' | 'Receive' | 'Invoice' | 'Pay';
+  name: S2PStageName;
   live: boolean;
   status: string;
 }
 
 const PRIORITY_EMPLOYEE_ORDER = [
-  'emp-depot',
   'emp-onboarding-assistant',
   'emp-trade-compliance-analyst',
   'emp-match-assistant',
-  'emp-sentry',
-  'emp-scout',
 ];
 
 export function selectTopSixEmployees(employees: DigitalEmployeeRecord[]): DigitalEmployeeRecord[] {
@@ -41,8 +41,8 @@ export function selectTopSixEmployees(employees: DigitalEmployeeRecord[]): Digit
 }
 
 const CASE_DECISION_META: Record<string, { amount: string; stepLabel: string }> = {
-  'S2P-6104': { amount: '$42,000 · illustrative', stepLabel: 'Source 2.7' },
-  'S2P-6105': { amount: '$10,500 · illustrative', stepLabel: 'Pay 6.1' },
+  'S2P-6104': { amount: '$42,000 · illustrative', stepLabel: 'Source and onboard 2.7' },
+  'S2P-6105': { amount: '$10,500 · illustrative', stepLabel: 'Invoice 5.4' },
   'S2P-3102': { amount: '$42,000 · illustrative', stepLabel: 'Order 3.1' },
 };
 
@@ -57,7 +57,7 @@ export function buildS2PSixMoves(cycleRan: boolean, seedWeekHistory = false): S2
     },
     {
       moveNumber: 2,
-      name: 'Source',
+      name: S2P_STAGE_NAMES[1],
       live: true,
       status: cycleRan
         ? '2.7 live · 3 cleared'
@@ -80,18 +80,18 @@ export function buildS2PSixMoves(cycleRan: boolean, seedWeekHistory = false): S2
     {
       moveNumber: 5,
       name: 'Invoice',
-      live: false,
-      status: activeRun ? 'Manual · 4-doc pack' : 'Not onboarded yet',
+      live: true,
+      status: cycleRan
+        ? '5.2 live · 7 matched'
+        : seedWeekHistory
+          ? '5.2 live · week active'
+          : '5.2 live',
     },
     {
       moveNumber: 6,
       name: 'Pay',
-      live: true,
-      status: cycleRan
-        ? '6.1 live · 7 matched'
-        : seedWeekHistory
-          ? '6.1 live · week active'
-          : '6.1 live',
+      live: false,
+      status: activeRun ? 'Manual · payment run' : 'Not onboarded yet',
     },
   ];
 }
@@ -522,7 +522,9 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
               <div className="flex items-center justify-between gap-2 text-[12.5px] py-0.5">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <span className="wc-dot wc-dot-tan shrink-0" />
-                  <span className="truncate">1 supervisor incident open</span>
+                  <span className="truncate">
+                    {pluralize(SUPERVISOR_INCIDENTS.length, 'supervisor incident')} open
+                  </span>
                 </div>
                 <button
                   type="button"
@@ -588,15 +590,21 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
               >
                 <div>
                   <span style={{ color: 'var(--wc-navy-muted)' }}>Digital: </span>
-                  <button
-                    type="button"
-                    onClick={() => onOpenEmployeeProfile(step.digitalEmployee)}
-                    className="font-medium underline underline-offset-2 text-left cursor-pointer"
-                    style={{ color: 'var(--wc-navy)' }}
-                    title={step.digitalEmployee}
-                  >
-                    {step.digitalEmployee}
-                  </button>
+                  {step.digitalEmployee ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenEmployeeProfile(step.digitalEmployee ?? '')}
+                      className="font-medium underline underline-offset-2 text-left cursor-pointer"
+                      style={{ color: 'var(--wc-navy)' }}
+                      title={step.digitalEmployee}
+                    >
+                      {step.digitalEmployee}
+                    </button>
+                  ) : (
+                    <span className="font-medium" style={{ color: 'var(--wc-navy)' }}>
+                      Manual today
+                    </span>
+                  )}
                 </div>
                 <div>
                   <span style={{ color: 'var(--wc-navy-muted)' }}>Person: </span>

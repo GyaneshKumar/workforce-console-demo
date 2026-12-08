@@ -17,7 +17,7 @@ Open http://localhost:3000. The app opens on Home, signed in as Elena Marsh (CFO
 
 `npm install` uses the `.npmrc` setting `legacy-peer-deps=true` because of a peer-version mismatch between Vite and esbuild. Bun also works: `bun install` then `bun run dev`.
 
-Only the **Ask** tab calls Gemini. To try it, copy `.env.example` to `.env` and put your own `GEMINI_API_KEY` in it. Never commit `.env`; `.gitignore` already blocks it.
+No screen calls a language model. The **Ask** tab answers from recorded answers written from the seeded story. **Language model** in Demo controls: Recorded (the default) gives that answer, Live says no model is connected and gives the same answer, Off replies with a notice. You need no API key: `GEMINI_API_KEY` in `.env.example` is left over from Google AI Studio and nothing reads it. Never commit `.env`; `.gitignore` already blocks it.
 
 Other scripts:
 
@@ -31,7 +31,7 @@ Other scripts:
 
 - **Tour** (top bar) runs two guided walkthroughs: Source to Pay (recommended), and Admin: change a workflow.
 - **Demo controls** has **Reset demo**. Press it before every run, because it restores the open decisions and signs Elena back in.
-- **Switch signed-in person** (bottom of the sidebar) swaps Elena (CFO) for Morgan Ellis (Admin). Only an admin can edit the Source to Pay workflow.
+- **Switch person** (top bar) lists the Source to Pay people with their role and scope; pick one to sign in as them, for example Morgan Ellis (Admin). Only an admin can edit the Source to Pay workflow.
 
 ## Live sandbox (optional)
 

@@ -3,7 +3,7 @@ import { S2P_STORY, touchlessRate } from './s2pStory';
 
 // Banned strings (build spec rohan-s2p-process.md, section 8), matched case-insensitively.
 const BANNED =
-  /four-way|4-way|broker correction|wafer|customs entry|stewardship hold|held from friday|inventory|trade-compliance|tcFlow|\(illustrative\)|on behalf of/gi;
+  /(four|4)-way|broker correction|wafer|customs entry|stewardship hold|held from friday|inventory|trade-compliance|tcFlow|\(illustrative\)|on behalf of/gi;
 
 // Every .ts and .tsx file under src, as raw text, loaded only when the check runs.
 const SOURCES = import.meta.glob<string>(['/src/**/*.ts', '/src/**/*.tsx'], { query: '?raw', import: 'default' });

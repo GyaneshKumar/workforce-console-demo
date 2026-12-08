@@ -10,7 +10,6 @@ export type Department =
   | 'Oversight';
 
 export type RouteId =
-  | 'sign-in'
   | 'home'
   | 'inbox'
   | 'ask'
@@ -26,7 +25,8 @@ export type RouteId =
   | 'change-requests'
   | 'logs'
   | 'architecture'
-  | 'employee-profile';
+  | 'employee-profile'
+  | 'setup';
 
 export type LlmMode = 'Off' | 'Recorded' | 'Live';
 
@@ -237,7 +237,7 @@ export interface TourStep {
   targetLabel: string;
 }
 
-export type TourTrackId = 'source-to-pay' | 'admin-workflow';
+export type TourTrackId = 'source-to-pay' | 'admin-workflow' | 'new-organisation';
 
 export interface TourTrackConfig {
   id: TourTrackId;
@@ -379,11 +379,7 @@ export interface DigitalEmployeeProfile {
   name: string;
   title: string;
   department: Department;
-  /**
-   * Set on every profile the demo shows. Profiles without it belonged to a process
-   * that was removed; no screen lists them and prompt R2 deletes them.
-   */
-  process?: FlowId;
+  process: FlowId;
   steps: string[];
   reportsTo: string;
   reportsToRole: string;
@@ -414,7 +410,6 @@ export type NativeConnectorCategory =
   | 'ERP'
   | 'Procurement and supplier'
   | 'Trade compliance'
-  | 'Supply chain and inventory'
   | 'Data platforms'
   | 'Work and documents'
   | 'Banking and payments';

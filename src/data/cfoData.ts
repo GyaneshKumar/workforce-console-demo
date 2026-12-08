@@ -1,4 +1,5 @@
 import { FlowId, RouteId } from '../types/console';
+import { SUPERVISOR_INCIDENTS } from './mockData';
 
 export interface CfoValueTile {
   id: string;
@@ -24,7 +25,8 @@ export interface CfoEndToEndStep {
   title: string;
   stageLabel: string;
   statusTone: 'sage' | 'tan';
-  digitalEmployee: string;
+  /** Absent where people do the step today (manual). */
+  digitalEmployee?: string;
   decidedBy: string;
 }
 
@@ -49,7 +51,7 @@ export const CFO_VALUE_TILES: CfoValueTile[] = [
     id: 'duty-caught',
     label: 'Duty caught',
     value: '$10,500',
-    note: 'lot L-2211, four-way match',
+    note: 'lot L-2211, landed cost check',
     sparkline: [1200, 1800, 900, 2400, 1600, 3100, 2200, 10500],
     process: 'source-to-pay',
   },
@@ -85,7 +87,7 @@ export const CFO_NEEDS_DECISION: CfoDecisionItem[] = [
     question: 'Approve the second source Tembusu Microdevices for NVK-IC-2207?',
     amount: '$42,000 · illustrative',
     proposedBy: 'Onboarding specialist',
-    stepLabel: 'Source 2.7',
+    stepLabel: 'Source and onboard 2.7',
     process: 'source-to-pay',
     targetRoute: 's2p-cases',
   },
@@ -94,7 +96,7 @@ export const CFO_NEEDS_DECISION: CfoDecisionItem[] = [
     question: 'Approve a $10,500 broker correction on PO-4471 / Lot L-2211?',
     amount: '$10,500 · illustrative',
     proposedBy: 'Trade compliance analyst',
-    stepLabel: 'Pay 6.1',
+    stepLabel: 'Invoice 5.4',
     process: 'source-to-pay',
     targetRoute: 's2p-cases',
   },
@@ -113,7 +115,7 @@ export const CFO_END_TO_END_STORY: CfoEndToEndStep[] = [
   {
     stepNumber: 1,
     title: 'Supplier onboarded',
-    stageLabel: 'Source 2.7',
+    stageLabel: 'Source and onboard 2.7',
     statusTone: 'sage',
     digitalEmployee: 'Onboarding specialist',
     decidedBy: 'Rafael Costa',
@@ -131,16 +133,15 @@ export const CFO_END_TO_END_STORY: CfoEndToEndStep[] = [
     title: 'Received, lot L-2211',
     stageLabel: 'Receive 4.1',
     statusTone: 'sage',
-    digitalEmployee: 'Receiving & invoice clerk',
     decidedBy: 'Tom Gallagher',
   },
   {
     stepNumber: 4,
     title: 'Duty difference caught',
-    stageLabel: 'Pay 6.1, four-way match',
+    stageLabel: 'Invoice 5.4, landed cost check',
     statusTone: 'tan',
-    digitalEmployee: 'Exceptions analyst',
-    decidedBy: 'David Patel',
+    digitalEmployee: 'Trade compliance analyst',
+    decidedBy: 'Priya Raman',
   },
   {
     stepNumber: 5,
@@ -166,20 +167,20 @@ export const CFO_CONTROLS_SUMMARY: CfoControlItem[] = [
   {
     id: 'ctrl-sod',
     headline: '0 segregation-of-duties breaks',
-    detail: 'Supplier approval, four-way match, and treasury payment release remain separated',
+    detail: 'Supplier approval, three-way match, and treasury payment release remain separated',
     tone: 'sage',
   },
   {
     id: 'ctrl-limits',
     headline: '2 limits changed with approval',
-    detail: 'Safety-stock alert and Pay 6.1 duty rule updated with human sign-off · illustrative',
+    detail: 'Match tolerance and Invoice 5.4 duty rule updated with human sign-off',
     tone: 'navy',
     targetRoute: 'governance',
   },
   {
     id: 'ctrl-sup',
-    headline: 'Supervisor: 1 incident open',
-    detail: 'Source 2.7 bank callback & lot L-2211 duty variance under active review',
+    headline: `Supervisor: ${SUPERVISOR_INCIDENTS.length} ${SUPERVISOR_INCIDENTS.length === 1 ? 'incident' : 'incidents'} open`,
+    detail: SUPERVISOR_INCIDENTS.map((i) => i.title).join(' · '),
     tone: 'tan',
     targetRoute: 'supervisor',
   },

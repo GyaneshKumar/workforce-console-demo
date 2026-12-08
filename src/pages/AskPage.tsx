@@ -11,6 +11,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { FLOWS } from '../data/mockData';
+import { money, S2P_STORY } from '../data/s2pStory';
 import { FlowId, LlmMode, RouteId } from '../types/console';
 
 interface AskPageProps {
@@ -48,57 +49,57 @@ interface RecordedAnswer {
   actorName: string;
 }
 
+const { po4471, paymentRun, weeklyInvoices, tolerance } = S2P_STORY;
+
 const SUGGESTED_QUESTIONS: SuggestedQuestion[] = [
   {
-    id: 'sq-2',
-    question: 'Which invoices are on hold and why?',
+    id: 'sq-invoices-waiting',
+    question: 'Which invoices are waiting on a person today?',
     process: 'Source to Pay',
   },
   {
-    id: 'sq-4',
-    question: 'Which suppliers are blocked for payment?',
+    id: 'sq-duty-landed-cost',
+    question: 'Why was the duty on lot L-2211 not in the landed cost?',
+    process: 'Source to Pay',
+  },
+  {
+    id: 'sq-suppliers-activation',
+    question: 'Which suppliers are waiting for activation?',
     process: 'Source to Pay',
   },
 ];
 
+// One-paragraph answers written from the seeded story (build spec section 3); figures come from S2P_STORY.
 const RECORDED_ANSWERS: RecordedAnswer[] = [
   {
-    keywords: ['invoices are on hold', 'invoices on hold', 'which invoices', 'hold and why'],
+    keywords: ['waiting on a person', 'invoices are waiting', 'invoices waiting'],
     process: 'Source to Pay',
-    prompt: 'Which invoices are on hold and why?',
-    answer:
-      '1 invoice is currently held: PO-4471 from Tembusu Microdevices Sdn Bhd ($42,000 illustrative) on lot L-2211. While the PO, goods receipt (10,000 units), and invoice amounts match cleanly, the customs entry carried an unexpected $10,500 (illustrative) duty charge under HTS 8542.39 due to wafer fabrication in China. The invoice is held for David Patel (AP lead) to approve the broker correction.',
-    sourceNote: 'Answered from Pay 6.1 four-way match register & customs variance audit',
+    prompt: 'Which invoices are waiting on a person today?',
+    answer: `${weeklyInvoices.waitingForReceipt} invoices are waiting, both on PO-4478 ($3,420 together): they need the goods receipt from the Plant South dock before they can match (case S2P-6106). ${weeklyInvoices.touchless} of this week's ${weeklyInvoices.total} invoices matched without a person, ${tolerance}, and the AP lead resolved ${weeklyInvoices.resolvedByPerson} match exceptions. The ${po4471.supplier.shortName} invoice for ${po4471.purchaseOrder.number} (${money(po4471.supplierInvoice.amount)}) is matched and due 16 Dec; a matched invoice needs no approval. The next payment run, ${paymentRun.date}, has ${paymentRun.invoices} invoices for ${money(paymentRun.amount)}, with ${paymentRun.held} held for ${paymentRun.heldReason} that waits on the Supplier master lead (case S2P-6109).`,
+    sourceNote: "Answered from this week's invoice match records",
     actorName: 'Exceptions analyst',
   },
   {
-    keywords: ['suppliers are blocked', 'blocked for payment', 'tembusu blocked', 'supplier blocked'],
+    keywords: ['l-2211', 'landed cost', 'duty on lot'],
     process: 'Source to Pay',
-    prompt: 'Which suppliers are blocked for payment?',
-    answer:
-      'Tembusu Microdevices Sdn Bhd is currently marked "Payment blocked" on supplier onboarding (Source 2.7, case S2P-6104). They completed sanctions, tax, and adverse media checks, but payment release remains strictly blocked until Rafael Costa (Supplier master lead) completes bank account callback verification.',
-    sourceNote: 'Answered from Source 2.7 supplier master & segregation-of-duties policy',
+    prompt: 'Why was the duty on lot L-2211 not in the landed cost?',
+    answer: `The landed cost for ${po4471.purchaseOrder.number} assumed ${po4471.landedCost.assumedOrigin} origin, so it carried duty of ${money(po4471.landedCost.assumedDuty)} at ${money(po4471.landedCost.unitCost)} a unit. The entry summary, filed ${po4471.entrySummary.filedOn} by ${po4471.entrySummary.filedBy}, declares ${po4471.entrySummary.declaredOrigin} origin, which brings ${po4471.entrySummary.dutyLabel} of ${money(po4471.entrySummary.duty)}; with the duty the landed cost is ${money(po4471.landedCost.unitCostWithDuty)} a unit. The Trade compliance analyst found the difference this morning and raised case S2P-6105. The duty is paid as declared on ${po4471.dutyPayment.paidOn}; Priya Raman decides whether Norvik claims it back once ${po4471.supplier.shortName}'s origin evidence is on the case. ${po4471.lastFilingDate.text}.`,
+    sourceNote: 'Answered from the PO-4471 documents and case S2P-6105',
+    actorName: 'Trade compliance analyst',
+  },
+  {
+    keywords: ['waiting for activation', 'suppliers are waiting', 'activation', 'kestrel'],
+    process: 'Source to Pay',
+    prompt: 'Which suppliers are waiting for activation?',
+    answer: `One supplier is waiting for activation: Kestrel Components (case S2P-6104, Source and onboard 2.7), raised by the Onboarding specialist at 09:30 today. The Supplier master lead, Rafael Costa, verifies the bank account by call-back and decides; the first order is waiting. The Supervisor stopped the Onboarding specialist from asking Kestrel for bank details by email, because bank details are collected only through the supplier form. ${po4471.supplier.name} is already active, with its bank account verified by call-back.`,
+    sourceNote: 'Answered from the supplier onboarding records',
     actorName: 'Onboarding specialist',
   },
-  {
-    keywords: ['steps in norvik source to pay are live', 'steps are live', 'live right now'],
-    process: 'Source to Pay',
-    prompt: 'Which steps in Norvik Source to Pay are live right now?',
-    answer:
-      'Two of the sixteen steps are live today: Source 2.7 (Supplier onboarding, run by Onboarding specialist) and Pay 6.1 (Four-way match: PO, receipt, invoice, customs entry, run by Exceptions analyst). The remaining 14 steps are marked Not onboarded yet.',
-    sourceNote: 'Answered from Norvik Technologies flow registry',
-    actorName: 'Exceptions analyst',
-  },
-  {
-    keywords: ['savings are projected', 'pay 6.2 onboarded', 'early-payment discount'],
-    process: 'Source to Pay',
-    prompt: 'What savings are projected when Pay 6.2 is onboarded?',
-    answer:
-      'Onboarding Payments & close analyst on Pay 6.2 is projected at ~$48,000/yr in early-payment discount capture (illustrative), subject to Controller sign-off.',
-    sourceNote: 'Projection labelled illustrative · Norvik Technologies business case',
-    actorName: 'Exceptions analyst',
-  },
 ];
+
+/** Whole words, or a purchase order number, that make a question about invoices, suppliers or payment. */
+const SOURCE_TO_PAY_WORDS =
+  /\b(invoices?|po|pos|suppliers?|tembusu|pay|payments?|match|matched|matches)\b|\bpo-\d+\b/;
 
 const INITIAL_MESSAGES: ChatMessage[] = [
   {
@@ -160,10 +161,7 @@ export const AskPage: React.FC<AskPageProps> = ({
 
     // Match against recorded answers
     const matched = RECORDED_ANSWERS.find(
-      (rec) =>
-        rec.keywords.some((kw) => lower.includes(kw)) ||
-        rec.prompt.toLowerCase().includes(lower) ||
-        lower.includes(rec.prompt.toLowerCase().slice(0, 16))
+      (rec) => rec.prompt.toLowerCase() === lower || rec.keywords.some((kw) => lower.includes(kw))
     );
 
     let assistantMessage: ChatMessage;
@@ -186,18 +184,10 @@ export const AskPage: React.FC<AskPageProps> = ({
       let sourceNote = 'No matching record';
       let actorName = 'Workforce Console';
 
-      if (
-        lower.includes('invoice') ||
-        lower.includes('po') ||
-        lower.includes('supplier') ||
-        lower.includes('tembusu') ||
-        lower.includes('pay') ||
-        lower.includes('match')
-      ) {
+      if (SOURCE_TO_PAY_WORDS.test(lower)) {
         actorName = 'Exceptions analyst';
-        answerText =
-          'Norvik Source to Pay records confirm Source 2.7 (Onboarding specialist) and Pay 6.1 (Exceptions analyst four-way match) are live. 148 routine invoices were matched and paid touchless within tolerance; PO-4471 remains held for the $10,500 duty variance approval.';
-        sourceNote = 'Grounded in Pay 6.1 four-way match ledger';
+        answerText = `This week ${weeklyInvoices.touchless} of ${weeklyInvoices.total} invoices matched without a person, ${tolerance}. The ${po4471.supplier.shortName} invoice for ${po4471.purchaseOrder.number} (${money(po4471.supplierInvoice.amount)}) is matched and due 16 Dec. The next payment run, ${paymentRun.date}, has ${paymentRun.invoices} invoices for ${money(paymentRun.amount)}, with ${paymentRun.held} held for ${paymentRun.heldReason}. Try one of the suggested questions for more.`;
+        sourceNote = "Answered from this week's invoice match records";
       }
 
       assistantMessage = {
@@ -228,7 +218,7 @@ export const AskPage: React.FC<AskPageProps> = ({
     const query = `${builderSubject} · ${builderScope} · ${builderTimeframe}`;
 
     const process: AskProcess = 'Source to Pay';
-    const answer = `Deterministic procurement query for ${builderSubject} in ${builderScope} (${builderTimeframe}): Source 2.7 shows supplier Tembusu Microdevices cleared sanctions; Pay 6.1 shows 148 matched invoices and 1 duty hold.`;
+    const answer = `Deterministic procurement query for ${builderSubject} in ${builderScope} (${builderTimeframe}): Source and onboard 2.7 shows supplier Tembusu Microdevices cleared sanctions; Invoice 5.2 shows 148 matched invoices and Invoice 5.4 shows 1 duty difference.`;
 
     const userMessage: ChatMessage = {
       id: `u-${Date.now()}`,
@@ -282,7 +272,7 @@ export const AskPage: React.FC<AskPageProps> = ({
               <span>·</span>
               <span>Source to Pay</span>
             </div>
-            <h1 className="font-display text-[26px] font-medium leading-tight">Ask</h1>
+            <h2 className="font-display text-[26px] font-medium leading-tight">Ask</h2>
             <p className="text-[14px]" style={{ color: 'var(--wc-navy-muted)' }}>
               Read-only answers about Source to Pay, using this week&apos;s records.
             </p>
@@ -492,8 +482,8 @@ export const AskPage: React.FC<AskPageProps> = ({
                 <option value="Plant North">Plant North</option>
                 <option value="Plant Central">Plant Central</option>
                 <option value="Plant South">Plant South</option>
-                <option value="Source 2.7">Source 2.7</option>
-                <option value="Pay 6.1">Pay 6.1</option>
+                <option value="Source and onboard 2.7">Source and onboard 2.7</option>
+                <option value="Invoice 5.2">Invoice 5.2</option>
               </select>
             </label>
 

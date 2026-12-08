@@ -15,14 +15,17 @@ const STOP_ALL_LEVELS: Permission[] = ['stop.all', 'stop.process', 'stop.agent']
  */
 const STOP_OWN_AGENT: Permission[] = ['stop.agent'];
 
-/** CFO and Controller: decide own rows and escalations, approve for roles they own, stop at all levels, verify log. */
-const FINANCE_APPROVER: Permission[] = [...READ, ...DECIDE, ...APPROVE_FOR_OWNED_ROLES, ...STOP_ALL_LEVELS, 'log.verify'];
+/**
+ * CFO and Controller: decide own rows and escalations, stop at all levels, verify log. The
+ * approve permissions are added below to every role that owns a role (K1).
+ */
+const FINANCE_APPROVER: Permission[] = [...READ, ...DECIDE, ...STOP_ALL_LEVELS, 'log.verify'];
 /** Other deciding roles: decide own rows, stop own digital employee, view log for own cases. */
 const DECIDING: Permission[] = [...READ, ...DECIDE, ...STOP_OWN_AGENT];
 /** Buyer, Receiving clerk, and (A6) Requester and AP clerk: view in scope, log for own cases. */
 const NON_DECIDING: Permission[] = [...READ];
 
-export const ROLES: Role[] = [
+const ROLE_TABLE: Role[] = [
   {
     id: 'cfo',
     name: 'CFO',
@@ -114,6 +117,8 @@ export const ROLES: Role[] = [
       'config.propose', 'people.propose', 'agent.assign.propose',
       ...STOP_ALL_LEVELS,
       'log.verify',
+      // Access spec section 8, K3: Admin views and manages Integrations.
+      'integrations.view', 'integrations.manage',
     ],
     ownerRoleId: 'cfo',
     roleAboveId: 'cfo',
@@ -123,12 +128,27 @@ export const ROLES: Role[] = [
   {
     id: 'auditor',
     name: 'Auditor',
-    permissions: [...READ, 'log.verify'],
+    // Access spec section 8, K3: the Auditor sees Integrations read-only.
+    permissions: [...READ, 'log.verify', 'integrations.view'],
     ownerRoleId: 'cfo',
     roleAboveId: null,
     directoryGroup: 'SG-InternalAudit',
     decidesCases: false,
     readOnly: true,
+  },
+  // Interim ruling K2 (Lead), confirmed by the architect in the access spec, section 8, K2.
+  // Where the two differ, section 8 is built: directory group 'SG-WFC-Engineers' (the
+  // ruling proposed 'SG-Platform-Engineers'), role above CFO (ruling: none), and
+  // integrations.manage and log.view (for integration entries) besides integrations.view
+  // and ask.use. No case.view: the role sees no cases. Holder: Sam Okafor.
+  {
+    id: 'platform-engineer',
+    name: 'Platform engineer',
+    permissions: ['integrations.view', 'integrations.manage', 'log.view', 'ask.use'],
+    ownerRoleId: 'cfo',
+    roleAboveId: 'cfo',
+    directoryGroup: 'SG-WFC-Engineers',
+    decidesCases: false,
   },
   // Defined with no holder and no directory group: shown as gaps.
   {
@@ -159,6 +179,27 @@ export const ROLES: Role[] = [
     decidesCases: false,
   },
 ];
+
+/** True when at least one role names `roleId` as its owner. */
+function ownsARole(roleId: RoleId): boolean {
+  return ROLE_TABLE.some((r) => r.ownerRoleId === roleId);
+}
+
+/**
+ * The Roles table with the permissions that follow from ownership:
+ * - Interim ruling K1 (Lead), confirmed and generalised by the architect (access spec,
+ *   section 8, K1): every role that owns at least one role holds config.approve,
+ *   people.approve and agent.assign.approve; can() limits each to the roles it owns. Derived
+ *   from ownerRoleId so a new owner never lacks them. Today: CFO, Controller and
+ *   Procurement operations lead.
+ * - Access spec section 8, K3: every role that owns a role holds integrations.view, because
+ *   tool-access changes arrive for its approval. It is read-only there.
+ */
+export const ROLES: Role[] = ROLE_TABLE.map((role) =>
+  ownsARole(role.id)
+    ? { ...role, permissions: [...role.permissions, ...APPROVE_FOR_OWNED_ROLES, 'integrations.view'] }
+    : role,
+);
 
 export const ROLES_BY_ID: Record<RoleId, Role> = Object.fromEntries(
   ROLES.map((role) => [role.id, role]),

@@ -12,7 +12,16 @@ import {
 import { PEOPLE } from '../mockData';
 import { S2P_STORY } from '../s2pStory';
 import { ROLE_ASSIGNMENTS, S2P_PERSONA_IDS } from './assignments';
-import { AUTHORITY_ROWS, authorityRowsInLookupOrder, findAuthorityRow, ownerDecidingRoleId } from './authority';
+import {
+  AUTHORITY_ROWS,
+  authorityRowsInLookupOrder,
+  findAuthorityRow,
+  findDecidingRow,
+  NoCaseRaisedError,
+  NoValidDeciderError,
+  ownerDecidingRoleId,
+  resolveOwnerDecider,
+} from './authority';
 import {
   IN_PROGRESS_FILTER_STATUSES,
   ROHAN_CASE_TYPE_TO_CASE_TYPE,
@@ -64,6 +73,8 @@ describe('roles', () => {
       'receiving-clerk': ['procurement-operations-lead', 'procurement-operations-lead', 'SG-Receiving', false],
       admin: ['cfo', 'cfo', 'SG-WFC-Admins', false],
       auditor: ['cfo', null, 'SG-InternalAudit', false],
+      // Access spec section 8, K2 (group and role above as confirmed by the architect).
+      'platform-engineer': ['cfo', 'cfo', 'SG-WFC-Engineers', false],
       requester: ['cfo', 'controller', null, false],
       'budget-owner': ['cfo', 'controller', null, true],
       'ap-clerk': ['cfo', 'controller', null, false],
@@ -213,7 +224,7 @@ describe('findAuthorityRow (A3: "up to" includes the edge)', () => {
     expect(findAuthorityRow('po-above-buyer-cap', 25_000.01).noCaseRaised).toBeUndefined();
   });
 
-  it('every case type finds exactly one row at every probe amount', () => {
+  it('every case type finds a row (does not throw) at every probe amount', () => {
     for (const caseType of ALL_CASE_TYPES) {
       for (const amount of [0, 1_000, 1_000.01, 25_000, 25_000.01, 100_000, 100_000.01, 1_000_000, 1_000_000.01]) {
         expect(() => findAuthorityRow(caseType, amount), `${caseType} ${amount}`).not.toThrow();
@@ -223,6 +234,39 @@ describe('findAuthorityRow (A3: "up to" includes the edge)', () => {
 
   it('throws when no row matches (a case type with no rows)', () => {
     expect(() => findAuthorityRow('no-such-type' as CaseType, 1)).toThrow(/No authority row/);
+  });
+
+  it.each([-0.01, -1, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
+    'throws on an amount that is not a finite number of 0 or more: %d',
+    (amount) => {
+      expect(() => findAuthorityRow('duty-correction', amount)).toThrow(RangeError);
+    },
+  );
+});
+
+describe('findDecidingRow (a raised case never routes to a no-case band)', () => {
+  it('refuses the Buyer band of po-above-buyer-cap with NoCaseRaisedError', () => {
+    expect(() => findDecidingRow('po-above-buyer-cap', 0)).toThrow(NoCaseRaisedError);
+    expect(() => findDecidingRow('po-above-buyer-cap', 25_000)).toThrow(NoCaseRaisedError);
+    try {
+      findDecidingRow('po-above-buyer-cap', 25_000);
+    } catch (e) {
+      expect(e instanceof NoCaseRaisedError && e.row.decidingRoleId).toBe('buyer');
+    }
+  });
+
+  it('returns the deciding row above the edge and for every other case type', () => {
+    expect(findDecidingRow('po-above-buyer-cap', 25_000.01).decidingRoleId).toBe('procurement-operations-lead');
+    for (const caseType of ALL_CASE_TYPES) {
+      if (caseType === 'po-above-buyer-cap') continue;
+      for (const amount of [0, 1_000, 25_000, 100_000.01, 1_000_000.01]) {
+        expect(findDecidingRow(caseType, amount).noCaseRaised, `${caseType} ${amount}`).toBeUndefined();
+      }
+    }
+  });
+
+  it('passes the amount check through', () => {
+    expect(() => findDecidingRow('duty-correction', -5)).toThrow(RangeError);
   });
 });
 
@@ -261,6 +305,75 @@ describe('owner-decided cases (A2)', () => {
   ])('concerning %s, raised by an owner-role holder %s: %s decides', (concerns, raiserHoldsOwner, decider) => {
     expect(ownerDecidingRoleId(concerns, raiserHoldsOwner)).toBe(decider);
   });
+
+  it.each<[RoleId, RoleId[], RoleId]>([
+    ['ap-lead', [], 'controller'],
+    ['ap-lead', ['auditor'], 'controller'],
+    ['ap-lead', ['controller'], 'cfo'],
+    ['category-manager', ['procurement-operations-lead'], 'controller'],
+    ['category-manager', ['category-manager'], 'procurement-operations-lead'],
+    ['cfo', ['cfo'], 'controller'],
+    ['cfo', [], 'controller'],
+    // Access spec section 8, K4: a change to the Controller role raised by the Admin goes to the CFO.
+    ['controller', ['admin'], 'cfo'],
+    // Resolution order: owner, owner's role above, Controller, CFO.
+    ['category-manager', ['procurement-operations-lead', 'controller'], 'cfo'],
+    ['platform-engineer', [], 'cfo'],
+  ])('concerning %s, raised by a holder of %j: %s decides (role ids form)', (concerns, raiserRoles, decider) => {
+    expect(ownerDecidingRoleId(concerns, raiserRoles)).toBe(decider);
+  });
+
+  // Interim ruling K4 (Lead), kept by the architect (access spec section 8, K4). This replaces
+  // the old pin "concerning controller, raised by a CFO holder: controller decides", which let
+  // the Controller decide a change to its own role.
+  it.each<[RoleId, RoleId[]]>([
+    ['controller', ['cfo']],
+    ['controller', ['cfo', 'admin']],
+    ['cfo', ['controller']],
+  ])('concerning %s, raised by a holder of %j: no valid decider, throws NoValidDeciderError', (concerns, raiserRoles) => {
+    expect(() => ownerDecidingRoleId(concerns, raiserRoles)).toThrow(NoValidDeciderError);
+    try {
+      ownerDecidingRoleId(concerns, raiserRoles);
+    } catch (e) {
+      expect(e instanceof NoValidDeciderError && [e.concernsRoleId, e.raiserRoleIds]).toEqual([concerns, raiserRoles]);
+    }
+  });
+
+  it('never resolves to the role concerned or to a role the raiser holds', () => {
+    const raisers: RoleId[][] = [[], ['admin'], ...ALL_ROLE_IDS.map((r) => [r])];
+    for (const concerns of ALL_ROLE_IDS) {
+      for (const raiser of raisers) {
+        try {
+          const decider = ownerDecidingRoleId(concerns, raiser);
+          expect(decider, `${concerns} by ${raiser.join()}`).not.toBe(concerns);
+          expect(raiser, `${concerns} by ${raiser.join()}`).not.toContain(decider);
+        } catch (e) {
+          expect(e, `${concerns} by ${raiser.join()}`).toBeInstanceOf(NoValidDeciderError);
+        }
+      }
+    }
+  });
+
+  it('records why candidates were passed over', () => {
+    expect(resolveOwnerDecider('cfo', [])).toEqual({
+      concernsRoleId: 'cfo', ownerRoleId: 'cfo', decidingRoleId: 'controller',
+      skipped: [{ roleId: 'cfo', because: 'role-concerned' }],
+    });
+    expect(resolveOwnerDecider('ap-lead', ['controller']).skipped).toEqual([{ roleId: 'controller', because: 'raiser-holds-it' }]);
+    expect(resolveOwnerDecider('ap-lead', []).skipped).toEqual([]);
+  });
+
+  // Access spec section 8, K1: every role's owner can approve a change concerning it.
+  it('every owner holds the three approve permissions (derived from ownerRoleId, K1)', () => {
+    const owners = new Set(ROLES.map((r) => r.ownerRoleId));
+    for (const role of ROLES) {
+      const approves = (['config.approve', 'people.approve', 'agent.assign.approve'] as const).every((p) =>
+        role.permissions.includes(p),
+      );
+      expect(approves, role.id).toBe(owners.has(role.id));
+    }
+    expect([...owners].sort()).toEqual(['cfo', 'controller', 'procurement-operations-lead']);
+  });
 });
 
 describe('routing table', () => {
@@ -280,7 +393,7 @@ describe('routing table', () => {
     }
   });
 
-  it('the escalation role of every deciding role in the authority table is its roleAboveId (A1)', () => {
+  it('the role above every deciding role in the authority table resolves to a role (A1)', () => {
     for (const row of AUTHORITY_ROWS) {
       if (row.noCaseRaised || row.decidingRoleId === 'digital-employee' || row.decidingRoleId === 'owner-of-role-concerned') continue;
       const above = ROLES_BY_ID[row.decidingRoleId].roleAboveId;

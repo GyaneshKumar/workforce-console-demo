@@ -259,7 +259,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                 <span className="font-medium wc-wrap-anywhere">Norvik compliance holds</span>
                 <ProcessBadge process="source-to-pay" />
               </div>
-              <div className="wc-wrap-anywhere">Source 2.7 bank/origin holds and Pay 6.1 four-way match / duty variances above $25 / 1%.</div>
+              <div className="wc-wrap-anywhere">Source and onboard 2.7 bank/origin holds, Invoice 5.2 match exceptions outside $25 / 1%, and Invoice 5.4 duty differences.</div>
             </li>
           </ul>
         </div>

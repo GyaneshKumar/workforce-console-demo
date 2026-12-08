@@ -77,23 +77,109 @@ export function authorityRowsInLookupOrder(caseType: CaseType): AuthorityRow[] {
 /**
  * The one authority row for a case type and amount (A3): the first row, by `max` ascending
  * with null last, where `amount <= max` or `max` is null. Pass 0 for a case with no amount.
- * Throws if no row matches, which only a case type with no rows (a broken table) can cause.
+ * Throws on an amount that is not a finite number >= 0, and if no row matches, which only a
+ * case type with no rows (a broken table) can cause.
+ * This may return a `noCaseRaised` row (the Buyer's own POs). To route a case, use
+ * `findDecidingRow`, which refuses such a row.
  */
 export function findAuthorityRow(caseType: CaseType, amount: number): AuthorityRow {
+  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0) {
+    throw new RangeError(`Amount must be a finite number of 0 or more, got ${String(amount)} for ${caseType}`);
+  }
   const row = authorityRowsInLookupOrder(caseType).find((r) => r.max === null || amount <= r.max);
   if (!row) throw new Error(`No authority row for ${caseType} at ${amount}`);
   return row;
 }
 
+/** Thrown by `findDecidingRow` when the amount falls in a band that never raises a case (A3). */
+export class NoCaseRaisedError extends Error {
+  readonly row: AuthorityRow;
+  constructor(row: AuthorityRow, amount: number) {
+    super(`No case is raised for ${row.caseType} at ${amount}: ${row.note ?? 'the band raises no case'}`);
+    this.name = 'NoCaseRaisedError';
+    this.row = row;
+  }
+}
+
 /**
- * The role that decides an owner-decided case (A2): the owner of `concernsRoleId`; if the
- * person who raised the case holds that owner role, the owner role's `roleAboveId`.
- * A change concerning the CFO role is decided by the Controller. Where the owner has no
- * role above (the CFO), the Controller decides, by the same rule.
+ * The authority row that decides a raised case. Same lookup as `findAuthorityRow`, but throws
+ * `NoCaseRaisedError` when the matching row has `noCaseRaised` (a PO up to the buyer limit),
+ * so a caller can never route a case to the Buyer.
  */
-export function ownerDecidingRoleId(concernsRoleId: RoleId, raiserHoldsOwnerRole: boolean): RoleId {
-  if (concernsRoleId === 'cfo') return 'controller';
-  const owner = ROLES_BY_ID[concernsRoleId].ownerRoleId;
-  if (!raiserHoldsOwnerRole) return owner;
-  return ROLES_BY_ID[owner].roleAboveId ?? 'controller';
+export function findDecidingRow(caseType: CaseType, amount: number): AuthorityRow {
+  const row = findAuthorityRow(caseType, amount);
+  if (row.noCaseRaised) throw new NoCaseRaisedError(row, amount);
+  return row;
+}
+
+/** Why a candidate decider for an owner-decided change was passed over. */
+export type SkippedDeciderReason = 'role-concerned' | 'raiser-holds-it';
+
+/** How `resolveOwnerDecider` reached its answer, for a reason a person can read. */
+export interface OwnerDeciderResolution {
+  /** The role concerned (`concernsRoleId`). */
+  concernsRoleId: RoleId;
+  /** Its owner (`ownerRoleId`). */
+  ownerRoleId: RoleId;
+  /** The candidates passed over, in order, each with why. Empty when the owner decides. */
+  skipped: { roleId: RoleId; because: SkippedDeciderReason }[];
+  /** The role that decides. */
+  decidingRoleId: RoleId;
+}
+
+/**
+ * Thrown when no candidate may decide a change: each is the role concerned or a role the
+ * raiser holds. Interim ruling K4 (Lead), kept by the architect (access spec section 8, K4).
+ */
+export class NoValidDeciderError extends Error {
+  readonly concernsRoleId: RoleId;
+  readonly raiserRoleIds: readonly RoleId[];
+  constructor(concernsRoleId: RoleId, raiserRoleIds: readonly RoleId[]) {
+    super(
+      `No role may decide a change concerning ${concernsRoleId} raised by a holder of ` +
+        `[${raiserRoleIds.join(', ')}]: every candidate is the role concerned or held by the raiser`,
+    );
+    this.name = 'NoValidDeciderError';
+    this.concernsRoleId = concernsRoleId;
+    this.raiserRoleIds = raiserRoleIds;
+  }
+}
+
+/**
+ * The role that decides an owner-decided case (A2), with how it was reached.
+ *
+ * Interim ruling K4 (Lead), confirmed by the architect with a resolution order (access spec
+ * section 8, K4). Candidates, in order: the owner of the role concerned; the owner's role
+ * above; the Controller; the CFO. The first candidate that is neither the role concerned nor
+ * a role the raiser holds decides. If none qualifies, throws `NoValidDeciderError`. So:
+ * - a change concerning the CFO role goes to the Controller (the CFO owns itself);
+ * - a change raised by a holder of the owner role goes to the owner's role above (A2, K8);
+ * - a change to the Controller role raised by a CFO holder has no valid decider and throws.
+ */
+export function resolveOwnerDecider(concernsRoleId: RoleId, raiserRoleIds: readonly RoleId[]): OwnerDeciderResolution {
+  const ownerRoleId = ROLES_BY_ID[concernsRoleId].ownerRoleId;
+  const candidates: RoleId[] = [];
+  for (const c of [ownerRoleId, ROLES_BY_ID[ownerRoleId].roleAboveId, 'controller', 'cfo'] as (RoleId | null)[]) {
+    if (c !== null && !candidates.includes(c)) candidates.push(c);
+  }
+  const skipped: OwnerDeciderResolution['skipped'] = [];
+  for (const candidate of candidates) {
+    if (candidate === concernsRoleId) skipped.push({ roleId: candidate, because: 'role-concerned' });
+    else if (raiserRoleIds.includes(candidate)) skipped.push({ roleId: candidate, because: 'raiser-holds-it' });
+    else return { concernsRoleId, ownerRoleId, skipped, decidingRoleId: candidate };
+  }
+  throw new NoValidDeciderError(concernsRoleId, raiserRoleIds);
+}
+
+/**
+ * The role that decides an owner-decided case (A2); see `resolveOwnerDecider` for the order.
+ * Throws `NoValidDeciderError` when no candidate qualifies (interim ruling K4).
+ *
+ * `raiser` is either the role ids the raiser holds (preferred) or, for callers that only
+ * know it, whether the raiser holds the owner role (true is read as "holds the owner role
+ * and nothing else").
+ */
+export function ownerDecidingRoleId(concernsRoleId: RoleId, raiser: boolean | readonly RoleId[]): RoleId {
+  const raiserRoleIds = typeof raiser === 'boolean' ? (raiser ? [ROLES_BY_ID[concernsRoleId].ownerRoleId] : []) : raiser;
+  return resolveOwnerDecider(concernsRoleId, raiserRoleIds).decidingRoleId;
 }

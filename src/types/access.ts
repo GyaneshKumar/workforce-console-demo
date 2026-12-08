@@ -6,6 +6,8 @@ export type RoleId =
   | 'cfo' | 'controller' | 'trade-compliance-lead' | 'ap-lead' | 'category-manager'
   | 'supplier-master-lead' | 'procurement-operations-lead' | 'buyer' | 'receiving-clerk'
   | 'admin' | 'auditor'
+  // Interim ruling K2 (Lead), confirmed by the architect (access spec section 8, K2): holder Sam Okafor.
+  | 'platform-engineer'
   | 'requester' | 'budget-owner' | 'ap-clerk';        // defined, no holder: shown as gaps
 
 export type S2PStage = 'need' | 'source' | 'order' | 'receive' | 'invoice' | 'pay';
@@ -16,7 +18,9 @@ export type Permission =
   | 'people.propose' | 'people.approve'
   | 'agent.assign.propose' | 'agent.assign.approve'
   | 'stop.all' | 'stop.process' | 'stop.agent'
-  | 'log.view' | 'log.verify' | 'ask.use';
+  | 'log.view' | 'log.verify' | 'ask.use'
+  // Access spec section 8, K3: who sees the Integrations page, and who may propose a change there.
+  | 'integrations.view' | 'integrations.manage';
 
 export interface Scope {
   stages: S2PStage[] | 'all';
@@ -168,7 +172,7 @@ export interface CaseAccessFields {
 const ROLE_ID_KEYS: Record<RoleId, true> = {
   cfo: true, controller: true, 'trade-compliance-lead': true, 'ap-lead': true,
   'category-manager': true, 'supplier-master-lead': true, 'procurement-operations-lead': true,
-  buyer: true, 'receiving-clerk': true, admin: true, auditor: true,
+  buyer: true, 'receiving-clerk': true, admin: true, auditor: true, 'platform-engineer': true,
   requester: true, 'budget-owner': true, 'ap-clerk': true,
 };
 export const ALL_ROLE_IDS = Object.keys(ROLE_ID_KEYS) as RoleId[];
@@ -193,3 +197,83 @@ export const ALL_CASE_STATUSES = Object.keys(CASE_STATUS_KEYS) as CaseStatusName
 export const OWNER_DECIDED_CASE_TYPES: readonly OwnerDecidedCaseType[] = [
   'config-change', 'access-request', 'agent-assignment', 'agent-move-up',
 ];
+
+/**
+ * What an access question is about (K2): the third argument of `can()` in src/access/can.ts.
+ * Pass the facts of one case, change, log entry or digital employee. Fields a permission does
+ * not use are ignored. To ask "may this person do this at all" (a page, menu entry or tab),
+ * use `canAtAll()` instead: `can()` requires a resource for `case.claim`, `case.decide`,
+ * `case.takeover`, `config.approve`, `people.approve`, `agent.assign.approve` and `stop.agent`.
+ *
+ * Escalation has ONE expression: `decidingRoleId` stays what `route()` returned, and
+ * `escalatedToRoleId` names the role the case has moved to. The current deciding role is
+ * `escalatedToRoleId ?? decidingRoleId` (`currentDecidingRoleId()` in src/access/can.ts).
+ * Only holders of the current role may claim and decide; holders of `decidingRoleId` keep
+ * view only once the case is escalated (K6). Do not move `decidingRoleId` to escalate.
+ */
+export interface AccessResource {
+  /** Stage of Source to Pay the case is in. Checked against assignment scope. K4 passes the case's `stage`. */
+  stage?: S2PStage;
+  /** Purchasing category. Checked against assignment scope unless `caseType` is process-scoped (A7). K4 passes the case's `category`. */
+  category?: string;
+  /** Legal entity. Checked against assignment scope. K4 passes the case's `entity`. */
+  entity?: string;
+  /**
+   * Case type. When the routing row's `scopeFrom` is 'process', only stage and entity must
+   * match (A7); when 'category' or absent, category must match as well. K4 passes it.
+   */
+  caseType?: CaseType;
+  /** Marks the resource as a case or a log entry about one. K4 and K7 pass it. */
+  caseId?: string;
+  /**
+   * The role `route()` chose to decide the case. `null`: the case needs no decision (A8).
+   * Needed by `case.claim`, `case.decide` and `case.takeover`; without it they are denied.
+   * Escalation never changes it (see `escalatedToRoleId`). A8: once the first approver
+   * approves a case that needs a second approver, K6 moves it to the second approver's role.
+   * K4 sets it; K6 moves it for a second approval only.
+   */
+  decidingRoleId?: RoleId | null;
+  /**
+   * The role the case has moved to: the current deciding role's `roleAboveId`.
+   * - K6 sets it when the time limit passes (and moves it again if the new role's limit passes).
+   * - K5 sets it when a holder of the role above takes over before the time limit (access
+   *   spec section 8, K6): from then on that role decides and the first role is read-only.
+   * Absent: the case is still with `decidingRoleId`.
+   */
+  escalatedToRoleId?: RoleId;
+  /**
+   * Why the case moved to `escalatedToRoleId`, used only for the wording of reasons.
+   * Default 'time-limit'. K5 passes 'take-over' when it sets `escalatedToRoleId` on a take-over.
+   */
+  escalatedBecause?: 'time-limit' | 'take-over';
+  /**
+   * The second approver's role for this case, from `route()` (A8 `secondApproval.roleId`).
+   * K5 grant: its holders may view the case whatever their stage. K4 passes it.
+   */
+  secondApproverRoleId?: RoleId;
+  /**
+   * The roles informed about this case, from `route()` (`informedRoleIds`, A1).
+   * K5 grant: their holders may view the case whatever their stage; they never decide it. K4 passes it.
+   */
+  informedRoleIds?: readonly RoleId[];
+  /**
+   * The person who raised the case, when a person raised it (`raisedBy.id` with kind 'person').
+   * K5 grant (access spec section 8): the raiser may view the case. K4 passes it.
+   */
+  raisedByPersonId?: string;
+  /**
+   * The role a configuration, people or digital employee assignment change concerns
+   * (`concernsRoleId`, A2). Required by `config.approve`, `people.approve` and
+   * `agent.assign.approve`: without it they are denied. K9 and K10 pass it.
+   */
+  roleId?: RoleId;
+  /** Roles held by whoever raised that change, for the A2 rule "the raiser holds the owner role". K9 and K10 pass it. Ignored when `decidingRoleId` is given. */
+  raisedByRoleIds?: readonly RoleId[];
+  /** `stop.agent`: the role the digital employee runs under (K3's `runsUnderRoleId`). Required by `stop.agent`. K8 passes it. */
+  runsUnderRoleId?: RoleId;
+  /**
+   * `log.view`: true on a log entry about a connector or integration that is not about a case.
+   * Holders of `integrations.view` with `log.view` see those entries (access spec section 8, K7). K7 passes it.
+   */
+  integrationEntry?: boolean;
+}

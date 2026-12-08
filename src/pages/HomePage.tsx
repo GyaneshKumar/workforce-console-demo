@@ -1,4 +1,5 @@
 import React from 'react';
+import { ALL_S2P_STEPS } from '../data/s2pFlowData';
 import { ArrowRight, Bot, CheckCircle2, Play, UserCheck } from 'lucide-react';
 import {
   buildS2PSixMoves,
@@ -140,7 +141,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             <div className="min-w-0">
               <h3 className="font-display text-[20px] font-medium wc-wrap-anywhere">Source to Pay</h3>
               <p className="text-[13px] mt-0.5 wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-                Norvik Technologies · 6 moves, 16 steps (2.7 &amp; 6.1 live)
+                Norvik Technologies · 6 stages, {ALL_S2P_STEPS.length} steps ({ALL_S2P_STEPS.filter((st) => st.live).length} live)
               </p>
             </div>
             <button

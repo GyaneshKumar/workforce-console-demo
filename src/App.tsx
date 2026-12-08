@@ -6,7 +6,7 @@
  * - Ground & Cards: Porcelain and cobalt (src/styles/tokens.css): porcelain ground, white cards with a 1px line; cobalt only for action and selection.
  * - Badges & Status: Soft-tone chips (ok = good/Live/Connected/Approved, amber = needs a person/Degraded/In review/Propose, bad = problems/Disabled/Error); neutral chip for plain data.
  * - Job Titles: Plain job titles with no internal codenames (Supervisor, Onboarding specialist, Exceptions analyst, Trade compliance analyst).
- * - Screens & Overlays Audited: SignInPage, HomePage, InboxPage, CasesPage, DigitalEmployeesPage, BriefPage, AskPage, SourceToPayFlowPage (By stage + Whole map + StepDetailPanel + WorkflowBuilder + Publish/History), SupervisorPage, GovernancePage, IntegrationsPage (Connectors + MCP servers + Access + Health & logs + Drawers/Modals), ChangeRequestsPage, LogsPage, ArchitecturePage, DemoDrawer, TourOverlay.
+ * - Screens & Overlays Audited: HomePage, InboxPage, CasesPage, DigitalEmployeesPage, BriefPage, AskPage, SourceToPayFlowPage (By stage + Whole map + StepDetailPanel + WorkflowBuilder + Publish/History), SupervisorPage, GovernancePage, IntegrationsPage (Connectors + MCP servers + Access + Health & logs + Drawers/Modals), ChangeRequestsPage, LogsPage, ArchitecturePage, DemoDrawer, TourOverlay.
  */
 
 import { useEffect, useMemo, useState } from 'react';
@@ -29,6 +29,7 @@ import {
   POST_CYCLE_CASES,
   PROPOSAL_DECISIONS_POST_CYCLE,
   ROUTE_PATHS,
+  SUPERVISOR_INCIDENTS,
   TOOL_CALLS_INITIAL,
   TOUR_TRACKS,
 } from './data/mockData';
@@ -37,6 +38,7 @@ import {
   createDefaultS2PStageWorkflows,
   S2PStageWorkflow,
   S2PWorkflowVersion,
+  savedVersionsMatchProcess,
 } from './data/s2pStageWorkflows';
 import { ArchitecturePage } from './pages/ArchitecturePage';
 import { AskPage } from './pages/AskPage';
@@ -51,9 +53,23 @@ import { HomePage } from './pages/HomePage';
 import { InboxPage } from './pages/InboxPage';
 import { IntegrationsPage, IntegrationsTabId } from './pages/IntegrationsPage';
 import { LogsPage } from './pages/LogsPage';
-import { SignInPage } from './pages/SignInPage';
 import { SourceToPayFlowPage } from './pages/SourceToPayFlowPage';
 import { SupervisorPage } from './pages/SupervisorPage';
+import { SetupDirectoryPage } from './pages/setup/SetupDirectoryPage';
+import { SetupLockedStagePage } from './pages/setup/SetupLockedStagePage';
+import { SetupStartPage } from './pages/setup/SetupStartPage';
+import {
+  findSetupStage,
+  runDirectorySync,
+  SETUP_INITIAL,
+  SETUP_SPONSOR,
+  setupStageActionLabel,
+  setupStageStatus,
+  SetupStageId,
+  SetupState,
+  startSetup,
+  testDirectoryConnection,
+} from './data/setupData';
 import {
   AccessLevel,
   CaseDecisionOutcome,
@@ -72,6 +88,7 @@ import {
   ToolCallLogEntry,
   TourTrackId,
 } from './types/console';
+import { countNeedsAPerson } from './utils/caseCounts';
 import { formatProcessLabel } from './utils/format';
 import { getDecisionsForUser } from './utils/inboxDecisions';
 
@@ -95,8 +112,8 @@ function loadInitialS2PVersions(): S2PWorkflowVersion[] {
   try {
     const raw = localStorage.getItem(S2P_VERSIONS_STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as S2PWorkflowVersion[];
-      if (Array.isArray(parsed) && parsed.length > 0 && Array.isArray(parsed[0]?.workflows)) {
+      const parsed: unknown = JSON.parse(raw);
+      if (savedVersionsMatchProcess(parsed)) {
         return parsed;
       }
     }
@@ -124,6 +141,8 @@ const SOURCE_TO_PAY_EMPLOYEE_IDS = new Set(SOURCE_TO_PAY_ROSTER.map((p) => p.id)
 interface HashLocation {
   route: RouteId;
   employeeId: string | null;
+  /** Set-up stage at #/setup/<stage>; null at #/setup (the stage list). */
+  setupStageId?: SetupStageId | null;
   /** True when the address is unknown or removed, or names a profile outside Source to Pay. */
   redirectHome: boolean;
 }
@@ -138,6 +157,12 @@ function parseHashLocation(): HashLocation {
     }
     return { route: 'home', employeeId: null, redirectHome: true };
   }
+  if (cleanHash.startsWith('#/setup/')) {
+    const stage = findSetupStage(decodeURIComponent(cleanHash.slice('#/setup/'.length)).trim());
+    return stage
+      ? { route: 'setup', employeeId: null, setupStageId: stage.id, redirectHome: false }
+      : { route: 'home', employeeId: null, redirectHome: true };
+  }
   if (
     cleanHash === '#/flows/source-to-pay/ask' ||
     cleanHash === '#/s2p/ask' ||
@@ -149,7 +174,8 @@ function parseHashLocation(): HashLocation {
   const entry = (Object.entries(ROUTE_PATHS) as [RouteId, string][]).find(
     ([, path]) => path === cleanHash
   );
-  return entry
+  // Change requests left the menu (a configuration change is a case): its address opens Home.
+  return entry && entry[0] !== 'change-requests'
     ? { route: entry[0], employeeId: null, redirectHome: false }
     : { route: 'home', employeeId: null, redirectHome: true };
 }
@@ -160,6 +186,9 @@ function replaceHashWithHome() {
   window.history.replaceState(window.history.state, '', url);
 }
 
+/** The Admin who runs set-up (Morgan Ellis): set-up always starts signed in as this person. */
+const findSetupAdmin = () => PEOPLE.find((p) => p.id === SETUP_SPONSOR.adminIds[0]);
+
 export default function App() {
   const initialLocation = useMemo(() => parseHashLocation(), []);
   const [currentRoute, setCurrentRoute] = useState<RouteId>(initialLocation.route);
@@ -167,8 +196,16 @@ export default function App() {
     initialLocation.employeeId ?? 'emp-trade-compliance-analyst'
   );
   const [previousRoute, setPreviousRoute] = useState<RouteId>('home');
+  const [setupStageId, setSetupStageId] = useState<SetupStageId | null>(
+    initialLocation.setupStageId ?? null
+  );
+  const [setup, setSetup] = useState<SetupState>(() =>
+    initialLocation.route === 'setup' ? startSetup() : SETUP_INITIAL
+  );
   const [selectedDirectoryPersonId, setSelectedDirectoryPersonId] = useState<string | null>(null);
-  const [currentUser, setCurrentUser] = useState<PersonProfile>(PEOPLE[0]);
+  const [currentUser, setCurrentUser] = useState<PersonProfile>(() =>
+    initialLocation.route === 'setup' ? (findSetupAdmin() ?? PEOPLE[0]) : PEOPLE[0]
+  );
   const [businessDay, setBusinessDay] = useState<number>(1);
   const [cycleRan, setCycleRan] = useState<boolean>(false);
   const [llmMode, setLlmMode] = useState<LlmMode>('Recorded');
@@ -224,6 +261,9 @@ export default function App() {
         return;
       }
       setCurrentRoute(parsed.route);
+      if (parsed.route === 'setup') {
+        setSetupStageId(parsed.setupStageId ?? null);
+      }
       if (parsed.employeeId) {
         setSelectedEmployeeId(parsed.employeeId);
       }
@@ -252,6 +292,9 @@ export default function App() {
     if (targetRoute === 's2p-ask') {
       targetRoute = 'ask';
     }
+    if (targetRoute === 'change-requests') {
+      targetRoute = 'home';
+    }
     if (targetRoute !== 'integrations') {
       setIntegrationsTab('native');
     }
@@ -259,6 +302,7 @@ export default function App() {
       setPreviousRoute(currentRoute);
     }
     setCurrentRoute(targetRoute);
+    if (targetRoute === 'setup') setSetupStageId(null);
     const nextHash = ROUTE_PATHS[targetRoute];
     if (window.location.hash !== nextHash) {
       window.location.hash = nextHash;
@@ -286,12 +330,47 @@ export default function App() {
     navigate('directory');
   };
 
+  // Set-up starts by any route (first set-up address with no set-up progress) as the Admin.
+  // Later person switches inside set-up are kept.
+  useEffect(() => {
+    if (currentRoute !== 'setup' || setup.running) return;
+    setSetup(startSetup());
+    const admin = findSetupAdmin();
+    if (admin) setCurrentUser(admin);
+  }, [currentRoute, setup.running]);
+
   const handleSelectUser = (person: PersonProfile) => {
     setCurrentUser(person);
-    navigate('home');
+    // On a set-up screen the presenter stays on it; elsewhere Switch person goes to Home.
+    if (currentRoute !== 'setup') navigate('home');
+  };
+
+  const openSetupStage = (stageId: SetupStageId) => {
+    setPreviousRoute(currentRoute);
+    setSetupStageId(stageId);
+    setCurrentRoute('setup');
+    const nextHash = `${ROUTE_PATHS.setup}/${stageId}`;
+    if (window.location.hash !== nextHash) {
+      window.location.hash = nextHash;
+    }
+  };
+
+  /** "Start as a new organisation": fresh set-up state, signed in as the Admin, on the stage list. */
+  const handleStartSetup = () => {
+    setSetup(startSetup());
+    const admin = findSetupAdmin();
+    if (admin) setCurrentUser(admin);
+    setDemoDrawerOpen(false);
+    setTourMenuOpen(false);
+    setTourOpen(false);
+    navigate('setup');
   };
 
   const handleSelectTour = (trackId: TourTrackId) => {
+    if (trackId === 'new-organisation') {
+      handleStartSetup();
+      return;
+    }
     const track = TOUR_TRACKS.find((t) => t.id === trackId) ?? TOUR_TRACKS[0];
     const targetPerson =
       PEOPLE.find((p) => p.id === track.personaId) ??
@@ -365,6 +444,8 @@ export default function App() {
     setAccessMatrix(ACCESS_MATRIX_INITIAL);
     setToolCalls(TOOL_CALLS_INITIAL);
     setCustomLogs([]);
+    setSetup(SETUP_INITIAL);
+    setSetupStageId(null);
     setIntegrationsTab('native');
     setS2pWorkflowVersions(createBaselineS2PVersions());
     setLimitsChangedCount(2);
@@ -441,7 +522,7 @@ export default function App() {
         : stageIndex === 6
           ? 'Exceptions analyst'
           : stageIndex === 4 || stageIndex === 5
-            ? 'Receiving & invoice clerk'
+            ? 'Exceptions analyst'
             : 'Buying assistant';
 
     const auditDecision: ProposalDecision = {
@@ -605,13 +686,17 @@ export default function App() {
     department: LogEntry['department'];
     event: string;
     outcome?: LogEntry['outcome'];
+    tab?: LogEntry['tab'];
+    timestamp?: string;
   }) => {
     const now = new Date();
-    const timestamp = now.toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
+    const timestamp =
+      params.timestamp ??
+      now.toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      });
     const flowLabel = formatProcessLabel(params.process);
     const checksum = `chk-${Math.abs(
       params.event.split('').reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) | 0, 7)
@@ -622,7 +707,7 @@ export default function App() {
 
     const entry: LogEntry = {
       id: `log-int-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      tab: 'Change history',
+      tab: params.tab ?? 'Change history',
       timestamp,
       flow: flowLabel,
       process: params.process,
@@ -727,6 +812,53 @@ export default function App() {
     }
   };
 
+  const handleDirectorySync = () => {
+    const { next, log } = runDirectorySync(setup);
+    setSetup(next);
+    appendChangeLog({
+      process: 'source-to-pay',
+      department: 'Oversight',
+      event: log.event,
+      tab: 'Activity',
+      timestamp: log.timestamp,
+    });
+  };
+
+  const setupStatusOf = (stageId: SetupStageId) => setupStageStatus(setup, stageId);
+
+  const renderSetupPage = () => {
+    const stage = setupStageId ? findSetupStage(setupStageId) : undefined;
+    if (!stage) {
+      return (
+        <SetupStartPage
+          statusOf={setupStatusOf}
+          onOpenStage={openSetupStage}
+          actionLabelOf={(s) => setupStageActionLabel(setup, s)}
+        />
+      );
+    }
+    if (stage.id === 'directory' && setupStatusOf('directory') !== 'locked') {
+      return (
+        <SetupDirectoryPage
+          setup={setup}
+          statusOf={setupStatusOf}
+          onChooseSource={(source) =>
+            setSetup((prev) => ({ ...prev, directory: { ...prev.directory, source } }))
+          }
+          onTestConnection={() => setSetup(testDirectoryConnection)}
+          onSyncNow={handleDirectorySync}
+        />
+      );
+    }
+    return (
+      <SetupLockedStagePage
+        stage={stage}
+        statusOf={setupStatusOf}
+        onBackToStart={() => navigate('setup')}
+      />
+    );
+  };
+
   const inboxCount = useMemo(
     () =>
       getDecisionsForUser({
@@ -737,14 +869,21 @@ export default function App() {
     [cycleRan, cases, currentUser]
   );
 
+  const needsAPersonCaseCount = useMemo(
+    () => countNeedsAPerson(cases, 'source-to-pay'),
+    [cases]
+  );
+
+  const supervisorIncidentCount = SUPERVISOR_INCIDENTS.filter(
+    (incident) => incident.process === 'source-to-pay'
+  ).length;
+
   const activeTourTargetId = tourOpen
     ? activeTourTrack.steps[tourStepIndex]?.targetId
     : undefined;
 
   const renderPage = () => {
     switch (currentRoute) {
-      case 'sign-in':
-        return <SignInPage currentUser={currentUser} onSelectUser={handleSelectUser} />;
       case 'home':
         return (
           <HomePage
@@ -911,6 +1050,8 @@ export default function App() {
         );
       case 'architecture':
         return <ArchitecturePage tourTargetId={activeTourTargetId} />;
+      case 'setup':
+        return renderSetupPage();
       case 'employee-profile':
         return (
           <EmployeeProfilePage
@@ -922,14 +1063,20 @@ export default function App() {
     }
   };
 
+  /** Menu badges read 0 only while a set-up screen (#/setup or #/setup/<stage>) is open. */
+  const onSetupScreen = currentRoute === 'setup';
+
   return (
     <>
       <Shell
         currentRoute={currentRoute}
+        setupStageId={setupStageId}
         onNavigate={navigate}
         currentUser={currentUser}
         businessDay={businessDay}
-        inboxCount={inboxCount}
+        inboxCount={onSetupScreen ? 0 : inboxCount}
+        caseCount={onSetupScreen ? 0 : needsAPersonCaseCount}
+        supervisorCount={onSetupScreen ? 0 : supervisorIncidentCount}
         emergencyStop={emergencyStop}
         tourTracks={TOUR_TRACKS}
         tourMenuOpen={tourMenuOpen}
@@ -937,6 +1084,7 @@ export default function App() {
         onCloseTourMenu={() => setTourMenuOpen(false)}
         onSelectTour={handleSelectTour}
         onOpenDemoControls={() => setDemoDrawerOpen(true)}
+        onSwitchPerson={handleSelectUser}
       >
         {renderPage()}
       </Shell>
@@ -953,6 +1101,7 @@ export default function App() {
         onSetLlmMode={setLlmMode}
         onSetDataSource={setDataSource}
         onResetDemo={handleResetDemo}
+        onStartSetup={handleStartSetup}
       />
 
       <TourOverlay

@@ -76,7 +76,6 @@ function nativeStatusDot(status: NativeConnectorRecord['status']): string {
 }
 
 const SERVER_CAPABILITY_HINTS: Record<string, string> = {
-  'mcp-inventory-position': 'stock & replenishment',
   'mcp-supplier-master': 'onboarding write',
   'mcp-invoice-match': 'propose match',
   'mcp-payments-file': 'create payment proposal',
@@ -1036,18 +1035,24 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
                           <ToolResultBadge result={tc.result} />
                         </td>
                         <td className="py-3 min-w-[120px] text-right whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onNavigate(
-                                tc.linkedCase.startsWith('CR-') ? 'change-requests' : 's2p-cases'
-                              )
-                            }
-                            className="text-[13px] font-medium underline underline-offset-4 cursor-pointer tabular-nums"
-                            style={{ color: 'var(--wc-navy)' }}
-                          >
-                            {tc.linkedCase}
-                          </button>
+                          {/* A change request has no page until cases replace change requests: plain text. */}
+                          {tc.linkedCase.startsWith('CR-') ? (
+                            <span
+                              className="text-[13px] font-medium tabular-nums"
+                              style={{ color: 'var(--wc-navy)' }}
+                            >
+                              {tc.linkedCase}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => onNavigate('s2p-cases')}
+                              className="text-[13px] font-medium underline underline-offset-4 cursor-pointer tabular-nums"
+                              style={{ color: 'var(--wc-navy)' }}
+                            >
+                              {tc.linkedCase}
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))

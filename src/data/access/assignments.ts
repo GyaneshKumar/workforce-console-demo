@@ -23,6 +23,8 @@ export const S2P_PERSONA_IDS = [
   'tom-gallagher',
   'morgan-ellis',
   'ingrid-larsen',
+  // Interim ruling K2 (Lead), confirmed in the access spec section 8: Sam Okafor holds Platform engineer.
+  'sam-okafor',
 ] as const;
 
 export const ROLE_ASSIGNMENTS: RoleAssignment[] = [
@@ -95,4 +97,7 @@ export const ROLE_ASSIGNMENTS: RoleAssignment[] = [
   { personId: 'morgan-ellis', roleId: 'admin', scope: ALL, source: 'directory' },
   // Auditor: all, read only (the limit is in the role's permissions)
   { personId: 'ingrid-larsen', roleId: 'auditor', scope: ALL, source: 'directory' },
+  // Interim ruling K2 (Lead), confirmed in the access spec section 8, K2: Platform engineer,
+  // all stages, configuration only (the limit is in the role's permissions: no case.view).
+  { personId: 'sam-okafor', roleId: 'platform-engineer', scope: ALL, source: 'directory' },
 ];
