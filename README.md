@@ -93,4 +93,4 @@ The demo is shown to clients, so:
 - Use fictional data only (Norvik Technologies). Never add real client names, people, documents or figures.
 - Never show internal agent, model or platform names on screen.
 - Label any projected or estimated figure "illustrative".
-- Follow the brand: navy `#1E3C53`, sage `#ACC384`, tan `#DBC6AB`, light blue `#DBE8F4`, light green `#E9F4DA`, cream `#F6E8CC` and off-white `#FFFEEE`. Use EB Garamond for headings and IBM Plex Sans for body text. Never use pure white backgrounds or black text.
+- Follow the Porcelain and cobalt system in `src/styles/tokens.css`: porcelain ground `#F6F7F9`, white cards, ink `#141A2A` text, muted `#5D667A` secondary text, and one cobalt `#2240C4` for action and selection only. Amber `#C9801A` means only "a person is needed", red `#B03A2A` only a problem or gap, green `#2B7A4B` only passed or good; every state also has words. Use Hanken Grotesk (400, 500, 600, bundled with the app, no web font link) for everything. Keep text at 4.5:1 contrast or better.

@@ -170,7 +170,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                     onClick={() => setTab(t)}
                     className="px-3.5 py-1.5 text-[13px] font-medium wc-control cursor-pointer transition-colors"
                     style={{
-                      backgroundColor: active ? 'var(--wc-navy)' : 'transparent',
+                      backgroundColor: active ? 'var(--wc-primary)' : 'transparent',
                       color: active ? 'var(--wc-card)' : 'var(--wc-navy)',
                     }}
                   >

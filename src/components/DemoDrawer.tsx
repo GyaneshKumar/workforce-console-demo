@@ -129,7 +129,7 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
                   onClick={() => onSetLlmMode(mode)}
                   className="py-2 px-2 text-[13px] font-medium wc-control transition-colors cursor-pointer"
                   style={{
-                    backgroundColor: active ? 'var(--wc-navy)' : 'transparent',
+                    backgroundColor: active ? 'var(--wc-primary)' : 'transparent',
                     color: active ? 'var(--wc-card)' : 'var(--wc-navy)',
                   }}
                 >
@@ -166,7 +166,7 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
                   onClick={() => onSetDataSource(source)}
                   className="py-2 px-2 text-[13px] font-medium wc-control transition-colors cursor-pointer"
                   style={{
-                    backgroundColor: active ? 'var(--wc-navy)' : 'transparent',
+                    backgroundColor: active ? 'var(--wc-primary)' : 'transparent',
                     color: active ? 'var(--wc-card)' : 'var(--wc-navy)',
                   }}
                 >
@@ -215,7 +215,7 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
                   style={{
                     borderRadius: 'var(--wc-radius-tile)',
                     backgroundColor: 'var(--wc-card)',
-                    border: enabled ? '1px solid var(--wc-navy)' : '1px solid var(--wc-border)',
+                    border: enabled ? '1px solid var(--wc-primary)' : '1px solid var(--wc-border)',
                   }}
                 >
                   <div className="min-w-0">
@@ -230,7 +230,7 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
                   <span
                     className="shrink-0 w-10 h-6 rounded-full p-0.5 transition-colors flex items-center"
                     style={{
-                      backgroundColor: enabled ? 'var(--wc-navy)' : 'var(--wc-border-strong)',
+                      backgroundColor: enabled ? 'var(--wc-primary)' : 'var(--wc-border-strong)',
                       justifyContent: enabled ? 'flex-end' : 'flex-start',
                     }}
                   >

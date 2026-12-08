@@ -44,7 +44,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({
 
   const highlightStyle =
     tourTargetId === 'governance-region'
-      ? { outline: '3px solid var(--wc-navy)', outlineOffset: '4px' }
+      ? { outline: '3px solid var(--wc-primary)', outlineOffset: '4px' }
       : undefined;
 
   return (
@@ -60,7 +60,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({
             className="w-10 h-10 wc-control flex items-center justify-center shrink-0"
             style={{
               backgroundColor: 'transparent',
-              border: emergencyStop ? '1px solid var(--wc-navy)' : '1px solid var(--wc-border)',
+              border: emergencyStop ? '1px solid var(--wc-primary)' : '1px solid var(--wc-border)',
               color: 'var(--wc-navy)',
             }}
           >
@@ -93,7 +93,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({
           onClick={onToggleEmergencyStop}
           className="inline-flex items-center gap-3 px-4 py-2.5 text-[13px] font-medium wc-btn-outline cursor-pointer shrink-0"
           style={{
-            borderColor: emergencyStop ? 'var(--wc-navy)' : 'var(--wc-border-strong)',
+            borderColor: emergencyStop ? 'var(--wc-primary)' : 'var(--wc-border-strong)',
             color: 'var(--wc-navy)',
           }}
         >
@@ -102,7 +102,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({
           <span
             className="w-10 h-5 rounded-full p-0.5 flex items-center transition-colors"
             style={{
-              backgroundColor: emergencyStop ? 'var(--wc-navy)' : 'var(--wc-border-strong)',
+              backgroundColor: emergencyStop ? 'var(--wc-primary)' : 'var(--wc-border-strong)',
               justifyContent: emergencyStop ? 'flex-end' : 'flex-start',
             }}
           >

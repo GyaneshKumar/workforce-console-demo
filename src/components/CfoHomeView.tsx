@@ -112,7 +112,7 @@ export const DigitalEmployeeTodayItem: React.FC<{
     <button
       type="button"
       onClick={onClick}
-      className="w-full text-left px-3.5 py-2.5 wc-tile-blue cursor-pointer transition-colors hover:bg-[#F5F6F7] min-w-0"
+      className="w-full text-left px-3.5 py-2.5 wc-tile-blue cursor-pointer transition-colors hover:bg-[var(--wc-hover)] min-w-0"
     >
       <div className="flex items-start justify-between gap-3 min-w-0">
         <div className="text-[14px] font-medium leading-snug min-w-0 flex-1">
@@ -271,7 +271,7 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
   const highlightStyle = (id: string) =>
     tourTargetId === id
       ? {
-          outline: '3px solid var(--wc-navy)',
+          outline: '3px solid var(--wc-primary)',
           outlineOffset: '4px',
         }
       : undefined;

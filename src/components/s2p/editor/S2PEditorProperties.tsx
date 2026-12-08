@@ -775,7 +775,7 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
               className="w-9 h-5 rounded-full p-0.5 flex items-center transition-colors"
               style={{
                 backgroundColor: selectedConnector.dashed
-                  ? 'var(--wc-navy)'
+                  ? 'var(--wc-primary)'
                   : 'var(--wc-border-strong)',
                 justifyContent: selectedConnector.dashed ? 'flex-end' : 'flex-start',
               }}

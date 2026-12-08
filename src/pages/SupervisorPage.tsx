@@ -147,13 +147,8 @@ export const SupervisorPage: React.FC<SupervisorPageProps> = ({
               )}
             </div>
             <span className="wc-badge shrink-0">
-              <span
-                className="wc-dot"
-                style={{
-                  backgroundColor: problem ? 'var(--wc-brick)' : 'var(--wc-sage)',
-                }}
-              />
-              <span style={{ color: 'var(--wc-navy)' }}>{status}</span>
+              <span className={`wc-dot ${problem ? 'wc-dot-brick' : 'wc-dot-sage'}`} />
+              <span>{status}</span>
             </span>
           </div>
           <div className="text-[13px] font-medium wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
@@ -225,10 +220,7 @@ export const SupervisorPage: React.FC<SupervisorPageProps> = ({
             </div>
           </div>
           <span className="wc-badge shrink-0">
-            <span
-              className="wc-dot"
-              style={{ backgroundColor: activeIncidents.length > 0 ? 'var(--wc-brick)' : 'var(--wc-sage)' }}
-            />
+            <span className={`wc-dot ${activeIncidents.length > 0 ? 'wc-dot-brick' : 'wc-dot-sage'}`} />
             <span>{cycleRan ? 'Cycle checked · Monitored by Supervisor' : 'Monitored by Supervisor'}</span>
           </span>
         </div>
@@ -256,11 +248,8 @@ export const SupervisorPage: React.FC<SupervisorPageProps> = ({
                   </div>
                 </div>
                 <span className="wc-badge shrink-0">
-                  <span
-                    className="wc-dot"
-                    style={{ backgroundColor: inc.severity === 'High' ? 'var(--wc-brick)' : 'var(--wc-tan)' }}
-                  />
-                  <span style={{ color: 'var(--wc-navy)' }}>
+                  <span className={`wc-dot ${inc.severity === 'High' ? 'wc-dot-brick' : 'wc-dot-tan'}`} />
+                  <span>
                     {inc.severity}
                   </span>
                 </span>
@@ -484,15 +473,13 @@ export const SupervisorPage: React.FC<SupervisorPageProps> = ({
                 </div>
                 <span className="wc-badge shrink-0">
                   <span
-                    className="wc-dot"
-                    style={{
-                      backgroundColor:
-                        item.decision === 'Approved'
-                          ? 'var(--wc-sage)'
-                          : item.decision === 'Rejected'
-                            ? 'var(--wc-brick)'
-                            : 'var(--wc-tan)',
-                    }}
+                    className={`wc-dot ${
+                      item.decision === 'Approved'
+                        ? 'wc-dot-sage'
+                        : item.decision === 'Rejected'
+                          ? 'wc-dot-brick'
+                          : 'wc-dot-tan'
+                    }`}
                   />
                   <span>{item.decision}</span>
                 </span>

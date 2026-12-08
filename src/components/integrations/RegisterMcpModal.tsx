@@ -173,7 +173,7 @@ export const RegisterMcpModal: React.FC<RegisterMcpModalProps> = ({
                 style={{
                   backgroundColor: active ? 'var(--wc-surface-subtle)' : 'transparent',
                   border: active
-                    ? '1.5px solid var(--wc-navy)'
+                    ? '1.5px solid var(--wc-primary)'
                     : '1px solid var(--wc-border)',
                   color: active || done ? 'var(--wc-navy)' : 'var(--wc-navy-muted)',
                   fontWeight: active ? 600 : 400,
@@ -478,7 +478,7 @@ export const RegisterMcpModal: React.FC<RegisterMcpModalProps> = ({
                       onClick={() => setPersonalData(opt.val)}
                       className="px-4 py-2 text-[13px] font-medium wc-control cursor-pointer"
                       style={{
-                        backgroundColor: personalData === opt.val ? 'var(--wc-navy)' : 'transparent',
+                        backgroundColor: personalData === opt.val ? 'var(--wc-primary)' : 'transparent',
                         color: personalData === opt.val ? 'var(--wc-card)' : 'var(--wc-navy)',
                         border: '1px solid var(--wc-border)',
                       }}
