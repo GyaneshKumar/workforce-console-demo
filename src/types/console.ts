@@ -166,6 +166,15 @@ export interface OperationalCase {
   claimedBy?: { personId: string; at?: string };
   /** ISO local time; null when no person is waited on. */
   timeLimitAt?: string | null;
+  /** K5, K6: the role the case moved to (role above), by time limit or take-over. `decidingRoleId` is kept. */
+  escalatedToRoleId?: RoleId;
+  escalatedBecause?: 'time-limit' | 'take-over';
+  /** A8, K6: the first approval on a case with a second approver; `decidingRoleId` then names the second approver's role. */
+  firstApproval?: { personId: string; roleId: RoleId; at: string };
+  /** R7: the person who prepared the case, when a person did. They may not decide it. */
+  preparedByPersonId?: string;
+  /** R6, K6: a Sent back case returns to its role queue at this ISO local time. */
+  returnsAt?: string;
   /** "Business deadline" column; null where it says none. */
   businessDeadline?: string | null;
   relatedIds?: string[];

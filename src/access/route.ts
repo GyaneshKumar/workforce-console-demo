@@ -155,3 +155,40 @@ export function route(facts: CaseFacts): Routed {
     authorityRow: authority,
   };
 }
+
+// ---- K6: time limit and escalation ----
+
+/** Working days a Sent back case is given before it returns (R6). */
+export const SENT_BACK_WORKING_DAYS = 5;
+
+/**
+ * K6: the role a case moves to when the time limit of `currentRoleId` passes: its role
+ * above, when that role decides cases. Null at the top (the CFO), where the case stays.
+ */
+export function escalationTarget(currentRoleId: RoleId): RoleId | null {
+  const above = ROLES_BY_ID[currentRoleId].roleAboveId;
+  return above && ROLES_BY_ID[above].permissions.includes('case.decide') ? above : null;
+}
+
+/** The time limit a role gets once a case reaches it (A1: 24 hours unless the routing row says otherwise). */
+export function timeLimitHoursFor(caseType: CaseType): number {
+  return routingRowFor(caseType).timeLimitHours;
+}
+
+/** "YYYY-MM-DDTHH:MM" plus `days` working days (Monday to Friday), same clock time. */
+export function addWorkingDaysIso(iso: string, days: number): string {
+  const d = new Date(`${iso}:00Z`);
+  if (Number.isNaN(d.getTime())) throw new RangeError(`Not an ISO local time: ${iso}`);
+  let left = days;
+  while (left > 0) {
+    d.setUTCDate(d.getUTCDate() + 1);
+    const day = d.getUTCDay();
+    if (day !== 0 && day !== 6) left -= 1;
+  }
+  return d.toISOString().slice(0, 16);
+}
+
+/** True when `now` is at or after `limit`; both ISO local times. */
+export function isPast(limit: string, now: string): boolean {
+  return new Date(`${now}:00Z`).getTime() >= new Date(`${limit}:00Z`).getTime();
+}

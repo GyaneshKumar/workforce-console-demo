@@ -31,13 +31,15 @@ export interface DecidesCell {
 
 /** The "Decides" cell: role first, then the person, or "Not claimed yet". */
 export function decidesCell(c: OperationalCase, viewer: AccessPerson, people: readonly NamedPerson[]): DecidesCell {
-  const roleId = c.decidingRoleId;
+  // K6: the role that decides now, after escalation, take-over or a first approval.
+  const roleId = c.decidingRoleId ? (c.escalatedToRoleId ?? c.decidingRoleId) : c.decidingRoleId;
   if (!roleId || c.status !== TO_DECIDE_STATUS) {
     return { role: c.decidesText ?? 'None yet', person: null, second: null };
   }
   const claimer = c.claimedBy?.personId;
   const person = !claimer ? 'Not claimed yet' : claimer === viewer.id ? 'You' : nameOf(claimer, people);
-  const second = c.secondApproval ? `Then ${ROLES_BY_ID[c.secondApproval.roleId].name}, second approver` : null;
+  const second =
+    c.secondApproval && !c.firstApproval ? `Then ${ROLES_BY_ID[c.secondApproval.roleId].name}, second approver` : null;
   return { role: ROLES_BY_ID[roleId].name, person, second };
 }
 
