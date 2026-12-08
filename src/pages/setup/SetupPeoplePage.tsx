@@ -352,7 +352,15 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
                     );
                   else if (state === 'approved') action = open(setup.people.requests[id]?.changes.length ? 'See changes' : 'Open');
                   else if (state === 'sent-back') action = open('Open');
-                  else action = isAdmin && stageCurrent && !setup.iam && ids.includes(id) ? open('Propose by hand') : null;
+                  else if (isAdmin && stageCurrent && !setup.iam && ids.includes(id)) action = open('Propose by hand');
+                  else if (isAdmin && stageCurrent && !setup.iam && gap)
+                    // Requester and Budget owner: no directory group gives them, so stage 6 has no request to fill by hand.
+                    action = (
+                      <span className="block max-w-[220px] text-left text-[12px]" style={muted}>
+                        Cannot be proposed by hand: no directory group gives this role. The sponsor can accept the gap in stage 8.
+                      </span>
+                    );
+                  else action = null;
                   const reminders = setup.people.requests[id]?.reminders ?? 0;
                   return (
                     <React.Fragment key={id}>

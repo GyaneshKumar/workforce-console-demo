@@ -1,6 +1,6 @@
 import { SetupCaseChip } from '../../components/setup/SetupCaseLink';
 import { setupItemFor } from '../../domain/setupInbox';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { ChipDot, SETUP_BUTTON, SetupStageHeader } from '../../components/setup/SetupStageHeader';
 import { RoleMap } from '../../components/setup/RoleMap';
@@ -101,7 +101,8 @@ const PolicyRowView: React.FC<{
   personId: string;
   editable: boolean;
   onStep: (step: SetupStep) => void;
-}> = ({ row, setup, personId, editable, onStep }) => {
+  onDirty: (caseType: PolicyRow['caseType'], dirty: boolean) => void;
+}> = ({ row, setup, personId, editable, onStep, onDirty }) => {
   const bounds = policyLimitBounds(row.caseType);
   const range = policyLimitRangeText(row.caseType);
   const [limit, setLimit] = useState(row.limit === null ? '' : String(row.limit));
@@ -110,6 +111,12 @@ const PolicyRowView: React.FC<{
   const values: PolicyRowValues = { limit: bounds ? (limit.trim() === '' ? NaN : Number(limit)) : null, hoursAllowed: hours };
   const dirty = (bounds ? values.limit !== row.limit : false) || hours !== row.hoursAllowed;
   const errorId = `policy-error-${row.caseType}`;
+  // The page blocks sending while a row holds a change that is not saved.
+  const unsaved = editable && dirty;
+  useEffect(() => {
+    onDirty(row.caseType, unsaved);
+    return () => onDirty(row.caseType, false);
+  }, [onDirty, row.caseType, unsaved]);
   const run = (v: PolicyRowValues | 'confirm') => {
     const step = setPolicyRow(setup, personId, row.caseType, v);
     setError(step.ok ? null : step.reason);
@@ -258,7 +265,12 @@ const ErpTodayTable: React.FC = () => {
   );
 };
 
-const PolicyTable: React.FC<{ setup: SetupState; personId: string; onStep: (step: SetupStep) => void }> = ({ setup, personId, onStep }) => {
+const PolicyTable: React.FC<{
+  setup: SetupState;
+  personId: string;
+  onStep: (step: SetupStep) => void;
+  onDirty: (caseType: PolicyRow['caseType'], dirty: boolean) => void;
+}> = ({ setup, personId, onStep, onDirty }) => {
   if (!setup.policy.draft) return <ErpTodayTable />;
   const rows = approvalPolicyRows(setup);
   const editable = !setup.policy.loadedById && setupHolds(setup, personId, POLICY_CHAIN.loads);
@@ -290,6 +302,7 @@ const PolicyTable: React.FC<{ setup: SetupState; personId: string; onStep: (step
               personId={personId}
               editable={editable}
               onStep={onStep}
+              onDirty={onDirty}
             />
           ))}
         </tbody>
@@ -415,6 +428,10 @@ export const SetupPolicyPage: React.FC<SetupPolicyPageProps> = ({ setup, personI
   const [requestOpen, setRequestOpen] = useState(false);
   const requestLinkRef = useRef<HTMLButtonElement>(null);
   const [tab, setTab] = useState<TabId>('policy');
+  const [unsavedRows, setUnsavedRows] = useState<PolicyRow['caseType'][]>([]);
+  const onDirty = useCallback((caseType: PolicyRow['caseType'], dirty: boolean) => {
+    setUnsavedRows((rows) => (dirty === rows.includes(caseType) ? rows : dirty ? [...rows, caseType] : rows.filter((c) => c !== caseType)));
+  }, []);
   const tabRefs = useRef<Record<TabId, HTMLButtonElement | null>>({ 'role-map': null, policy: null, routing: null });
   const { loadedById, reviewedById, approvedById } = setup.policy;
   const { differs, total } = policyDifferenceCount(setup);
@@ -447,7 +464,14 @@ export const SetupPolicyPage: React.FC<SetupPolicyPageProps> = ({ setup, personI
       refusal = setupHolds(setup, personId, POLICY_CHAIN.loads) ? null : loadPolicyRefusal(setup, personId);
       if (!refusal) action = { label: 'Start from the suggested policy', run: () => startSuggestedPolicy(setup, personId) };
     } else {
-      refusal = loadPolicyRefusal(setup, personId);
+      const unsavedKinds = approvalPolicyRows(setup)
+        .filter((r) => unsavedRows.includes(r.caseType))
+        .map((r) => r.kind);
+      refusal =
+        loadPolicyRefusal(setup, personId) ??
+        (unsavedKinds.length
+          ? `${unsavedKinds.join(', ')}: a change is not saved. Save it, or put back the saved value, before sending.`
+          : null);
       if (!refusal) action = { label: `Send to the ${roleName(POLICY_CHAIN.reviews)} for review`, run: () => loadPolicy(setup, personId) };
       else if (stillSuggested > 0 && setupHolds(setup, personId, POLICY_CHAIN.loads)) confirmRest = () => confirmSuggestedPolicyRows(setup, personId);
     }
@@ -533,7 +557,7 @@ export const SetupPolicyPage: React.FC<SetupPolicyPageProps> = ({ setup, personI
           <RoleMap setup={setup} />
         ) : (
           <div className="grid gap-5 items-start xl:grid-cols-[minmax(0,1fr)_340px]">
-            {tab === 'policy' ? <PolicyTable setup={setup} personId={personId} onStep={onStep} /> : <RoutingTable setup={setup} />}
+            {tab === 'policy' ? <PolicyTable setup={setup} personId={personId} onStep={onStep} onDirty={onDirty} /> : <RoutingTable setup={setup} />}
 
             {/* Below xl the version card and its action come first, so the next step is not under the long table. */}
             <div className="grid gap-4 min-w-0 order-first xl:order-none">
