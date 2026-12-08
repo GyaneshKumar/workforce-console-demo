@@ -11,6 +11,8 @@ import { SOURCE_TO_PAY_ROSTER } from '../data/employeeRoster';
 import { BUSINESS_DAYS, FLOWS } from '../data/mockData';
 import { InboxDecision, OperationalCase, PersonProfile, RouteId } from '../types/console';
 import { formatProcessLabel } from '../utils/format';
+import { caseFilterCounts, homeDecisionsHeadline, teamDecisionsFor } from '../data/s2pCases';
+import { S2P_STORY } from '../data/s2pStory';
 import { getDecisionsForUser } from '../utils/inboxDecisions';
 import { holdsRole } from '../access/can';
 import { personLineFor } from '../utils/personLine';
@@ -52,18 +54,16 @@ export const HomePage: React.FC<HomePageProps> = ({
   const scopedEmployees = FLOWS['source-to-pay'].activeEmployees;
   const scopedCases = cases.filter((c) => c.process === 'source-to-pay');
 
-  const openCases = scopedCases.filter((c) => c.status !== 'Resolved');
-  const waitingForPerson = scopedCases.filter((c) => c.status === 'Needs a person');
-  const resolvedWithoutPerson = scopedEmployees.reduce(
-    (sum, emp) =>
-      sum + (cycleRan ? emp.releasedWithoutPersonAfterCycle : emp.runsTodayBase),
-    0
-  );
   const needsYouList = getDecisionsForUser({
     currentUser,
     cycleRan,
     cases,
   });
+  // What waits with others: open decisions this person does not hold (same rule as the CFO view).
+  const waitingWithOthers = teamDecisionsFor(currentUser, scopedCases);
+  const headline = homeDecisionsHeadline(currentUser, scopedCases, 'others');
+  const resolvedThisWeek = caseFilterCounts(scopedCases).resolved;
+  const matchedTile = S2P_STORY.homeTiles.matched;
   const topSixEmployees = selectTopSixEmployees(scopedEmployees);
 
   const s2pSixMoves = buildS2PSixMoves(cycleRan, true);
@@ -112,11 +112,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             Good morning, {firstName}
           </h2>
           <p className="text-[15px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-            {emergencyStop
-              ? 'Digital employees are paused under Governance emergency stop.'
-              : cycleRan
-                ? 'Today’s operational cycle has run. Review items waiting for people below.'
-                : 'Today’s cycle has not started yet. Run the cycle to let digital employees check positions and prepare proposals.'}
+            {emergencyStop ? 'Digital employees are paused under Governance emergency stop.' : headline}
           </p>
         </div>
 
@@ -189,53 +185,45 @@ export const HomePage: React.FC<HomePageProps> = ({
         </div>
       </section>
 
-      {/* Four KPI Tiles — neutral white with hairline borders */}
+      {/* Four tiles: what waits for this person, what waits with others, this week's figures */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
         <div className="wc-card p-6 space-y-1.5">
           <div className="text-[13px] font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
-            Open cases
+            Waiting for you
           </div>
-          <div className="font-display text-4xl font-medium tabular-nums">
-            {openCases.length}
-          </div>
+          <div className="font-display text-4xl font-medium tabular-nums">{needsYouList.length}</div>
           <div className="text-[13px]" style={{ color: 'var(--wc-navy-muted)' }}>
-            {`Across ${formatProcessLabel('source-to-pay')}`}
+            {needsYouList.length === 1 ? 'decision' : 'decisions'} in your Inbox
           </div>
         </div>
 
         <div className="wc-card p-6 space-y-1.5">
           <div className="text-[13px] font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
-            Resolved without a person
+            Waiting with others
           </div>
-          <div className="font-display text-4xl font-medium tabular-nums">
-            {resolvedWithoutPerson}
-          </div>
+          <div className="font-display text-4xl font-medium tabular-nums">{waitingWithOthers.length}</div>
           <div className="text-[13px]" style={{ color: 'var(--wc-navy-muted)' }}>
-            Released within policy limits
+            {waitingWithOthers.length === 1 ? 'decision' : 'decisions'} other people hold
           </div>
         </div>
 
         <div className="wc-card p-6 space-y-1.5">
           <div className="text-[13px] font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
-            Waiting for a person
+            Resolved cases
           </div>
-          <div className="font-display text-4xl font-medium tabular-nums">
-            {waitingForPerson.length}
-          </div>
+          <div className="font-display text-4xl font-medium tabular-nums">{resolvedThisWeek}</div>
           <div className="text-[13px]" style={{ color: 'var(--wc-navy-muted)' }}>
-            Escalated for human judgment
+            this week
           </div>
         </div>
 
         <div className="wc-card p-6 space-y-1.5">
           <div className="text-[13px] font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
-            Digital employees
+            {matchedTile.label.charAt(0).toUpperCase() + matchedTile.label.slice(1)}
           </div>
-          <div className="font-display text-4xl font-medium tabular-nums">
-            {scopedEmployees.length}
-          </div>
+          <div className="font-display text-4xl font-medium tabular-nums">{matchedTile.value}</div>
           <div className="text-[13px]" style={{ color: 'var(--wc-navy-muted)' }}>
-            Norvik Source to Pay
+            {matchedTile.period} · {matchedTile.note}
           </div>
         </div>
       </section>
@@ -307,11 +295,11 @@ export const HomePage: React.FC<HomePageProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-display text-[20px] font-medium">Waiting for people</h3>
               <span className="text-[13px] font-medium tabular-nums" style={{ color: 'var(--wc-navy-muted)' }}>
-                {waitingForPerson.length} pending
+                {waitingWithOthers.length} pending
               </span>
             </div>
 
-            {waitingForPerson.length === 0 ? (
+            {waitingWithOthers.length === 0 ? (
               <div
                 className="p-4 text-[15px] wc-control"
                 style={{
@@ -324,7 +312,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               </div>
             ) : (
               <div className="divide-y" style={{ borderColor: 'var(--wc-border)' }}>
-                {waitingForPerson.map((item) => (
+                {waitingWithOthers.map((item) => (
                   <div key={item.id} className="py-3.5 first:pt-0 last:pb-0 flex flex-wrap items-center justify-between gap-3">
                     <div className="min-w-0 flex-1">
                       <div className="text-[15px] font-medium wc-wrap-anywhere">{item.title}</div>

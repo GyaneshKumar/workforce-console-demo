@@ -37,7 +37,7 @@ const DECISION_OPERATORS: DecisionOperator[] = ['>', '>=', '<', '<=', '=', '!=',
 const INVOKE_ACTIONS = [
   'Run four-way match',
   'Screen supplier',
-  'Draft broker correction',
+  'Raise a duty difference',
   'Run onboarding compliance checks',
   'Onboard supplier with payment block',
   'Validate requisition budget',

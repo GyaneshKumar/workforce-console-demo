@@ -76,7 +76,10 @@ export const WholeMapCanvas: React.FC<WholeMapCanvasProps> = ({
   const GAP_X = 68;
   const ROW_GAP = 68;
   const BAND_PAD_X = 20;
-  const BAND_PAD_TOP = 46;
+  // Room between the stage title and the boxes for the labels of side-by-side arrows.
+  const BAND_PAD_TOP = 66;
+  /** Side-by-side arrows run this far below the box tops; their labels sit just above the boxes. */
+  const SIDE_EDGE_Y = 28;
   const BAND_PAD_BOTTOM = 24;
   const BAND_GAP = 28;
 
@@ -233,7 +236,7 @@ export const WholeMapCanvas: React.FC<WholeMapCanvasProps> = ({
     <section className="wc-card p-6 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-[15px] font-medium">
-          Whole map — all {pluralize(stages.length, 'stage')} and {pluralize(layout.nodes.length, 'step')} (drag to pan, scroll to zoom)
+          Whole map: all {pluralize(stages.length, 'stage')} and {pluralize(layout.nodes.length, 'step')} (drag to pan, scroll to zoom)
         </div>
         <div className="flex flex-wrap items-center gap-4 text-[13px] font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
           <span className="inline-flex items-center gap-1.5">
@@ -393,14 +396,16 @@ export const WholeMapCanvas: React.FC<WholeMapCanvasProps> = ({
                 labelX = (sx + tx) / 2;
                 labelY = laneY - 5;
               } else if (Math.abs(pFrom.y - pTo.y) < 10 && pTo.x > pFrom.x) {
+                // The gap between boxes is narrower than most labels, so the label sits above the
+                // box tops, centred on the gap, where nothing covers it.
                 const sx = pFrom.x + BOX_W;
-                const sy = pFrom.y + BOX_H / 2;
+                const sy = pFrom.y + SIDE_EDGE_Y;
                 const tx = pTo.x - 4;
-                const ty = pTo.y + BOX_H / 2;
+                const ty = pTo.y + SIDE_EDGE_Y;
                 const midX = (sx + tx) / 2;
                 pathD = `M ${sx} ${sy} L ${midX} ${sy} L ${midX} ${ty} L ${tx} ${ty}`;
                 labelX = midX;
-                labelY = sy - 10;
+                labelY = Math.min(pFrom.y, pTo.y) - 8;
               } else if (pTo.y >= layout.tier2Y && pFrom.y < layout.tier2Y) {
                 // Down from tier 1 into Order (13.1): main path and branch rejoin use separate lanes.
                 const isMain = edge.kind === 'main';
