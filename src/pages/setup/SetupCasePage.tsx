@@ -1,3 +1,4 @@
+import { GoLiveClosesCard } from '../../components/setup/GoLiveClosesCard';
 import React, { useContext, useState } from 'react';
 import { SetupCaseOpener } from '../../components/setup/SetupCaseLink';
 import { AssignmentCaseView, MoveUpCaseView } from './SetupDigitalEmployeesPage';
@@ -80,6 +81,8 @@ interface SetupCasePageProps {
   onOpenStage: (stageId: SetupStageId) => void;
   /** Back to the Inbox: after a decision the row is gone and the badge is down by one. */
   onBackToInbox: () => void;
+  /** K19: open rehearsal cases go-live will close (the "What go-live closes" card). */
+  rehearsalCount?: number;
 }
 
 const roleName = (roleId: RoleId) => ROLES_BY_ID[roleId].name;
@@ -89,7 +92,7 @@ const roleName = (roleId: RoleId) => ROLES_BY_ID[roleId].name;
  * chip. The decision is made here and nowhere else; for anyone who may not decide it, it reads
  * only. Access requests (stage 6) open on their own request page (K16), which is this case page.
  */
-export const SetupCasePage: React.FC<SetupCasePageProps> = ({ setup, personId, caseId, logCheck, statusOf, onStep, onUpdate, onOpenStage, onBackToInbox }) => {
+export const SetupCasePage: React.FC<SetupCasePageProps> = ({ setup, personId, caseId, logCheck, statusOf, onStep, onUpdate, onOpenStage, onBackToInbox, rehearsalCount = 0 }) => {
   const item = findSetupInboxItem(setup, caseId, logCheck);
   const [error, setError] = useState<string | null>(null);
   const openCase = useContext(SetupCaseOpener);
@@ -191,6 +194,8 @@ export const SetupCasePage: React.FC<SetupCasePageProps> = ({ setup, personId, c
           )}
         </section>
         <div className="grid gap-4 min-w-0">
+          {/* K19: the signers see how many rehearsal cases go-live closes before they sign. */}
+          {item.kind === 'go-live' && <GoLiveClosesCard count={rehearsalCount} signed={false} />}
           {mayDecide ? (
             <Decision setup={setup} personId={personId} item={item} logCheck={logCheck} decide={decide} />
           ) : (

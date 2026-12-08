@@ -182,6 +182,7 @@ import {
   initialWorkspaceStore,
   newOrganisationExists,
   openRehearsalCount,
+  rehearsalOnly,
   otherWorkspaceLink,
   START_NEW_ORGANISATION,
   switchWorkspace,
@@ -527,6 +528,8 @@ export default function App() {
   // K19: two workspaces, never mixed. The active one's state is the state above; the other is held here.
   const [wsStore, setWsStore] = useState<WorkspaceStore<WorkspaceState>>(initialWorkspaceStore<WorkspaceState>);
   const activeWorkspaceId = wsStore.activeWorkspaceId;
+  /** K19: the Rehearsal filter on Cases and Logs: in the new organisation only, after go-live only. */
+  const rehearsalShown = activeWorkspaceId === 'new-org' && Boolean(setup.goLive.carriedOutById);
   const [resetPromptOpen, setResetPromptOpen] = useState<boolean>(false);
   const [emptyPromptFor, setEmptyPromptFor] = useState<'setup' | 'tour' | null>(null);
   const [leaveSetupTourOpen, setLeaveSetupTourOpen] = useState<boolean>(false);
@@ -1728,6 +1731,8 @@ export default function App() {
     integrationEntry?: boolean;
     /** A digital employee or a scheduled job, when the entry is not the signed-in person's own action. */
     actor?: { name: string; type: 'Digital' | 'System'; role: string };
+    /** K19: an entry about the new organisation's rehearsal (dry run, closing it at go-live). */
+    rehearsal?: boolean;
   }) => {
     const at = (params.timestamp && isoFromDateLabel(params.timestamp, demoNow())) || demoNow();
     const entry: LogDraft = {
@@ -1744,6 +1749,7 @@ export default function App() {
       event: params.event,
       outcome: params.outcome ?? 'Completed',
       ...(params.integrationEntry ? { integrationEntry: true } : {}),
+      ...(params.rehearsal ? { rehearsal: true } : {}),
     };
     void appendLogs([entry]);
   };
@@ -1868,6 +1874,9 @@ export default function App() {
   const applySetupStep = (step: SetupStep) => {
     if (!step.ok) return;
     const logs = [step.log, ...(step.more ?? [])];
+    // K19: the dry run's entry and the go-live closing entry are rehearsal entries (Rehearsal filter on Logs).
+    const rehearsalLogs = new Set<unknown>();
+    if (!setup.goLive.dryRunById && step.next.goLive.dryRunById) rehearsalLogs.add(step.log);
     // K8: a stopped digital employee raises no case and writes no row (the first cycle's finding).
     const stopped = FLOWS['source-to-pay'].activeEmployees.find(
       (e) => isEmployeeStopped(stops, e) && logs.some((l) => l.actor?.type === 'Digital' && l.actor.name === e.name),
@@ -1886,7 +1895,9 @@ export default function App() {
     if (!setup.goLive.carriedOutById && step.next.goLive.carriedOutById) {
       const closing = closeRehearsal({ cases }, demoNow());
       setCases((prev) => closeRehearsal({ cases: prev }, demoNow()).state.cases);
-      logs.push({ event: closing.log.event, timestamp: step.log.timestamp });
+      const closingLog = { event: closing.log.event, timestamp: step.log.timestamp };
+      logs.push(closingLog);
+      rehearsalLogs.add(closingLog);
     }
     // The first case after go-live becomes a case record, so it can be taken and opened on the case page.
     if (!setup.goLive.firstCycleRan && step.next.goLive.firstCycleRan) {
@@ -1898,7 +1909,7 @@ export default function App() {
       setCases((prev) => prev.map((c) => (c.id === FIRST_DAY_CASE.id ? withFirstDayClaim(c, claimer) : c)));
     }
     for (const log of logs) {
-      appendChangeLog({ process: 'source-to-pay', department: 'Oversight', event: log.event, tab: 'Activity', timestamp: log.timestamp, actor: log.actor });
+      appendChangeLog({ process: 'source-to-pay', department: 'Oversight', event: log.event, tab: 'Activity', timestamp: log.timestamp, actor: log.actor, rehearsal: rehearsalLogs.has(log) });
       // R9: on the first day the clock follows the set-up date (the first month-end moves it to Tue 30 Jun).
       const at = log.timestamp ? isoFromDateLabel(log.timestamp, demoNow()) : undefined;
       if (at) setDemoNow(at);
@@ -1981,6 +1992,7 @@ export default function App() {
           onUpdate={setSetup}
           onOpenStage={openSetupStage}
           onBackToInbox={() => navigate('inbox')}
+          rehearsalCount={openRehearsalCount(cases)}
         />
       );
     }
@@ -2038,7 +2050,7 @@ export default function App() {
       if (stage.id === 'process-and-policy') return <SetupPolicyPage {...stageProps} />;
       if (stage.id === 'people') return <SetupPeoplePage {...stageProps} onUpdate={setSetup} tourView={setupTourView} />;
       if (stage.id === 'digital-employees') return <SetupDigitalEmployeesPage {...stageProps} tourView={setupTourView} />;
-      if (stage.id === 'go-live') return <SetupGoLivePage {...stageProps} logCheck={goLiveLogCheck} onOpenFirstDay={() => { setSetup(showFirstDay); navigate('inbox'); }} />;
+      if (stage.id === 'go-live') return <SetupGoLivePage {...stageProps} logCheck={goLiveLogCheck} rehearsalClosed={rehearsalOnly(cases).filter((c) => c.closedOutcome !== undefined).length} onOpenFirstDay={() => { setSetup(showFirstDay); navigate('inbox'); }} />;
     }
     return (
       <SetupLockedStagePage
@@ -2099,7 +2111,8 @@ export default function App() {
         <LogsPage
           viewer={currentUser}
           entries={dayZeroLogEntries(ledger, new Set(LOG_ENTRIES_BASE.map((e) => e.id)))}
-          cases={viewCases}
+          rehearsalFilter={rehearsalShown}
+          cases={rehearsalShown ? [...viewCases, ...rehearsalOnly(cases)] : viewCases}
           onVerifyChain={verifyLogChain}
           tourTargetId={activeTourTargetId}
         />
@@ -2263,6 +2276,7 @@ export default function App() {
             cases={viewCases}
             tourTargetId={activeTourTargetId}
             onOpenCase={openCasePage}
+            rehearsalCases={rehearsalShown ? rehearsalOnly(cases) : null}
           />
         );
       case 's2p-employees':
@@ -2367,6 +2381,7 @@ export default function App() {
           <LogsPage
             viewer={currentUser}
             entries={ledger}
+            rehearsalFilter={rehearsalShown}
             cases={cases}
             onVerifyChain={verifyLogChain}
             tourTargetId={activeTourTargetId}
