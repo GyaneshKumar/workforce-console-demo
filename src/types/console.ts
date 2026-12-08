@@ -16,6 +16,7 @@ export type RouteId =
   | 'home'
   | 'inbox'
   | 'ask'
+  | 's2p-workflows'
   | 's2p-flow'
   | 's2p-cases'
   | 's2p-employees'

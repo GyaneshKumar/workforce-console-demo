@@ -15,6 +15,7 @@ import {
   Receipt,
   ScrollText,
   ShieldCheck,
+  LayoutGrid,
   Sparkles,
   Users,
   X,
@@ -65,6 +66,7 @@ const MY_WORK_ITEMS: SubNavItem[] = [
 ];
 
 const S2P_ITEMS: SubNavItem[] = [
+  { id: 's2p-workflows', label: 'Workflows', icon: <LayoutGrid size={ICON_SIZE} /> },
   { id: 's2p-flow', label: 'Flow', icon: <GitBranch size={ICON_SIZE} /> },
   { id: 's2p-cases', label: 'Cases', icon: <FolderKanban size={ICON_SIZE} /> },
   { id: 's2p-employees', label: 'Digital employees', icon: <Bot size={ICON_SIZE} /> },
@@ -88,6 +90,8 @@ function breadcrumbFor(route: RouteId, setupStageId?: SetupStageId | null): stri
       const stage = setupStageId ? findSetupStage(setupStageId) : undefined;
       return stage ? [ROUTE_TITLES.setup, stage.name] : [ROUTE_TITLES.setup];
     }
+    case 's2p-workflows':
+      return [S2P_CRUMB, 'Workflows'];
     case 's2p-flow':
       return [S2P_CRUMB, 'Flow'];
     case 's2p-cases':

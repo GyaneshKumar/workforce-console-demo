@@ -59,6 +59,7 @@ import { IntegrationsPage, IntegrationsTabId } from './pages/IntegrationsPage';
 import { LogsPage } from './pages/LogsPage';
 import { SourceToPayFlowPage } from './pages/SourceToPayFlowPage';
 import { SupervisorPage } from './pages/SupervisorPage';
+import { WorkflowsPage } from './pages/WorkflowsPage';
 import { SetupDirectoryPage } from './pages/setup/SetupDirectoryPage';
 import { SetupDataPage } from './pages/setup/SetupDataPage';
 import { SetupDigitalEmployeesPage } from './pages/setup/SetupDigitalEmployeesPage';
@@ -1105,6 +1106,15 @@ export default function App() {
             cases={cases}
             tourTargetId={activeTourTargetId}
             onOpenCase={openCasePage}
+          />
+        );
+      case 's2p-workflows':
+        return (
+          <WorkflowsPage
+            currentUser={currentUser}
+            tourTargetId={activeTourTargetId}
+            onNavigate={navigate}
+            onOpenEmployeeProfile={openEmployeeProfile}
           />
         );
       case 's2p-employees':
