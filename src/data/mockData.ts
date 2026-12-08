@@ -33,6 +33,9 @@ import { ROLES_BY_ID } from './access/roles';
 import { briefAttentionItems, countWord, S2P_HISTORY_CASES, S2P_LISTED_CASES, S2P_SECTION10_CASES, S2P_SEEDED_CASES, SUPERVISOR_INCIDENT_CASE_ID, teamDecisionsFor, withHolderNames } from './s2pCases';
 import { money, S2P_STORY } from './s2pStory';
 import { RECORDED_ANSWERS } from './askAnswers';
+import { SWITCH_ON_STORY } from './switchOnCases';
+import { employeeListsFor, switchOnMoreDigitalEmployees } from '../domain/switchOn';
+import { badgeCount, queueFor } from '../access/queue';
 import type { RoleId } from '../types/access';
 
 export const BUSINESS_DAYS: Record<number, { chip: string; short: string; date: string }> = {
@@ -772,6 +775,25 @@ export const JOINER_TOUR_QUESTION = RECORDED_ANSWERS.find((a) => a.id === 'agree
 
 /** The case the CFO tour follows (section 5): the duty refund claim. */
 const TOUR_DUTY_CASE_ID = S2P_STORY.evidenceArrival.caseId;
+const TOUR_PRIYA_ID = 'priya-raman';
+/**
+ * Inbox steps highlight the duty case's row, or the "Needs a decision" list when that row is not
+ * in it (InboxPage). [decide] D3: the Inbox has no per-row tour target yet, so the short tour uses
+ * the same one for the Controller's list.
+ */
+const TOUR_INBOX_ROW = 'tour-inbox-duty-decision';
+/** "Priya has one item": her Inbox badge at the opening state. */
+function inboxItemsWord(personId: string, cases: readonly OperationalCase[]): string {
+  const n = badgeCount(queueFor({ id: personId }, cases, S2P_STORY.now));
+  return `${countWord(n).toLowerCase()} ${n === 1 ? 'item' : 'items'}`;
+}
+/** The short tour's figures are read after the switch, from the opening state. */
+const SWITCHED_ON_TOUR_CASES = (() => {
+  const r = switchOnMoreDigitalEmployees({ cases: POST_CYCLE_CASES, now: S2P_STORY.now });
+  return r.ok ? r.cases : POST_CYCLE_CASES;
+})();
+/** The Controller the payment proposal goes to (section 6, step 4). */
+const SWITCH_ON_TOUR_CONTROLLER_ID = 'claire-bennett';
 
 export const TOUR_TRACKS: TourTrackConfig[] = [
   {
@@ -815,7 +837,17 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         targetLabel: `Case ${TOUR_DUTY_CASE_ID} · Decision`,
       },
       {
+        // rohan-digital-employees.md section 6, 3a: the switch to Priya Raman happens here, on her Inbox.
         stepNumber: 4,
+        title: 'It is in her Inbox',
+        body: `Anything that needs a person lands in the Inbox of the role that decides. Priya has ${inboxItemsWord(TOUR_PRIYA_ID, POST_CYCLE_CASES)}. She opens the case from the Inbox row.`,
+        route: 'inbox',
+        personaId: TOUR_PRIYA_ID,
+        targetId: TOUR_INBOX_ROW,
+        targetLabel: `Inbox · ${TOUR_DUTY_CASE_ID}`,
+      },
+      {
+        stepNumber: 5,
         title: 'The duty is paid either way',
         body: `The decision is whether Norvik claims the ${money(S2P_STORY.po4471.entrySummary.duty)} back. Filing is not available until the supplier's evidence is on the case.`,
         route: 's2p-cases',
@@ -826,7 +858,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         targetLabel: `Case ${TOUR_DUTY_CASE_ID} · Your decision`,
       },
       {
-        stepNumber: 5,
+        stepNumber: 6,
         title: 'She waits for the evidence',
         body: 'The case leaves her Inbox and the analyst chases the supplier.',
         route: 's2p-cases',
@@ -842,7 +874,17 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         action: 'wait-for-evidence',
       },
       {
-        stepNumber: 6,
+        // Section 6, 5a.
+        stepNumber: 7,
+        title: 'Her Inbox is empty',
+        body: 'The case is waiting on the supplier, so it no longer asks for her.',
+        route: 'inbox',
+        personaId: TOUR_PRIYA_ID,
+        targetId: TOUR_INBOX_ROW,
+        targetLabel: 'Inbox · Needs a decision',
+      },
+      {
+        stepNumber: 8,
         title: 'The evidence arrives',
         body: "In the demo you trigger this. In practice the supplier's reply does.",
         route: 's2p-cases',
@@ -854,7 +896,17 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         action: 'evidence-received',
       },
       {
-        stepNumber: 7,
+        // Section 6, 6a.
+        stepNumber: 9,
+        title: 'Back in her Inbox',
+        body: 'The evidence arrived, so the case asks for her again, with a new time limit. She opens it from the Inbox row.',
+        route: 'inbox',
+        personaId: TOUR_PRIYA_ID,
+        targetId: TOUR_INBOX_ROW,
+        targetLabel: `Inbox · ${TOUR_DUTY_CASE_ID}`,
+      },
+      {
+        stepNumber: 10,
         title: 'Now she can file the claim',
         body: `The customs broker files a post summary correction. The ${money(S2P_STORY.po4471.entrySummary.duty)} is recorded as a refund due.`,
         route: 's2p-cases',
@@ -866,7 +918,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         action: 'file-refund-claim',
       },
       {
-        stepNumber: 8,
+        stepNumber: 11,
         title: 'Open until the money is back',
         body: 'United States customs pays a refund when it closes the entry, which can take most of a year. The case waits without needing anyone.',
         route: 's2p-cases',
@@ -877,7 +929,17 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         targetLabel: `Case ${TOUR_DUTY_CASE_ID} · Waiting for refund`,
       },
       {
-        stepNumber: 9,
+        // Mridul's Inbox rule (8 December): after a decision the tour returns to the Inbox.
+        stepNumber: 12,
+        title: 'Her Inbox is empty again',
+        body: 'The claim is filed. The case waits for the refund and asks nothing of her.',
+        route: 'inbox',
+        personaId: TOUR_PRIYA_ID,
+        targetId: TOUR_INBOX_ROW,
+        targetLabel: 'Inbox · Needs a decision',
+      },
+      {
+        stepNumber: 13,
         title: 'Back to the CFO',
         body: 'One decision fewer, a refund due on the books, and every step in the log.',
         route: 'home',
@@ -888,13 +950,73 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         targetLabel: 'Home · Suggested next step',
       },
       {
-        stepNumber: 10,
+        stepNumber: 14,
         title: 'Who did what, under which role',
         body: 'Each line names the person or the digital employee, and the role it ran under.',
         route: 'logs',
         personaId: 'elena-marsh',
         targetId: 'logs-region',
         targetLabel: 'Logs',
+      },
+    ],
+  },
+  {
+    // rohan-digital-employees.md section 6: the short optional tour, signed in as Elena Marsh.
+    id: 'more-digital-employees',
+    name: 'Three more digital employees',
+    description: 'Switch three on and follow their first work to the Inbox',
+    duration: 'about 2 min',
+    personaId: 'elena-marsh',
+    completionTitle: 'Three more digital employees',
+    completionBody: 'Each digital employee you switched on prepares work and sends it to the Inbox of the role that decides. Reset demo switches them off.',
+    steps: [
+      {
+        stepNumber: 1,
+        title: `${countWord(employeeListsFor(POST_CYCLE_CASES).live.length)} live, ${countWord(employeeListsFor(POST_CYCLE_CASES).designed.length).toLowerCase()} designed`,
+        body: 'Each card says what it does, what stays with people and what it sends to people.',
+        route: 's2p-employees',
+        targetId: 'employees-region',
+        targetLabel: 'Digital employees',
+      },
+      {
+        stepNumber: 2,
+        title: 'Switch three on',
+        body: 'They start in proposes only.',
+        route: 's2p-employees',
+        demoControlsOpen: true,
+        targetId: 'tour-demo-switch-on',
+        targetLabel: 'Demo controls · Switch on three more digital employees',
+        action: 'switch-on',
+      },
+      {
+        stepNumber: 3,
+        title: `${countWord(teamDecisionsFor({ id: 'elena-marsh' }, SWITCHED_ON_TOUR_CASES).length)} decisions are with your team`,
+        body: 'Each new item went to the role that decides, not to the CFO.',
+        route: 'home',
+        targetId: 'tour-home-decisions',
+        targetHeadings: ['Decisions with your team'],
+        targetLabel: 'Home · Decisions with your team',
+      },
+      {
+        stepNumber: 4,
+        title: "The Controller's Inbox",
+        body: "Friday's payment proposal is waiting for her.",
+        route: 'inbox',
+        personaId: SWITCH_ON_TOUR_CONTROLLER_ID,
+        // The decisions list: it holds the payment proposal's row.
+        targetId: TOUR_INBOX_ROW,
+        targetLabel: `Inbox · ${SWITCH_ON_STORY.payments.caseId}`,
+      },
+      {
+        stepNumber: 5,
+        title: 'Prepared by a digital employee, released by a person',
+        body: 'The proposal shows what is held and why. Only the Controller can approve it.',
+        route: 's2p-cases',
+        caseId: SWITCH_ON_STORY.payments.caseId,
+        personaId: SWITCH_ON_TOUR_CONTROLLER_ID,
+        targetId: 'tour-case-decision',
+        targetHeadings: ['Your decision', 'Decision'],
+        targetLabel: `Case ${SWITCH_ON_STORY.payments.caseId} · Your decision`,
       },
     ],
   },

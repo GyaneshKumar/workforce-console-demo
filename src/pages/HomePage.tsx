@@ -8,7 +8,8 @@ import {
   selectTopSixEmployees,
 } from '../components/CfoHomeView';
 import { SOURCE_TO_PAY_ROSTER } from '../data/employeeRoster';
-import { FLOWS, PEOPLE } from '../data/mockData';
+import { PEOPLE } from '../data/mockData';
+import { employeeListsFor } from '../domain/switchOn';
 import { OperationalCase, PersonProfile, RouteId } from '../types/console';
 import { formatProcessLabel } from '../utils/format';
 import { caseFilterCounts, timeLeftLabel } from '../data/s2pCases';
@@ -46,7 +47,7 @@ export const HomePage: React.FC<HomePageProps> = ({
 }) => {
   const firstName = currentUser.name.split(' ')[0];
 
-  const scopedEmployees = FLOWS['source-to-pay'].activeEmployees;
+  const scopedEmployees = employeeListsFor(cases).live;
   const scopedCases = cases.filter((c) => c.process === 'source-to-pay');
 
   // Same selectors as Inbox (the toDecide queue) and Cases (the cases the person may see), so
@@ -60,7 +61,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   const matchedTile = S2P_STORY.homeTiles.matched;
   const topSixEmployees = selectTopSixEmployees(scopedEmployees);
 
-  const s2pSixMoves = buildS2PSixMoves(cycleRan, true);
+  const s2pSixMoves = buildS2PSixMoves(cycleRan, true, cases);
   if (holdsRole(currentUser, 'cfo')) {
     return (
       <CfoHomeView

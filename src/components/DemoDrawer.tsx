@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
-import { Building2, Calendar, Clock, Database, FileCheck2, RotateCcw, X } from 'lucide-react';
+import { Building2, Calendar, Clock, Database, FileCheck2, Power, RotateCcw, X } from 'lucide-react';
+import { SWITCH_ON_DONE, SWITCH_ON_HELP } from '../domain/switchOn';
 import { BUSINESS_DAYS } from '../data/mockData';
 import { personName, SETUP_BOOTSTRAP } from '../data/setupData';
 import { DataSource, LlmMode } from '../types/console';
@@ -26,6 +27,9 @@ interface DemoDrawerProps {
   clockLabel: string;
   /** K6 "Move time forward": the demo clock moves on 24 hours; time limits that pass escalate. */
   onMoveTimeForward: () => void;
+  /** D3: whether "Switch on three more digital employees" has been used since the last reset. */
+  switchedOn: boolean;
+  onSwitchOn: () => void;
 }
 
 export const DemoDrawer: React.FC<DemoDrawerProps> = ({
@@ -45,6 +49,8 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
   onEvidenceReceived,
   clockLabel,
   onMoveTimeForward,
+  switchedOn,
+  onSwitchOn,
 }) => {
   // Escape closes the drawer, as on every other dialog.
   useEffect(() => {
@@ -120,6 +126,31 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
           {evidence.why && (
             <p id="demo-evidence-why" className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
               {evidence.why}
+            </p>
+          )}
+        </section>
+
+        {/* Three more digital employees (rohan-digital-employees.md section 5) */}
+        <section className="space-y-2.5 min-w-0" data-tour="tour-demo-switch-on">
+          <div className="text-[15px] font-medium flex items-center gap-2">
+            <Power size={18} />
+            <span>Three more digital employees</span>
+          </div>
+          <p className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+            {SWITCH_ON_HELP}
+          </p>
+          <button
+            type="button"
+            onClick={onSwitchOn}
+            disabled={switchedOn}
+            aria-describedby={switchedOn ? 'demo-switch-on-done' : undefined}
+            className={`px-4 py-2 text-[13px] font-medium ${switchedOn ? 'wc-btn-unavailable' : 'wc-btn-primary cursor-pointer'}`}
+          >
+            Switch on three more digital employees
+          </button>
+          {switchedOn && (
+            <p id="demo-switch-on-done" className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+              {SWITCH_ON_DONE}
             </p>
           )}
         </section>

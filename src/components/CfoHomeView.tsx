@@ -5,7 +5,6 @@ import {
   S2P_STAGE_NAMES,
   S2P_MISSION,
   S2P_STAGES,
-  s2pLiveStepCodes,
 } from '../data/s2pFlowData';
 import { S2P_STORY, S2PStageName } from '../data/s2pStory';
 import { demoTodayLabel } from '../utils/demoClock';
@@ -16,6 +15,7 @@ import {
   homeDecisionRows,
   homeDigitalEmployees,
   homeStages,
+  liveStepsOf,
   suggestedNextStep,
   type HomeDigitalEmployee,
 } from '../data/cfoData';
@@ -60,9 +60,10 @@ function afterRunNote(stageIndex: number): string | null {
  * One card a stage for the Home of people other than the CFO. Which steps are live comes
  * from the step table in `s2pFlowData.ts`, so a person step is never credited as live.
  */
-export function buildS2PSixMoves(cycleRan: boolean, seedWeekHistory = false): S2PMoveSummary[] {
+export function buildS2PSixMoves(cycleRan: boolean, seedWeekHistory = false, cases: readonly OperationalCase[] = []): S2PMoveSummary[] {
+  const liveSteps = liveStepsOf(cases);
   return S2P_STAGES.map((stage, i) => {
-    const liveCodes = s2pLiveStepCodes(stage.index);
+    const liveCodes = liveSteps.filter((st) => st.stageIndex === stage.index).map((st) => st.code);
     const live = liveCodes.length > 0;
     let status = 'Manual today';
     if (live) {
@@ -145,7 +146,7 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
   const stages = homeStages(cases, counts.withOthers, PEOPLE);
   const next = suggestedNextStep(cases, PEOPLE);
   const controls = homeControls(cases);
-  const employees = homeDigitalEmployees(emergencyStop);
+  const employees = homeDigitalEmployees(emergencyStop, cases);
 
   const highlight = (id: string): React.CSSProperties | undefined =>
     tourTargetId === id ? { outline: '3px solid var(--wc-primary)', outlineOffset: '4px' } : undefined;
@@ -253,8 +254,12 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
                   <span className="text-[13px] leading-snug wc-wrap-anywhere" style={muted}>
                     {stage.line}
                   </span>
-                  <span className={`wc-chip ${stage.live ? 'wc-chip-primary' : 'wc-chip-neutral'} mt-1`}>
-                    {stage.live ? 'Digital employee' : 'Manual today'}
+                  <span
+                    className={`wc-chip ${stage.live ? 'wc-chip-primary' : 'wc-chip-neutral'} mt-1`}
+                    // "Digital employee · proposes only" wraps inside a narrow stage column.
+                    style={{ whiteSpace: 'normal', textAlign: 'center', height: 'auto', maxWidth: '100%' }}
+                  >
+                    {stage.chip}
                   </span>
                   {stage.waiting.map((w) => (
                     <span key={w.onWhom} className="mt-1 text-[13px] font-semibold leading-snug" style={{ color: 'var(--wc-accent-ink)' }}>

@@ -33,43 +33,65 @@ describe('CFO tour (rohan-s2p-process.md section 5, iris UI-08)', () => {
   const caseId = S2P_STORY.evidenceArrival.caseId;
   const duty = money(S2P_STORY.po4471.entrySummary.duty);
 
-  it('has ten steps with the titles of the script, numbered 1 to 10', () => {
+  it('has fourteen steps with the titles of the script, numbered 1 to 14', () => {
     expect(cfo.steps.map((s) => s.title)).toEqual([
       'Where the work is today',
       // Access spec section 10.3 a: five open decisions with the Supervisor incident S2P-6103.
       'Five decisions, none of them yours',
       'The CFO can see the case and cannot decide it',
+      // rohan-digital-employees.md section 6, 3a: the switch to Priya happens on her Inbox.
+      'It is in her Inbox',
       'The duty is paid either way',
       'She waits for the evidence',
+      'Her Inbox is empty',
       'The evidence arrives',
+      'Back in her Inbox',
       'Now she can file the claim',
       'Open until the money is back',
+      // Mridul's rule: after a decision the tour returns to the Inbox.
+      'Her Inbox is empty again',
       'Back to the CFO',
       'Who did what, under which role',
     ]);
-    expect(cfo.steps.map((s) => s.stepNumber)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-    expect(cfo.steps[3].body).toContain(duty);
+    expect(cfo.steps.map((s) => s.stepNumber)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+    expect(cfo.steps[4].body).toContain(duty);
   });
 
-  it('starts as Elena Marsh, switches to Priya Raman at step 4 and back to Elena Marsh at step 9', () => {
+  it('starts as Elena Marsh, switches to Priya Raman on her Inbox at step 4 and back to Elena Marsh at step 13', () => {
     const who = cfo.steps.map((s) => s.personaId ?? cfo.personaId);
     expect(who.slice(0, 3)).toEqual(['elena-marsh', 'elena-marsh', 'elena-marsh']);
-    expect(who.slice(3, 8)).toEqual(Array(5).fill('priya-raman'));
-    expect(who.slice(8)).toEqual(['elena-marsh', 'elena-marsh']);
+    expect(who.slice(3, 12)).toEqual(Array(9).fill('priya-raman'));
+    expect(who.slice(12)).toEqual(['elena-marsh', 'elena-marsh']);
     for (const id of who) expect(PEOPLE.some((p) => p.id === id)).toBe(true);
   });
 
-  it('follows the duty case, waits at step 5, receives the evidence at step 6 and files at step 7', () => {
-    for (const i of [2, 3, 4, 5, 6, 7]) expect(cfo.steps[i].caseId).toBe(caseId);
+  it('passes through Priya Raman\'s Inbox at 3a, 5a, 6a and after filing, and opens the case from the row', () => {
+    const inbox = cfo.steps.filter((s) => s.route === 'inbox');
+    expect(inbox.map((s) => s.stepNumber)).toEqual([4, 7, 9, 12]);
+    for (const s of inbox) {
+      expect(s.personaId).toBe('priya-raman');
+      expect(s.targetId).toBe('tour-inbox-duty-decision');
+      // Next on an Inbox step never decides: the case page decides.
+      expect(s.action).toBeUndefined();
+    }
+    // 3a: one item at the opening state, read from her queue.
+    expect(cfo.steps[3].body).toContain('Priya has one item');
+    // The step after 3a and 6a is the case page the Inbox row opens.
+    expect(cfo.steps[4].caseId).toBe(caseId);
+    expect(cfo.steps[9].caseId).toBe(caseId);
+  });
+
+  it('follows the duty case, waits at step 6, receives the evidence at step 8 and files at step 10', () => {
+    for (const i of [2, 4, 5, 7, 9, 10]) expect(cfo.steps[i].caseId).toBe(caseId);
     expect(cfo.steps.map((s) => s.action ?? null)).toEqual([
-      null, null, null, null, 'wait-for-evidence', 'evidence-received', 'file-refund-claim', null, null, null,
+      null, null, null, null, null, 'wait-for-evidence', null, 'evidence-received', null, 'file-refund-claim', null, null, null, null,
     ]);
-    expect(cfo.steps[4].prefill?.choiceId).toBe('wait-for-evidence');
-    expect(cfo.steps[5].demoControlsOpen).toBe(true);
-    expect(cfo.steps[5].targetId).toBe('tour-demo-evidence');
-    expect(cfo.steps[8].route).toBe('home');
-    expect(cfo.steps[8].targetId).toBe('tour-home-next-step');
-    expect(cfo.steps[9].route).toBe('logs');
+    expect(cfo.steps[5].prefill?.choiceId).toBe('wait-for-evidence');
+    expect(cfo.steps[7].demoControlsOpen).toBe(true);
+    expect(cfo.steps[7].targetId).toBe('tour-demo-evidence');
+    expect(cfo.steps[12].route).toBe('home');
+    expect(cfo.steps[12].targetId).toBe('tour-home-next-step');
+    expect(cfo.steps[13].route).toBe('logs');
   });
 
   it('restarts from a reset demo, because its steps change the demo', () => {
@@ -110,8 +132,12 @@ describe('Every tour', () => {
 
   it('points every step at an element that exists on a screen', () => {
     for (const { track: t, step } of steps) {
+      // A target held in a constant counts when that constant is used in a data-tour attribute.
+      const constName = new RegExp(`const (\\w+) = '${step.targetId}';`).exec(src)?.[1];
       const present =
-        src.includes(`data-tour="${step.targetId}"`) || src.includes(`id="${step.targetId}"`);
+        src.includes(`data-tour="${step.targetId}"`) ||
+        src.includes(`id="${step.targetId}"`) ||
+        (constName !== undefined && new RegExp(`data-tour=\\{[^}]*\\b${constName}\\b`).test(src));
       expect(present, `${t.id} step ${step.stepNumber}: ${step.targetId}`).toBe(true);
     }
   });
