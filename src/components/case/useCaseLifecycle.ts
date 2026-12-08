@@ -14,6 +14,7 @@ import {
   type LifecycleResult,
 } from '../../domain/caseLifecycle';
 import type { AccessPerson } from '../../access/can';
+import type { CallBack } from '../../domain/decide';
 import type { LogEntry, OperationalCase } from '../../types/console';
 
 const employeeName = (id: string) => getDigitalEmployeeProfile(id)?.name ?? id;
@@ -67,8 +68,8 @@ export function useCaseLifecycle(input: {
   );
   /** The decision as it would be written now, without writing it: for refusing before the undo starts. */
   const check = useCallback(
-    (caseId: string, person: AccessPerson, outcomeId: string, reason: string) =>
-      decideCase(cases, caseId, person, outcomeId, reason, now, PEOPLE),
+    (caseId: string, person: AccessPerson, outcomeId: string, reason: string, callBack?: CallBack) =>
+      decideCase(cases, caseId, person, outcomeId, reason, now, PEOPLE, callBack ? { callBack } : {}),
     [cases, now],
   );
   const decideNow = useCallback(
@@ -77,8 +78,8 @@ export function useCaseLifecycle(input: {
       person: AccessPerson,
       outcomeId: string,
       reason: string,
-      /** The tour's Next: take the case first when the person has not, in the same step. */
-      options: { claimFirst?: boolean } = {},
+      /** The tour's Next: take the case first when the person has not, in the same step. R8: the call-back fields. */
+      options: { claimFirst?: boolean; callBack?: CallBack } = {},
     ) => {
       let base: readonly OperationalCase[] = cases;
       const target = cases.find((c) => c.id === caseId);
@@ -87,7 +88,7 @@ export function useCaseLifecycle(input: {
         if (!commit(claimed, 'claim')) return null;
         base = claimed.cases;
       }
-      const result = decideCase(base, caseId, person, outcomeId, reason, now, PEOPLE);
+      const result = decideCase(base, caseId, person, outcomeId, reason, now, PEOPLE, options.callBack ? { callBack: options.callBack } : {});
       return commit(result, 'decision') ? result : null;
     },
     [cases, now, commit],

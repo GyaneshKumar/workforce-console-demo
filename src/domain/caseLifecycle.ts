@@ -27,7 +27,7 @@ import type { RoleId } from '../types/access';
 import type { CaseActivityLine, CaseActor } from '../types/caseDetail';
 import type { LogEntry, OperationalCase } from '../types/console';
 import { caseTypeState, raiseFollowOn, clockTime } from '../utils/caseView';
-import { decide, genericCaseTypeDef, caseTypeDef } from './decide';
+import { decide, caseTypeDef, type CallBack, type DecideResult } from './decide';
 
 export interface NamedPerson {
   id: string;
@@ -230,6 +230,8 @@ export function decideCase(
   reason: string,
   nowIso: string,
   people: readonly NamedPerson[],
+  /** R8: what the person filled in beside the outcome (the call-back fields). */
+  inputs: { callBack?: CallBack } = {},
 ): LifecycleResult {
   const target = cases.find((c) => c.id === caseId);
   if (!target) return { ok: false, why: 'This case no longer exists.' };
@@ -237,18 +239,22 @@ export function decideCase(
   if (!gate.ok) return gate;
   const actor = { personId: person.id, roleId: gate.roleId };
   const at = activityTime(nowIso);
-  const result = decide(caseTypeState(target), outcomeId, actor, reason, at);
+  const state = { ...caseTypeState(target), ...(inputs.callBack ? { callBack: inputs.callBack } : {}) };
+  const result = decide(state, outcomeId, actor, reason, at);
   if (!result.ok) return { ok: false, why: result.why };
   const who = named(person.id, gate.roleId, people);
-  const ownType = caseTypeDef(target.caseType);
-  const choiceLabel = ownType ? result.outcome.label : undefined;
+  const choiceLabel = result.outcome.label;
+  // R8: the call-back is kept on the case and written to Logs as its own line, before the decision.
+  const withCallBack = (c: OperationalCase): OperationalCase =>
+    result.callBack ? { ...c, callBack: { personId: person.id, roleId: gate.roleId, ...result.callBack } } : c;
+  const callBackEvents = callBackLogEvents(result, caseId, nowIso, person.id, gate.roleId, who);
 
   if (result.secondApproverRoleId) {
     const second = result.secondApproverRoleId;
     const base = without(target, 'escalatedToRoleId', 'escalatedBecause', 'claimedBy');
     const next = withActivity(
       {
-        ...base,
+        ...withCallBack(base),
         decidingRoleId: second,
         firstApproval: { personId: person.id, roleId: gate.roleId, at: clockTime(nowIso) },
         timeLimitAt: target.caseType ? addHoursIso(nowIso, timeLimitHoursFor(target.caseType)) : target.timeLimitAt,
@@ -261,6 +267,7 @@ export function decideCase(
       ok: true,
       cases: update(cases, caseId, next),
       events: [
+        ...callBackEvents,
         {
           caseId,
           atIso: nowIso,
@@ -272,12 +279,13 @@ export function decideCase(
     };
   }
 
-  let next = withActivity({ ...target, status: result.status }, result.activity, nowIso);
+  let next = withActivity({ ...withCallBack(target), status: result.status }, result.activity, nowIso);
   if (result.status === 'Sent back') next = { ...next, returnsAt: addWorkingDaysIso(nowIso, SENT_BACK_WORKING_DAYS) };
   if (result.outcome.kind === 'carry-out' && target.secondApproval) {
     next = { ...next, secondApproval: { ...target.secondApproval, personId: person.id, at: clockTime(nowIso) } };
   }
   const events: LifecycleEvent[] = [
+    ...callBackEvents,
     {
       caseId,
       atIso: nowIso,
@@ -314,9 +322,30 @@ export function decideCase(
   return { ok: true, cases: all, events, ...(followOnId ? { followOnId } : {}) };
 }
 
-/** The outcome ids a person may choose on a case: its own, or the generic ones. */
+/** R8: "Rafael Costa (Supplier master lead) confirmed a call-back with Dana Wu at 11:20." as a Logs row. */
+function callBackLogEvents(
+  result: Extract<DecideResult, { ok: true }>,
+  caseId: string,
+  nowIso: string,
+  personId: string,
+  roleId: RoleId,
+  who: string,
+): LifecycleEvent[] {
+  if (!result.callBack) return [];
+  return [
+    {
+      caseId,
+      atIso: nowIso,
+      actor: personActor(personId, roleId),
+      logEvent: `${who} confirmed a call-back with ${result.callBack.spokeTo} at ${result.callBack.time} on ${caseId}.`,
+      outcome: 'Completed',
+    },
+  ];
+}
+
+/** The outcome ids a person may choose on a case: its case type's own. */
 export function outcomeIdsFor(c: OperationalCase): string[] {
-  return (caseTypeDef(c.caseType) ?? genericCaseTypeDef(c.caseType))?.outcomes.map((o) => o.id) ?? [];
+  return caseTypeDef(c.caseType)?.outcomes.map((o) => o.id) ?? [];
 }
 
 // ---- The demo clock moves (K6) ----
