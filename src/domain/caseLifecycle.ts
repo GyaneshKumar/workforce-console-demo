@@ -186,7 +186,8 @@ export function takeOver(
 
 // ---- Decide (R6, K5, K6) ----
 
-const VERB: Record<string, string> = { 'carry-out': 'approved', 'send-back': 'sent back', return: 'rejected' };
+// QA: each kind is worded by the state it leads to (Returned), never a generic "rejected".
+const VERB: Record<string, string> = { 'carry-out': 'approved', 'send-back': 'sent back', return: 'returned' };
 const LOG_OUTCOME: Record<string, LogEntry['outcome']> = { 'carry-out': 'Approved', 'send-back': 'Sent back', return: 'Returned' };
 
 /**

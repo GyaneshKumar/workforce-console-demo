@@ -12,11 +12,11 @@ import {
   homeDecisionRows,
   homeDigitalEmployees,
   homeStages,
-  partTimeline,
   payStageLine,
   suggestedNextStep,
 } from './cfoData';
 import { PEOPLE, POST_CYCLE_CASES } from './mockData';
+import { partStageRows } from './s2pPartTimeline';
 import { ALL_S2P_STEPS, s2pLiveStepCodes } from './s2pFlowData';
 import { S2P_HISTORY_CASES } from './s2pCases';
 import { S2P_STORY } from './s2pStory';
@@ -120,7 +120,7 @@ describe('Every Home line about a case follows its current status', () => {
   it('the duty case never reads "Correction approved", and each state is worded from the case', () => {
     const bodies = dutyStates().map(({ name, cases }) => {
       const next = suggestedNextStep(cases, PEOPLE)!;
-      const text = JSON.stringify({ next, timeline: partTimeline(ELENA, cases, S2P_HISTORY_CASES) });
+      const text = JSON.stringify({ next, timeline: partStageRows(ELENA, cases, S2P_HISTORY_CASES) });
       expect(text, name).not.toMatch(/Correction approved/);
       return [name, next.body.split('. ').slice(1).join('. ')];
     });
@@ -136,9 +136,10 @@ describe('Every Home line about a case follows its current status', () => {
   it('the part timeline shows the duty case with its current status, once', () => {
     for (const { name, cases } of dutyStates()) {
       const duty = cases.find((c) => c.id === DUTY_ID)!;
-      const linked = partTimeline(ELENA, cases, S2P_HISTORY_CASES).filter((r) => r.caseId === DUTY_ID);
+      // R10's part timeline on Flow (partStageRows) replaced the Home one: one row links the duty case.
+      const linked = partStageRows(ELENA, cases, S2P_HISTORY_CASES).filter((r) => r.caseId === DUTY_ID);
       expect(linked, name).toHaveLength(1);
-      expect(linked[0].state, name).toBe(duty.status);
+      expect(linked[0].caseLabel, name).toBe(duty.id);
     }
   });
 

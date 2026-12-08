@@ -34,6 +34,7 @@ export const PersonPanel: React.FC<Props> = ({ personId, viewer, access, onClose
   const waitingRoles = requests.filter((r) => r.status === 'waiting').map((r) => r.roleId);
   const propose = can(viewer, 'people.propose');
   const removal = [...state.removals].reverse().find((r) => r.personId === personId);
+  const blockedHere = state.blocked.filter((b) => b.personId === personId);
 
   const [adding, setAdding] = useState(false);
   const [roleToAdd, setRoleToAdd] = useState<RoleId | ''>('');
@@ -103,7 +104,7 @@ export const PersonPanel: React.FC<Props> = ({ personId, viewer, access, onClose
   const status = held.length > 0 ? 'Active' : waitingRoles.length > 0 ? 'Waiting for approval' : removal ? 'Access ended' : 'No console access';
 
   return (
-    <aside ref={panelRef} tabIndex={-1} onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }} className="wc-card wc-card-pad space-y-5 self-start order-first xl:order-none xl:sticky xl:top-4 focus:outline-none" aria-label={`${name}, access`}>
+    <aside data-tour="tour-people-person" ref={panelRef} tabIndex={-1} onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }} className="wc-card wc-card-pad space-y-5 self-start order-first xl:order-none xl:sticky xl:top-4 focus:outline-none" aria-label={`${name}, access`}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-[20px] font-semibold leading-snug" style={{ color: 'var(--wc-ink)' }}>
@@ -191,6 +192,22 @@ export const PersonPanel: React.FC<Props> = ({ personId, viewer, access, onClose
           </p>
         )}
       </section>
+
+      {/* Blocked attempts stay on the person (logged), also when the attempt was made from the tour. */}
+      {!refusal && blockedHere.length > 0 && (
+        <div data-tour="tour-people-blocked" className="rounded-[12px] px-4 py-3 space-y-1.5" style={{ backgroundColor: 'var(--wc-bad-soft)', border: '1px solid var(--wc-bad)' }}>
+          {blockedHere.map((b) => (
+            <div key={`${b.roleId}-${b.at}`}>
+              <p className="text-[14px]" style={{ color: 'var(--wc-bad)' }}>
+                <b className="font-semibold">{ROLES_BY_ID[b.roleId].name} cannot be added.</b> {b.conflict.reason}
+              </p>
+              <p className="text-[12.5px]" style={{ color: 'var(--wc-bad)' }}>
+                Conflict rule {b.conflict.rule} · attempt by {personNameOf(b.byId)} logged at {clockTime(b.at)}
+              </p>
+            </div>
+          ))}
+        </div>
+      )}
 
       {refusal && (
         <div role="alert" className="rounded-[12px] px-4 py-3 space-y-2" style={{ backgroundColor: 'var(--wc-bad-soft)', border: '1px solid var(--wc-bad)' }}>

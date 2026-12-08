@@ -31,7 +31,11 @@ const FIELD = new RegExp(`(?:^|[{,(]\\s*)\\s*(${NAMES})\\??\\s*:\\s*([^,;]*)`, '
 const SHORTHAND = new RegExp(`(?<=[{,]\\s*)(${NAMES})(?=\\s*(?:,|}))`, 'g');
 /** `x.field = value`, `x.field ??= value`, `x['field'] = value`. */
 const MEMBER = new RegExp(`(?:\\.\\s*(${NAMES})|\\[\\s*['"\`](${NAMES})['"\`]\\s*\\])\\s*(?:\\?\\?=|\\|\\|=|&&=|=(?![=>]))\\s*([^;\\n]*)`, 'g');
-/** `Object.assign(x, { ... })` and `Reflect.set(x, 'field', ...)` would hide a write from the scan: refused outright. */
+/**
+ * `Object.assign(x, { ... })` (any use: its keys may be computed), `Reflect.set(x, 'field', ...)`
+ * and `defineProperty` would hide a write from the scan: refused outright.
+ */
+const ASSIGN = /Object\.assign\(/;
 const HIDDEN = new RegExp(`Reflect\\.set\\([^)]*['"\`](${NAMES})['"\`]|defineProperty\\([^)]*['"\`](${NAMES})['"\`]`);
 
 /** Source without comments: block comments and whole-line `//` comments become blank, keeping line count. */
@@ -106,6 +110,7 @@ export function writesIn(file: string, source: string): string[] {
   for (const m of text.matchAll(MEMBER)) out.push(`${file} ${m[1] ?? m[2]}: ${m[3].trim()}`);
   const hidden = HIDDEN.exec(text);
   if (hidden) out.push(`${file} ${hidden[1] ?? hidden[2]}: (written through Reflect.set or defineProperty)`);
+  if (ASSIGN.test(text)) out.push(`${file} (written through Object.assign)`);
   return [...new Set(out)];
 }
 
@@ -165,6 +170,9 @@ describe('QA 7: the scan finds every way of writing a routed field', () => {
   });
   it('finds a write hidden behind Reflect.set', () => {
     expect(found("Reflect.set(c, 'timeLimitAt', later);")).toEqual(['timeLimitAt: (written through Reflect.set or defineProperty)']);
+  });
+  it('refuses Object.assign outright, whatever its keys (the old caseFacts copy used one)', () => {
+    expect(found('Object.assign(facts, { [key]: record[key] });')).toEqual(['(written through Object.assign)']);
   });
   it('reads are not writes: destructuring, comparisons, arrow parameters, comments', () => {
     expect(found('const { decidingRoleId, timeLimitAt } = c;')).toEqual([]);

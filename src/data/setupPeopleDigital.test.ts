@@ -106,12 +106,13 @@ describe('Recommended for Norvik (stage 7)', () => {
   const groupOf = (s: SetupState, name: string, holders?: Record<string, number>) =>
     setupRecommendations(s, { holders }).find((r) => r.name === name)?.group;
 
-  it('groups the catalogue: Exceptions analyst ready, two waiting for a system, designed ones not yet with a reason', () => {
+  it('groups the catalogue: Exceptions and Trade compliance analysts ready (K12), one waiting for a system, designed ones not yet with a reason', () => {
     const recs = setupRecommendations(atDigital());
     const by = Object.fromEntries(recs.map((r) => [r.name, r]));
     expect(by['Exceptions analyst'].group).toBe('ready');
     expect(by['Onboarding specialist'].group).toBe('ready-when');
-    expect(by['Trade compliance analyst'].group).toBe('ready-when');
+    // The customs broker feed is connected read only in Systems, so it is ready now.
+    expect(by['Trade compliance analyst'].group).toBe('ready');
     for (const name of ['Buying assistant', 'Payments and close analyst', 'Sourcing analyst']) {
       expect(by[name].group, name).toBe('not-yet');
       expect(by[name].reason, name).toMatch(/^Designed, not live\./);

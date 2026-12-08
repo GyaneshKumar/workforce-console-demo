@@ -354,11 +354,18 @@ export interface TourStep {
   setupStageId?: SetupStageId | null;
   /** Onboarding tour: what that set-up screen opens on (a request, a case or the list). */
   setupView?: SetupTourView;
+  /** "A new person joins" (route 'directory'): the person whose panel People and access opens. */
+  personId?: string;
+  /** "A new person joins" (route 'ask'): the question Ask is asked on this step, as the signed-in person. */
+  askQuestion?: string;
 }
 
-export type TourStepAction = 'wait-for-evidence' | 'evidence-received' | 'file-refund-claim' | SetupTourAction;
+/** "A new person joins" (UI-14 second track): sync, the blocked second role, the owner's approval. */
+export type JoinerTourAction = 'joiner-sync' | 'joiner-try-conflict' | 'joiner-approve';
 
-export type TourTrackId = 'source-to-pay' | 'admin-workflow' | 'new-organisation';
+export type TourStepAction = 'wait-for-evidence' | 'evidence-received' | 'file-refund-claim' | SetupTourAction | JoinerTourAction;
+
+export type TourTrackId = 'source-to-pay' | 'admin-workflow' | 'new-organisation' | 'new-person-joins';
 
 export interface TourTrackConfig {
   id: TourTrackId;

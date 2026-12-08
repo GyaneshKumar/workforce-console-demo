@@ -27,15 +27,19 @@ const FACT_KEYS = [
   'firstApproval', 'secondApproval',
 ] as const satisfies readonly (keyof CaseFacts)[];
 
+/** Copies one fact the record carries onto `facts`: a copy of what the record already holds, never a new value. */
+function copyFact<K extends keyof CaseFacts>(facts: CaseFacts, record: CaseFacts, key: K): void {
+  const value = record[key];
+  if (value !== undefined) facts[key] = value;
+}
+
 /**
  * The access and routing facts of a case: the case page seed (`detail.facts`), overridden by
  * any of the same fields set on the case record itself, so records that carry them just work.
  */
 export function caseFacts(record: CaseFacts & { id: string }, detail?: Pick<CaseDetail, 'facts'>): CaseFacts {
   const facts: CaseFacts = { ...detail?.facts };
-  for (const key of FACT_KEYS) {
-    if (record[key] !== undefined) Object.assign(facts, { [key]: record[key] });
-  }
+  for (const key of FACT_KEYS) copyFact(facts, record, key);
   return facts;
 }
 

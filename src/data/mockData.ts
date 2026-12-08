@@ -32,6 +32,8 @@ import { ROLE_ASSIGNMENTS } from './access/assignments';
 import { ROLES_BY_ID } from './access/roles';
 import { briefAttentionItems, S2P_HISTORY_CASES, S2P_LISTED_CASES, S2P_SEEDED_CASES, withHolderNames } from './s2pCases';
 import { money, S2P_STORY } from './s2pStory';
+import { RECORDED_ANSWERS } from './askAnswers';
+import type { RoleId } from '../types/access';
 
 export const BUSINESS_DAYS: Record<number, { chip: string; short: string; date: string }> = {
   1: { chip: 'Day 1 - Tue 17 Nov', short: 'Day 1', date: 'Tue 17 Nov' },
@@ -773,6 +775,13 @@ export const ARCHITECTURE_LAYERS: ArchitectureLayer[] = [
 /** The first case after go-live in the onboarding tour (FIRST_DAY_CASE in setupData.ts, checked by a test). */
 const ONBOARDING_FIRST_CASE_ID = 'S2P-0001';
 
+/** "A new person joins": the joiner, the role the directory proposes, and the role the conflict check blocks. */
+export const JOINER_TOUR_PERSON_ID = 'leila-haddad';
+export const JOINER_TOUR_ROLE_ID: RoleId = 'category-manager';
+export const JOINER_TOUR_BLOCKED_ROLE_ID: RoleId = 'supplier-master-lead';
+/** The recorded question both Category managers ask (K11): answered from each one's category. */
+export const JOINER_TOUR_QUESTION = RECORDED_ANSWERS.find((a) => a.id === 'agreements-ending')?.prompt ?? '';
+
 /** The case the CFO tour follows (section 5): the duty refund claim. */
 const TOUR_DUTY_CASE_ID = S2P_STORY.evidenceArrival.caseId;
 
@@ -962,7 +971,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
     personaId: 'morgan-ellis',
     completionTitle: 'Norvik Technologies is live for Invoice',
     completionBody:
-      'You set up Norvik from an empty console: roles and owners, systems, data, policy, people and one digital employee, signed live by two people and recorded in one log. Reset demo returns to the daily story.',
+      'You set up Norvik from an empty console: roles and owners, systems, data, policy, people and two digital employees in "proposes only", signed live by two people and recorded in one log. Reset demo returns to the daily story.',
     steps: [
       {
         stepNumber: 1,
@@ -1192,7 +1201,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
       {
         stepNumber: 23,
         title: 'Why this recommendation',
-        body: 'The steps it prepares, the steps that stay with people, and what Norvik\'s data says. Morgan proposes it to the role owner and cannot approve it. Next proposes.',
+        body: 'The steps it prepares, the steps that stay with people, and what Norvik\'s data says. Morgan proposes it to the role owner and cannot approve it. Next proposes it, and the Trade compliance analyst, which is ready too.',
         route: 'setup',
         setupStageId: 'digital-employees',
         setupView: 'list',
@@ -1203,7 +1212,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
       {
         stepNumber: 24,
         title: 'The role owner decides',
-        body: 'Switch person to Claire Bennett. She sees the same evidence Morgan saw. Next approves it in "proposes only": it prepares, and an AP lead decides every case.',
+        body: 'Switch person to Claire Bennett. She sees the same evidence Morgan saw. Next approves it in "proposes only": it prepares, and an AP lead decides every case. She owns the Trade compliance lead role too, so Next approves that one the same way.',
         route: 'setup',
         setupStageId: 'digital-employees',
         setupView: 'assignment',
@@ -1227,7 +1236,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
       {
         stepNumber: 26,
         title: 'The role owners have decided',
-        body: 'Back to Morgan Ellis. One digital employee approved and none waiting. Next approves the stage and opens go-live.',
+        body: 'Back to Morgan Ellis. Two digital employees approved, both in "proposes only", and none waiting. Next approves the stage and opens go-live.',
         route: 'setup',
         setupStageId: 'digital-employees',
         setupView: 'list',
@@ -1334,6 +1343,99 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         stepNumber: 36,
         title: 'The whole onboarding is one record',
         body: 'Switch person to Ingrid Larsen, Auditor. Each set-up step is an entry that names who acted and under which role, and the chain can be checked.',
+        route: 'logs',
+        personaId: 'ingrid-larsen',
+        targetId: 'logs-region',
+        targetLabel: 'Logs',
+      },
+    ],
+  },
+  {
+    // UI-14 second track (t1 to t7), on K10 People and access and K11 Ask: Leila Haddad joins
+    // Procurement. It starts from a reset demo with her access not given yet, so the sync finds
+    // her as a joiner. [decide] The owner of the Category manager role (Kiran's role table: the
+    // Procurement operations lead) approves, not the CFO the mockup names; the Sourcing analyst
+    // pilot (t5) is left out because the Sourcing analyst is designed, not live (K12).
+    id: 'new-person-joins',
+    name: 'A new person joins',
+    description: 'Leila Haddad joins: directory sync, a blocked second role, the owner approves, Ask in her scope',
+    duration: 'about 4 min',
+    personaId: 'morgan-ellis',
+    completionTitle: 'Leila Haddad has the access her role allows',
+    completionBody:
+      'The directory proposed her role, the conflict check blocked a second one, the owner of the role approved, and Ask answered from her category only. Every step is in the log. Reset demo returns to the daily story.',
+    steps: [
+      {
+        stepNumber: 1,
+        title: 'Sync the company directory',
+        body: 'Morgan Ellis, the Admin, presses "Sync now". A sync gives nobody access: it proposes a role, and the owner of that role approves it. Next syncs.',
+        route: 'directory',
+        targetId: 'tour-people-sync',
+        targetLabel: 'People and access · Identity',
+        action: 'joiner-sync',
+      },
+      {
+        stepNumber: 2,
+        title: 'The joiner has a proposed role and scope',
+        body: 'Leila Haddad is new in the Category managers group, so Category manager is proposed for her category, Packaging and indirect. Morgan tries to add Supplier master lead too. Next tries it.',
+        route: 'directory',
+        personId: JOINER_TOUR_PERSON_ID,
+        targetId: 'tour-people-person',
+        targetLabel: 'People and access · Leila Haddad',
+        action: 'joiner-try-conflict',
+      },
+      {
+        stepNumber: 3,
+        title: 'A second role is blocked',
+        body: 'A Category manager chooses a supplier and a Supplier master lead activates it. One person may not do both, so the attempt is blocked and logged.',
+        route: 'directory',
+        personId: JOINER_TOUR_PERSON_ID,
+        targetId: 'tour-people-blocked',
+        targetLabel: 'People and access · Conflict check',
+      },
+      {
+        stepNumber: 4,
+        title: 'The owner of the role approves',
+        body: 'Switch person to Owen Carter, who owns the Category manager role. An Admin proposes access and can never approve it. Next approves.',
+        route: 'directory',
+        personaId: 'owen-carter',
+        targetId: 'tour-people-waiting',
+        targetLabel: 'People and access · Waiting for your approval',
+        action: 'joiner-approve',
+      },
+      {
+        stepNumber: 5,
+        title: 'Her first sign-in',
+        body: 'Switch person to Leila Haddad. Her Inbox shows her role and scope, and only cases her role reaches in Packaging and indirect.',
+        route: 'inbox',
+        personaId: JOINER_TOUR_PERSON_ID,
+        targetId: 'inbox-main',
+        targetLabel: 'Inbox · Leila Haddad',
+      },
+      {
+        stepNumber: 6,
+        title: 'Ask answers from her scope',
+        body: 'Leila asks which supplier agreements end before 31 December. The answer comes from Packaging and indirect only, and does not mention what it left out.',
+        route: 'ask',
+        personaId: JOINER_TOUR_PERSON_ID,
+        askQuestion: JOINER_TOUR_QUESTION,
+        targetId: 'ask-region',
+        targetLabel: 'Ask · Leila Haddad',
+      },
+      {
+        stepNumber: 7,
+        title: 'Same role, same question, different data',
+        body: 'Switch person to Hannah Brooks, the Category manager for Semiconductors. The same question gives her Semiconductors only.',
+        route: 'ask',
+        personaId: 'hannah-brooks',
+        askQuestion: JOINER_TOUR_QUESTION,
+        targetId: 'ask-region',
+        targetLabel: 'Ask · Hannah Brooks',
+      },
+      {
+        stepNumber: 8,
+        title: 'Every step is in the log',
+        body: 'Switch person to Ingrid Larsen, Auditor. The sync, the blocked attempt and the approval are entries that name who acted, and "Verify chain" checks every entry.',
         route: 'logs',
         personaId: 'ingrid-larsen',
         targetId: 'logs-region',

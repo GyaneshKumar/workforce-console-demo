@@ -147,7 +147,7 @@ describe('K5: three outcomes with the statuses of R6, and the real actor in the 
     const r = ok(decideCase(POST_CYCLE_CASES, 'S2P-3102', owen, 'reject-purchase-order', 'No agreed price.', NOW, PEOPLE));
     const c = byId(r.cases, 'S2P-3102');
     expect(c.status).toBe('Returned');
-    expect(r.events[0]).toMatchObject({ outcome: 'Returned', logEvent: 'Owen Carter (Procurement operations lead) rejected S2P-3102 (Reject the purchase order). Reason: No agreed price.' });
+    expect(r.events[0]).toMatchObject({ outcome: 'Returned', logEvent: 'Owen Carter (Procurement operations lead) returned S2P-3102 (Reject the purchase order). Reason: No agreed price.' });
   });
   it('Send back: Sent back with five working days, then back in the same role queue with a fresh limit', () => {
     const r = ok(decideCase(POST_CYCLE_CASES, 'S2P-3102', owen, 'send-back-to-buyer', 'Quote missing.', NOW, PEOPLE));

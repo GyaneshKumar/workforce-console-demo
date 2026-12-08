@@ -22,6 +22,8 @@ import {
   type AccessRequest,
 } from './directorySync';
 import { applyLiveAccess, resetLiveAccess, seededAssignments } from './liveAccess';
+import { ask } from './askFilter';
+import { RECORDED_ANSWERS } from '../data/askAnswers';
 import { queueFor } from './queue';
 
 const NOW = '2026-11-17T11:30';
@@ -177,6 +179,18 @@ describe('access requests (K10 walk-through)', () => {
     // The assignment records its directory group.
     const added = ROLE_ASSIGNMENTS.find((a) => a.personId === DIRECTORY_JOINER_ID);
     expect(added?.source).toBe('directory');
+  });
+
+  it('K10 with K11: once approved, Amara Osei gets Ask answers within her AP lead access, as David does', () => {
+    const r = decideAccessRequest(joinerRequest(), claire, 'approve', '', NOW, seededAssignments());
+    if (!r.ok) throw new Error(r.why);
+    expect(ask({ id: DIRECTORY_JOINER_ID }, 'Which invoices are waiting on a person today?', POST_CYCLE_CASES).kind).toBe('refusal');
+    applyLiveAccess(r.assignments, []);
+    for (const a of RECORDED_ANSWERS) {
+      expect(ask({ id: DIRECTORY_JOINER_ID }, a.prompt, POST_CYCLE_CASES), a.id).toEqual(ask({ id: 'david-patel' }, a.prompt, POST_CYCLE_CASES));
+    }
+    expect(ask({ id: DIRECTORY_JOINER_ID }, 'Which invoices are waiting on a person today?', POST_CYCLE_CASES).kind).toBe('answer');
+    expect(ask({ id: DIRECTORY_JOINER_ID }, 'Where does Semiconductors sourcing stand?', POST_CYCLE_CASES).kind).toBe('refusal');
   });
 
   it('an approved exception is labelled with its approver', () => {

@@ -3,7 +3,7 @@ import { route, Routed } from '../access/route';
 import { NORVIK_US, ROLE_ASSIGNMENTS } from './access/assignments';
 import { describeAccess } from '../access/describe';
 import { joinAnd, stageLabel } from '../access/wording';
-import type { AuthorityRow, CaseOutcome, CaseType, RoleId } from '../types/access';
+import { ALL_S2P_STAGES, type AuthorityRow, type CaseOutcome, type CaseType, type RoleId } from '../types/access';
 import { AUTHORITY_ROWS, resolveOwnerDecider } from './access/authority';
 import { DEFAULT_TIME_LIMIT_HOURS, ROUTING_ROWS } from './access/routing';
 import { DIGITAL_EMPLOYEES_ROSTER } from './employeeRoster';
@@ -957,10 +957,23 @@ export const SETUP_SYSTEMS: readonly SetupSystem[] = [
     approvedOn: null,
     connectsInStage: false,
   },
+  // K12: the Trade compliance analyst goes live on Invoice in "proposes only", so the customs
+  // broker feed it reads is connected, read only, for the Trade compliance lead's owner to approve.
+  {
+    order: '4',
+    name: 'Customs broker feed',
+    reads: 'Entry summaries and duty paid, for the landed cost check',
+    access: 'Read only',
+    state: 'simulated',
+    approverRoleId: ROLES_BY_ID['trade-compliance-lead'].ownerRoleId,
+    approvedForRoleId: 'trade-compliance-lead',
+    approvedOn: '3 Jun',
+    connectsInStage: false,
+  },
   {
     order: 'Later',
-    name: 'Customs broker feed, supplier portal, tax ID check, contract store',
-    reads: 'Needed when Source, Order and trade checks go live',
+    name: 'Supplier portal, tax ID check, contract store',
+    reads: 'Needed when Source and Order go live',
     access: 'Not connected',
     state: 'planned',
     approverRoleId: null,
@@ -1502,7 +1515,9 @@ export interface RoleMapStep {
   digitalEmployee: { name: string; roleId: RoleId | null; state: 'Live' | 'Designed' | null } | null;
 }
 
+/** "Duplicate invoice" to "duplicate invoice"; an acronym ("AP clerk") keeps its capitals. */
 function lowerFirst(text: string): string {
+  if (/^[A-Z]{2}/.test(text)) return text;
   return text.charAt(0).toLowerCase() + text.slice(1);
 }
 
@@ -1560,9 +1575,13 @@ export function roleMapStage(stage: S2PStage): RoleMapStage {
   const steps = stage.steps.map(roleMapStep);
   // A step where the role that performs it is the one deciding (1.3 Approve the spend) is decision work, not "does the work".
   const isOwnDecision = (s: RoleMapStep) => s.decisions.length > 0 && s.decisions.every((d) => d.roleId === s.workRoleId);
-  const workRoleIds = unique(
-    steps.filter((s) => !isOwnDecision(s)).map((s) => s.workRoleId).filter((id): id is RoleId => id !== null),
-  );
+  // K12: roles whose work in this stage no step names (the AP clerk in Invoice) come from the access data.
+  const accessStage = ALL_S2P_STAGES[stage.index - 1];
+  const supportRoleIds = ROLES.filter((r) => accessStage && r.supportsStages?.includes(accessStage)).map((r) => r.id);
+  const workRoleIds = unique([
+    ...steps.filter((s) => !isOwnDecision(s)).map((s) => s.workRoleId).filter((id): id is RoleId => id !== null),
+    ...supportRoleIds,
+  ]);
   const deciders: RoleMapStage['deciders'] = [];
   for (const d of steps.flatMap((s) => s.decisions)) {
     const existing = deciders.find((x) => x.roleId === d.roleId);
@@ -1970,7 +1989,7 @@ export function recommendSystems(state: Pick<SetupState, 'systems' | 'digital'>)
     { id: 'erp', name: SETUP_SYSTEMS[0].name, connected: erpConnected },
     { id: 'invoice-intake', name: SETUP_SYSTEMS[1].name, connected: erpConnected && SETUP_SYSTEMS[1].approvedOn !== null },
     { id: 'sanctions-screening', name: SETUP_SYSTEMS[2].name, connected: state.digital.screeningApprovedById !== null },
-    { id: 'customs-broker-feed', name: 'Customs broker feed', connected: false },
+    { id: 'customs-broker-feed', name: SETUP_SYSTEMS[3].name, connected: erpConnected && SETUP_SYSTEMS[3].approvedOn !== null },
     { id: 'erp-write-back', name: 'ERP write-back', connected: false },
     { id: 'bank-status-feed', name: 'Bank status feed', connected: false },
     { id: 'contract-store', name: 'Contract store', connected: false },
@@ -2612,15 +2631,12 @@ export function goLiveScope(): { name: string; when: string; live: boolean }[] {
 }
 
 /**
- * Roles whose work sits in Invoice outside the role map's steps: the AP clerk prepares invoices
- * for matching (describe.ts). A role with no holder here is a gap the go-live check names.
+ * Roles of the Invoice stage that nobody holds: each must be filled or accepted before go-live.
+ * The AP clerk is in the stage through the access data (`supportsStages`).
  */
-const INVOICE_SUPPORT_ROLE_IDS: readonly RoleId[] = ['ap-clerk'];
-
-/** Roles of the Invoice stage that nobody holds: each must be filled or accepted before go-live. */
 export function goLiveRoleGaps(): RoleId[] {
   const stage = roleMapStages().find((s) => s.name === GO_LIVE_STAGE_NAME);
-  return unique([...(stage?.roleIds ?? []), ...INVOICE_SUPPORT_ROLE_IDS]).filter(isRoleGap);
+  return (stage?.roleIds ?? []).filter(isRoleGap);
 }
 
 /** A gap is accepted by the owner of the role (Kiran, set-up rules). */
@@ -2632,7 +2648,7 @@ export function gapAccepterRoleId(roleId: RoleId): RoleId {
 export const GAP_REASON_SUGGESTION = 'Capture stays in the ERP';
 
 /** The result of recomputing the log chain, or null when the chain has not been checked yet. */
-export type LogChainCheck = { ok: boolean; recomputed: number; /** "Mon 1 Jun": date of the first entry recomputed. */ firstEntryOn?: string } | null;
+export type LogChainCheck = { ok: boolean; recomputed: number; /** "Mon 1 Jun": date of the first entry recomputed. */ firstEntryOn?: string; /** What that first written entry says. */ firstEntryEvent?: string } | null;
 
 export type GoLiveCheckStatus = 'passed' | 'gap-accepted' | 'open' | 'not-checked';
 
@@ -2670,7 +2686,7 @@ export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck
         : openGaps.length > 0
           ? `${roleWord(openGaps)} ${openGaps.length === 1 ? 'has' : 'have'} no holder yet. The owner of the role fills it or accepts the gap`
           : g.acceptedGaps
-              .map((a) => `${roleName(a.roleId)} has no holder yet. Gap accepted by ${personWithRole(a.byId)}: ${lowerFirst(a.reason)}`)
+              .map((a) => `${roleName(a.roleId)} has no holder yet. Gap accepted by ${personWithRole(a.byId)}. Reason: ${a.reason}`)
               .join('. '),
     status: openGaps.length > 0 ? 'open' : gaps.length > 0 ? 'gap-accepted' : 'passed',
     proof: [
@@ -2728,7 +2744,7 @@ export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck
       id: 'systems',
       title: 'Systems tested',
       detail: erp
-        ? `${SETUP_SYSTEMS[0].name} ${erp.source === 'live' ? 'live' : 'simulated'} · ${lowerFirst(SETUP_SYSTEMS[1].name)} and screening simulated`
+        ? `${SETUP_SYSTEMS[0].name} ${erp.source === 'live' ? 'live' : 'simulated'} · ${lowerFirst(SETUP_SYSTEMS[1].name)}, ${lowerFirst(SETUP_SYSTEMS[3].name)} and screening simulated`
         : `${SETUP_SYSTEMS[0].name} not tested yet`,
       status: erp ? 'passed' : 'open',
       proof: erp
@@ -2786,7 +2802,13 @@ export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck
           : `${log.recomputed} entries recomputed · the chain is broken`
         : 'Not checked yet: the log chain is being recomputed',
       status: log ? (log.ok ? 'passed' : 'open') : 'not-checked',
-      proof: log ? [`Recomputed from the first entry on ${log.firstEntryOn ?? DIRECTORY_LOG_DAY}`] : [],
+      proof: log
+        ? [
+            log.firstEntryEvent
+              ? `Recomputed in the order written, from the first entry ("${log.firstEntryEvent}", ${log.firstEntryOn ?? DIRECTORY_LOG_DAY})`
+              : `Recomputed from the first entry on ${log.firstEntryOn ?? DIRECTORY_LOG_DAY}`,
+          ]
+        : [],
     },
   ];
 }
@@ -3277,6 +3299,11 @@ export const SETUP_TOUR_ACTION_ROLES: Readonly<Record<SetupTourAction, RoleId | 
 export const SETUP_TOUR_REQUEST_ROLE_ID: RoleId = 'ap-lead';
 /** The digital employee the tour proposes (o7, o7b) and later moves up: the Exceptions analyst. */
 export const SETUP_TOUR_EMPLOYEE_ID = FIRST_DAY_CASE.employeeId;
+/**
+ * K12: the set-up ends with the Exceptions analyst and the Trade compliance analyst in
+ * "proposes only". The tour proposes and approves the second alongside the first.
+ */
+export const SETUP_TOUR_ALSO_EMPLOYEE_IDS: readonly string[] = ['emp-trade-compliance-analyst'];
 /** The conflict outcome the Controller chooses in the tour. */
 export const SETUP_TOUR_CONFLICT_OUTCOME: ConflictOutcomeId = 'keep-ap-lead';
 
@@ -3363,14 +3390,17 @@ export function runSetupTourAction(state: SetupState, action: SetupTourAction, l
           completePeopleStage,
         ];
       case 'setup-propose-tour-employee':
-        return [
-          (s) => {
-            const rec = setupRecommendations(s).find((r) => r.employeeId === SETUP_TOUR_EMPLOYEE_ID);
-            return rec ? proposeAssignment(s, who, rec) : refuse('No recommendation.');
-          },
-        ];
+        return [SETUP_TOUR_EMPLOYEE_ID, ...SETUP_TOUR_ALSO_EMPLOYEE_IDS].map((employeeId) => (s: SetupState) => {
+          const rec = setupRecommendations(s).find((r) => r.employeeId === employeeId);
+          return rec ? proposeAssignment(s, who, rec) : refuse('No recommendation.');
+        });
       case 'setup-approve-tour-assignment':
-        return [(s) => decideAssignment(s, who, setupTourCaseId(s, 'assignment') ?? '', 'approve', '')];
+        return [
+          (s) => decideAssignment(s, who, setupTourCaseId(s, 'assignment') ?? '', 'approve', ''),
+          ...SETUP_TOUR_ALSO_EMPLOYEE_IDS.map((employeeId) => (s: SetupState) =>
+            decideAssignment(s, who, assignmentFor(s, employeeId)?.id ?? '', 'approve', ''),
+          ),
+        ];
       case 'setup-propose-move-up':
         return [(s) => proposeMoveUp(s, who, setupTourCaseId(s, 'assignment') ?? '')];
       case 'setup-complete-digital':

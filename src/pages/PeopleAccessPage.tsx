@@ -126,7 +126,7 @@ export const PeopleAccessPage: React.FC<Props> = ({ viewer, access, initialPerso
       </div>
 
       {mine.length > 0 && (
-        <section className="wc-card-next wc-card-pad space-y-5" aria-labelledby="waiting-title">
+        <section data-tour="tour-people-waiting" className="wc-card-next wc-card-pad space-y-5" aria-labelledby="waiting-title">
           <h2 id="waiting-title" className="wc-card-title">
             Waiting for your approval · {mine.length}
           </h2>

@@ -353,12 +353,22 @@ export function usePeopleAccess({ onReleaseClaims, toast }: Options) {
 
   const setSource = (source: RoleSource) => setState((s) => ({ ...s, source }));
 
+  /**
+   * "A new person joins" (UI-14): the seeded demo with `personId`'s access not given yet, so the
+   * next sync finds them as a joiner from their directory group. Reset demo gives it back.
+   */
+  const startJoiner = useCallback((personId: string) => {
+    const next = { ...initialState(), assignments: seededAssignments().filter((a) => a.personId !== personId) };
+    applyLiveAccess(next.assignments, next.joined);
+    setState(next);
+  }, []);
+
   const reset = useCallback(() => {
     resetLiveAccess();
     setState(initialState());
   }, []);
 
-  return { state, syncNow, proposeRole, requestException, decide, removeAccessFor, setSource, reset };
+  return { state, syncNow, proposeRole, requestException, decide, removeAccessFor, setSource, reset, startJoiner };
 }
 
 export type PeopleAccess = ReturnType<typeof usePeopleAccess>;

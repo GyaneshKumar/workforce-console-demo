@@ -1,7 +1,7 @@
 // Home (UI-06): every line is built here from the story (`S2P_STORY`), the case rows and the
 // selectors, so Home cannot drift from Inbox, Cases or a case's current status.
 
-import { can, type AccessPerson } from '../access/can';
+import type { AccessPerson } from '../access/can';
 import { actingRoleOf } from '../access/decision';
 import { queueFor } from '../access/queue';
 import { stageLabel } from '../access/wording';
@@ -14,8 +14,8 @@ import { ROLES_BY_ID } from './access/roles';
 import { SOURCE_TO_PAY_ROSTER } from './employeeRoster';
 import { SUPERVISOR_INCIDENTS } from './mockData';
 import { ALL_S2P_STEPS, S2P_STAGE_NAMES, s2pLiveStepCodes } from './s2pFlowData';
-import { caseAccessResource, homeDecisionsHeadline, teamDecisionsFor, timeLeftLabel, type NamedPerson } from './s2pCases';
-import { money, S2P_STORY, type S2PStageName, type TimelineRow } from './s2pStory';
+import { homeDecisionsHeadline, teamDecisionsFor, timeLeftLabel, type NamedPerson } from './s2pCases';
+import { money, S2P_STORY, type S2PStageName } from './s2pStory';
 
 const STORY = S2P_STORY;
 const PO = STORY.po4471;
@@ -130,6 +130,11 @@ export interface HomeStage {
 function bankChangeOpen(cases: readonly OperationalCase[]): boolean {
   const bank = caseOfType(cases, 'supplier-bank-change');
   return Boolean(bank && bank.status !== 'Resolved' && bank.status !== 'Returned');
+}
+
+/** The invoices held from Friday's run for the bank change: all of them while it is open, none once decided. */
+export function heldForBankChange(cases: readonly OperationalCase[]): number {
+  return bankChangeOpen(cases) ? STORY.paymentRun.held : 0;
 }
 
 /** "Next run Fri · 186 invoices, 3 held for a bank change", "none held" once it is decided. */
@@ -270,48 +275,3 @@ export function homeDigitalEmployees(emergencyStop: boolean): HomeDigitalEmploye
   });
 }
 
-// ---------------------------------------------------------------------------------------
-// "Follow the part end to end": the timeline of section 3.3, the open row from the case.
-
-export interface PartTimelineRow {
-  when: string;
-  stage: S2PStageName | null;
-  event: string;
-  /** "Closed", "Closed without a person", the duty case's current status, or "Not yet due". */
-  state: string;
-  tone: 'ok' | 'amber' | 'neutral' | 'primary';
-  /** The case the row links to, when the person may open it. */
-  caseId: string | null;
-  caseLabel: string | null;
-}
-
-export const PART_TIMELINE_TITLE = `${PO.part.number} on ${PO.purchaseOrder.number}`;
-
-export function partTimeline(person: AccessPerson, cases: readonly OperationalCase[], historyCases: readonly OperationalCase[]): PartTimelineRow[] {
-  const duty = caseOfType(cases, 'duty-correction');
-  const mayOpen = (c: OperationalCase | undefined) => Boolean(c && can(person, 'case.view', caseAccessResource(c)).allowed);
-  return STORY.timeline.map((row: TimelineRow) => {
-    if (row.state === 'Open' && duty) {
-      const waiting = duty.status === 'Needs a person';
-      return {
-        when: row.when,
-        stage: row.stage,
-        event: row.event,
-        state: duty.status,
-        tone: waiting ? 'amber' : duty.status === 'Resolved' ? 'ok' : 'primary',
-        caseId: mayOpen(duty) ? duty.id : null,
-        caseLabel: duty.id,
-      };
-    }
-    const history = row.historyCase ? historyCases.find((c) => c.id === row.historyCase?.id) : undefined;
-    return {
-      when: row.when,
-      stage: row.stage,
-      event: row.event,
-      state: row.state ?? (row.stage === 'Pay' ? 'Not yet due' : ''),
-      tone: row.state ? 'ok' : 'neutral',
-      caseId: history && mayOpen(history) ? history.id : null,
-      caseLabel: row.historyCase ? `${row.historyCase.id} · ${row.historyCase.title}` : null,
-    };
-  });
-}

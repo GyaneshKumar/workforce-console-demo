@@ -24,6 +24,8 @@ interface AskPageProps {
   tourTargetId?: string;
   onOpenEmployeeProfile?: (employeeIdOrTitle: string) => void;
   onNavigate?: (route: RouteId) => void;
+  /** "A new person joins" tour: a question asked once, as the signed-in person, when the step opens. */
+  tourQuestion?: string;
 }
 
 export type AskProcess = 'Source to Pay';
@@ -56,6 +58,7 @@ export const AskPage: React.FC<AskPageProps> = ({
   cases,
   llmMode,
   tourTargetId,
+  tourQuestion,
 }) => {
   const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES);
   const [inputValue, setInputValue] = useState('');
@@ -110,6 +113,15 @@ export const AskPage: React.FC<AskPageProps> = ({
     setMessages((prev) => [...prev, userMessage, replyMessage(answerFor(currentUser, matchAnswer(trimmed), cases))]);
     setInputValue('');
   };
+
+  // The tour asks its question once per step; the same filter as any typed question.
+  const askedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!tourQuestion || askedRef.current === tourQuestion) return;
+    askedRef.current = tourQuestion;
+    handleAsk(tourQuestion);
+    // Asked once per question; `handleAsk` reads the current person and cases.
+  }, [tourQuestion]);
 
   const handleStructuredSubmit = (e: React.FormEvent) => {
     e.preventDefault();

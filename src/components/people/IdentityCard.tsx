@@ -89,6 +89,7 @@ export const IdentityCard: React.FC<Props> = ({ viewer, access, onSelectPerson }
           </div>
           <button
             type="button"
+            data-tour="tour-people-sync"
             onClick={press}
             disabled={Boolean(syncReason)}
             aria-describedby={syncReason ? 'sync-unavailable' : undefined}

@@ -9,6 +9,7 @@ import {
   isSetupTourAction,
   MOVE_UP_APPROVE_OPENS,
   passFirstMonthEnd,
+  roleMapGaps,
   runSetupTourAction,
   SETUP_STAGES,
   SETUP_TOUR_ACTION_ROLES,
@@ -94,6 +95,17 @@ describe('Onboarding tour track (UI-14, K12)', () => {
     const approvals = logs.filter((l) => /stage approved/.test(l.event));
     expect(approvals).toHaveLength(SETUP_STAGES.length - 1);
     expect(logs.some((l) => /carried out go-live/.test(l.event))).toBe(true);
+  });
+
+  it('ends with the Exceptions analyst and the Trade compliance analyst in "proposes only", and three role gaps (K12)', () => {
+    const { states, logs } = walk();
+    const end = states[states.length - 1];
+    expect(end.digital.assignments.filter((a) => a.status === 'approved').map((a) => a.employeeId)).toEqual([
+      'emp-match-assistant',
+      'emp-trade-compliance-analyst',
+    ]);
+    expect(logs.some((l) => /Started the Exceptions analyst and Trade compliance analyst on Invoice, in "proposes only"/.test(l.event))).toBe(true);
+    expect(roleMapGaps()).toHaveLength(3);
   });
 
   it('gives the same log on a second run', () => {

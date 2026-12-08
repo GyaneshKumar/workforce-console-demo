@@ -778,12 +778,28 @@ export function s2pNotLiveStepsLabel(): string {
  * difference waiting on the Trade compliance lead, and the invoices held for the bank change.
  * The duty is never a payment hold.
  */
-export function s2pRunSummary(): string {
+export function s2pRunSummary(held: number = RUN.held): string {
   return [
     // Section 13.2: no "matched today" figure; the 08:20 batch (S2P-6107) and the weekly figure.
     `08:20 batch of ${STORY.matchedInBatch0820} invoices matched and scheduled (S2P-6107)`,
     `${WEEK.touchless} of ${WEEK.total} matched without a person this week`,
     `1 duty difference of ${DUTY} waiting on the Trade compliance lead`,
-    `${RUN.held} invoices held for ${RUN.heldReason}`,
+    held > 0 ? `${held} invoices held for ${RUN.heldReason}` : 'no invoices held',
   ].join(' · ');
+}
+
+/**
+ * QA: the step texts that name the invoices held for the bank change, for the number held now
+ * (`heldForBankChange(cases)` in cfoData.ts): "3 invoices are held" while the change is open,
+ * none once it is decided. Steps the bank change does not touch are returned unchanged.
+ */
+export function withHeldInvoices<T extends { id: string; workings?: string }>(step: T, held: number): T {
+  if (held === RUN.held) return step;
+  if (step.id === '2.9') {
+    return { ...step, workings: held > 0 ? `Payments to the supplier are held while the change is open: ${held} invoices in the ${RUN.date} run.` : 'The bank change is decided, so no payments to the supplier are held.' };
+  }
+  if (step.id === '6.1') {
+    return { ...step, workings: held > 0 ? `Runs are weekly on Friday. ${held} invoices are held for ${RUN.heldReason}.` : 'Runs are weekly on Friday. No invoices are held.' };
+  }
+  return step;
 }

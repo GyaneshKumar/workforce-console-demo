@@ -104,6 +104,9 @@ describe('Go-live (stage 8)', () => {
     const roles = goLiveChecks(accepted, null).find((c) => c.id === 'roles');
     expect(roles?.status).toBe('gap-accepted');
     expect(roles?.detail).toContain('Gap accepted by Elena Marsh (CFO)');
+    // QA: the reason keeps its own capitals.
+    const capital = ok(acceptGap(s, CFO, 'ap-clerk', 'AP clerk joins in July'));
+    expect(goLiveChecks(capital, null).find((c) => c.id === 'roles')?.detail).toContain('Reason: AP clerk joins in July');
   });
 
   it('keeps the sign button unavailable until every check is passed or accepted, and the Controller signs first', () => {

@@ -164,10 +164,12 @@ export const SetupDataPage: React.FC<SetupDataPageProps> = ({ setup, personId, s
                         type="button"
                         onClick={() => setOpenRowId(row.id)}
                         aria-haspopup="dialog"
+                        // QA: one accessible name with no stray space before the colon.
+                        aria-label={`Fix in the ERP: ${row.label}`}
                         className="text-[13px] font-semibold underline underline-offset-2 cursor-pointer"
                         style={{ color: 'var(--wc-primary)' }}
                       >
-                        Fix in the ERP<span className="sr-only">: {row.label}</span> →
+                        Fix in the ERP <span aria-hidden="true">→</span>
                       </button>
                     </td>
                   </tr>

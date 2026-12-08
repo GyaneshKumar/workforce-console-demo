@@ -36,6 +36,9 @@ import {
   SUPERVISOR_INCIDENTS,
   TOOL_CALLS_INITIAL,
   TOUR_TRACKS,
+  JOINER_TOUR_BLOCKED_ROLE_ID,
+  JOINER_TOUR_PERSON_ID,
+  JOINER_TOUR_ROLE_ID,
 } from './data/mockData';
 import {
   cloneStageWorkflows,
@@ -328,7 +331,7 @@ export default function App() {
     if (currentRoute !== 'setup') return;
     let live = true;
     void verifyStoredLedger().then((v) => {
-      if (live) setGoLiveLogCheck({ ok: v.ok, recomputed: v.recomputed, ...(v.firstAt ? { firstEntryOn: logDayLabel(v.firstAt) } : {}) });
+      if (live) setGoLiveLogCheck({ ok: v.ok, recomputed: v.recomputed, ...(v.firstAt ? { firstEntryOn: logDayLabel(v.firstAt) } : {}), ...(v.firstEvent ? { firstEntryEvent: v.firstEvent } : {}) });
     });
     return () => {
       live = false;
@@ -342,6 +345,8 @@ export default function App() {
       report: v.report,
       recomputed: v.recomputed,
       firstEntryOn: v.firstAt ? logDayLabel(v.firstAt) : 'none',
+      ...(v.firstEvent ? { firstEntryEvent: v.firstEvent } : {}),
+      ...(v.earliestAt && v.firstAt && v.earliestAt < v.firstAt ? { earliestEntryOn: logDayLabel(v.earliestAt) } : {}),
       ...(v.brokenLabel ? { brokenAt: v.brokenLabel } : {}),
     };
   };
@@ -545,7 +550,34 @@ export default function App() {
     return setup.running || cycleRan || businessDay !== 1 || cases !== POST_CYCLE_CASES || stops !== NO_STOPS || logUsed;
   };
 
+  /**
+   * UI-14 second track, "A new person joins": starts from a reset demo in which the joiner's
+   * access is not given yet, signed in as the Admin on People and access.
+   */
+  const startJoinerTour = () => {
+    const track = TOUR_TRACKS.find((t) => t.id === 'new-person-joins');
+    if (!track) return;
+    handleResetDemo();
+    peopleAccess.startJoiner(JOINER_TOUR_PERSON_ID);
+    const admin = PEOPLE.find((p) => p.id === track.personaId);
+    if (admin) setCurrentUser(admin);
+    setActiveTourId(track.id);
+    setTourStepIndex(0);
+    setTourMenuOpen(false);
+    setTourOpen(true);
+    const first = track.steps[0];
+    if (first) {
+      if (first.personId) setSelectedDirectoryPersonId(first.personId);
+      navigate(first.route);
+    }
+    setDemoToast('Demo reset for the tour');
+  };
+
   const handleSelectTour = (trackId: TourTrackId) => {
+    if (trackId === 'new-person-joins') {
+      startJoinerTour();
+      return;
+    }
     if (trackId === 'new-organisation') {
       setTourMenuOpen(false);
       if (demoIsUsed()) setSetupTourPromptOpen(true);
@@ -601,6 +633,30 @@ export default function App() {
       applySetupStep(runSetupTourAction(setup, action, goLiveLogCheck));
       return;
     }
+    // "A new person joins": the same People and access actions as the buttons, as the signed-in person.
+    if (action === 'joiner-sync') {
+      const waiting = peopleAccess.state.requests.some((r) => r.personId === JOINER_TOUR_PERSON_ID && r.status === 'waiting');
+      if (!waiting) {
+        const why = peopleAccess.syncNow(currentUser);
+        if (why) setDemoToast(why);
+      }
+      return;
+    }
+    if (action === 'joiner-try-conflict') {
+      const tried = peopleAccess.state.blocked.some((b) => b.personId === JOINER_TOUR_PERSON_ID && b.roleId === JOINER_TOUR_BLOCKED_ROLE_ID);
+      if (!tried) peopleAccess.proposeRole(currentUser, JOINER_TOUR_PERSON_ID, JOINER_TOUR_BLOCKED_ROLE_ID);
+      return;
+    }
+    if (action === 'joiner-approve') {
+      const req = peopleAccess.state.requests.find(
+        (r) => r.personId === JOINER_TOUR_PERSON_ID && r.roleId === JOINER_TOUR_ROLE_ID && r.status === 'waiting',
+      );
+      if (req) {
+        const why = peopleAccess.decide(currentUser, req.id, 'approve', '');
+        if (why) setDemoToast(why);
+      }
+      return;
+    }
     const caseId = step.caseId ?? S2P_STORY.evidenceArrival.caseId;
     const pendingHere = caseDecisions.pending?.caseId === caseId ? caseDecisions.pending : null;
     if (pendingHere) {
@@ -653,6 +709,8 @@ export default function App() {
       }
       const caseId = steps[bounded].caseId;
       const setupStageOfStep = steps[bounded].setupStageId;
+      const personOfStep = steps[bounded].personId;
+      if (personOfStep) setSelectedDirectoryPersonId(personOfStep);
       if (caseId) openCasePage(caseId);
       else if (targetRoute === 'setup' && setupStageOfStep) openSetupStage(setupStageOfStep);
       else navigate(targetRoute);
@@ -1251,6 +1309,8 @@ export default function App() {
       case 'ask':
         return (
           <AskPage
+            key={currentUser.id}
+            tourQuestion={tourOpen ? activeTourTrack.steps[tourStepIndex]?.askQuestion : undefined}
             currentUser={currentUser}
             cases={cases}
             llmMode={llmMode}

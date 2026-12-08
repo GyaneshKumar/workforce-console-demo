@@ -16,6 +16,10 @@ export interface LogChainResult {
   recomputed: number;
   /** "Tue 17 Nov": the date of the first entry the recompute started from. */
   firstEntryOn: string;
+  /** What that first written entry says: "Demo reset". */
+  firstEntryEvent?: string;
+  /** The date of the earliest dated entry, when it is before the first written one ("Mon 1 Jun"). */
+  earliestEntryOn?: string;
   /** The first entry that does not match, when the chain is broken. */
   brokenAt?: string;
 }
@@ -216,8 +220,10 @@ export const LogsPage: React.FC<LogsPageProps> = ({ viewer, entries, cases, tour
             <b className="font-semibold">
               {verified.result.ok ? `${verified.result.report}.` : `Chain broken, checked at ${verified.at}.`}
             </b>{' '}
-            {verified.result.recomputed} entries recomputed from the first entry on {verified.result.firstEntryOn}
+            {verified.result.recomputed} entries recomputed in the order they were written, from the first
+            {verified.result.firstEntryEvent ? ` ("${verified.result.firstEntryEvent}", ${verified.result.firstEntryOn})` : ` on ${verified.result.firstEntryOn}`}
             {verified.result.ok ? `, checked at ${verified.at}.` : '.'}{' '}
+            {verified.result.earliestEntryOn ? `The earliest dated entry is on ${verified.result.earliestEntryOn}. ` : ''}
             {verified.result.ok ? 'None changed, none missing.' : `First entry that does not match: ${verified.result.brokenAt ?? 'unknown'}.`}
           </span>
           <span className="text-[13px]">Checked by {verified.by}</span>

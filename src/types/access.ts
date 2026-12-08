@@ -37,6 +37,8 @@ export interface Role {
   directoryGroup: string | null;      // 'SG-AP-Leads'; null = gap
   decidesCases: boolean;              // false for admin, auditor, buyer, receiving-clerk
   readOnly?: boolean;                 // auditor
+  /** Stages where the role does work that no step of the process names (AP clerk: Invoice). */
+  supportsStages?: S2PStage[];
 }
 
 export interface RoleAssignment {

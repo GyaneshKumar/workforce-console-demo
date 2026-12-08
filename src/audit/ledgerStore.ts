@@ -115,8 +115,12 @@ export interface LedgerVerification {
   report: string;
   /** How many stored entries were recomputed. */
   recomputed: number;
-  /** Demo-clock time of the first entry the recompute started from. */
+  /** Demo-clock time of the first entry the recompute started from (the first written). */
   firstAt?: string;
+  /** What the first written entry says: the recompute starts there. */
+  firstEvent?: string;
+  /** The earliest demo-clock time of any entry; set-up entries dated June are written after the November story. */
+  earliestAt?: string;
   /** The first entry that does not match, "entry 5 of 52, Tue 17 Nov · 08:12: Case S2P-6104 claimed". */
   brokenLabel?: string;
 }
@@ -132,7 +136,13 @@ export function verifyStoredLedger(): Promise<LedgerVerification> {
     if (!stored) {
       return { ok: false, brokenAt: 0, recomputed: 0, report: 'Chain broken: the stored log cannot be read', brokenLabel: 'the stored log cannot be read' };
     }
-    const facts = { recomputed: stored.entries.length, firstAt: stored.entries[0]?.at };
+    const ats = stored.entries.map((e) => e.at).sort();
+    const facts = {
+      recomputed: stored.entries.length,
+      firstAt: stored.entries[0]?.at,
+      ...(stored.entries[0] ? { firstEvent: stored.entries[0].event } : {}),
+      ...(ats[0] ? { earliestAt: ats[0] } : {}),
+    };
     const check = await verifyChain(stored.entries);
     if (check.ok && stored.unreadableAt !== undefined) {
       const n = stored.unreadableAt;

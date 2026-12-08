@@ -1,3 +1,4 @@
+import { heldForBankChange } from '../data/cfoData';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
@@ -19,6 +20,7 @@ import {
   S2P_STAGE_STRIP_NOTE,
   S2PStep,
   s2pRunSummary,
+  withHeldInvoices,
   StepRunPhase,
 } from '../data/s2pFlowData';
 import {
@@ -203,10 +205,15 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
   const canEditFlow = editAccess.allowed;
   const latestVersion = workflowVersions[workflowVersions.length - 1];
 
-  const { stages, allSteps } = useMemo(
-    () => workflowsToS2PStages(workflows),
-    [workflows]
-  );
+  // QA: the held-invoice texts follow the bank change case, not the seeded morning.
+  const held = heldForBankChange(cases);
+  const { stages, allSteps } = useMemo(() => {
+    const built = workflowsToS2PStages(workflows);
+    return {
+      stages: built.stages.map((st) => ({ ...st, steps: st.steps.map((step) => withHeldInvoices(step, held)) })),
+      allSteps: built.allSteps.map((step) => withHeldInvoices(step, held)),
+    };
+  }, [workflows, held]);
 
   const [showWorkings, setShowWorkings] = useState<boolean>(false);
   const [viewMode, setViewMode] = useState<'By stage' | 'Whole map'>('By stage');
@@ -696,7 +703,7 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
           >
             {isAnimating
               ? 'Running today’s cycle...'
-              : `Norvik Technologies · ${s2pRunSummary()}`}
+              : `Norvik Technologies · ${s2pRunSummary(held)}`}
           </span>
         </div>
       )}

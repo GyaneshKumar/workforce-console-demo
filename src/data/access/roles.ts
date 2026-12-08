@@ -177,6 +177,8 @@ const ROLE_TABLE: Role[] = [
     roleAboveId: 'controller',
     directoryGroup: null,
     decidesCases: false,
+    // Prepares invoices for matching (describe.ts): Invoice-stage work outside the process steps.
+    supportsStages: ['invoice'],
   },
 ];
 

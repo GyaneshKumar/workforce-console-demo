@@ -171,8 +171,8 @@ describe('Role map', () => {
     }
   });
 
-  it('shows roles with no holder as gaps', () => {
-    expect(roleMapGaps()).toEqual(['requester', 'budget-owner']);
+  it('shows roles with no holder as gaps: three, the AP clerk from the access data (K12)', () => {
+    expect(roleMapGaps()).toEqual(['requester', 'budget-owner', 'ap-clerk']);
   });
 
   describe('changing a holder in the data', () => {
@@ -186,7 +186,7 @@ describe('Role map', () => {
       expect(isRoleGap('budget-owner')).toBe(true);
       ROLE_ASSIGNMENTS.push(added);
       expect(isRoleGap('budget-owner')).toBe(false);
-      expect(roleMapGaps()).toEqual(['requester']);
+      expect(roleMapGaps()).toEqual(['requester', 'ap-clerk']);
       expect(roleHolderIds('budget-owner')).toEqual(['owen-carter']);
       // People and access reads the same assignments through describeAccess.
       expect(describeAccess({ id: 'owen-carter' }).roleIds).toContain('budget-owner');
