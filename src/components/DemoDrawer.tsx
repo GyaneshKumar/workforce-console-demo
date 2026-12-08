@@ -108,6 +108,9 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
           </button>
         </div>
 
+        {/* K19: the sample's own story controls; the new organisation has none of its cases or digital employees. */}
+        {workspace === 'sample' && (
+          <>
         {/* The duty case's evidence arriving (rohan-s2p-process.md section 4.2) */}
         <section className="space-y-2.5 min-w-0" data-tour="tour-demo-evidence">
           <div className="text-[15px] font-medium flex items-center gap-2">
@@ -157,6 +160,8 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
             </p>
           )}
         </section>
+          </>
+        )}
 
         {/* The demo clock (K6): time limits pass and cases move to the role above */}
         <section className="space-y-2.5 min-w-0" data-tour="tour-demo-clock">
