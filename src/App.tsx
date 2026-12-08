@@ -779,10 +779,6 @@ export default function App() {
     if (line) setCustomLogs((prev) => [...activityLogEntries(updated, [line], `${clockTime(atIso)}:00`, PEOPLE), ...prev]);
     setDemoToast(evidence.toast);
   };
-  // The duty case's outcome for the CFO Home story card, derived from the case state.
-  const dutyCase = cases.find((c) => c.caseType === 'duty-correction');
-  const dutyDecisionOutcome: 'pending' | 'approved' | 'rejected' =
-    dutyCase?.status === 'Waiting for refund' ? 'approved' : dutyCase?.status === 'Returned' ? 'rejected' : 'pending';
 
   const appendChangeLog = (params: {
     process: FlowId;
@@ -1034,9 +1030,6 @@ export default function App() {
             cycleRan={cycleRan}
             emergencyStop={emergencyStop}
             cases={cases}
-            decisions={inboxDecisions}
-            dutyDecisionOutcome={dutyDecisionOutcome}
-            limitsChangedCount={limitsChangedCount}
             tourTargetId={activeTourTargetId}
             onRunCycle={handleRunCycle}
             onNavigate={navigate}
