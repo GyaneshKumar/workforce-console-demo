@@ -765,7 +765,7 @@ export const SETUP_SIGN_IN_NOTE_BEFORE_PEOPLE =
  * (12 since Platform engineer was added), never typed: Roles and scope shows the groups the
  * first sync matched plus the roles with no group yet.
  */
-export const SETUP_ROLES_NEEDING_OWNER = ROLES.filter((role) => role.directoryGroup !== null);
+export const SETUP_ROLES_NEEDING_OWNER = ROLES.filter((role) => role.directoryGroups.length > 0);
 
 /** "Where Norvik stands" before any stage is approved (o0). People with access is counted from the accounts. */
 export const SETUP_STANDING_START = {
@@ -3269,7 +3269,7 @@ export function setupRoleGaps(state: SetupState): SetupRoleGap[] {
     const role = ROLES_BY_ID[roleId];
     const reason = onIamPath(state)
       ? 'nobody holds it in the IAM tool'
-      : role.directoryGroup === null
+      : role.directoryGroups.length === 0
         ? 'the directory has no group for it'
         : mapping.gaps.includes(roleId)
           ? 'no kept group gives it'

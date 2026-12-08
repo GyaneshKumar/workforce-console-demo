@@ -1,5 +1,7 @@
 import { TOUR_TRACKS } from '../data/mockData';
-import { isSetupTourAction, startSetup, type SetupLogDraft, type SetupState } from '../data/setupData';
+import { NORVIK_DIRECTORY, NORVIK_STORY_GROUPS } from '../data/setup/norvikDirectory';
+import { choiceOf, suggestGroups } from '../access/groupMapping';
+import { isSetupTourAction, setGroupKeep, startSetup, translateGroup, type SetupLogDraft, type SetupState } from '../data/setupData';
 import { isSetupTourMove, runTourStepAction } from '../data/setupTourMoves';
 import { isoFromDateLabel } from '../audit/ledger';
 import type { LogDraft } from '../types/console';
@@ -19,6 +21,31 @@ export interface SetupReplay {
   actorIds: string[];
 }
 
+/**
+ * The one choice of the replay that set-up does not suggest (Kiran 9.4, ruling of 8 December):
+ * the North America buyers group has no "SG-" prefix, so set-up never suggests it; the presenter
+ * finds it by search, keeps it and translates it to Buyer. The tour makes this choice on Next
+ * (`tourChooseGroups`, `tourTranslateRoles`); the replay names it here, makes it explicitly with
+ * the screen's own functions, and refuses to run if the group were ever suggested.
+ */
+export const REPLAY_FOUND_BY_SEARCH = {
+  groupId: NORVIK_STORY_GROUPS.foundBySearch,
+  roleId: 'buyer',
+  /** Kept after the groups are chosen; translated after the roles are translated. */
+  keepAfter: 'setup-choose-groups',
+  translateAfter: 'setup-translate-roles',
+} as const;
+
+function applyFoundBySearch(state: SetupState, action: string): SetupState {
+  const { groupId, roleId, keepAfter, translateAfter } = REPLAY_FOUND_BY_SEARCH;
+  if (action === keepAfter) {
+    if (suggestGroups(NORVIK_DIRECTORY)[groupId]) throw new Error(`${groupId} must be found by search, not suggested`);
+    return choiceOf(state.groups, groupId).keep ? state : setGroupKeep(state, groupId, true);
+  }
+  if (action === translateAfter && choiceOf(state.groups, groupId).roleId !== roleId) return translateGroup(state, groupId, roleId);
+  return state;
+}
+
 export function replaySetupWithDefaults(): SetupReplay {
   const track = TOUR_TRACKS.find((t) => t.id === 'new-organisation');
   if (!track) throw new Error('The set-up tour is missing');
@@ -30,7 +57,7 @@ export function replaySetupWithDefaults(): SetupReplay {
     if (!action || !(isSetupTourAction(action) || isSetupTourMove(action))) continue;
     const r = runTourStepAction(state, action, step.personaId ?? track.personaId);
     if (!r.ok) throw new Error(`Set-up replay refused at step ${step.stepNumber} (${action}): ${r.reason}`);
-    state = r.next;
+    state = applyFoundBySearch(r.next, action);
     const personId = step.personaId ?? track.personaId;
     for (const log of [r.log, ...(r.more ?? [])]) {
       logs.push(log);

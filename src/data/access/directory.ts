@@ -57,7 +57,7 @@ export interface GroupScopeRule {
 
 /**
  * Scope rule per role, from the Roles table (access spec section 3, "Scope" column) and the
- * scope texts of section 8, K9. The group a role maps from is the role's own `directoryGroup`.
+ * scope texts of section 8, K9. The groups a role maps from are the role's own `directoryGroups`.
  */
 const SCOPE_RULES: Partial<Record<RoleId, GroupScopeRule>> = {
   cfo: { stages: 'all', categories: 'all', entities: 'all', text: 'All of Source to Pay' },
@@ -84,7 +84,7 @@ export interface GroupMapping {
 /** The group-to-role mapping in force: every role that has a directory group, in Roles table order. */
 export const NORVIK_GROUP_MAPPING: readonly GroupMapping[] = ROLES.flatMap((role) => {
   const scope = SCOPE_RULES[role.id];
-  return role.directoryGroup && scope ? [{ group: role.directoryGroup, roleId: role.id, scope }] : [];
+  return scope ? role.directoryGroups.map((group) => ({ group, roleId: role.id, scope })) : [];
 });
 
 /** The scope a mapped group gives a person, from their directory attributes. */
@@ -116,6 +116,16 @@ export const DIRECTORY_JOINER_ID = 'amara-osei';
 export const DIRECTORY_MOVER_ID = 'tom-gallagher';
 /** The leaver: account disabled in the directory. */
 export const DIRECTORY_LEAVER_ID = 'nadia-reyes';
+
+/**
+ * The directory group through which a person holds a role: the role's group the person's
+ * directory record is in, else the role's first group (null when the role has none).
+ */
+export function directoryGroupOf(roleId: RoleId, personId: string): string | null {
+  const groups = ROLES.find((r) => r.id === roleId)?.directoryGroups ?? [];
+  const record = NORVIK_DIRECTORY.find((r) => r.personId === personId);
+  return groups.find((g) => record?.groups.includes(g)) ?? groups[0] ?? null;
+}
 
 /** Norvik's directory today, as "Sync now" reads it. */
 export const NORVIK_DIRECTORY: readonly DirectoryRecord[] = [

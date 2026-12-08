@@ -5,7 +5,9 @@ import { ROLES } from '../data/access/roles';
 import { SOURCE_TO_PAY_ROSTER } from '../data/employeeRoster';
 import { catalogueEntry, setupMatchedGroups, setupRecommendations, setupRoleHolderIds } from '../data/setupData';
 import { LOG_ENTRIES_BASE } from '../data/mockData';
-import { sampleJuneLogDrafts, sampleSetupReplay } from './replay';
+import { suggestGroups } from '../access/groupMapping';
+import { NORVIK_DIRECTORY } from '../data/setup/norvikDirectory';
+import { REPLAY_FOUND_BY_SEARCH, sampleJuneLogDrafts, sampleSetupReplay } from './replay';
 
 /**
  * K19 / OP-01 rule 2 (limited form): the sample organisation's Organisation pages come from the
@@ -27,19 +29,15 @@ describe('The set-up replay with default choices equals the sample seed', () => 
     expect(replayed).toEqual(seeded);
   });
 
-  // [decide] The replay and the seed disagree on these rows; reported to the lead, not corrected.
-  // Each test holds every other row equal, and fails if the difference grows, shrinks or moves,
-  // so the pinned rows are removed (and the plain equality restored) once the lead decides.
-  it('group mapping: each kept group gives the role the seed maps it to (one buyer row differs: [decide])', () => {
+  it('group mapping: each kept group gives the role the seed maps it to', () => {
     const replayed = setupMatchedGroups(state).map((g) => `${g.groupId} -> ${g.roleId}`).sort();
     const seeded = NORVIK_GROUP_MAPPING.map((g) => `${g.group} -> ${g.roleId}`).sort();
-    const onlyReplayed = replayed.filter((r) => !seeded.includes(r));
-    const onlySeeded = seeded.filter((r) => !replayed.includes(r));
-    // Set-up's directory (Kiran 9.4) has two buyer groups, the second found by search;
-    // the seed (Kiran section 3, Roles table) names one, SG-Procurement-Buyers.
-    expect(onlyReplayed).toEqual(['Procurement-Buyers-NA -> buyer', 'SG-Procurement-Buyers-EU -> buyer']);
-    expect(onlySeeded).toEqual(['SG-Procurement-Buyers -> buyer']);
-    expect(replayed.filter((r) => seeded.includes(r))).toHaveLength(seeded.length - 1);
+    expect(replayed).toEqual(seeded);
+  });
+
+  it('the Buyer group found by search is never suggested; the replay keeps it explicitly', () => {
+    expect(suggestGroups(NORVIK_DIRECTORY)[REPLAY_FOUND_BY_SEARCH.groupId]).toBeUndefined();
+    expect(setupMatchedGroups(state).some((g) => g.groupId === REPLAY_FOUND_BY_SEARCH.groupId && g.roleId === 'buyer')).toBe(true);
   });
 
   it('digital employee assignments: each one set-up can assign runs under the seeded role (one row differs: [decide])', () => {
