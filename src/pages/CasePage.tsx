@@ -22,6 +22,7 @@ import {
   stepLine,
   timeLeftText,
 } from '../utils/caseView';
+import { casesVisibleTo } from '../utils/visibleCases';
 import { ActivityList, type ActivityRow } from '../components/case/ActivityList';
 import { DecisionCard, type DecisionCardMode } from '../components/case/DecisionCard';
 import { DocumentCard } from '../components/case/DocumentCard';
@@ -99,9 +100,7 @@ export const CasePage: React.FC<CasePageProps> = ({
   // Previous and Next follow the Cases list and pass only through cases the person may see.
   const visibleIds = useMemo(
     () =>
-      caseListOrder(cases, 'source-to-pay')
-        .filter((c) => can(currentUser, 'case.view', caseContext(c).resource).allowed)
-        .map((c) => c.id),
+      caseListOrder(casesVisibleTo(currentUser, cases, 'source-to-pay'), 'source-to-pay').map((c) => c.id),
     [cases, currentUser]
   );
   const { previous, next } = neighbours(visibleIds, caseId);
@@ -359,7 +358,11 @@ export const CasePage: React.FC<CasePageProps> = ({
             )}
             {(authorityChip || runsUnder) && (
               <div className="flex flex-wrap gap-2 mt-3">
-                {authorityChip && <span className="wc-chip wc-chip-neutral">{authorityChip}</span>}
+                {authorityChip && (
+                  <span className="wc-chip wc-chip-neutral min-w-0 max-w-full" style={{ whiteSpace: 'normal', flexShrink: 1 }}>
+                    {authorityChip}
+                  </span>
+                )}
                 {runsUnder && <span className="wc-chip wc-chip-neutral">Runs under {runsUnder}</span>}
               </div>
             )}

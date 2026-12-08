@@ -332,14 +332,18 @@ export const HomePage: React.FC<HomePageProps> = ({
                         <UserCheck size={16} className="shrink-0 mt-0.5" />
                         <span className="wc-wrap-anywhere">
                           Waiting on {item.assignedTo} · Sent by{' '}
-                          <button
-                            type="button"
-                            onClick={() => onOpenEmployeeProfile(item.digitalEmployee)}
-                            className="font-medium underline underline-offset-4 cursor-pointer"
-                            style={{ color: 'var(--wc-navy)' }}
-                          >
-                            {item.digitalEmployee}
-                          </button>
+                          {item.digitalEmployee ? (
+                            <button
+                              type="button"
+                              onClick={() => onOpenEmployeeProfile(item.digitalEmployee)}
+                              className="font-medium underline underline-offset-4 cursor-pointer"
+                              style={{ color: 'var(--wc-navy)' }}
+                            >
+                              {item.digitalEmployee}
+                            </button>
+                          ) : (
+                            <span className="font-medium" style={{ color: 'var(--wc-navy)' }}>{item.raisedByLabel}</span>
+                          )}
                         </span>
                       </div>
                     </div>

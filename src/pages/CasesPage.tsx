@@ -13,7 +13,8 @@ import {
 } from '../data/s2pCases';
 import { money } from '../data/s2pStory';
 import type { CaseStatusName } from '../types/access';
-import { FlowId, OperationalCase } from '../types/console';
+import { FlowId, OperationalCase, PersonProfile } from '../types/console';
+import { casesVisibleTo } from '../utils/visibleCases';
 
 // The Cases list (iris-ui-ux.md UI-05; rohan-s2p-process.md section 3.4 and R5 step 6).
 // Counts come from `caseFilterCounts`; the 57 resolved match exceptions sit behind the
@@ -21,6 +22,8 @@ import { FlowId, OperationalCase } from '../types/console';
 
 interface CasesPageProps {
   flowId: FlowId;
+  /** The signed-in person: the list holds only cases they may open. */
+  currentUser: PersonProfile;
   cycleRan: boolean;
   cases: OperationalCase[];
   tourTargetId?: string;
@@ -59,6 +62,7 @@ const SELECT_STYLE: React.CSSProperties = {
 
 export const CasesPage: React.FC<CasesPageProps> = ({
   flowId,
+  currentUser,
   cases,
   tourTargetId,
   onOpenCase,
@@ -70,8 +74,8 @@ export const CasesPage: React.FC<CasesPageProps> = ({
   const [showAllResolved, setShowAllResolved] = useState(false);
 
   const listed = useMemo(
-    () => cases.filter((c) => c.flowId === flowId && c.listed !== false),
-    [cases, flowId]
+    () => casesVisibleTo(currentUser, cases, flowId).filter((c) => c.listed !== false),
+    [cases, flowId, currentUser]
   );
   const counts = useMemo(() => caseFilterCounts(listed), [listed]);
   const stages = useMemo(() => unique(listed.map((c) => c.stageLine ?? c.scope)), [listed]);
