@@ -72,6 +72,9 @@ export interface FlowStage {
   notOnboardedChips: string[];
 }
 
+/** K3: a digital employee only proposes, or acts within its own limits. */
+export type DigitalEmployeeMode = 'proposes-only' | 'acts-within-limits';
+
 export interface DigitalEmployeeRecord {
   id: string;
   name: string;
@@ -86,8 +89,14 @@ export interface DigitalEmployeeRecord {
   releasedWithoutPersonAfterCycle: number;
   sentToPeopleAfterCycle: number;
   whoWorkGoesTo: string;
-  reportsTo?: string;
   profileId?: string;
+  // K3 (access spec section 2): the role it runs under, its mode and its catalogue facts.
+  runsUnderRoleId: RoleId;
+  mode: DigitalEmployeeMode;
+  catalogueStatus: 'live' | 'designed';
+  coversSteps: string[];
+  needsSystems: string[];
+  neverDoes: string[];
   status: 'Active' | 'Paused' | 'Attention';
   autonomy: 'Acts within its limits' | 'Reports only';
   healthNote: string;
@@ -105,8 +114,10 @@ export interface DesignedEmployeeRecord {
   stageName: string;
   plannedJob: string;
   projectedNote: string;
-  reportsTo?: string;
   profileId?: string;
+  runsUnderRoleId: RoleId;
+  mode: DigitalEmployeeMode;
+  catalogueStatus: 'live' | 'designed';
 }
 
 export type CaseStatus = 'Needs a person' | 'In progress' | 'Sent back' | 'Returned' | 'Resolved';
@@ -420,9 +431,11 @@ export interface DigitalEmployeeProfile {
   department: Department;
   process: FlowId;
   steps: string[];
-  reportsTo: string;
-  reportsToRole: string;
-  reportsToPersonId?: string;
+  /** K3 (R9): the one role it runs under; it sees what that role sees and never decides. */
+  runsUnderRoleId: RoleId;
+  mode: DigitalEmployeeMode;
+  /** The case types it may raise for a person, when live. */
+  raisesCaseTypes: CaseType[];
   state: 'Live' | 'Designed';
   brief: string;
   responsibilities: string[];

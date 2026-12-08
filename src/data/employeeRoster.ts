@@ -4,6 +4,7 @@ import {
   DigitalEmployeeRecord,
   FlowId,
 } from '../types/console';
+import { ROLES_BY_ID } from './access/roles';
 import { S2P_STORY } from './s2pStory';
 
 export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
@@ -15,9 +16,9 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     department: 'Trade compliance',
     process: 'source-to-pay',
     steps: ['Source to Pay 5.4'],
-    reportsTo: 'Priya Raman',
-    reportsToRole: 'Trade compliance lead',
-    reportsToPersonId: 'priya-raman',
+    runsUnderRoleId: 'trade-compliance-lead',
+    mode: 'acts-within-limits',
+    raisesCaseTypes: ['duty-correction'],
     state: 'Live',
     brief: "Keeps every bought part's origin, tariff code and duty right, from supplier onboarding to payment.",
     responsibilities: [
@@ -58,9 +59,9 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     department: 'Procurement',
     process: 'source-to-pay',
     steps: ['Source to Pay 2.1'],
-    reportsTo: 'Hannah Brooks',
-    reportsToRole: 'Category manager',
-    reportsToPersonId: 'hannah-brooks',
+    runsUnderRoleId: 'category-manager',
+    mode: 'proposes-only',
+    raisesCaseTypes: ['sourcing-recommendation', 'supplier-award'],
     state: 'Designed',
     brief: 'Monitors market capacity and benchmarks candidate second sources when primary suppliers enter allocation.',
     responsibilities: [
@@ -112,9 +113,9 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     department: 'Procurement',
     process: 'source-to-pay',
     steps: ['Source to Pay 2.3', 'Source to Pay 2.5', 'Source to Pay 2.8', 'Source to Pay 2.9'],
-    reportsTo: 'Rafael Costa',
-    reportsToRole: 'Supplier master lead',
-    reportsToPersonId: 'rafael-costa',
+    runsUnderRoleId: 'supplier-master-lead',
+    mode: 'acts-within-limits',
+    raisesCaseTypes: ['supplier-activation', 'supplier-bank-change'],
     state: 'Live',
     brief: 'Dispatches onboarding packets, validates business tax credentials, and enforces payment blocks until bank details are verified.',
     responsibilities: [
@@ -167,9 +168,9 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     department: 'Procurement',
     process: 'source-to-pay',
     steps: ['Source to Pay 3.1'],
-    reportsTo: 'Owen Carter',
-    reportsToRole: 'Procurement operations lead',
-    reportsToPersonId: 'owen-carter',
+    runsUnderRoleId: 'procurement-operations-lead',
+    mode: 'proposes-only',
+    raisesCaseTypes: ['po-above-buyer-cap'],
     state: 'Designed',
     brief: 'Validates cost-centre budget lines for purchase requisitions and generates draft purchase orders within contractual frameworks.',
     responsibilities: [
@@ -221,9 +222,9 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     department: 'Accounts payable',
     process: 'source-to-pay',
     steps: ['Source to Pay 5.1', 'Source to Pay 5.2'],
-    reportsTo: 'David Patel',
-    reportsToRole: 'AP lead',
-    reportsToPersonId: 'david-patel',
+    runsUnderRoleId: 'ap-lead',
+    mode: 'acts-within-limits',
+    raisesCaseTypes: ['invoice-match-exception', 'duplicate-invoice'],
     state: 'Live',
     brief: 'Captures supplier invoices, stops duplicates and runs the three-way match across purchase orders, goods receipts and supplier invoices.',
     responsibilities: [
@@ -276,9 +277,9 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     department: 'Finance',
     process: 'source-to-pay',
     steps: ['Source to Pay 6.1'],
-    reportsTo: 'Claire Bennett',
-    reportsToRole: 'Controller',
-    reportsToPersonId: 'claire-bennett',
+    runsUnderRoleId: 'controller',
+    mode: 'proposes-only',
+    raisesCaseTypes: ['payment-run-release'],
     state: 'Designed',
     brief: 'Prepares the weekly payment proposal from matched invoices while strictly enforcing bank holds.',
     responsibilities: [
@@ -331,9 +332,9 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     department: 'Oversight',
     process: 'source-to-pay',
     steps: ['Source to Pay'],
-    reportsTo: 'Morgan Ellis',
-    reportsToRole: 'Governance board',
-    reportsToPersonId: 'morgan-ellis',
+    runsUnderRoleId: 'admin',
+    mode: 'acts-within-limits',
+    raisesCaseTypes: [],
     state: 'Live',
     brief: 'Oversees workforce boundaries, inspects run outcomes, halts policy violations, and enforces human sign-offs.',
     responsibilities: [
@@ -388,8 +389,6 @@ interface OperationalMeta {
   runsAfter?: Partial<Record<FlowId, number>>;
   releasedAfter?: Partial<Record<FlowId, number>>;
   sentAfter?: Partial<Record<FlowId, number>>;
-  whoWorkGoesTo?: Partial<Record<FlowId, string>>;
-  autonomy?: 'Acts within its limits' | 'Reports only';
   dailyLimit?: string;
   escalationThreshold?: string;
   projectedNote?: string;
@@ -407,10 +406,6 @@ const OPERATIONAL_META: Record<string, OperationalMeta> = {
     runsAfter: { 'source-to-pay': 3 },
     releasedAfter: { 'source-to-pay': 2 },
     sentAfter: { 'source-to-pay': 1 },
-    whoWorkGoesTo: {
-      'source-to-pay': 'Priya Raman (Trade compliance lead)',
-    },
-    autonomy: 'Acts within its limits',
     dailyLimit: 'Requests missing declarations and re-screens watchlists; cannot release goods or approve > $1,000 duty corrections',
     escalationThreshold: 'Duty difference above $1,000 on an entry summary (lot L-2211: $10,500)',
   },
@@ -421,8 +416,6 @@ const OPERATIONAL_META: Record<string, OperationalMeta> = {
     runsAfter: { 'source-to-pay': 4 },
     releasedAfter: { 'source-to-pay': 3 },
     sentAfter: { 'source-to-pay': 1 },
-    whoWorkGoesTo: { 'source-to-pay': 'Rafael Costa (Supplier master lead)' },
-    autonomy: 'Acts within its limits',
     dailyLimit: 'Auto-clears standard suppliers with 100% verified docs and clean ownership/origin',
     escalationThreshold: 'Bank verification pending, origin conflict, or unverified beneficial owner',
   },
@@ -433,8 +426,6 @@ const OPERATIONAL_META: Record<string, OperationalMeta> = {
     runsAfter: { 'source-to-pay': 9 },
     releasedAfter: { 'source-to-pay': 7 },
     sentAfter: { 'source-to-pay': 2 },
-    whoWorkGoesTo: { 'source-to-pay': 'David Patel (AP lead) & Priya Raman' },
-    autonomy: 'Acts within its limits',
     dailyLimit: `Schedules a matched invoice at any amount when it agrees ${S2P_STORY.tolerance}`,
     escalationThreshold: 'Price or quantity difference outside tolerance, or a missing receipt',
   },
@@ -454,6 +445,18 @@ const OPERATIONAL_META: Record<string, OperationalMeta> = {
     projectedNote: 'Est. ~$48,000/yr early-pay discount capture (illustrative)',
   },
 };
+
+/** K3 catalogue facts of a live digital employee, from its profile. */
+function catalogueFacts(p: DigitalEmployeeProfile) {
+  return {
+    runsUnderRoleId: p.runsUnderRoleId,
+    mode: p.mode,
+    catalogueStatus: p.state === 'Live' ? ('live' as const) : ('designed' as const),
+    coversSteps: [...p.steps],
+    needsSystems: [...new Set([...p.systems.reads, ...p.systems.writes])],
+    neverDoes: [...p.neverDoes],
+  };
+}
 
 /** The Supervisor oversees the workforce and is not listed as a worker of the flow. */
 function isFlowWorker(profile: DigitalEmployeeProfile): boolean {
@@ -479,10 +482,11 @@ export function getRosterActiveEmployeesForFlow(flowId: FlowId): DigitalEmployee
       runsTodayAfterCycle: meta.runsAfter?.[flowId] ?? 1,
       releasedWithoutPersonAfterCycle: meta.releasedAfter?.[flowId] ?? 0,
       sentToPeopleAfterCycle: meta.sentAfter?.[flowId] ?? 0,
-      whoWorkGoesTo: meta.whoWorkGoesTo?.[flowId] ?? `${p.reportsTo} (${p.reportsToRole})`,
-      reportsTo: `${p.reportsTo} (${p.reportsToRole})`,
+      // Work goes to the queue of the role it runs under (K3, K4); holders come from assignments.
+      whoWorkGoesTo: ROLES_BY_ID[p.runsUnderRoleId].name,
+      ...catalogueFacts(p),
       status: 'Active',
-      autonomy: meta.autonomy ?? 'Acts within its limits',
+      autonomy: p.mode === 'acts-within-limits' ? 'Acts within its limits' : 'Reports only',
       healthNote: p.healthNote ?? p.brief,
       dailyLimit: meta.dailyLimit ?? p.decisionTiers.actsWithinPolicy[0] ?? '',
       escalationThreshold: meta.escalationThreshold ?? p.decisionTiers.peopleDecide[0] ?? '',
@@ -510,7 +514,9 @@ export function getRosterDesignedEmployeesForFlow(flowId: FlowId): DesignedEmplo
         (p.measures[0]
           ? `Est. ${p.measures[0].value} (${p.measures[0].label.toLowerCase()}, illustrative)`
           : 'Est. illustrative'),
-      reportsTo: `${p.reportsTo} (${p.reportsToRole})`,
+      runsUnderRoleId: p.runsUnderRoleId,
+      mode: p.mode,
+      catalogueStatus: 'designed',
     };
   });
 }

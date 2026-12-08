@@ -45,6 +45,11 @@ const ROLE_WORK: Partial<Record<RoleId, string>> = {
   'platform-engineer': 'builds and runs the console and its integrations, and does not decide business cases',
 };
 
+/** "duty corrections", "new suppliers": a case type as the object of a sentence. */
+export function caseTypeObject(caseType: CaseType): string {
+  return CASE_TYPE_WORDS[caseType].object;
+}
+
 const PERMISSION_LABELS: Record<Permission, string> = {
   'case.view': 'See cases in scope',
   'case.claim': 'Take cases',
@@ -134,7 +139,8 @@ export interface AccessDescription {
 
 const PERMISSION_ORDER = Object.keys(PERMISSION_LABELS) as Permission[];
 
-function bandText(band: AmountBand): string {
+/** "up to $1,000", "above $1,000 up to $25,000", "above $25,000"; '' for any amount. */
+export function bandText(band: AmountBand): string {
   if (band.min === 0 && band.max === null) return '';
   if (band.max === null) return `above ${money(band.min)}`;
   if (band.min === 0) return `up to ${money(band.max)}`;
