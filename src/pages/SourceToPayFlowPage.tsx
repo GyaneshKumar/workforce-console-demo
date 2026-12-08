@@ -1101,7 +1101,7 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
                 >
                   <div className="flex items-center gap-2 text-[13px] font-semibold">
                     <AlertCircle size={15} style={{ color: 'var(--wc-brick)' }} />
-                    <span>Cannot save workflow yet — fix the following issues:</span>
+                    <span>Cannot save workflow yet. Fix the following issues:</span>
                   </div>
                   <ul className="pl-6 list-disc text-[12px] space-y-0.5">
                     {Object.entries(validationErrors.nodeErrors).map(([nodeId, errs]) => {

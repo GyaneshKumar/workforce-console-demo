@@ -112,7 +112,7 @@ export const RegisterMcpModal: React.FC<RegisterMcpModalProps> = ({
         },
       ],
       uptimeSeries: [0, 0, 0, 0, 0, 0, 0],
-      errorRate: '—',
+      errorRate: 'none yet',
       callsToday: 0,
       lastError: 'Pending approval',
     };

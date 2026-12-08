@@ -132,7 +132,7 @@ function bankChangeOpen(cases: readonly OperationalCase[]): boolean {
   return Boolean(bank && bank.status !== 'Resolved' && bank.status !== 'Returned');
 }
 
-/** The invoices held from Friday's run for the bank change: all of them while it is open, none once decided. */
+/** The invoices held out of Friday's run for the bank change: all of them while it is open, none once decided. */
 export function heldForBankChange(cases: readonly OperationalCase[]): number {
   return bankChangeOpen(cases) ? STORY.paymentRun.held : 0;
 }

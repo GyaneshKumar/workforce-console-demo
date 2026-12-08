@@ -22,16 +22,18 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     state: 'Live',
     brief: "Keeps every bought part's origin, tariff code and duty right, from supplier onboarding to payment.",
     responsibilities: [
-      "Screens new suppliers' owners against restricted-party lists.",
-      'Collects and checks origin declarations.',
-      'Proposes tariff codes for new parts with evidence.',
-      'Checks the duty on each entry summary against the landed cost (landed cost check).',
-      'Re-checks suppliers and parts when rules or lists change.',
+      'The landed cost check on each entry summary.',
+      'Comparing the declared origin with the supplier record.',
+      'Requesting origin evidence from the supplier.',
+      'Preparing the refund claim.',
     ],
     decisionTiers: {
       actsWithinPolicy: ['Requests missing declarations', 'Re-screens on list updates'],
       recommendsPersonApproves: ['Tariff code', 'Refund claim', 'Supplier hold'],
-      peopleDecide: ['Disclosure', 'Licence questions', 'Blocking a supplier'],
+      peopleDecide: [
+        'Deciding the origin of a part',
+        'Approving the filing of a refund claim',
+      ],
     },
     systems: {
       reads: ['Supplier master', 'POs', 'Receipts', 'Entry summaries', 'Restricted-party and tariff lists'],
@@ -39,13 +41,13 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     },
     neverDoes: [
       'Release a shipment or a payment',
-      'File with customs',
+      'File an entry summary or a refund claim (the customs broker files them)',
       'Change supplier bank details',
     ],
     measures: [
-      { label: 'Parts with origin declaration', value: '92%', trend: 'Est. illustrative' },
-      { label: 'Duty differences caught before payment', value: '$10,500', trend: 'Est. illustrative' },
-      { label: 'Days to clear a new supplier', value: '1.4 days', trend: 'Est. illustrative' },
+      { label: 'Parts with origin declaration', value: '92%', trend: 'Estimate' },
+      { label: 'Duty differences caught before payment', value: '$10,500', trend: 'Estimate' },
+      { label: 'Days to clear a new supplier', value: '1.4 days', trend: 'Estimate' },
     ],
     healthStatus: 'Healthy',
     healthNote: 'Live on Source to Pay 5.4, the landed cost check; found the $10,500 duty difference on lot L-2211.',
@@ -65,10 +67,10 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     state: 'Designed',
     brief: 'Monitors market capacity and benchmarks candidate second sources when primary suppliers enter allocation.',
     responsibilities: [
-      'Tracks market pricing, lead-time indices, and foundry allocation alerts across semiconductor categories.',
-      'Normalises quotes and landed-cost duty models from candidate bidders into structured comparisons.',
-      'Recommends qualified second-source suppliers (such as Tembusu Microdevices) to mitigate single-point bottlenecks.',
-      'Models volume tiered discount break-even curves against 90-day hardware production schedules.',
+      'Spend analysis.',
+      'Watching price agreements that are about to expire.',
+      'Comparing quotes.',
+      'Drafting the award.',
     ],
     decisionTiers: {
       actsWithinPolicy: [
@@ -82,9 +84,8 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
         'Suggests renegotiating volume break points during quarterly vendor reviews',
       ],
       peopleDecide: [
-        'Execution of master supply agreements and binding contracts',
-        'Final vendor selection and legal terms approval',
-        'Exclusion of qualified bidders from approved vendor panels',
+        'Negotiation with suppliers',
+        'The award',
       ],
     },
     systems: {
@@ -97,9 +98,9 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
       'Approve price escalations without human procurement review',
     ],
     measures: [
-      { label: 'Sourcing turnaround acceleration', value: '3.2 days faster', trend: 'Est. illustrative' },
-      { label: 'Second-source availability rate', value: '88%', trend: 'Est. illustrative' },
-      { label: 'Bid normalisation accuracy', value: '99.8%', trend: 'Est. illustrative' },
+      { label: 'Sourcing turnaround acceleration', value: '3.2 days faster', trend: 'Estimate' },
+      { label: 'Second-source availability rate', value: '88%', trend: 'Estimate' },
+      { label: 'Bid normalisation accuracy', value: '99.8%', trend: 'Estimate' },
     ],
     healthStatus: 'Healthy',
     healthNote: 'Designed capability staged for Source to Pay Step 2.1; models Tembusu Microdevices second-source quote for NVK-IC-2207.',
@@ -119,11 +120,11 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     state: 'Live',
     brief: 'Dispatches onboarding packets, validates business tax credentials, and enforces payment blocks until bank details are verified.',
     responsibilities: [
-      'Dispatches onboarding questionnaires, disclosure forms, and tax certifications to candidate suppliers.',
-      'Runs automated validations across business registration numbers, VAT identifiers, and insurance policies.',
-      'Coordinates with Trade compliance analyst on ownership and country-of-origin screenings.',
-      'Enforces an automated payment block on newly registered vendors until independent callback verification succeeds.',
-      'Assembles verified supplier master dossiers for Rafael Costa (Supplier master lead) approval.',
+      'Collecting supplier documents.',
+      'Tax ID check.',
+      'Sanctions screening.',
+      'Duplicate supplier check.',
+      'Preparing bank detail changes.',
     ],
     decisionTiers: {
       actsWithinPolicy: [
@@ -137,9 +138,9 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
         'Proposes waivers for non-critical documentation discrepancies',
       ],
       peopleDecide: [
-        'Final activation approval of supplier master records in ERP',
-        'Lifting bank-account payment blocks after out-of-band callback confirmation',
-        'Overriding failed compliance screenings or credit ratings',
+        'The call-back to verify bank details',
+        'Activating a supplier',
+        'Approving bank detail changes',
       ],
     },
     systems: {
@@ -152,9 +153,9 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
       'Activate suppliers that fail statutory sanctions screenings',
     ],
     measures: [
-      { label: 'Dossiers verified cleanly', value: '94.2%', trend: 'Est. illustrative' },
-      { label: 'Bank mismatches prevented', value: '100%', trend: 'Est. illustrative' },
-      { label: 'Onboarding cycle time', value: '1.8 days', trend: 'Est. illustrative' },
+      { label: 'Dossiers verified cleanly', value: '94.2%', trend: 'Estimate' },
+      { label: 'Bank mismatches prevented', value: '100%', trend: 'Estimate' },
+      { label: 'Onboarding cycle time', value: '1.8 days', trend: 'Estimate' },
     ],
     healthStatus: 'Attention',
     healthNote: 'Live on Source and onboard 2.3, 2.5, 2.8 and 2.9; 3 new suppliers in onboarding and 1 bank change waiting on the Supplier master lead.',
@@ -174,10 +175,9 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     state: 'Designed',
     brief: 'Validates cost-centre budget lines for purchase requisitions and generates draft purchase orders within contractual frameworks.',
     responsibilities: [
-      'Ingests approved purchase requests (e.g. 10,000 units of NVK-IC-2207 for Plant North).',
-      'Validates cost-centre budget headroom and checks open commitments to prevent duplicate requisitions.',
-      'Generates draft purchase orders referencing contracted supplier pricing, currency, and landed cost models.',
-      'Confirms order quantities against minimum order quantity (MOQ) and packaging reel increments.',
+      'Draft purchase orders at agreed prices.',
+      'Price check against the agreement.',
+      'Routing purchase orders for approval.',
     ],
     decisionTiers: {
       actsWithinPolicy: [
@@ -191,9 +191,8 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
         'Proposes expedited freight commitments when shortage risk is urgent',
       ],
       peopleDecide: [
-        'Authorisation of unbudgeted or capital spend commitments',
-        'Approval of purchase orders exceeding $25,000',
-        'Cancellation or structural amendment of open purchase orders',
+        'Orders with no agreed price',
+        'Approval above the buyer limit',
       ],
     },
     systems: {
@@ -206,9 +205,9 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
       'Override corporate delegation-of-authority limits',
     ],
     measures: [
-      { label: 'Requisition to draft PO time', value: '0.4 days', trend: 'Est. illustrative' },
-      { label: 'Budget validation accuracy', value: '100%', trend: 'Est. illustrative' },
-      { label: 'Admin effort saved', value: '$18,000/yr', trend: 'Est. illustrative' },
+      { label: 'Requisition to draft PO time', value: '0.4 days', trend: 'Estimate' },
+      { label: 'Budget validation accuracy', value: '100%', trend: 'Estimate' },
+      { label: 'Admin effort saved', value: '$18,000/yr', trend: 'Estimate' },
     ],
     healthStatus: 'Healthy',
     healthNote: 'Designed capability staged for Source to Pay Step 3.1.',
@@ -228,11 +227,11 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     state: 'Live',
     brief: 'Captures supplier invoices, stops duplicates and runs the three-way match across purchase orders, goods receipts and supplier invoices.',
     responsibilities: [
-      'Executes the deterministic three-way match across PO price, goods receipt and invoice lines.',
-      'Releases clean supplier invoices within the $25 / 1% price and quantity tolerance band.',
-      'Stops an invoice that was already received before it reaches a payment run.',
-      'Halts invoice payments with missing goods receipts, pricing variances, or duplicate invoice numbers.',
-      'Prepares detailed exception packets for Accounts Payable lead review and approval.',
+      'Capture checks on each incoming invoice.',
+      'Duplicate check before an invoice reaches the payment proposal.',
+      'Three-way match of purchase order, goods receipt and invoice.',
+      'Chasing missing goods receipts.',
+      'Preparing exceptions for the AP lead.',
     ],
     decisionTiers: {
       actsWithinPolicy: [
@@ -246,9 +245,8 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
         'Proposes credit note offsets for billed quantity variances',
       ],
       peopleDecide: [
-        'Approval of price variances exceeding $25 or 1%',
-        'Release of invoices held for a missing or short receipt',
-        'Writing off unresolved supplier billing differences',
+        'Exceptions outside tolerance',
+        'Invoices without a purchase order',
       ],
     },
     systems: {
@@ -261,9 +259,9 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
       'Change vendor remittance bank accounts',
     ],
     measures: [
-      { label: 'Straight-through match rate', value: '88.6%', trend: 'Est. illustrative' },
-      { label: 'Tolerance policy compliance', value: '100%', trend: 'Est. illustrative' },
-      { label: 'Duplicate invoices stopped before pay', value: '100%', trend: 'Est. illustrative' },
+      { label: 'Straight-through match rate', value: '88.6%', trend: 'Estimate' },
+      { label: 'Tolerance policy compliance', value: '100%', trend: 'Estimate' },
+      { label: 'Duplicate invoices stopped before pay', value: '100%', trend: 'Estimate' },
     ],
     healthStatus: 'Healthy',
     healthNote: 'Live on Source to Pay 5.1 and 5.2; 148 invoices matched without a person this week and 1 duplicate stopped.',
@@ -283,11 +281,9 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     state: 'Designed',
     brief: 'Prepares the weekly payment proposal from matched invoices while strictly enforcing bank holds.',
     responsibilities: [
-      'Compiles scheduled payment proposals exclusively from matched invoices.',
-      'Excludes vendors with unresolved bank verification, tax holds, or compliance blocks.',
-      'Prioritises disbursements to capture supplier early-payment discounts.',
-      'Enforces dual-control segregation of duties between payment batch drafting and bank release.',
-      'Drafts month-end Accounts Payable accrual schedules for received but unbilled deliveries.',
+      'The payment proposal for each payment run.',
+      'Flagging a first payment to a changed bank account.',
+      'Early payment discounts.',
     ],
     decisionTiers: {
       actsWithinPolicy: [
@@ -301,9 +297,9 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
         'Proposes month-end accrual figures for unbilled dock receipts',
       ],
       peopleDecide: [
-        'Final dual-control authorisation of payment batches to the clearing bank',
-        'Manual release of payments to suppliers under temporary review',
-        'Authorisation of treasury FX conversions and multi-currency wire transfers',
+        'Releasing the payment run',
+        'Bank reconciliation',
+        'Close sign-off',
       ],
     },
     systems: {
@@ -316,9 +312,9 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
       'Alter vendor bank account details',
     ],
     measures: [
-      { label: 'Early-pay discount capture', value: '$48,000/yr', trend: 'Est. illustrative' },
-      { label: 'Payment run staging time', value: '15 mins', trend: 'Est. illustrative' },
-      { label: 'Dual-control segregation compliance', value: '100%', trend: 'Est. illustrative' },
+      { label: 'Early-pay discount capture', value: '$48,000/yr', trend: 'Estimate' },
+      { label: 'Payment run staging time', value: '15 mins', trend: 'Estimate' },
+      { label: 'Dual-control segregation compliance', value: '100%', trend: 'Estimate' },
     ],
     healthStatus: 'Healthy',
     healthNote: 'Designed capability staged for Source to Pay Step 6.1; the Controller releases the run at 6.2.',
@@ -370,9 +366,9 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
       'Disable governance rules without documented human authorisation',
     ],
     measures: [
-      { label: 'Rule enforcement fidelity', value: '100%', trend: 'Est. illustrative' },
-      { label: 'Incident detection latency', value: '<1 sec', trend: 'Est. illustrative' },
-      { label: 'Ledger integrity verification', value: 'Verified intact', trend: 'Est. illustrative' },
+      { label: 'Rule enforcement fidelity', value: '100%', trend: 'Estimate' },
+      { label: 'Incident detection latency', value: '<1 sec', trend: 'Estimate' },
+      { label: 'Ledger integrity verification', value: 'Verified intact', trend: 'Estimate' },
     ],
     healthStatus: 'Healthy',
     healthNote: 'Monitors every digital employee execution run across Source to Pay.',
@@ -432,17 +428,17 @@ const OPERATIONAL_META: Record<string, OperationalMeta> = {
   'emp-sourcing-analyst': {
     roleByFlow: { 'source-to-pay': 'Second-source benchmarking (Source and onboard 2.1)' },
     stageByFlow: { 'source-to-pay': 'Source and onboard · Step 2.1' },
-    projectedNote: 'Est. 3.2 days faster sourcing turnaround (illustrative)',
+    projectedNote: 'Est. 3.2 days faster sourcing turnaround',
   },
   'emp-buying-assistant': {
     roleByFlow: { 'source-to-pay': 'Purchase order drafting (Order 3.1)' },
     stageByFlow: { 'source-to-pay': 'Order · Step 3.1' },
-    projectedNote: 'Est. ~$18,000/yr admin effort saved (illustrative)',
+    projectedNote: 'Est. ~$18,000/yr admin effort saved',
   },
   'emp-payment-assistant': {
     roleByFlow: { 'source-to-pay': 'Payment proposal (Pay 6.1)' },
     stageByFlow: { 'source-to-pay': 'Pay · Step 6.1' },
-    projectedNote: 'Est. ~$48,000/yr early-pay discount capture (illustrative)',
+    projectedNote: 'Est. ~$48,000/yr early-pay discount capture',
   },
 };
 
@@ -512,8 +508,8 @@ export function getRosterDesignedEmployeesForFlow(flowId: FlowId): DesignedEmplo
       projectedNote:
         meta.projectedNote ??
         (p.measures[0]
-          ? `Est. ${p.measures[0].value} (${p.measures[0].label.toLowerCase()}, illustrative)`
-          : 'Est. illustrative'),
+          ? `Est. ${p.measures[0].value} (${p.measures[0].label.toLowerCase()})`
+          : 'Estimate'),
       runsUnderRoleId: p.runsUnderRoleId,
       mode: p.mode,
       catalogueStatus: 'designed',

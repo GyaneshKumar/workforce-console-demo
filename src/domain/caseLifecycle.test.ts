@@ -173,13 +173,13 @@ describe('K5: three outcomes with the statuses of R6, and the real actor in the 
       'Priya Raman (Trade compliance lead) sent back S2P-6105 (Wait for evidence). Reason: Chasing Tembusu.',
     );
   });
-  it('Logs rows name the person and the role, and never say "on behalf of"', () => {
+  it('Logs rows name the person and the role, and never say that one acts for another', () => {
     const r = ok(decideCase(POST_CYCLE_CASES, 'S2P-3102', owen, 'approve-purchase-order', '', NOW, PEOPLE));
     const rows = lifecycleLogEntries(r.events, r.cases, PEOPLE, (id) => id, 'log-test');
     // Newest first: the PO issued (the system's line), then Owen Carter's decision.
     expect(rows.map((row) => row.actorType)).toEqual(['System', 'Person']);
     expect(rows[1]).toMatchObject({ actor: 'Owen Carter', actorRole: 'Procurement operations lead', actorType: 'Person', timestamp: '11:30:00' });
-    expect(JSON.stringify(rows)).not.toMatch(/on behalf of/i);
+    expect(JSON.stringify(rows)).not.toMatch(/on\s+behalf\s+of/i);
   });
 });
 

@@ -73,9 +73,9 @@ describe('the seven cases of section 3.4', () => {
     expect(byId('S2P-3102').title).toContain(money(S2P_STORY.buyerLimit));
   });
 
-  it('never call the duty decision a broker correction', () => {
+  it('never name the duty decision after the broker (it is a refund claim)', () => {
     for (const c of [...POST_CYCLE_CASES, ...S2P_HISTORY_CASES]) {
-      expect(`${c.title} ${c.summary} ${c.proposedAction}`, c.id).not.toMatch(/broker correction/i);
+      expect(`${c.title} ${c.summary} ${c.proposedAction}`, c.id).not.toMatch(/broker\s+correction/i);
     }
   });
 });

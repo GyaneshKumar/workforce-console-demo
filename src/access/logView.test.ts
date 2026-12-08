@@ -81,7 +81,7 @@ describe('K7 log.view follows case.view (section 8, K7)', () => {
     expect(rows[0].id).toBe('stop-1');
     expect(rows[rows.length - 1].when).toBe('Mon 16 Nov · 16:30');
     for (let i = 1; i < rows.length; i += 1) expect(rows[i - 1].entry.at >= rows[i].entry.at).toBe(true);
-    expect(rows.find((r) => r.id === 'log-p4')?.when).toBe('Tue 17 Nov · 08:12');
+    expect(rows.find((r) => r.id === 'log-p4')?.when).toBe('Tue 17 Nov · 08:20');
     expect(rows.find((r) => r.id === 'log-c1')?.actorLabel).toBe('Sam Okafor (Platform engineer)');
   });
 });

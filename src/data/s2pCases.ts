@@ -179,7 +179,7 @@ export const S2P_SEEDED_CASES: readonly OperationalCase[] = [
     severity: 'High',
     needsDecision: true,
     businessDeadline: "Before Friday's run",
-    summary: `A bank change asked for by email shortly before a payment run is the most common pattern in payment fraud. The ${RUN.held} invoices are held from Friday's run until this is decided.`,
+    summary: `A bank change asked for by email shortly before a payment run is the most common pattern in payment fraud. The ${RUN.held} invoices are held out of Friday's run until this is decided.`,
     proposedAction: `You confirm you spoke to ${BANK.supplier} on the number in the supplier record. The change then goes to the Controller as second approver.`,
   }),
   seedCase({
