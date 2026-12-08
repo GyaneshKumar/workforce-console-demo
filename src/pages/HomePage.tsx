@@ -16,6 +16,7 @@ import { S2P_STORY } from '../data/s2pStory';
 import { getDecisionsForUser } from '../utils/inboxDecisions';
 import { holdsRole } from '../access/can';
 import { personLineFor } from '../utils/personLine';
+import { casesVisibleTo } from '../utils/visibleCases';
 
 interface HomePageProps {
   currentUser: PersonProfile;
@@ -59,9 +60,11 @@ export const HomePage: React.FC<HomePageProps> = ({
     cycleRan,
     cases,
   });
-  // What waits with others: open decisions this person does not hold (same rule as the CFO view).
-  const waitingWithOthers = teamDecisionsFor(currentUser, scopedCases);
-  const headline = homeDecisionsHeadline(currentUser, scopedCases, 'others');
+  // What waits with others: open decisions this person does not hold (same rule as the CFO view),
+  // among the cases the person may see (UI-05: nobody sees a case outside their scope).
+  const visibleCases = casesVisibleTo(currentUser, scopedCases, 'source-to-pay');
+  const waitingWithOthers = teamDecisionsFor(currentUser, visibleCases);
+  const headline = homeDecisionsHeadline(currentUser, visibleCases, 'others');
   const resolvedThisWeek = caseFilterCounts(scopedCases).resolved;
   const matchedTile = S2P_STORY.homeTiles.matched;
   const topSixEmployees = selectTopSixEmployees(scopedEmployees);

@@ -1,34 +1,33 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { FolderKanban } from 'lucide-react';
+import { ChevronRight, Search } from 'lucide-react';
 import { IN_PROGRESS_FILTER_STATUSES, TO_DECIDE_STATUS } from '../data/access/caseNames';
 import { PEOPLE } from '../data/mockData';
 import {
   caseFilterCounts,
-  caseStateLine,
-  moreResolvedLine,
   S2P_MORE_RESOLVED_IDS,
   timeLeftHours,
   timeLeftLabel,
   type CaseFilterCounts,
 } from '../data/s2pCases';
 import { money } from '../data/s2pStory';
-import type { CaseStatusName } from '../types/access';
+import type { CaseStatusName, S2PStage } from '../types/access';
 import { FlowId, OperationalCase, PersonProfile } from '../types/console';
+import { decidesCell, isOwnCase, matchesSearch, questionSubline, stagesOf, stateCell } from '../utils/casesList';
 import { casesVisibleTo } from '../utils/visibleCases';
 
-// The Cases list (iris-ui-ux.md UI-05; rohan-s2p-process.md section 3.4 and R5 step 6).
-// Counts come from `caseFilterCounts`; the 57 resolved match exceptions sit behind the
-// "57 more resolved this week · Show all" footer.
+// The Cases list (iris-ui-ux.md UI-05, cases.png; rohan-s2p-process.md section 3.4).
+// The list holds only cases the person may open (`casesVisibleTo`). Counts come from
+// `caseFilterCounts` over the same rows, after the stage and search filters, so each pill
+// equals what that filter shows. The 57 resolved match exceptions sit behind the
+// "57 more resolved this week · Show all" footer and are counted in it.
 
 interface CasesPageProps {
   flowId: FlowId;
   /** The signed-in person: the list holds only cases they may open. */
   currentUser: PersonProfile;
-  cycleRan: boolean;
   cases: OperationalCase[];
   tourTargetId?: string;
   onOpenCase: (caseId: string) => void;
-  onOpenEmployeeProfile: (employeeIdOrTitle: string) => void;
 }
 
 type StatusFilter = 'Needs a person' | 'In progress' | 'Sent back' | 'Returned' | 'Resolved' | 'All';
@@ -42,8 +41,7 @@ const STATUS_FILTERS: { id: StatusFilter; count: keyof CaseFilterCounts }[] = [
   { id: 'All', count: 'all' },
 ];
 
-const ALL_STAGES = 'All stages';
-const ALL_TYPES = 'All types';
+const ALL_STAGES = 'all';
 
 function matchesStatus(status: CaseStatusName, filter: StatusFilter): boolean {
   if (filter === 'All') return true;
@@ -51,53 +49,67 @@ function matchesStatus(status: CaseStatusName, filter: StatusFilter): boolean {
   return status === filter;
 }
 
-const unique = (values: (string | undefined)[]) =>
-  [...new Set(values.filter((v): v is string => Boolean(v)))];
+/** Words for an empty filter: "Nothing is sent back right now." */
+const EMPTY_FILTER_TEXT: Record<StatusFilter, string> = {
+  'Needs a person': 'No case is waiting on a person right now.',
+  'In progress': 'No case is in progress right now.',
+  'Sent back': 'No case has been sent back.',
+  Returned: 'No case has been returned.',
+  Resolved: 'No case has been resolved this week.',
+  All: 'There are no cases to show.',
+};
 
-const SELECT_STYLE: React.CSSProperties = {
+const PILL_STYLE: React.CSSProperties = {
   backgroundColor: 'var(--wc-card)',
   border: '1px solid var(--wc-line-strong)',
   color: 'var(--wc-ink)',
 };
 
-export const CasesPage: React.FC<CasesPageProps> = ({
-  flowId,
-  currentUser,
-  cases,
-  tourTargetId,
-  onOpenCase,
-  onOpenEmployeeProfile,
-}) => {
+const CHIP_CLASS: Record<ReturnType<typeof stateCell>['tone'], string> = {
+  neutral: 'wc-chip wc-chip-neutral',
+  primary: 'wc-chip wc-chip-primary',
+  ok: 'wc-chip wc-chip-ok',
+  bad: 'wc-chip wc-chip-bad',
+};
+
+const DOT_CLASS: Record<ReturnType<typeof stateCell>['tone'], string> = {
+  neutral: 'wc-dot',
+  primary: 'wc-dot wc-dot-primary',
+  ok: 'wc-dot wc-dot-ok',
+  bad: 'wc-dot wc-dot-bad',
+};
+
+export const CasesPage: React.FC<CasesPageProps> = ({ flowId, currentUser, cases, tourTargetId, onOpenCase }) => {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('All');
-  const [stageFilter, setStageFilter] = useState<string>(ALL_STAGES);
-  const [typeFilter, setTypeFilter] = useState<string>(ALL_TYPES);
+  const [stageFilter, setStageFilter] = useState<S2PStage | typeof ALL_STAGES>(ALL_STAGES);
+  const [query, setQuery] = useState('');
   const [showAllResolved, setShowAllResolved] = useState(false);
 
   const listed = useMemo(
     () => casesVisibleTo(currentUser, cases, flowId).filter((c) => c.listed !== false),
     [cases, flowId, currentUser]
   );
-  const counts = useMemo(() => caseFilterCounts(listed), [listed]);
-  const stages = useMemo(() => unique(listed.map((c) => c.stageLine ?? c.scope)), [listed]);
-  const types = useMemo(() => unique(listed.map((c) => c.type)), [listed]);
+  const stages = useMemo(() => stagesOf(listed), [listed]);
 
   // A tour step that points at a case row clears the filters so the row is on screen.
   useEffect(() => {
     if (!tourTargetId?.startsWith('tour-case-')) return;
     setStatusFilter('All');
     setStageFilter(ALL_STAGES);
-    setTypeFilter(ALL_TYPES);
+    setQuery('');
   }, [tourTargetId]);
 
-  // Cases matching the filters, before the 57 more resolved are folded behind the footer.
-  const matching = useMemo(
+  // Stage and search narrow the rows; the pills count what each state filter would then show.
+  const narrowed = useMemo(
     () =>
       listed
-        .filter((c) => matchesStatus(c.status, statusFilter))
-        .filter((c) => stageFilter === ALL_STAGES || (c.stageLine ?? c.scope) === stageFilter)
-        .filter((c) => typeFilter === ALL_TYPES || c.type === typeFilter),
-    [listed, statusFilter, stageFilter, typeFilter]
+        .filter((c) => stageFilter === ALL_STAGES || c.stage === stageFilter)
+        .filter((c) => matchesSearch(c, query)),
+    [listed, stageFilter, query]
   );
+  const counts = useMemo(() => caseFilterCounts(narrowed), [narrowed]);
+
+  const matching = narrowed.filter((c) => matchesStatus(c.status, statusFilter));
   const folded = matching.filter((c) => S2P_MORE_RESOLVED_IDS.has(c.id));
   const shown = showAllResolved ? matching : matching.filter((c) => !S2P_MORE_RESOLVED_IDS.has(c.id));
 
@@ -112,59 +124,65 @@ export const CasesPage: React.FC<CasesPageProps> = ({
       ? { outline: '3px solid var(--wc-primary)', outlineOffset: '4px' }
       : undefined;
 
+  const stageName = stageFilter === ALL_STAGES ? 'all' : stages.find((s) => s.id === stageFilter)?.label ?? 'all';
+
   const renderRow = (c: OperationalCase) => {
     const needsPerson = c.status === TO_DECIDE_STATUS;
+    const own = isOwnCase(c, currentUser);
     const timeLeft = needsPerson ? timeLeftLabel(c) : null;
-    const edge = needsPerson ? (c.severity === 'High' ? 'var(--wc-bad)' : 'var(--wc-accent)') : 'transparent';
+    // Amber edge: a person is needed. The person's own case is tinted and its edge follows priority.
+    const edge = !needsPerson ? 'transparent' : own && c.severity === 'High' ? 'var(--wc-bad)' : 'var(--wc-accent)';
+    const decides = decidesCell(c, currentUser, PEOPLE);
+    const state = stateCell(c, currentUser, PEOPLE);
+    const open = () => onOpenCase(c.id);
     return (
       <tr
         key={c.id}
         data-tour={`tour-case-${c.id}`}
-        onClick={() => onOpenCase(c.id)}
-        className="cursor-pointer align-top hover:bg-[var(--wc-hover)]"
-        style={{ borderTop: '1px solid var(--wc-line)' }}
+        onClick={open}
+        className="cursor-pointer align-middle hover:bg-[var(--wc-hover)]"
+        style={{ borderTop: '1px solid var(--wc-line)', backgroundColor: own ? 'var(--wc-primary-soft)' : undefined }}
       >
-        <td className="py-3 pl-3 pr-3 tabular-nums whitespace-nowrap" style={{ boxShadow: `inset 3px 0 0 ${edge}` }}>
+        <td
+          className="py-4 pl-4 pr-3 tabular-nums whitespace-nowrap text-[13.5px]"
+          style={{ boxShadow: `inset 3px 0 0 ${edge}`, color: 'var(--wc-muted)' }}
+        >
           {c.id}
         </td>
-        <td className="py-3 pr-4 min-w-[200px]">
+        <td className="py-4 pr-4 min-w-[200px]">
           <a
             href={`#/cases/${encodeURIComponent(c.id)}`}
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              onOpenCase(c.id);
+              open();
             }}
-            className="font-semibold hover:underline underline-offset-4"
+            className={`${needsPerson ? 'font-semibold' : 'font-medium'} hover:underline underline-offset-4`}
             style={{ color: 'var(--wc-ink)' }}
           >
             {c.title}
           </a>
           <div className="text-[13px] mt-0.5 wc-wrap-anywhere" style={{ color: 'var(--wc-muted)' }}>
-            {c.stageLine ?? c.scope} · Raised by{' '}
-            {c.digitalEmployee ? (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpenEmployeeProfile(c.digitalEmployee);
-                }}
-                className="underline underline-offset-4 cursor-pointer"
-                style={{ color: 'var(--wc-ink)' }}
-              >
-                {c.digitalEmployee}
-              </button>
-            ) : (
-              <span style={{ color: 'var(--wc-ink)' }}>{c.raisedByLabel}</span>
-            )}
-            {c.raisedAt ? ` · ${c.raisedAt.slice(11, 16)}` : ''}
+            {questionSubline(c)}
           </div>
         </td>
-        <td className="py-3 pr-3 min-w-[120px]">{c.decidesText ?? c.assignedTo}</td>
-        <td className="py-3 pr-4 text-right tabular-nums whitespace-nowrap">
+        <td className="py-4 pr-4 min-w-[140px] xl:min-w-[190px]">
+          <div>{decides.role}</div>
+          {decides.person && (
+            <div className="text-[13px]" style={{ color: 'var(--wc-muted)' }}>
+              {decides.person}
+            </div>
+          )}
+          {decides.second && (
+            <div className="text-[13px]" style={{ color: 'var(--wc-muted)' }}>
+              {decides.second}
+            </div>
+          )}
+        </td>
+        <td className="py-4 pr-4 text-right tabular-nums whitespace-nowrap wc-figure">
           {c.amount === undefined ? '' : money(c.amount)}
         </td>
-        <td className="py-3 pr-4 whitespace-nowrap">
+        <td className="py-4 pr-4 whitespace-nowrap">
           {timeLeft && (
             <span className="wc-chip wc-chip-amber">
               <span className="wc-dot wc-dot-amber" aria-hidden="true" />
@@ -172,33 +190,53 @@ export const CasesPage: React.FC<CasesPageProps> = ({
             </span>
           )}
           {needsPerson && c.businessDeadline && (
-            <div className="text-[12.5px] mt-1" style={{ color: 'var(--wc-muted)' }}>
+            <div className="text-[13px] mt-1" style={{ color: 'var(--wc-muted)' }}>
               {c.businessDeadline}
             </div>
           )}
         </td>
-        <td className="py-3 pr-3 min-w-[110px] text-[13px]">{caseStateLine(c, PEOPLE)}</td>
+        <td className="py-4 pr-2">
+          <span className={CHIP_CLASS[state.tone]} style={{ whiteSpace: 'normal' }}>
+            {state.live && <span className={DOT_CLASS[state.tone]} aria-hidden="true" />}
+            {state.label}
+          </span>
+        </td>
+        <td className="py-4 pr-4 w-6 hidden xl:table-cell" aria-hidden="true" style={{ color: 'var(--wc-muted)' }}>
+          <ChevronRight size={16} />
+        </td>
       </tr>
     );
   };
 
-  const head = (
-    <thead>
-      <tr className="text-left wc-label">
-        <th scope="col" className="pb-2 pl-3 pr-3 font-semibold">Case</th>
-        <th scope="col" className="pb-2 pr-4 font-semibold">Question</th>
-        <th scope="col" className="pb-2 pr-4 font-semibold">Decides</th>
-        <th scope="col" className="pb-2 pr-4 font-semibold text-right">Amount</th>
-        <th scope="col" className="pb-2 pr-4 font-semibold">Time left</th>
-        <th scope="col" className="pb-2 pr-3 font-semibold">State</th>
-      </tr>
-    </thead>
-  );
+  const emptyText =
+    listed.length === 0
+      ? 'No cases are in your scope. Cases appear here when they reach a stage, category and entity you cover.'
+      : query.trim()
+        ? `No case matches "${query.trim()}"${statusFilter === 'All' ? '' : ` under ${statusFilter}`}.`
+        : EMPTY_FILTER_TEXT[statusFilter];
 
   return (
-    <div id="cases-region" style={highlightStyle} className="space-y-4 min-w-0">
+    <div id="cases-region" style={highlightStyle} className="space-y-5 min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="group" aria-label="Filter by state" className="flex flex-wrap items-center gap-1.5">
+        <h1 className="font-display text-[34px] leading-tight wc-wrap-anywhere" style={{ color: 'var(--wc-ink)' }}>
+          Cases
+        </h1>
+        <label className="relative flex items-center w-full sm:w-[320px]">
+          <span className="sr-only">Search cases</span>
+          <Search size={15} className="absolute left-3.5 pointer-events-none" style={{ color: 'var(--wc-muted)' }} aria-hidden="true" />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search cases, POs, suppliers"
+            className="w-full rounded-full pl-9 pr-4 py-2 text-[14px]"
+            style={PILL_STYLE}
+          />
+        </label>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div role="group" aria-label="Filter by state" className="flex flex-wrap items-center gap-2">
           {STATUS_FILTERS.map((f) => {
             const active = statusFilter === f.id;
             return (
@@ -207,73 +245,79 @@ export const CasesPage: React.FC<CasesPageProps> = ({
                 type="button"
                 aria-pressed={active}
                 onClick={() => setStatusFilter(f.id)}
-                className="px-3 py-1.5 text-[13px] font-medium rounded-full cursor-pointer whitespace-nowrap"
+                className="px-3.5 py-1.5 text-[13.5px] font-semibold rounded-full cursor-pointer whitespace-nowrap"
                 style={{
                   backgroundColor: active ? 'var(--wc-primary)' : 'var(--wc-card)',
                   color: active ? 'var(--wc-card)' : 'var(--wc-ink)',
                   border: `1px solid ${active ? 'var(--wc-primary)' : 'var(--wc-line-strong)'}`,
                 }}
               >
-                {f.id} · <span className="tabular-nums">{counts[f.count]}</span>
+                {f.id}
+                <span className="ml-2 tabular-nums font-medium" style={{ opacity: active ? 0.85 : 1, color: active ? undefined : 'var(--wc-muted)' }}>
+                  {counts[f.count]}
+                </span>
               </button>
             );
           })}
         </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <label className="text-[13px] flex items-center gap-1.5">
-            <span className="font-medium" style={{ color: 'var(--wc-muted)' }}>Stage</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="relative inline-flex items-center rounded-full text-[13.5px] font-medium" style={PILL_STYLE}>
+            <span className="pl-3.5 pointer-events-none whitespace-nowrap">Stage: {stageName}</span>
             <select
+              aria-label="Stage"
               value={stageFilter}
-              onChange={(e) => setStageFilter(e.target.value)}
-              className="px-2.5 py-1.5 text-[13px] wc-control"
-              style={SELECT_STYLE}
+              onChange={(e) => setStageFilter(e.target.value as S2PStage | typeof ALL_STAGES)}
+              className="absolute inset-0 opacity-0 cursor-pointer"
             >
-              {[ALL_STAGES, ...stages].map((v) => (
-                <option key={v} value={v}>
-                  {v}
+              <option value={ALL_STAGES}>All stages</option>
+              {stages.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.label}
                 </option>
               ))}
             </select>
+            <span className="pr-3.5 pl-1.5 pointer-events-none" aria-hidden="true">⌄</span>
           </label>
-          <label className="text-[13px] flex items-center gap-1.5">
-            <span className="font-medium" style={{ color: 'var(--wc-muted)' }}>Type</span>
-            <select
-              value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value)}
-              className="px-2.5 py-1.5 text-[13px] wc-control"
-              style={SELECT_STYLE}
-            >
-              {[ALL_TYPES, ...types].map((v) => (
-                <option key={v} value={v}>
-                  {v}
-                </option>
-              ))}
-            </select>
-          </label>
+          <span className="px-3.5 py-1.5 rounded-full text-[13.5px] whitespace-nowrap" style={{ ...PILL_STYLE, color: 'var(--wc-muted)' }}>
+            Sorted by time left
+          </span>
         </div>
       </div>
 
-      <section className="wc-card wc-card-pad min-w-0">
+      <section className="wc-card min-w-0 overflow-hidden" style={{ padding: 0 }}>
         {matching.length === 0 ? (
-          <div className="p-8 text-center space-y-2">
-            <FolderKanban size={18} className="mx-auto" aria-hidden="true" />
-            <div className="text-[17px] font-semibold">No matching cases</div>
-            <p className="text-[14px]" style={{ color: 'var(--wc-muted)' }}>
-              Widen the state, stage or type filters to see other cases.
-            </p>
+          <div className="px-6 py-10 text-center space-y-1.5">
+            <div className="text-[16px] font-semibold">{emptyText}</div>
+            {listed.length > 0 && (statusFilter !== 'All' || stageFilter !== ALL_STAGES || query.trim()) && (
+              <p className="text-[14px]" style={{ color: 'var(--wc-muted)' }}>
+                Choose All, another stage or clear the search to see other cases.
+              </p>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-[14px] border-collapse">
-              {head}
-              <tbody>{waiting.map(renderRow)}</tbody>
+            <table className="w-full text-[14.5px] border-collapse">
+              <thead>
+                <tr className="text-left wc-label">
+                  <th scope="col" className="py-3.5 pl-4 pr-3 font-semibold">Case</th>
+                  <th scope="col" className="py-3.5 pr-4 font-semibold">Question</th>
+                  <th scope="col" className="py-3.5 pr-4 font-semibold">Decides</th>
+                  <th scope="col" className="py-3.5 pr-4 font-semibold text-right">Amount</th>
+                  <th scope="col" className="py-3.5 pr-4 font-semibold">Time left</th>
+                  <th scope="col" className="py-3.5 pr-2 font-semibold">State</th>
+                  <th scope="col" className="py-3.5 pr-4 hidden xl:table-cell"><span className="sr-only">Open</span></th>
+                </tr>
+              </thead>
+              {waiting.length > 0 && <tbody>{waiting.map(renderRow)}</tbody>}
               {notWaiting.length > 0 && (
                 <tbody>
-                  <tr>
-                    <th colSpan={6} scope="colgroup" className="text-left wc-label pt-5 pb-2 pl-3">
-                      Not waiting on a person
-                    </th>
-                  </tr>
+                  {waiting.length > 0 && (
+                    <tr style={{ backgroundColor: 'var(--wc-ground)', borderTop: '1px solid var(--wc-line)' }}>
+                      <th colSpan={7} scope="colgroup" className="text-left wc-label py-2.5 pl-4">
+                        Not waiting on a person
+                      </th>
+                    </tr>
+                  )}
                   {notWaiting.map(renderRow)}
                 </tbody>
               )}
@@ -282,37 +326,22 @@ export const CasesPage: React.FC<CasesPageProps> = ({
         )}
 
         {folded.length > 0 && (
-          <div className="mt-3 pt-3 pl-3 text-[13.5px]" style={{ borderTop: '1px solid var(--wc-line)', color: 'var(--wc-muted)' }}>
-            {showAllResolved ? (
-              <>
-                {folded.length} resolved this week shown ·{' '}
-                <button
-                  type="button"
-                  onClick={() => setShowAllResolved(false)}
-                  className="font-semibold underline underline-offset-4 cursor-pointer"
-                  style={{ color: 'var(--wc-primary)' }}
-                >
-                  Show fewer
-                </button>
-              </>
-            ) : (
-              <>
-                {moreResolvedLine(folded)} ·{' '}
-                <button
-                  type="button"
-                  onClick={() => setShowAllResolved(true)}
-                  className="font-semibold underline underline-offset-4 cursor-pointer"
-                  style={{ color: 'var(--wc-primary)' }}
-                >
-                  Show all
-                </button>
-              </>
-            )}
+          <div className="px-4 py-3.5 text-[14px]" style={{ borderTop: '1px solid var(--wc-line)', color: 'var(--wc-muted)' }}>
+            {showAllResolved ? `${folded.length} more resolved this week shown` : `${folded.length} more resolved this week`}
+            {' · '}
+            <button
+              type="button"
+              onClick={() => setShowAllResolved((v) => !v)}
+              className="font-semibold hover:underline underline-offset-4 cursor-pointer"
+              style={{ color: 'var(--wc-primary)' }}
+            >
+              {showAllResolved ? 'Show fewer' : 'Show all'}
+            </button>
           </div>
         )}
       </section>
 
-      <p className="text-[13px]" style={{ color: 'var(--wc-muted)' }}>
+      <p className="text-[14px]" style={{ color: 'var(--wc-muted)' }}>
         A row opens the case page. Decisions are made there, with the evidence, never from this list.
       </p>
     </div>
