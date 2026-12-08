@@ -85,14 +85,14 @@ export const SetupDirectoryPage: React.FC<SetupDirectoryPageProps> = ({
       <StageRibbon statusOf={statusOf} />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2
+        <h1
           ref={headingRef}
           tabIndex={-1}
           className="font-display text-[34px] leading-tight focus:outline-none"
           style={{ color: 'var(--wc-ink)' }}
         >
           Connect the directory
-        </h2>
+        </h1>
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"

@@ -22,14 +22,14 @@ export const SetupStageHeader: React.FC<SetupStageHeaderProps> = ({ caption, sta
       <TourCaption stage={caption.stage} of={SETUP_TOUR_STAGE_COUNT} text={caption.text} />
       <StageRibbon statusOf={statusOf} />
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2
+        <h1
           ref={headingRef}
           tabIndex={-1}
           className="font-display text-[34px] leading-tight focus:outline-none"
           style={{ color: 'var(--wc-ink)' }}
         >
           {title}
-        </h2>
+        </h1>
         {children && <div className="flex flex-wrap items-center gap-2.5">{children}</div>}
       </div>
     </>

@@ -27,7 +27,7 @@ interface HomePageProps {
   tourTargetId?: string;
   onRunCycle: () => void;
   onNavigate: (route: RouteId) => void;
-  onOpenCaseModal: (caseId: string) => void;
+  onOpenCase: (caseId: string) => void;
   onOpenEmployeeProfile: (employeeIdOrTitle: string) => void;
 }
 
@@ -43,7 +43,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   tourTargetId,
   onRunCycle,
   onNavigate,
-  onOpenCaseModal,
+  onOpenCase,
   onOpenEmployeeProfile,
 }) => {
   const firstName = currentUser.name.split(' ')[0];
@@ -82,7 +82,7 @@ export const HomePage: React.FC<HomePageProps> = ({
         tourTargetId={tourTargetId}
         onRunCycle={onRunCycle}
         onNavigate={onNavigate}
-        onOpenCaseModal={onOpenCaseModal}
+        onOpenCase={onOpenCase}
         onOpenEmployeeProfile={onOpenEmployeeProfile}
       />
     );
@@ -291,7 +291,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                     </div>
                     <button
                       type="button"
-                      onClick={() => onOpenCaseModal(item.id)}
+                      onClick={() => onOpenCase(item.id)}
                       className="px-4 py-2 text-[13px] font-medium wc-btn-outline cursor-pointer shrink-0"
                     >
                       Open case

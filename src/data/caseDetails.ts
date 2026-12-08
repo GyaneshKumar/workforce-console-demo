@@ -1,11 +1,10 @@
 import type { CaseDetail } from '../types/caseDetail';
-import { NORVIK_US } from './access/assignments';
 import { S2P_STORY, money } from './s2pStory';
 
 // Case page content (iris-ui-ux.md section 4; rohan-s2p-process.md section 4.1) for the
 // seeded Source to Pay cases, keyed by case id. Figures and names come from S2P_STORY.
-// `facts` carries the access and routing facts each case needs for can() until the case
-// record carries them itself (Kiran K4); fields on the case record win.
+// The case records in s2pCases.ts carry type, stage, amount, raiser, claim and decider, so
+// `facts` here holds only what they do not (the category); fields on the case record win.
 // [decide] UI-03: this file holds only what the case page needs. The seed-data owner may
 // move it into the case records; the page reads it through `getCaseDetail()`.
 
@@ -21,17 +20,7 @@ const n = (v: number) => v.toLocaleString('en-US');
 const DAY = S2P_STORY.now.slice(0, 10);
 
 const DUTY_CASE: CaseDetail = {
-  facts: {
-    caseType: 'duty-correction',
-    stage: 'invoice',
-    amount: entry.duty,
-    category: 'Semiconductors',
-    entity: NORVIK_US,
-    raisedAt: `${DAY}T08:22`,
-    raisedBy: { kind: 'digital', id: 'emp-trade-compliance-analyst', runningUnderRoleId: 'trade-compliance-lead' },
-    needsDecision: true,
-    claimedBy: { personId: 'priya-raman', at: '08:24' },
-  },
+  facts: { category: 'Semiconductors' },
   stageCheck: 'Invoice 5.4 · Landed cost check',
   businessDates: [
     `Duty paid ${po.dutyPayment.paidOn} ${po.dutyPayment.basis}`,
@@ -148,45 +137,10 @@ const DUTY_CASE: CaseDetail = {
 
 const CASE_DETAILS: Readonly<Record<string, CaseDetail>> = {
   'S2P-6105': DUTY_CASE,
-  'S2P-6104': {
-    facts: {
-      caseType: 'supplier-activation',
-      stage: 'source',
-      category: 'Semiconductors',
-      entity: NORVIK_US,
-      raisedBy: { kind: 'digital', id: 'emp-onboarding-assistant' },
-      needsDecision: true,
-    },
-  },
-  'S2P-3102': {
-    facts: {
-      caseType: 'po-above-buyer-cap',
-      stage: 'order',
-      amount: order.amount,
-      category: 'Semiconductors',
-      entity: NORVIK_US,
-      raisedBy: { kind: 'digital', id: 'emp-buying-assistant' },
-      needsDecision: true,
-    },
-  },
-  'S2P-6106': {
-    facts: {
-      caseType: 'invoice-match-exception',
-      stage: 'invoice',
-      category: 'Semiconductors',
-      entity: NORVIK_US,
-      needsDecision: false,
-    },
-  },
-  'S2P-6107': {
-    facts: {
-      caseType: 'invoice-match-exception',
-      stage: 'invoice',
-      category: 'Semiconductors',
-      entity: NORVIK_US,
-      needsDecision: false,
-    },
-  },
+  'S2P-6104': { facts: { category: 'Semiconductors' } },
+  'S2P-3102': { facts: { category: 'Semiconductors' } },
+  'S2P-6106': { facts: { category: 'Semiconductors' } },
+  'S2P-6107': { facts: { category: 'Semiconductors' } },
 };
 
 /** The case page content for a case id, or undefined when there is none. */

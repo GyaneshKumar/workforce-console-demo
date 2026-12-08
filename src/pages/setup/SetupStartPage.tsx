@@ -62,9 +62,9 @@ export const SetupStartPage: React.FC<SetupStartPageProps> = ({ setup, statusOf,
       />
 
       <div className="wc-label">{SETUP_DATE_LABEL} · Source to Pay</div>
-      <h2 className="font-display text-[34px] leading-tight mt-1.5" style={{ color: 'var(--wc-ink)' }}>
+      <h1 className="font-display text-[34px] leading-tight mt-1.5" style={{ color: 'var(--wc-ink)' }}>
         Set up {SETUP_ORGANISATION_NAME}
-      </h2>
+      </h1>
       <p className="mt-1.5 max-w-[760px] text-[14.5px]" style={{ color: 'var(--wc-muted)' }}>
         {SETUP_START_INTRO}
       </p>

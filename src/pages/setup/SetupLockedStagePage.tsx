@@ -27,14 +27,14 @@ export const SetupLockedStagePage: React.FC<SetupLockedStagePageProps> = ({
       <StageRibbon statusOf={statusOf} />
       <section className="wc-card wc-card-pad max-w-[720px]">
         <div className="flex flex-wrap items-center gap-2.5">
-          <h2
+          <h1
             ref={headingRef}
             tabIndex={-1}
             className="font-display text-[28px] leading-tight focus:outline-none"
             style={{ color: 'var(--wc-ink)' }}
           >
             {stage.name}
-          </h2>
+          </h1>
           <span className="wc-chip wc-chip-neutral">Locked</span>
         </div>
         <p className="mt-2 text-[14.5px]" style={{ color: 'var(--wc-ink)' }}>
