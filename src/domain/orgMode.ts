@@ -17,6 +17,9 @@ import {
   type SetupState,
 } from '../data/setupData';
 import { PEOPLE } from '../data/mockData';
+import { queueFor } from '../access/queue';
+import type { AccessPerson } from '../access/can';
+import type { OperationalCase } from '../types/console';
 
 /**
  * Which story the daily pages read. A new organisation, from "Start as a new organisation" until
@@ -214,19 +217,20 @@ export interface FirstDayView {
 }
 
 /** Which first-day content each page shows. */
-const FIRST_DAY_SECTIONS: Record<DayZeroPageId, { people?: boolean; employees?: boolean; cases?: boolean; figures?: boolean }> = {
+/** `afterCycle`: the page shows its figures only once the first cycle has run (Brief and Ask answer from what happened, not from zeros). */
+const FIRST_DAY_SECTIONS: Record<DayZeroPageId, { people?: boolean; employees?: boolean; cases?: boolean; figures?: boolean; afterCycle?: boolean }> = {
   home: { employees: true, cases: true, figures: true },
   inbox: { cases: true },
   's2p-cases': { cases: true },
   's2p-flow': { figures: true },
-  's2p-brief': {},
+  's2p-brief': { cases: true, figures: true, afterCycle: true },
   supervisor: { employees: true },
   's2p-employees': { employees: true },
   governance: {},
   directory: { people: true },
   logs: {},
-  ask: {},
-  's2p-ask': {},
+  ask: { cases: true, figures: true, afterCycle: true },
+  's2p-ask': { cases: true, figures: true, afterCycle: true },
   welcome: { people: true },
   'people-changes': {},
 };
@@ -246,14 +250,15 @@ export function firstDayView(page: DayZeroPageId, setup: SetupState, viewerId: s
     return { id: rec.employeeId, name, state, live };
   });
   const cases = firstDayCases(setup).map((c) => ({ id: c.id, title: c.question, line: `${c.kind} · raised ${date}, ${c.raisedAt}` }));
-  const figures = setup.goLive.firstCycleRan ? firstCycleFigures(setup) : firstCycleFigures(setup).map((f) => ({ ...f, value: 0 }));
+  const figures = firstCycleFigures(setup);
   const shown = {
     people: sections.people ? people : [],
     employees: sections.employees ? employees : [],
     cases: sections.cases ? cases : [],
-    figures: sections.figures ? figures : [],
+    figures: sections.figures && (!sections.afterCycle || setup.goLive.firstCycleRan) ? figures : [],
   };
-  const hasContent = shown.people.length + shown.employees.length + shown.cases.length + shown.figures.length > 0;
+  // Zero figures before the first cycle are not content: the page still says nothing has happened yet.
+  const hasContent = shown.people.length + shown.employees.length + shown.cases.length + (setup.goLive.firstCycleRan ? shown.figures.length : 0) > 0;
   const viewer = people.find((p) => p.id === viewerId);
   const liveCount = employees.filter((e) => e.live).length;
   return {
@@ -261,7 +266,15 @@ export function firstDayView(page: DayZeroPageId, setup: SetupState, viewerId: s
     dateLabel: date,
     title: page === 'home' ? (viewer ? `Good morning, ${viewer.name.split(' ')[0]}` : SETUP_ORGANISATION_NAME) : PAGE_COPY[page].title,
     status: `${SETUP_ORGANISATION_NAME} went live on ${date}: ${liveCount} digital employee${liveCount === 1 ? '' : 's'} assigned in set-up, ${cases.length} case${cases.length === 1 ? '' : 's'} raised since go-live.`,
-    empty: hasContent && page !== 's2p-flow' ? null : `Nothing yet since go-live on ${date}.`,
+    empty: hasContent ? null : `Nothing yet since go-live on ${date}.`,
     ...shown,
   };
+}
+
+/**
+ * QA gate: on the first day, the cases waiting in a person's Inbox ("Needs a decision" and "Also
+ * waiting for you"), from the Inbox's own selector (queueFor). My role counts the same number.
+ */
+export function firstDayWaitingCount(person: AccessPerson, cases: readonly OperationalCase[]): number {
+  return queueFor(person, cases).toDecide.length;
 }

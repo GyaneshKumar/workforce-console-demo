@@ -43,7 +43,9 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, d
   const figures = firstCycleFigures(setup);
   const queueRole = all[0] ? ROLES_BY_ID[all[0].decidingRoleId].name : null;
   const headline =
-    raised.length === 0
+    !setup.goLive.firstCycleRan
+      ? 'The first cycle has not run yet.'
+      : raised.length === 0
       ? 'No case was raised for a person.'
       : all.length === 0
         ? `${raised.length === 1 ? 'The first case is' : `All ${raised.length} cases are`} decided.`
@@ -181,6 +183,11 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, d
             <h2 id="fd-cycle-title" className="wc-card-title">
               First cycle · {FIRST_CYCLE_AT}
             </h2>
+            {!setup.goLive.firstCycleRan && (
+              <p className="mt-2 text-[13.5px]" style={muted}>
+                Not run yet. Nothing has been read, matched or raised since go-live.
+              </p>
+            )}
             <dl className="mt-3 grid gap-2.5 text-[13.5px]">
               {figures.map((f) => (
                 <div key={f.label} className="flex items-center justify-between gap-3">

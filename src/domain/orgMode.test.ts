@@ -7,6 +7,9 @@ import {
   accessRequestRoleIds,
   approveScreening,
   carryOutGoLive,
+  firstCycleFigures,
+  firstDayCaseRecords,
+  firstDayDecisionsFor,
   completeDigitalStage,
   completePeopleStage,
   decideAccessRequest,
@@ -27,7 +30,10 @@ import {
   type SetupStep,
 } from '../data/setupData';
 import { withStoryMapping, MORGAN, ELENA } from '../data/setup/setupStory.testkit';
-import { DAY_ZERO_PAGES, dayZeroLogEntries, dayZeroView, firstDayView, orgModeOf } from './orgMode';
+import { DAY_ZERO_PAGES, dayZeroLogEntries, dayZeroView, firstDayView, firstDayWaitingCount, orgModeOf } from './orgMode';
+import { welcomePerson } from '../data/setup/welcome';
+import { casesInView } from '../utils/casesInView';
+import { queueFor } from '../access/queue';
 
 /** Everything a day-zero page shows, as one string. */
 const rendered = (v: ReturnType<typeof dayZeroView>) =>
@@ -133,10 +139,55 @@ describe('org mode: after go-live a new organisation shows the first day, never 
         for (const e of v.employees) expect(e.live).toBe(e.id === 'emp-match-assistant');
         for (const c of v.cases) expect(c.id).toBe('S2P-0001');
         if (i === 0) expect(v.figures.every((f) => f.value === 0)).toBe(true);
-        if (v.people.length + v.employees.length + v.cases.length + v.figures.length === 0 || page === 's2p-flow') {
-          expect(v.empty).toBe('Nothing yet since go-live on Monday 15 June.');
-        }
+        // Zero figures before the first cycle are not content: the page says nothing has happened yet.
+        const content = v.people.length + v.employees.length + v.cases.length + (i === 1 ? v.figures.length : 0);
+        expect(v.empty).toBe(content === 0 ? 'Nothing yet since go-live on Monday 15 June.' : null);
       });
     }
+  }
+});
+
+describe('QA gate: before the first cycle every page agrees on zero, after it on the same figures', () => {
+  const live = liveNewOrganisation();
+  const ran = ok(runFirstCycle(live));
+
+  it('the "First cycle" card reads zero until the first cycle runs', () => {
+    expect(firstCycleFigures(live).every((f) => f.value === 0)).toBe(true);
+    expect(firstCycleFigures(ran).find((f) => f.label === 'Invoices read')?.value).toBeGreaterThan(0);
+  });
+
+  for (const [label, s] of [['before', live], ['after', ran]] as const) {
+    it(`Home, Flow, Brief and Ask show the Inbox card's figures ${label} the first cycle`, () => {
+      const card = firstCycleFigures(s);
+      for (const page of ['home', 's2p-flow', 's2p-brief', 'ask', 's2p-ask'] as const) {
+        const v = firstDayView(page, s, MORGAN);
+        // Brief and Ask answer from what happened: nothing before the cycle, the same figures after it.
+        if (v.figures.length) expect(v.figures).toEqual(card);
+        else expect(label === 'before' && page !== 'home' && page !== 's2p-flow').toBe(true);
+        if (label === 'after' && page !== 's2p-flow') {
+          expect(v.cases.map((c) => c.id)).toEqual(['S2P-0001']);
+          expect(v.empty).toBeNull();
+        }
+      }
+    });
+  }
+});
+
+describe('QA gate: My role counts what the first-day Inbox shows, for every confirmed person', () => {
+  const live = liveNewOrganisation();
+  for (const [label, s] of [['before', live], ['after', ok(runFirstCycle(live))]] as const) {
+    it(`agrees for every person ${label} the first cycle`, () => {
+      const records = firstDayCaseRecords(s);
+      const cases = casesInView(records, records.map((c) => c.id));
+      for (const a of s.accounts) {
+        const person = welcomePerson(s, a.personId);
+        const count = firstDayWaitingCount(person, cases);
+        // The Inbox's "Needs a decision" reads getDecisionsForUser, which is queueFor(...).toDecide: the same number.
+        expect(count).toBe(queueFor(person, cases).toDecide.length);
+        // And it is the set-up's own answer to who decides the first case.
+        expect(count).toBe(firstDayDecisionsFor(s, a.personId).length);
+      }
+      if (label === 'after') expect(s.accounts.some((a) => firstDayDecisionsFor(s, a.personId).length === 1)).toBe(true);
+    });
   }
 });
