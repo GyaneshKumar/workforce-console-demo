@@ -36,17 +36,9 @@ export const SetupInbox: React.FC<SetupInboxProps> = ({ setup, personId, items, 
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1 space-y-1">
-          <a
-            href={`#/setup/case/${encodeURIComponent(i.id)}`}
-            onClick={(e) => {
-              e.preventDefault();
-              onOpenCase(i.id);
-            }}
-            className="text-[17px] font-semibold hover:underline underline-offset-4 wc-wrap-anywhere"
-            style={{ color: 'var(--wc-ink)' }}
-          >
+          <div className="text-[17px] font-semibold wc-wrap-anywhere" style={{ color: 'var(--wc-ink)' }}>
             {i.question}
-          </a>
+          </div>
           <div className="text-[13.5px] wc-wrap-anywhere" style={muted}>
             {i.id} · {i.record?.type ?? (i.inboxKind === 'decision' ? 'Decision' : 'Request')} · sent by {i.sentLine}
           </div>

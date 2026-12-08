@@ -46,7 +46,9 @@ import {
   SETUP_GROUP_SUGGESTIONS,
   setupMapping,
   setupMappedRoleIds,
-  setupOwnerRoleIds,
+  roleRequestDeciderSummary,
+  setupRoleGaps,
+  setupRoleGapText,
   setupPersonWithLabel,
   suggestedGroupIds,
   translateGroup,
@@ -774,7 +776,7 @@ const Translate: React.FC<{
   const mapping = setupMapping(setup);
   const untranslatedWithSuggestion = mapping.untranslatedGroupIds.filter((id) => SETUP_GROUP_SUGGESTIONS[id]).length;
   const approverName = personName(mappingApproverId());
-  const owners = setupOwnerRoleIds().filter((r) => mapping.proposals.some((h) => h.roleId === r && !h.dropped));
+  const deciders = roleRequestDeciderSummary(setup);
   const settled = settledConflicts(setup);
   return (
     <div className="mt-[18px] grid gap-5 items-start xl:grid-cols-[minmax(0,1fr)_360px]">
@@ -905,11 +907,11 @@ const Translate: React.FC<{
 
       <div className="grid gap-3 min-w-0">
         <h3 className="wc-label px-0.5">What this mapping gives, updated as you change it</h3>
-        <Card title="Roles with no group" count={mapping.gaps.length} tone="amber">
+        <Card title="Role gaps" count={setupRoleGaps(setup).length} tone="amber">
           <p style={{ color: 'var(--wc-muted)' }}>
-            {mapping.gaps.length === 0
-              ? 'Every role has a group.'
-              : `${joinAnd(mapping.gaps.map(roleName))}. Keep a group for each, or accept the gap in stage 8.`}
+            {setupRoleGaps(setup).length === 0
+              ? 'Every role in the role map has a holder.'
+              : `${setupRoleGapText(setup)}. Keep a group for each, or accept the gap in stage 8.`}
           </p>
         </Card>
         <div data-tour="tour-setup-conflict">
@@ -972,14 +974,15 @@ const Translate: React.FC<{
                   .join(', ')}
           </p>
         </Card>
-        <Card title="Role owners this names">
-          {owners.length === 0 ? (
-            <p style={{ color: 'var(--wc-muted)' }}>No owner yet: the roles that own other roles have no group.</p>
+        <Card title="Who decides each role's request">
+          {deciders.length === 0 ? (
+            <p style={{ color: 'var(--wc-muted)' }}>No role is given yet.</p>
           ) : (
             <ul className="grid gap-1">
-              {owners.map((r) => (
-                <li key={r}>
-                  <b className="font-semibold">{roleName(r)}:</b> {joinAnd(mapping.proposals.filter((h) => h.roleId === r && !h.dropped).map((h) => h.name))}
+              {deciders.map((d) => (
+                <li key={d.roleId}>
+                  <b className="font-semibold">{roleName(d.roleId)}:</b> the {roleName(d.deciderRoleId)}
+                  {d.names.length ? `, ${joinAnd(d.names)}` : ', nobody holds it yet'}
                 </li>
               ))}
             </ul>
@@ -1152,11 +1155,11 @@ const IamRoles: React.FC<{
         <MappingFooter setup={setup} personId={personId} onStep={onStep} />
       </section>
       <div className="grid gap-3 min-w-0">
-        <Card title="Roles with no holder" count={mapping.gaps.length} tone="amber">
+        <Card title="Role gaps" count={setupRoleGaps(setup).length} tone="amber">
           <p style={{ color: 'var(--wc-muted)' }}>
-            {mapping.gaps.length === 0
+            {setupRoleGaps(setup).length === 0
               ? 'Every role has a holder.'
-              : `${joinAnd(mapping.gaps.map(roleName))}. Request them in ${tool}, or accept the gap in stage 8.`}
+              : `${setupRoleGapText(setup)}. Request them in ${tool}, or accept the gap in stage 8.`}
           </p>
         </Card>
         <Card title="Roles with a holder but no cover" count={mapping.noCover.length} tone="amber">

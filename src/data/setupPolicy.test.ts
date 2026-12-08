@@ -21,6 +21,12 @@ import {
   erpTestResultFrom,
   isRoleGap,
   loadPolicy,
+  confirmSuggestedPolicyRows,
+  editedPolicyRows,
+  policyEditLines,
+  policyRowValues,
+  setPolicyRow,
+  startSuggestedPolicy,
   policyDifferenceCount,
   recordErpTest,
   reviewPolicy,
@@ -75,7 +81,16 @@ describe('Process and policy: unlocking and the approval chain', () => {
     expect(reviewPolicy(data, CLAIRE).ok).toBe(false);
     expect(approvePolicy(data, ELENA).ok).toBe(false);
 
-    const loaded = ok(loadPolicy(data, MORGAN));
+    // The Admin starts from the suggested policy, edits a row, confirms the rest, then sends it.
+    expect(loadPolicy(data, MORGAN).ok).toBe(false);
+    const started = ok(startSuggestedPolicy(data, MORGAN));
+    expect(loadPolicy(started, MORGAN).ok).toBe(false);
+    expect(setPolicyRow(started, MORGAN, 'supplier-claim', { limit: 0, hoursAllowed: 5 }).ok).toBe(false);
+    const edited = ok(setPolicyRow(started, MORGAN, 'supplier-claim', { ...policyRowValues(started, 'supplier-claim'), hoursAllowed: 48 }));
+    expect(editedPolicyRows(edited)).toEqual(['supplier-claim']);
+    const drafted = ok(confirmSuggestedPolicyRows(edited, MORGAN));
+    const loaded = ok(loadPolicy(drafted, MORGAN));
+    expect(routingTableRows(loaded).find((r) => r.caseType === 'supplier-claim')?.timeLimit).toBe('48h');
     expect(reviewPolicy(loaded, MORGAN)).toMatchObject({ ok: false });
     expect(approvePolicy(loaded, ELENA)).toMatchObject({ ok: false });
 
@@ -88,7 +103,8 @@ describe('Process and policy: unlocking and the approval chain', () => {
     const approved = ok(step);
     expect(setupStageStatus(approved, 'process-and-policy')).toBe('done');
     expect(approved.stage).toBe(5);
-    expect(approved.policy).toEqual({ loadedById: MORGAN, reviewedById: CLAIRE, approvedById: ELENA });
+    expect(approved.policy).toMatchObject({ loadedById: MORGAN, reviewedById: CLAIRE, approvedById: ELENA });
+    expect(policyEditLines(approved)).toEqual(['Supplier claim: any amount, 48h']);
     expect(setupStanding(approved).rulesApproved).toBe('Policy version 1');
     if (step.ok) expect(step.log.event).toContain('Process and policy stage approved');
   });
