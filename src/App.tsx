@@ -43,11 +43,24 @@ import {
   savedVersionsMatchProcess,
 } from './data/s2pStageWorkflows';
 import { ArchitecturePage } from './pages/ArchitecturePage';
+import { ValuePage } from './pages/ValuePage';
+import { TrustPage } from './pages/TrustPage';
 import { AskPage } from './pages/AskPage';
 import { BriefPage } from './pages/BriefPage';
 import { CasesPage } from './pages/CasesPage';
 import { CasePage } from './pages/CasePage';
 import { ROLES_BY_ID } from './data/access/roles';
+import { buildAuditLog } from './data/auditLog';
+import { findLibraryAgent } from './data/workflowLibrary';
+import { DIGITAL_EMPLOYEES_ROSTER } from './data/employeeRoster';
+import {
+  approverFor,
+  approverLabel,
+  canDecideChange,
+  STAGE_DECIDING_ROLE,
+  type ConfigChange,
+  type ProposedWorkflowChange,
+} from './domain/changeControl';
 import { ChangeRequestsPage } from './pages/ChangeRequestsPage';
 import { DigitalEmployeesPage } from './pages/DigitalEmployeesPage';
 import { DirectoryPage } from './pages/DirectoryPage';
@@ -213,8 +226,8 @@ function parseHashLocation(): HashLocation {
   const entry = (Object.entries(ROUTE_PATHS) as [RouteId, string][]).find(
     ([, path]) => path === cleanHash
   );
-  // Change requests left the menu (a configuration change is a case): its address opens Home.
-  return entry && entry[0] !== 'change-requests' && entry[0] !== 'architecture'
+  // Changes is back in the menu as the approval queue (review item M3); Architecture stays hidden.
+  return entry && entry[0] !== 'architecture'
     ? { route: entry[0], employeeId: null, redirectHome: false }
     : { route: 'home', employeeId: null, redirectHome: true };
 }
@@ -264,6 +277,8 @@ export default function App() {
   );
   const [toolCalls, setToolCalls] = useState<ToolCallLogEntry[]>(TOOL_CALLS_INITIAL);
   const [customLogs, setCustomLogs] = useState<LogEntry[]>([]);
+  // Review item M4: one hash-chained log, shared by Logs and each case's evidence pack.
+  const auditLog = useMemo(() => buildAuditLog(cycleRan, customLogs), [cycleRan, customLogs]);
   // K5, K6: the demo clock and the case lifecycle (claim, release, take over, decide, time limit).
   const lifecycle = useCaseLifecycle({ cases, setCases, setLogs: setCustomLogs, toast: setDemoToast });
   const [integrationsTab, setIntegrationsTab] = useState<IntegrationsTabId>('native');
@@ -332,9 +347,6 @@ export default function App() {
     let targetRoute = route;
     if (targetRoute === 's2p-ask') {
       targetRoute = 'ask';
-    }
-    if (targetRoute === 'change-requests') {
-      targetRoute = 'home';
     }
     if (targetRoute !== 'integrations') {
       setIntegrationsTab('native');
@@ -591,27 +603,93 @@ export default function App() {
     return latest?.workflows ?? createDefaultS2PStageWorkflows();
   }, [s2pWorkflowVersions]);
 
+  // Review item M3: a workflow edit is a proposal. It waits on Changes until the owner of the
+  // role concerned approves it; only then does it become a new published version.
+  const [configChanges, setConfigChanges] = useState<ConfigChange[]>([]);
+  const [proposedStages, setProposedStages] = useState<Record<string, S2PStageWorkflow>>({});
+  const [approvedAgentIds, setApprovedAgentIds] = useState<string[]>([]);
+  const changesWaitingCount = configChanges.filter((c) => c.status === 'Waiting for approval').length;
+
+  const writeChangeLog = (actor: PersonProfile, event: string, outcome: LogEntry['outcome']) => {
+    const at = `${clockTime(lifecycle.now)}:${String(new Date().getSeconds()).padStart(2, '0')}`;
+    const entry: LogEntry = {
+      id: `log-chg-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
+      tab: 'Change history',
+      timestamp: at,
+      flow: 'Source to Pay',
+      process: 'source-to-pay',
+      department: 'Oversight',
+      actor: actor.name,
+      actorType: 'Person',
+      actorRole: actor.role,
+      event,
+      outcome,
+      checksum: '',
+    };
+    setCustomLogs((prev) => [entry, ...prev]);
+  };
+
+  const nextChangeId = () => `CHG-${201 + configChanges.length}`;
+
+  const proposeChange = (
+    draft: Omit<ConfigChange, 'id' | 'approverRoleId' | 'proposedById' | 'proposedByName' | 'proposedAt' | 'status'>
+  ): ConfigChange | null => {
+    const approverRoleId = approverFor(draft.concernsRoleId, currentUser.id);
+    if (!approverRoleId) {
+      setDemoToast('No role can approve this change: every role that could is held by you or is the role concerned.');
+      return null;
+    }
+    const change: ConfigChange = {
+      ...draft,
+      id: nextChangeId(),
+      approverRoleId,
+      proposedById: currentUser.id,
+      proposedByName: currentUser.name,
+      proposedAt: `Today · ${clockTime(lifecycle.now)}`,
+      status: 'Waiting for approval',
+    };
+    setConfigChanges((prev) => [change, ...prev]);
+    writeChangeLog(
+      currentUser,
+      `${change.id} proposed: ${change.title}. Waiting for the ${approverLabel(approverRoleId)} to approve`,
+      'Completed'
+    );
+    setDemoToast(`${change.id} proposed. It takes effect when the ${approverLabel(approverRoleId)} approves it on Changes.`);
+    return change;
+  };
+
   const handleSaveS2PStageWorkflow = (
     stageIndex: number,
     nextStageWorkflow: S2PStageWorkflow
-  ): S2PWorkflowVersion | null => {
+  ): ProposedWorkflowChange | null => {
     const editAccess = canUseControl(currentUser, 'editFlow');
     if (!editAccess.allowed) {
       setDemoToast(editAccess.reason);
       return null;
     }
+    const change = proposeChange({
+      kind: 'workflow',
+      title: `Change Source to Pay stage ${stageIndex} (${nextStageWorkflow.name})`,
+      summary: `Edits the stage ${stageIndex} workflow. Becomes a new published version only after approval.`,
+      concernsRoleId: STAGE_DECIDING_ROLE[stageIndex] ?? 'controller',
+      stageIndex,
+    });
+    if (!change) return null;
+    setProposedStages((prev) => ({ ...prev, [change.id]: JSON.parse(JSON.stringify(nextStageWorkflow)) }));
+    return { changeId: change.id, approverName: approverLabel(change.approverRoleId) };
+  };
+
+  /** Publishes an approved stage edit as the next version (the old Save, now behind approval). */
+  const publishS2PStageWorkflow = (
+    stageIndex: number,
+    nextStageWorkflow: S2PStageWorkflow,
+    proposerName: string,
+    approver: PersonProfile,
+    changeId: string
+  ) => {
     const latest = s2pWorkflowVersions[s2pWorkflowVersions.length - 1];
     const nextVersionNumber = (latest?.version ?? 1) + 1;
-    const now = new Date();
-    const timeShort = now.toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-    const timeSec = now.toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
+    const timeShort = clockTime(lifecycle.now);
 
     const nextWorkflows = cloneStageWorkflows(currentS2PWorkflows).map((st) =>
       st.stageIndex === stageIndex
@@ -619,11 +697,11 @@ export default function App() {
         : st
     );
 
-    const changeMessage = `Workflow changed: Source to Pay stage ${stageIndex} by ${currentUser.name}`;
+    const changeMessage = `Workflow version ${nextVersionNumber} published: Source to Pay stage ${stageIndex} (${changeId}, proposed by ${proposerName}, approved by ${approver.name}, ${approver.role})`;
 
     const newVersion: S2PWorkflowVersion = {
       version: nextVersionNumber,
-      savedBy: currentUser.name,
+      savedBy: proposerName,
       savedAt: `Today · ${timeShort}`,
       stageIndex,
       summary: changeMessage,
@@ -642,66 +720,65 @@ export default function App() {
       // Ignore storage quota errors
     }
 
-    const stageEmployeeName =
-      stageIndex === 2
-        ? 'Onboarding specialist'
-        : stageIndex === 6
-          ? 'Exceptions analyst'
-          : stageIndex === 4 || stageIndex === 5
-            ? 'Exceptions analyst'
-            : 'Buying assistant';
+    writeChangeLog(approver, changeMessage, 'Approved');
+  };
 
-    const auditDecision: ProposalDecision = {
-      id: `prop-wf-${Date.now()}`,
-      employeeName: stageEmployeeName,
-      process: 'source-to-pay',
-      department: 'Procurement',
-      proposal: changeMessage,
-      person: currentUser.name,
-      decision: 'Approved',
-      reason: `Saved Version ${nextVersionNumber} for Stage ${stageIndex} (${nextStageWorkflow.name}).`,
-      time: timeShort,
-    };
-    setProposalDecisions((prev) => [auditDecision, ...prev]);
+  const handleProposeAgent = (agentId: string) => {
+    const access = canUseControl(currentUser, 'editFlow');
+    if (!access.allowed) {
+      setDemoToast(access.reason);
+      return;
+    }
+    const agent = findLibraryAgent(agentId);
+    if (!agent) return;
+    const rosterRole = agent.rosterEmployeeId
+      ? DIGITAL_EMPLOYEES_ROSTER.find((e) => e.id === agent.rosterEmployeeId)?.runsUnderRoleId
+      : undefined;
+    const firstStage = Number(agent.stepCodes[0]?.split('.')[0]);
+    proposeChange({
+      kind: 'agent',
+      title: `Activate the ${agent.name} agent on steps ${agent.stepCodes.join(', ')}`,
+      summary: 'Puts the agent on a draft of the workflow. It starts work only after approval.',
+      concernsRoleId: rosterRole ?? STAGE_DECIDING_ROLE[firstStage] ?? 'controller',
+      agentId,
+    });
+  };
 
-    const checksum = `chk-${Math.abs(
-      changeMessage.split('').reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) | 0, 17)
-    )
-      .toString(16)
-      .slice(0, 4)
-      .padStart(4, '0')}`;
-
-    const activityLog: LogEntry = {
-      id: `log-wf-act-${Date.now()}`,
-      tab: 'Activity',
-      timestamp: timeSec,
-      flow: 'Source to Pay',
-      process: 'source-to-pay',
-      department: 'Procurement',
-      actor: currentUser.name,
-      actorType: 'Person',
-      event: changeMessage,
-      outcome: 'Completed',
-      checksum,
-    };
-
-    const changeHistoryLog: LogEntry = {
-      id: `log-wf-chg-${Date.now()}`,
-      tab: 'Change history',
-      timestamp: timeSec,
-      flow: 'Source to Pay',
-      process: 'source-to-pay',
-      department: 'Procurement',
-      actor: currentUser.name,
-      actorType: 'Person',
-      event: changeMessage,
-      outcome: 'Completed',
-      checksum,
-    };
-
-    setCustomLogs((prev) => [activityLog, changeHistoryLog, ...prev]);
-    setDemoToast(`Version ${nextVersionNumber} saved by ${currentUser.name}`);
-    return newVersion;
+  const handleDecideChange = (changeId: string, approve: boolean, reason: string) => {
+    const change = configChanges.find((c) => c.id === changeId);
+    if (!change) return;
+    const decision = canDecideChange(currentUser, change);
+    if (!decision.allowed) {
+      setDemoToast(decision.reason);
+      return;
+    }
+    const decidedAt = `Today · ${clockTime(lifecycle.now)}`;
+    setConfigChanges((prev) =>
+      prev.map((c) =>
+        c.id === changeId
+          ? {
+              ...c,
+              status: approve ? 'Approved and published' : 'Rejected',
+              decidedByName: currentUser.name,
+              decidedAt,
+              decisionReason: reason || undefined,
+            }
+          : c
+      )
+    );
+    if (!approve) {
+      writeChangeLog(currentUser, `${change.id} rejected: ${change.title}${reason ? `. Reason: ${reason}` : ''}`, 'Sent back');
+      setDemoToast(`${change.id} rejected. Nothing changed.`);
+      return;
+    }
+    if (change.kind === 'workflow' && change.stageIndex !== undefined && proposedStages[change.id]) {
+      publishS2PStageWorkflow(change.stageIndex, proposedStages[change.id], change.proposedByName, currentUser, change.id);
+    }
+    if (change.kind === 'agent' && change.agentId) {
+      setApprovedAgentIds((prev) => (prev.includes(change.agentId!) ? prev : [...prev, change.agentId!]));
+      writeChangeLog(currentUser, `${change.id} approved and published: ${change.title}`, 'Approved');
+    }
+    setDemoToast(`${change.id} approved and published.`);
   };
 
   /** K5: a decision written after its 10-second undo, through decide() (src/domain/caseLifecycle.ts). */
@@ -1098,6 +1175,7 @@ export default function App() {
             onOpenCase={openCasePage}
             onBackToCases={() => navigate('s2p-cases')}
             decisionPrefill={tourPrefill}
+            auditLog={auditLog}
           />
         ) : (
           <CasesPage
@@ -1112,6 +1190,9 @@ export default function App() {
         return (
           <WorkflowsPage
             currentUser={currentUser}
+            changes={configChanges}
+            approvedAgentIds={approvedAgentIds}
+            onProposeAgent={handleProposeAgent}
             tourTargetId={activeTourTargetId}
             onNavigate={navigate}
             onOpenEmployeeProfile={openEmployeeProfile}
@@ -1197,10 +1278,17 @@ export default function App() {
             onOpenEmployeeProfile={openEmployeeProfile}
           />
         );
+      case 'value':
+        return <ValuePage cases={cases} />;
+      case 'trust':
+        return <TrustPage />;
       case 'change-requests':
         return (
           <ChangeRequestsPage
             tourTargetId={activeTourTargetId}
+            currentUser={currentUser}
+            changes={configChanges}
+            onDecide={handleDecideChange}
           />
         );
       case 'logs':
@@ -1241,6 +1329,7 @@ export default function App() {
         inboxCount={onSetupScreen ? 0 : inboxCount}
         caseCount={onSetupScreen ? 0 : needsAPersonCaseCount}
         supervisorCount={onSetupScreen ? 0 : supervisorIncidentCount}
+        changesWaitingCount={onSetupScreen ? 0 : changesWaitingCount}
         emergencyStop={emergencyStop}
         tourTracks={TOUR_TRACKS}
         tourMenuOpen={tourMenuOpen}

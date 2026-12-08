@@ -422,7 +422,7 @@ export const S2P_STORY = {
     { stage: 'Invoice', line: `${WEEKLY_INVOICES.touchless} matched this week`, waiting: '1 waiting on Priya Raman' },
     {
       stage: 'Pay',
-      line: `Next run Fri · ${PAYMENT_RUN.invoices} invoices, ${PAYMENT_RUN.held} held for ${PAYMENT_RUN.heldReason}`,
+      line: `Next run Fri · ${PAYMENT_RUN.invoices} invoices, ${money(PAYMENT_RUN.amount)} · ${PAYMENT_RUN.held} held (${money(PAYMENT_RUN.heldAmount)}) for ${PAYMENT_RUN.heldReason}`,
       waiting: null,
     },
   ],

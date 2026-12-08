@@ -126,17 +126,22 @@ export interface HomeStage {
 }
 
 /** True while the bank change keeps the Orrin Plastics invoices out of Friday's run. */
-function bankChangeOpen(cases: readonly OperationalCase[]): boolean {
+export function bankChangeOpen(cases: readonly OperationalCase[]): boolean {
   const bank = caseOfType(cases, 'supplier-bank-change');
   return Boolean(bank && bank.status !== 'Resolved' && bank.status !== 'Returned');
 }
 
-/** "Next run Fri · 186 invoices, 3 held for a bank change", "none held" once it is decided. */
+/**
+ * "Next run Fri · 186 invoices, $612,400 · 3 held ($18,240) for a bank change", "none held" once
+ * it is decided. Review item M2: the Pay stage carries the dollars, not only the count.
+ */
 export function payStageLine(cases: readonly OperationalCase[]): string {
   const run = STORY.paymentRun;
   const day = run.date.split(' ')[0];
-  const held = bankChangeOpen(cases) ? `${run.held} held for ${run.heldReason}` : 'none held';
-  return `Next run ${day} · ${run.invoices} invoices, ${held}`;
+  const held = bankChangeOpen(cases)
+    ? `${run.held} held (${money(run.heldAmount)}) for ${run.heldReason}`
+    : 'none held';
+  return `Next run ${day} · ${run.invoices} invoices, ${money(run.amount)} · ${held}`;
 }
 
 /** The Order line follows the purchase order case: "PO-4502 awaiting approval" while it is open. */

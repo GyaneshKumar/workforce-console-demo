@@ -160,9 +160,9 @@ export const LIBRARY_AGENTS: LibraryAgent[] = [
     stepCodes: ['2.3', '2.5', '2.7', '2.8', '2.9'],
     connectors: [
       { name: 'Norvik Supplier Portal', connectorId: 'conn-supplier-portal', readiness: 'Connected' },
-      { name: 'Norvik Core ERP Ledger (supplier master)', connectorId: 'conn-erp-ledger', readiness: 'Connected' },
+      { name: 'Norvik ERP on Odoo (supplier master)', connectorId: 'conn-erp-ledger', readiness: 'Connected' },
       { name: 'Corporate Clearing Bank Gateway (account check)', connectorId: 'conn-clearing-bank', readiness: 'Connected' },
-      { name: 'Sanctions screening list', readiness: 'Planned' },
+      { name: 'Sanctions screening (agent tool)', readiness: 'Connected' },
     ],
     guardrails: [
       'Never activates a supplier; the Supplier master lead does.',
@@ -182,7 +182,7 @@ export const LIBRARY_AGENTS: LibraryAgent[] = [
     stepCodes: ['5.1'],
     connectors: [
       { name: 'AP mailbox', readiness: 'Planned' },
-      { name: 'Norvik Core ERP Ledger (invoices)', connectorId: 'conn-erp-ledger', readiness: 'Connected' },
+      { name: 'Norvik ERP on Odoo (invoices)', connectorId: 'conn-erp-ledger', readiness: 'Connected' },
     ],
     guardrails: [
       'Holds any invoice that looks like a duplicate for the AP lead.',
@@ -201,7 +201,7 @@ export const LIBRARY_AGENTS: LibraryAgent[] = [
     rosterEmployeeId: 'emp-match-assistant',
     stepCodes: ['5.2', '6.1'],
     connectors: [
-      { name: 'Norvik Core ERP Ledger (orders, receipts, invoices)', connectorId: 'conn-erp-ledger', readiness: 'Connected' },
+      { name: 'Norvik ERP on Odoo (orders, receipts, invoices)', connectorId: 'conn-erp-ledger', readiness: 'Connected' },
       { name: 'Customs entry summaries', readiness: 'Planned' },
     ],
     guardrails: [
@@ -223,7 +223,7 @@ export const LIBRARY_AGENTS: LibraryAgent[] = [
     rosterEmployeeId: 'emp-buying-assistant',
     stepCodes: ['1.2', '3.1', '3.2'],
     connectors: [
-      { name: 'Norvik Core ERP Ledger (requisitions, budgets)', connectorId: 'conn-erp-ledger', readiness: 'Connected' },
+      { name: 'Norvik ERP on Odoo (requisitions, budgets)', connectorId: 'conn-erp-ledger', readiness: 'Connected' },
       { name: 'Norvik Supplier Portal (order confirmation)', connectorId: 'conn-supplier-portal', readiness: 'Connected' },
     ],
     guardrails: [
@@ -245,7 +245,7 @@ export const LIBRARY_AGENTS: LibraryAgent[] = [
     rosterEmployeeId: 'emp-sourcing-analyst',
     stepCodes: ['2.1', '2.2'],
     connectors: [
-      { name: 'Norvik Core ERP Ledger (spend)', connectorId: 'conn-erp-ledger', readiness: 'Connected' },
+      { name: 'Norvik ERP on Odoo (spend)', connectorId: 'conn-erp-ledger', readiness: 'Connected' },
       { name: 'Enterprise Agreement Sign Vault (contracts)', connectorId: 'conn-sign-vault', readiness: 'Connected' },
     ],
     guardrails: [
@@ -265,7 +265,7 @@ export const LIBRARY_AGENTS: LibraryAgent[] = [
     stepCodes: ['2.9', '6.3'],
     connectors: [
       { name: 'Norvik Supplier Portal', connectorId: 'conn-supplier-portal', readiness: 'Connected' },
-      { name: 'Norvik Core ERP Ledger (payment status)', connectorId: 'conn-erp-ledger', readiness: 'Connected' },
+      { name: 'Norvik ERP on Odoo (payment status)', connectorId: 'conn-erp-ledger', readiness: 'Connected' },
     ],
     guardrails: [
       'Answers only from records; never promises a payment date.',

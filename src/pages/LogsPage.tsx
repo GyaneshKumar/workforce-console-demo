@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { CheckCircle2, Download, ShieldCheck } from 'lucide-react';
 import { DepartmentFilter, DepartmentFilterRow } from '../components/DepartmentFilterRow';
-import { LOG_ENTRIES_BASE, LOG_ENTRIES_POST_CYCLE } from '../data/mockData';
+import { buildAuditLog } from '../data/auditLog';
+import { verifyChain, type ChainCheck } from '../utils/auditChain';
 import { LogEntry } from '../types/console';
 import { pluralize } from '../utils/format';
 
@@ -20,12 +21,14 @@ export const LogsPage: React.FC<LogsPageProps> = ({
   const [departmentFilter, setDepartmentFilter] = useState<DepartmentFilter>('All');
   const [actorFilter, setActorFilter] = useState<string>('All actors');
   const [search, setSearch] = useState<string>('');
-  const [integrityCheckedAt, setIntegrityCheckedAt] = useState<string>('Verified at page load');
-
-  const sourceEntries = [
-    ...(extraLogs ?? []),
-    ...(cycleRan ? LOG_ENTRIES_POST_CYCLE : LOG_ENTRIES_BASE),
-  ];
+  // The whole log as one SHA-256 chain, oldest first; shown newest first.
+  const chain = useMemo(() => buildAuditLog(cycleRan, extraLogs ?? []), [cycleRan, extraLogs]);
+  const [check, setCheck] = useState<{ result: ChainCheck; when: string }>(() => ({
+    result: verifyChain(chain),
+    when: 'at page load',
+  }));
+  const liveCheck = check.result.count === chain.length ? check.result : verifyChain(chain);
+  const sourceEntries = useMemo(() => [...chain].reverse(), [chain]);
 
   const filteredEntries = useMemo(() => {
     return sourceEntries
@@ -46,7 +49,9 @@ export const LogsPage: React.FC<LogsPageProps> = ({
         exportedAt: new Date().toISOString(),
         departmentFilter,
         tab,
-        logIntact: true,
+        logIntact: liveCheck.intact,
+        chainMethod: 'SHA-256 over the previous entry hash followed by the entry fields, oldest first; the first entry follows 64 zeros',
+        chainHead: liveCheck.intact ? liveCheck.head : null,
         entries: filteredEntries,
       },
       null,
@@ -71,15 +76,27 @@ export const LogsPage: React.FC<LogsPageProps> = ({
       {/* Header + Log intact check + Export */}
       <section className="wc-card p-6 flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3">
-          <div className="wc-badge px-3.5 py-2 gap-2">
-            <span className="wc-dot wc-dot-sage" aria-hidden="true" />
+          <div className="wc-badge px-3.5 py-2 gap-2" role="status">
+            <span className={`wc-dot ${liveCheck.intact ? 'wc-dot-sage' : 'wc-dot-brick'}`} aria-hidden="true" />
             <CheckCircle2 size={16} className="shrink-0" />
-            <span>Log intact · {integrityCheckedAt}</span>
+            <span>
+              {liveCheck.intact
+                ? `Log intact · ${pluralize(liveCheck.count, 'entry', 'entries')} chained · verified ${check.when}`
+                : `Chain broken at ${liveCheck.brokenAt}`}
+            </span>
           </div>
+          {liveCheck.intact && (
+            <span className="text-[12.5px] tabular-nums" style={{ color: 'var(--wc-navy-muted)' }} title={liveCheck.head}>
+              Chain head {liveCheck.head.slice(0, 16)}…
+            </span>
+          )}
           <button
             type="button"
             onClick={() =>
-              setIntegrityCheckedAt(`Verified ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`)
+              setCheck({
+                result: verifyChain(chain),
+                when: `at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`,
+              })
             }
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-medium wc-btn-outline cursor-pointer"
           >
@@ -173,7 +190,7 @@ export const LogsPage: React.FC<LogsPageProps> = ({
                 <th className="py-2.5 pr-4 min-w-[180px]">Actor</th>
                 <th className="py-2.5 pr-4 min-w-[240px]">Event</th>
                 <th className="py-2.5 pr-4 min-w-[140px]">Outcome</th>
-                <th className="py-2.5 min-w-[110px] text-right">Checksum</th>
+                <th className="py-2.5 min-w-[130px] text-right">Hash (SHA-256)</th>
               </tr>
             </thead>
             <tbody>
@@ -203,15 +220,15 @@ export const LogsPage: React.FC<LogsPageProps> = ({
                       <span className="wc-badge">
                         <span
                           className={`wc-dot ${
-                            entry.outcome === 'Escalated' || entry.outcome === 'Sent back' || entry.outcome === 'Returned' ? 'wc-dot-tan' : 'wc-dot-sage'
+                            entry.outcome === 'Blocked' ? 'wc-dot-brick' : entry.outcome === 'Escalated' || entry.outcome === 'Sent back' || entry.outcome === 'Returned' ? 'wc-dot-tan' : 'wc-dot-sage'
                           }`}
                           aria-hidden="true"
                         />
                         <span>{entry.outcome}</span>
                       </span>
                     </td>
-                    <td className="py-3 min-w-[110px] text-right tabular-nums whitespace-nowrap" style={{ color: 'var(--wc-navy-muted)' }}>
-                      {entry.checksum}
+                    <td className="py-3 min-w-[130px] text-right tabular-nums whitespace-nowrap font-mono text-[12px]" style={{ color: 'var(--wc-navy-muted)' }} title={`${entry.hash}\nprevious ${entry.prevHash}`}>
+                      {entry.hash.slice(0, 12)}
                     </td>
                   </tr>
                 ))

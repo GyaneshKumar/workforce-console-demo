@@ -1,3 +1,4 @@
+import { approverLabel, type ConfigChange } from '../domain/changeControl';
 import React, { useMemo, useState } from 'react';
 import { ArrowUpRight, Bot, Check, Plug, ShieldCheck, User, X } from 'lucide-react';
 import { canUseControl } from '../access/screens';
@@ -20,6 +21,10 @@ interface WorkflowsPageProps {
   tourTargetId?: string;
   onNavigate: (route: RouteId) => void;
   onOpenEmployeeProfile: (employeeIdOrTitle: string) => void;
+  /** Review item M3: agent activations are proposals; they take effect when approved on Changes. */
+  changes?: ConfigChange[];
+  approvedAgentIds?: string[];
+  onProposeAgent?: (agentId: string) => void;
 }
 
 type Tab = 'workflows' | 'agents';
@@ -140,13 +145,14 @@ const WorkflowDetail: React.FC<{
 const AgentPanel: React.FC<{
   agent: LibraryAgent;
   active: boolean;
-  activatedOnDraft: boolean;
+  /** "Waiting for the Controller to approve (CHG-202)" while a proposal is open. */
+  pendingNote: string | null;
   canActivate: boolean;
   activateReason: string;
   onActivate: () => void;
   onClose: () => void;
   onOpenEmployeeProfile: (employeeIdOrTitle: string) => void;
-}> = ({ agent, active, activatedOnDraft, canActivate, activateReason, onActivate, onClose, onOpenEmployeeProfile }) => (
+}> = ({ agent, active, pendingNote, canActivate, activateReason, onActivate, onClose, onOpenEmployeeProfile }) => (
   <div className="fixed inset-0 z-40 flex justify-end" role="dialog" aria-modal="true" aria-label={`${agent.name} agent`}>
     <button type="button" aria-label="Close" className="absolute inset-0" style={{ backgroundColor: 'rgba(30, 60, 83, 0.25)' }} onClick={onClose} />
     <aside className="relative h-full w-full max-w-[460px] overflow-y-auto p-6 space-y-5" style={{ backgroundColor: 'var(--wc-ground)', borderLeft: '1px solid var(--wc-line-strong)' }}>
@@ -166,8 +172,10 @@ const AgentPanel: React.FC<{
       <div className="flex flex-wrap items-center gap-2">
         {active ? (
           <span className="wc-chip wc-chip-ok inline-flex items-center gap-1">
-            <Check size={13} aria-hidden="true" /> {activatedOnDraft ? 'Active on a draft version' : 'Active'}
+            <Check size={13} aria-hidden="true" /> Active
           </span>
+        ) : pendingNote ? (
+          <span className="wc-chip wc-chip-amber">{pendingNote}</span>
         ) : (
           <span className="wc-chip wc-chip-neutral">Available</span>
         )}
@@ -227,15 +235,15 @@ const AgentPanel: React.FC<{
         <KpiRow kpis={agent.kpis} />
       </section>
 
-      {!active && (
+      {!active && !pendingNote && (
         <div className="space-y-1.5">
           <button type="button" className="wc-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 text-[13.5px] font-semibold cursor-pointer whitespace-nowrap" disabled={!canActivate} onClick={onActivate}>
-            Activate on a draft version
+            Propose activation
           </button>
           <p className="text-[12.5px] wc-wrap-anywhere" style={muted}>
             {canActivate
-              ? 'The agent joins a draft of the workflow. Nothing changes until an admin publishes that version.'
-              : activateReason || 'Only an admin can activate an agent.'}
+              ? 'The agent joins a draft of the workflow. Nothing changes until the owner of the role it runs under approves it on Changes.'
+              : activateReason || 'Only an admin can propose an agent activation.'}
           </p>
         </div>
       )}
@@ -243,17 +251,28 @@ const AgentPanel: React.FC<{
   </div>
 );
 
-export const WorkflowsPage: React.FC<WorkflowsPageProps> = ({ currentUser, tourTargetId, onNavigate, onOpenEmployeeProfile }) => {
+export const WorkflowsPage: React.FC<WorkflowsPageProps> = ({
+  currentUser,
+  tourTargetId,
+  onNavigate,
+  onOpenEmployeeProfile,
+  changes = [],
+  approvedAgentIds = [],
+  onProposeAgent,
+}) => {
   const [tab, setTab] = useState<Tab>('workflows');
   const [selectedWorkflowId, setSelectedWorkflowId] = useState<string>(WORKFLOW_TEMPLATES[0].id);
   const [openAgentId, setOpenAgentId] = useState<string | null>(null);
-  const [draftActivated, setDraftActivated] = useState<Set<string>>(new Set());
 
   const activation = canUseControl(currentUser, 'editFlow');
   const activeAgentIds = useMemo(
-    () => new Set([...LIBRARY_AGENTS.filter((a) => a.activeAtStart).map((a) => a.id), ...draftActivated]),
-    [draftActivated]
+    () => new Set([...LIBRARY_AGENTS.filter((a) => a.activeAtStart).map((a) => a.id), ...approvedAgentIds]),
+    [approvedAgentIds]
   );
+  const pendingNoteFor = (agentId: string): string | null => {
+    const open = changes.find((c) => c.kind === 'agent' && c.agentId === agentId && c.status === 'Waiting for approval');
+    return open ? `Waiting for the ${approverLabel(open.approverRoleId)} (${open.id})` : null;
+  };
   const selectedWorkflow = WORKFLOW_TEMPLATES.find((w) => w.id === selectedWorkflowId) ?? WORKFLOW_TEMPLATES[0];
   const openAgent = openAgentId ? findLibraryAgent(openAgentId) : undefined;
 
@@ -314,7 +333,7 @@ export const WorkflowsPage: React.FC<WorkflowsPageProps> = ({ currentUser, tourT
                   <Bot size={18} aria-hidden="true" className="shrink-0" /> {a.name}
                 </h3>
                 <span className={`${activeAgentIds.has(a.id) ? 'wc-chip wc-chip-ok' : 'wc-chip wc-chip-neutral'} shrink-0`}>
-                  {activeAgentIds.has(a.id) ? 'Active' : 'Available'}
+                  {activeAgentIds.has(a.id) ? 'Active' : pendingNoteFor(a.id) ? 'Waiting for approval' : 'Available'}
                 </span>
               </div>
               <p className="text-[13.5px] wc-wrap-anywhere">{a.purpose}</p>
@@ -331,10 +350,10 @@ export const WorkflowsPage: React.FC<WorkflowsPageProps> = ({ currentUser, tourT
         <AgentPanel
           agent={openAgent}
           active={activeAgentIds.has(openAgent.id)}
-          activatedOnDraft={draftActivated.has(openAgent.id)}
+          pendingNote={pendingNoteFor(openAgent.id)}
           canActivate={activation.allowed}
           activateReason={activation.reason}
-          onActivate={() => setDraftActivated((prev) => new Set(prev).add(openAgent.id))}
+          onActivate={() => onProposeAgent?.(openAgent.id)}
           onClose={() => setOpenAgentId(null)}
           onOpenEmployeeProfile={(id) => {
             setOpenAgentId(null);

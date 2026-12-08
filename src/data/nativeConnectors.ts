@@ -16,7 +16,7 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     initials: 'S4',
     name: 'SAP S/4HANA',
     category: 'ERP',
-    status: 'Native connector',
+    status: 'Planned',
     usedFor: 'Material master, purchase orders, goods receipts and invoice ledger',
     reads: [
       'Material master and purchasing info records',
@@ -40,8 +40,8 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     initials: 'EBS',
     name: 'Oracle E-Business Suite',
     category: 'ERP',
-    status: 'In the demo',
-    usedFor: 'Norvik supplier master, purchase orders, receipts and AP invoices',
+    status: 'Planned',
+    usedFor: 'Supplier master, purchase orders, receipts and AP invoices',
     reads: [
       'Supplier master, bank accounts and approved supplier list (ASL)',
       'Purchase orders, receiving transactions and AP invoice distributions',
@@ -63,7 +63,7 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     initials: 'OFC',
     name: 'Oracle Fusion Cloud ERP',
     category: 'ERP',
-    status: 'Native connector',
+    status: 'Planned',
     usedFor: 'Cloud purchasing, receipts and subledger payables',
     reads: [
       'Supplier site profiles, tax registrations and banking details',
@@ -86,7 +86,7 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     initials: 'NS',
     name: 'NetSuite',
     category: 'ERP',
-    status: 'Native connector',
+    status: 'Planned',
     usedFor: 'Subsidiary purchase orders, item receipts and vendor bills',
     reads: [
       'Item records and open purchase order lines',
@@ -108,7 +108,7 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     initials: 'D365',
     name: 'Microsoft Dynamics 365',
     category: 'ERP',
-    status: 'Native connector',
+    status: 'Planned',
     usedFor: 'Purchase orders, vendor collaboration and AP journals',
     reads: [
       'Confirmed purchase orders, product receipts and vendor invoices',
@@ -149,7 +149,7 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     initials: 'AR',
     name: 'SAP Ariba',
     category: 'Procurement and supplier',
-    status: 'Native connector',
+    status: 'Planned',
     usedFor: 'Supplier questionnaires, RFx bids, catalogs and ASN notices',
     reads: [
       'Supplier registration questionnaires, certificates and tax forms',
@@ -172,7 +172,7 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     initials: 'CP',
     name: 'Coupa',
     category: 'Procurement and supplier',
-    status: 'In the demo',
+    status: 'Planned',
     usedFor: 'Requisitions, supplier onboarding checks and PO dispatch',
     reads: [
       'Approved requisitions, supplier risk profiles and contracts',
@@ -196,7 +196,7 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     initials: 'JG',
     name: 'Jaggaer',
     category: 'Procurement and supplier',
-    status: 'Native connector',
+    status: 'Planned',
     usedFor: 'Direct material RFQ comparisons, supplier scoring and PO schedules',
     reads: [
       'Direct component supplier quotes, lead times and MOQ tiers',
@@ -238,7 +238,7 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     initials: 'GTM',
     name: 'Oracle Global Trade Management',
     category: 'Trade compliance',
-    status: 'In the demo',
+    status: 'Planned',
     usedFor: 'Screening, classification and holds; approved suggestions written back',
     reads: [
       'Restricted party & sanctions screening results for new suppliers',
@@ -261,7 +261,7 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     initials: 'GTS',
     name: 'SAP Global Trade Services',
     category: 'Trade compliance',
-    status: 'Native connector',
+    status: 'Planned',
     usedFor: 'Sanctioned party list screening, export licenses and customs declarations',
     reads: [
       'Sanctioned party screening hits, embargo checks and license balances',
@@ -281,7 +281,7 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     initials: 'DS',
     name: 'Descartes',
     category: 'Trade compliance',
-    status: 'Native connector',
+    status: 'Planned',
     usedFor: 'Denied-party watchlist screening and tariff lookup for bought-in parts',
     reads: [
       'Global sanctions, PEP and export-control watchlists',
@@ -323,7 +323,7 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     initials: 'DB',
     name: 'Databricks',
     category: 'Data platforms',
-    status: 'In the demo',
+    status: 'Planned',
     usedFor: 'Supplier risk tables, invoice match history and audit analytics',
     reads: [
       'Lead-time variance, scrap rates and supplier on-time metrics',
@@ -343,7 +343,7 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     initials: 'SF',
     name: 'Snowflake',
     category: 'Data platforms',
-    status: 'Native connector',
+    status: 'Planned',
     usedFor: 'Governed ERP snapshots, historical spend marts and SLA reporting',
     reads: [
       'Curated PO and invoice match history tables',
@@ -362,7 +362,7 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     initials: 'BQ',
     name: 'Google BigQuery',
     category: 'Data platforms',
-    status: 'Native connector',
+    status: 'Planned',
     usedFor: 'Invoice exception cohorts and KPI queries',
     reads: [
       'Procurement cycle-time marts',
@@ -383,7 +383,7 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     initials: 'SN',
     name: 'ServiceNow',
     category: 'Work and documents',
-    status: 'Native connector',
+    status: 'Planned',
     usedFor: 'Supplier onboarding tickets, access approvals and exception routing',
     reads: [
       'Open supplier onboarding tasks, SLA timers and assignment groups',
@@ -403,7 +403,7 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     initials: 'JR',
     name: 'Jira',
     category: 'Work and documents',
-    status: 'Native connector',
+    status: 'Next in plan',
     usedFor: 'Governance change requests, connector rollouts and defect tracking',
     reads: [
       'Change request backlog items, staging test status and approvals',
@@ -421,7 +421,7 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     initials: 'DSG',
     name: 'DocuSign',
     category: 'Work and documents',
-    status: 'Native connector',
+    status: 'Next in plan',
     usedFor: 'Master supply agreements, NDAs and trade origin declarations',
     reads: [
       'Envelope signature status, executed PDFs and completion timestamps',
@@ -441,7 +441,7 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     initials: 'SP',
     name: 'Microsoft SharePoint',
     category: 'Work and documents',
-    status: 'Native connector',
+    status: 'Planned',
     usedFor: 'Policy manuals, supplier certificates, customs rulings and briefs',
     reads: [
       'Procurement policies, CoO certificates and quality audit files',
@@ -461,7 +461,7 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     initials: 'SL',
     name: 'Slack',
     category: 'Work and documents',
-    status: 'Native connector',
+    status: 'Planned',
     usedFor: 'Daily operational briefs and human approval notifications',
     reads: [
       'Channel acknowledgements on escalated inbox case threads',
@@ -479,7 +479,7 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     initials: 'MT',
     name: 'Microsoft Teams',
     category: 'Work and documents',
-    status: 'Native connector',
+    status: 'Planned',
     usedFor: 'Daily briefs, buyer alerts and exception triage messages',
     reads: [
       'Reply threads in procurement and finance review channels',
@@ -499,7 +499,7 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     initials: 'SW',
     name: 'SWIFT',
     category: 'Banking and payments',
-    status: 'Native connector',
+    status: 'Planned',
     usedFor: 'Bank BIC/IBAN validation and cross-border settlement confirmations',
     reads: [
       'SWIFT BIC directory checks, ISO 20022 status reports and MT940 statements',
@@ -519,7 +519,7 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     initials: 'KY',
     name: 'Kyriba',
     category: 'Banking and payments',
-    status: 'Native connector',
+    status: 'Planned',
     usedFor: 'Payment batch staging, bank cash positions and treasury reconciliation',
     reads: [
       'Daily bank cash positions, payment batch statuses and bank rejects',
@@ -566,20 +566,19 @@ export const ODOO_LIVE_CONNECTOR: NativeConnectorRecord = {
   ],
 };
 
-/** Systems the seeded story names as Norvik's own; in Live sandbox mode Odoo takes their place. */
-const SEEDED_STORY_SYSTEMS = new Set(['nc-oracle-ebs', 'nc-coupa']);
-
 /**
- * The catalogue for the current data source. Seeded mode is unchanged. Live
- * sandbox mode adds Odoo first and shows Oracle E-Business Suite and Coupa as
- * planned connectors, so the page never claims a system is live when it isn't.
+ * The catalogue, the same in both data sources so the page tells one story:
+ * Odoo plays Norvik's ERP and is the only system connected today (in the Live
+ * sandbox). Every other system is planned or on request; none is claimed as built.
  */
-export function getNativeConnectors(dataSource: DataSource): NativeConnectorRecord[] {
-  if (dataSource === 'Seeded') return NATIVE_CONNECTORS;
-  return [
-    ODOO_LIVE_CONNECTOR,
-    ...NATIVE_CONNECTORS.map((nc) =>
-      SEEDED_STORY_SYSTEMS.has(nc.id) ? { ...nc, status: 'Planned' as const } : nc,
-    ),
-  ];
+export function getNativeConnectors(_dataSource: DataSource): NativeConnectorRecord[] {
+  return [ODOO_LIVE_CONNECTOR, ...NATIVE_CONNECTORS];
 }
+
+/** Words shown on a status chip. */
+export const NATIVE_STATUS_LABEL: Record<NativeConnectorRecord['status'], string> = {
+  'Live sandbox': 'Live in sandbox',
+  'Next in plan': 'Next in plan',
+  Planned: 'Planned',
+  'On request': 'On request',
+};

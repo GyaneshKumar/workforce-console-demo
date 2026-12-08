@@ -14,6 +14,8 @@ export type Department =
 
 export type RouteId =
   | 'home'
+  | 'value'
+  | 'trust'
   | 'inbox'
   | 'ask'
   | 's2p-workflows'
@@ -369,9 +371,9 @@ export type ConnectorKind =
   | 'ticketing'
   | 'data warehouse';
 
-export type ConnectorEnvironment = 'Production (illustrative)' | 'Sandbox';
+export type ConnectorEnvironment = 'Seeded (illustrative)' | 'Sandbox';
 
-export type ConnectorAuthMethod = 'service account' | 'OAuth' | 'API key stored in vault';
+export type ConnectorAuthMethod = 'service account' | 'OAuth' | 'API key stored in vault' | 'API key held by the integration gateway';
 
 export type ConnectorStatus = 'Connected' | 'Degraded' | 'Disconnected' | 'Not configured';
 
@@ -495,12 +497,8 @@ export type NativeConnectorCategory =
   | 'Work and documents'
   | 'Banking and payments';
 
-export type NativeConnectorStatus =
-  | 'In the demo'
-  | 'Live sandbox'
-  | 'Native connector'
-  | 'Planned'
-  | 'On request';
+/** Live sandbox: connected today through the gateway. Next in plan: the next build slices. */
+export type NativeConnectorStatus = 'Live sandbox' | 'Next in plan' | 'Planned' | 'On request';
 
 /** Where the demo reads business records from. Seeded is the default and needs nothing running. */
 export type DataSource = 'Seeded' | 'Live sandbox';

@@ -70,7 +70,7 @@ export const ORDERS: SeedOrder[] = [
     story: 'Clean three-way match: order, receipt and bill agree',
   },
   {
-    name: 'PO-4471', supplierRef: 'SUP-1044', supplierQuoteRef: 'OMK-2026-311', daysAgo: 40,
+    name: 'PO-4473', supplierRef: 'SUP-1044', supplierQuoteRef: 'OMK-2026-311', daysAgo: 40,
     lines: [{ code: 'NVK-HB-016', qty: 200, price: 310 }],
     received: { 'NVK-HB-016': 200 },
     bill: { ref: 'OMK-INV-5530', daysAgo: 2, lines: [{ code: 'NVK-HB-016', qty: 200, price: 318.5 }] },

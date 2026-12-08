@@ -19,6 +19,9 @@ import {
   Sparkles,
   Users,
   X,
+  TrendingUp,
+  GitPullRequest,
+  Lock,
 } from 'lucide-react';
 import { ROUTE_PATHS, ROUTE_TITLES, PEOPLE } from '../data/mockData';
 import { findSetupStage, SetupStageId } from '../data/setupData';
@@ -40,6 +43,8 @@ interface ShellProps {
   caseCount: number;
   /** Open Supervisor incidents in Source to Pay. */
   supervisorCount: number;
+  /** Configuration changes waiting for an approver (review item M3). */
+  changesWaitingCount?: number;
   emergencyStop: boolean;
   tourTracks: TourTrackConfig[];
   tourMenuOpen: boolean;
@@ -61,6 +66,7 @@ const ICON_SIZE = 17;
 
 const MY_WORK_ITEMS: SubNavItem[] = [
   { id: 'home', label: 'Home', icon: <Home size={ICON_SIZE} /> },
+  { id: 'value', label: 'Value', icon: <TrendingUp size={ICON_SIZE} /> },
   { id: 'inbox', label: 'Inbox', icon: <Inbox size={ICON_SIZE} /> },
   { id: 'ask', label: 'Ask', icon: <MessageSquareText size={ICON_SIZE} /> },
 ];
@@ -77,8 +83,10 @@ const OVERSIGHT_ITEMS: SubNavItem[] = [
   { id: 'supervisor', label: 'Supervisor', icon: <Activity size={ICON_SIZE} /> },
   { id: 'directory', label: 'People and access', icon: <Users size={ICON_SIZE} /> },
   { id: 'governance', label: 'Governance', icon: <ShieldCheck size={ICON_SIZE} /> },
+  { id: 'change-requests', label: 'Changes', icon: <GitPullRequest size={ICON_SIZE} /> },
   { id: 'integrations', label: 'Integrations', icon: <Plug size={ICON_SIZE} /> },
   { id: 'logs', label: 'Logs', icon: <ScrollText size={ICON_SIZE} /> },
+  { id: 'trust', label: 'Trust and security', icon: <Lock size={ICON_SIZE} /> },
 ];
 
 const S2P_CRUMB = 'Source to Pay';
@@ -162,6 +170,7 @@ export const Shell: React.FC<ShellProps> = ({
   inboxCount,
   caseCount,
   supervisorCount,
+  changesWaitingCount = 0,
   emergencyStop,
   tourTracks,
   tourMenuOpen,
@@ -441,7 +450,11 @@ export const Shell: React.FC<ShellProps> = ({
                   item.id,
                   item.label,
                   item.icon,
-                  item.id === 'supervisor' ? renderBadge(supervisorCount, false, 'open incident') : undefined
+                  item.id === 'supervisor'
+                    ? renderBadge(supervisorCount, false, 'open incident')
+                    : item.id === 'change-requests'
+                      ? renderBadge(changesWaitingCount, true, 'waiting for approval')
+                      : undefined
                 )
               )}
             </div>

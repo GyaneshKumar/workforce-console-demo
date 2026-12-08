@@ -1,9 +1,81 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowRight, Wrench } from 'lucide-react';
 import { CHANGE_REQUESTS_INITIAL } from '../data/mockData';
+import { approverLabel, canDecideChange, type ConfigChange } from '../domain/changeControl';
+import type { PersonProfile } from '../types/console';
+
 interface ChangeRequestsPageProps {
   tourTargetId?: string;
+  currentUser: PersonProfile;
+  /** Workflow edits and agent activations proposed in this session (review item M3). */
+  changes: ConfigChange[];
+  onDecide: (changeId: string, approve: boolean, reason: string) => void;
 }
+
+/** One proposed change, with Approve and Reject for the person who may decide it. */
+const ChangeRow: React.FC<{ change: ConfigChange; currentUser: PersonProfile; onDecide: ChangeRequestsPageProps['onDecide'] }> = ({
+  change,
+  currentUser,
+  onDecide,
+}) => {
+  const [reason, setReason] = useState('');
+  const decision = canDecideChange(currentUser, change);
+  const waiting = change.status === 'Waiting for approval';
+  return (
+    <li className="p-4 wc-control space-y-2.5" style={{ border: '1px solid var(--wc-border)' }}>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-[13px] tabular-nums" style={{ color: 'var(--wc-navy-muted)' }}>
+            {change.id} · {change.kind === 'workflow' ? 'Workflow change' : 'Agent activation'}
+          </div>
+          <div className="font-medium text-[15px] wc-wrap-anywhere">{change.title}</div>
+          <p className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+            {change.summary} Proposed by {change.proposedByName}, {change.proposedAt}. Approver: the {approverLabel(change.approverRoleId)}, as
+            owner of the role it concerns.
+          </p>
+        </div>
+        <span className={`wc-chip ${waiting ? 'wc-chip-amber' : change.status === 'Rejected' ? 'wc-chip-bad' : 'wc-chip-ok'} shrink-0`}>
+          {change.status}
+        </span>
+      </div>
+      {waiting ? (
+        decision.allowed ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Reason (needed to reject)"
+              aria-label={`Reason for ${change.id}`}
+              className="flex-1 min-w-[220px] px-3 py-2 text-[13px] wc-control"
+              style={{ backgroundColor: 'var(--wc-card)', border: '1px solid var(--wc-border-strong)' }}
+            />
+            <button type="button" className="wc-btn-primary px-3.5 py-2 text-[13px] font-medium cursor-pointer" onClick={() => onDecide(change.id, true, reason.trim())}>
+              Approve and publish
+            </button>
+            <button
+              type="button"
+              className="wc-btn-outline px-3.5 py-2 text-[13px] font-medium cursor-pointer"
+              disabled={reason.trim().length === 0}
+              onClick={() => onDecide(change.id, false, reason.trim())}
+            >
+              Reject
+            </button>
+          </div>
+        ) : (
+          <p className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+            {decision.reason}
+          </p>
+        )
+      ) : (
+        <p className="text-[13px]" style={{ color: 'var(--wc-navy-muted)' }}>
+          {change.status} by {change.decidedByName}, {change.decidedAt}
+          {change.decisionReason ? ` · ${change.decisionReason}` : ''}
+        </p>
+      )}
+    </li>
+  );
+};
 
 const PIPELINE_STAGES: Array<{
   name: 'Approved' | 'In delivery' | 'Deployed' | 'Verified';
@@ -17,6 +89,9 @@ const PIPELINE_STAGES: Array<{
 
 export const ChangeRequestsPage: React.FC<ChangeRequestsPageProps> = ({
   tourTargetId,
+  currentUser,
+  changes,
+  onDecide,
 }) => {
   const [tab, setTab] = useState<'Open' | 'Finished'>('Open');
 
@@ -36,6 +111,28 @@ export const ChangeRequestsPage: React.FC<ChangeRequestsPageProps> = ({
 
   return (
     <div id="changes-region" style={highlightStyle} className="space-y-5">
+      {/* Proposed configuration changes: nothing an Admin proposes takes effect until approved */}
+      <section className="wc-card p-6 space-y-4">
+        <div>
+          <h2 className="font-display text-[20px] font-medium">Waiting for approval</h2>
+          <p className="text-[13px] mt-0.5 wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+            An Admin proposes workflow edits and agent activations; the owner of the role concerned approves them, and only
+            then do they publish. Whoever proposes a change never approves it. Every step is written to Logs.
+          </p>
+        </div>
+        {changes.length === 0 ? (
+          <p className="text-[14px]" style={{ color: 'var(--wc-navy-muted)' }}>
+            No proposed changes. Sign in as an Admin and edit a stage on Flow, or activate an agent on Workflows, to propose one.
+          </p>
+        ) : (
+          <ul className="grid gap-3">
+            {changes.map((c) => (
+              <ChangeRow key={c.id} change={c} currentUser={currentUser} onDecide={onDecide} />
+            ))}
+          </ul>
+        )}
+      </section>
+
       {/* How a change moves */}
       <section className="wc-card p-6 space-y-4">
         <div>
@@ -62,7 +159,7 @@ export const ChangeRequestsPage: React.FC<ChangeRequestsPageProps> = ({
       {/* Open / Finished Tabs & Process-Scoped Table */}
       <section className="wc-card p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 className="font-display text-[20px] font-medium">Change requests</h3>
+          <h3 className="font-display text-[20px] font-medium">Engineering change requests</h3>
 
           <div
             className="inline-flex p-1 wc-control gap-1"
