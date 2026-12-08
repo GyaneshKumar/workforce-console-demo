@@ -173,7 +173,8 @@ export const RoleMap: React.FC<{ setup: Pick<SetupState, 'stage'> }> = ({ setup 
 
   return (
     <section aria-labelledby="role-map-title">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* The onboarding tour returns here after stages 2, 5, 6 and 7: the chips say which columns are filled. */}
+      <div data-tour="tour-setup-role-map" className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="role-map-title" className="wc-card-title">
           Role map
         </h2>

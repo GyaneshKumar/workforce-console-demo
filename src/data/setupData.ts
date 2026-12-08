@@ -220,6 +220,11 @@ export interface GoLiveState {
   /** The Inbox shows the first day (o9a) instead of the daily story, until the presenter goes back. */
   firstDayShown: boolean;
   firstCaseClaimedById: string | null;
+  /**
+   * After go-live: the first month-end in "proposes only" has passed (the demo date is moved
+   * forward to Wed 1 Jul), so a move-up can be approved.
+   */
+  monthEndPassed: boolean;
 }
 
 export const GO_LIVE_INITIAL: GoLiveState = {
@@ -233,6 +238,7 @@ export const GO_LIVE_INITIAL: GoLiveState = {
   firstCycleRan: false,
   firstDayShown: false,
   firstCaseClaimedById: null,
+  monthEndPassed: false,
 };
 
 export const SETUP_INITIAL: SetupState = {
@@ -370,6 +376,10 @@ export const SETUP_TOUR_CAPTIONS = {
   'move-up-case': {
     stage: 7,
     text: 'The role owner proposed a move-up. A second person decides it, and only after a month-end in "proposes only".',
+  },
+  'after-go-live': {
+    stage: 9,
+    text: 'After go-live. The first month-end in "proposes only" has passed, so a second person can now approve the move-up.',
   },
   'go-live': {
     stage: 8,
@@ -2433,7 +2443,7 @@ export interface MoveUpCase {
   id: string;
   proposedById: string;
   decidingRoleId: RoleId;
-  status: 'waiting' | 'declined';
+  status: 'waiting' | 'declined' | 'approved';
   decidedById: string | null;
   reason: string;
 }
@@ -2484,6 +2494,70 @@ export function declineMoveUp(state: SetupState, personId: string, moveUpId: str
     log: {
       event: `${moveUpId}: ${personWithRole(personId)} declined moving the ${name} up. It stays in "proposes only". Reason: ${trimmed}`,
       timestamp: `${DIGITAL_LOG_DAY} · ${addMinutes(c.proposedAt, 52)}`,
+    },
+  };
+}
+
+/* ---------- After go-live: the first month-end, and the move-up approved ---------- */
+
+/** The day the demo date moves to once the first month-end has passed. */
+export const MONTH_END_PASSED_DAY = 'Wed 1 Jul';
+/** "Wednesday 1 July", for headings. */
+export const MONTH_END_PASSED_LABEL = 'Wednesday 1 July';
+
+export function monthEndRefusal(state: SetupState): string | null {
+  if (!state.goLive.firstCycleRan) return 'The first month-end comes after the first cycle has run.';
+  if (state.goLive.monthEndPassed) return 'The first month-end has passed.';
+  return null;
+}
+
+/**
+ * Moves the set-up date past the first month-end in "proposes only" (Tue 30 Jun). Recorded as
+ * the scheduled month-end close, not as anyone's action. Nothing else changes.
+ */
+export function passFirstMonthEnd(state: SetupState): SetupStep {
+  const refusal = monthEndRefusal(state);
+  if (refusal) return refuse(refusal);
+  const names = approvedAssignments(state).map((a) => catalogueEntry(a.employeeId)?.name ?? a.employeeId);
+  return {
+    ok: true,
+    next: { ...state, goLive: { ...state.goLive, monthEndPassed: true } },
+    log: {
+      event: `First month-end in "proposes only" closed. What the ${joinAnd(names)} proposed in June and what people decided is on record`,
+      timestamp: `${FIRST_MONTH_END} · 18:00`,
+      actor: { name: 'Month-end close', type: 'System', role: 'scheduled' },
+    },
+  };
+}
+
+/** Why `personId` may not approve the move-up now, or null. It opens after the first month-end. */
+export function approveMoveUpRefusal(state: SetupState, personId: string, moveUpId: string): string | null {
+  const refusal = decideMoveUpRefusal(state, personId, moveUpId);
+  if (refusal) return refusal;
+  if (!state.goLive.monthEndPassed) return MOVE_UP_APPROVE_OPENS;
+  return null;
+}
+
+/** The decider approves the move-up: the digital employee acts within its role's limits and raises a case above them. */
+export function approveMoveUp(state: SetupState, personId: string, moveUpId: string): SetupStep {
+  const refusal = approveMoveUpRefusal(state, personId, moveUpId);
+  if (refusal) return refuse(refusal);
+  const c = moveUpCase(state, moveUpId)!;
+  const name = catalogueEntry(c.employeeId)?.name ?? c.employeeId;
+  return {
+    ok: true,
+    next: {
+      ...state,
+      digital: {
+        ...state.digital,
+        assignments: state.digital.assignments.map((a) =>
+          a.id === c.id && a.moveUp ? { ...a, moveUp: { ...a.moveUp, status: 'approved' as const, decidedById: personId, reason: '' } } : a,
+        ),
+      },
+    },
+    log: {
+      event: `${moveUpId}: ${personWithRole(personId)} approved moving the ${name} up. It acts within the limits of the ${roleName(c.roleId)} role and raises a case above them`,
+      timestamp: `${MONTH_END_PASSED_DAY} · 09:10`,
     },
   };
 }
@@ -3125,4 +3199,219 @@ export function setupWaitingFor(state: SetupState, personId: string, log: LogCha
     if (observeRefusal(state, personId) === null) items.push({ id: 'Go-live', title: 'Record your observation of the go-live?', stageId: 'go-live' });
   }
   return items;
+}
+
+/* ---------- The onboarding tour (UI-14, K12): what Next does on each step ---------- */
+
+/**
+ * Set-up actions the onboarding tour performs when the presenter presses Next, as the person
+ * signed in for that step (the step's persona holds `SETUP_TOUR_ACTION_ROLES[action]`). Each one
+ * calls the same set-up functions as the screens, so every refusal still applies, and an action
+ * the presenter has already done on the screen is skipped.
+ */
+export type SetupTourAction =
+  | 'setup-sync-directory'
+  | 'setup-complete-directory'
+  | 'setup-send-conflict'
+  | 'setup-decide-conflict'
+  | 'setup-send-mapping'
+  | 'setup-approve-mapping'
+  | 'setup-test-erp'
+  | 'setup-complete-systems'
+  | 'setup-agree-snapshot'
+  | 'setup-load-policy'
+  | 'setup-review-policy'
+  | 'setup-approve-policy'
+  | 'setup-send-requests'
+  | 'setup-confirm-tour-request'
+  | 'setup-confirm-other-requests'
+  | 'setup-propose-tour-employee'
+  | 'setup-approve-tour-assignment'
+  | 'setup-propose-move-up'
+  | 'setup-complete-digital'
+  | 'setup-dry-run'
+  | 'setup-stop-and-accept-gaps'
+  | 'setup-resume-and-sign'
+  | 'setup-sign-cfo'
+  | 'setup-carry-out'
+  | 'setup-take-first-case'
+  | 'setup-pass-month-end'
+  | 'setup-approve-move-up';
+
+/** The role whose holder performs each tour action; null where several people act in turn, or the schedule does. */
+export const SETUP_TOUR_ACTION_ROLES: Readonly<Record<SetupTourAction, RoleId | null>> = {
+  'setup-sync-directory': 'admin',
+  'setup-complete-directory': 'admin',
+  'setup-send-conflict': 'admin',
+  'setup-decide-conflict': conflictDeciderRoleId(),
+  'setup-send-mapping': 'admin',
+  'setup-approve-mapping': 'cfo',
+  'setup-test-erp': 'platform-engineer',
+  'setup-complete-systems': 'platform-engineer',
+  'setup-agree-snapshot': SNAPSHOT_AGREER_ROLE_ID,
+  'setup-load-policy': POLICY_CHAIN.loads,
+  'setup-review-policy': POLICY_CHAIN.reviews,
+  'setup-approve-policy': POLICY_CHAIN.approves,
+  'setup-send-requests': 'admin',
+  'setup-confirm-tour-request': 'controller',
+  // Each remaining request is confirmed by the owner of its role, in that person's name.
+  'setup-confirm-other-requests': null,
+  'setup-propose-tour-employee': 'admin',
+  'setup-approve-tour-assignment': 'controller',
+  'setup-propose-move-up': 'controller',
+  'setup-complete-digital': 'admin',
+  'setup-dry-run': GO_LIVE_CARRIER_ROLE_ID,
+  'setup-stop-and-accept-gaps': GO_LIVE_SIGNERS.second,
+  'setup-resume-and-sign': GO_LIVE_SIGNERS.first,
+  'setup-sign-cfo': GO_LIVE_SIGNERS.second,
+  // Carried out by the Admin; the first cycle then runs on its schedule.
+  'setup-carry-out': GO_LIVE_CARRIER_ROLE_ID,
+  'setup-take-first-case': FIRST_DAY_CASE.decidingRoleId,
+  // The scheduled month-end close.
+  'setup-pass-month-end': null,
+  'setup-approve-move-up': 'cfo',
+};
+
+/** The access request the tour opens (o6): the AP lead role, owned by the Controller. */
+export const SETUP_TOUR_REQUEST_ROLE_ID: RoleId = 'ap-lead';
+/** The digital employee the tour proposes (o7, o7b) and later moves up: the Exceptions analyst. */
+export const SETUP_TOUR_EMPLOYEE_ID = FIRST_DAY_CASE.employeeId;
+/** The conflict outcome the Controller chooses in the tour. */
+export const SETUP_TOUR_CONFLICT_OUTCOME: ConflictOutcomeId = 'keep-ap-lead';
+
+/** What a set-up screen opens on during a tour step: a request, a case or a list. */
+export type SetupTourView = 'list' | 'request' | 'assignment' | 'move-up';
+
+/** The role whose access request the People screen opens for `view`, or null for the list. */
+export function setupTourRequestRoleId(view: SetupTourView | null): RoleId | null {
+  return view === 'request' ? SETUP_TOUR_REQUEST_ROLE_ID : null;
+}
+
+/** The ASG or MUP case the Digital employees screen opens for `view`, or null for the list. */
+export function setupTourCaseId(state: Pick<SetupState, 'digital'>, view: SetupTourView | null): string | null {
+  const c = assignmentFor(state, SETUP_TOUR_EMPLOYEE_ID);
+  if (view === 'assignment') return c?.id ?? null;
+  if (view === 'move-up') return c?.moveUp?.id ?? null;
+  return null;
+}
+
+/** The first holder of the role that performs a tour action. */
+function tourActor(roleId: RoleId): string {
+  const id = roleId === 'admin' ? SETUP_SPONSOR.adminIds[0] : roleHolderIds(roleId)[0];
+  if (!id) throw new Error(`No one holds ${roleId} for the tour`);
+  return id;
+}
+
+/** The ERP test the tour records: Norvik's seeded counts, marked simulated, with the reason. */
+export const SETUP_TOUR_ERP_TEST: ErpTestResult = {
+  source: 'simulated',
+  counts: SETUP_ERP_SEEDED_COUNTS,
+  note: 'The tour uses the seeded counts. Press Test connection with the integration gateway running to read live counts.',
+};
+
+/**
+ * The tour's action as one set-up step: every step it takes, in order, with one log line each.
+ * Steps the screens refuse (already done by the presenter, or not allowed) are left out. Fails
+ * only when nothing could be done.
+ */
+export function runSetupTourAction(state: SetupState, action: SetupTourAction, log: LogChainCheck = null): SetupStep {
+  const role = SETUP_TOUR_ACTION_ROLES[action];
+  const who = role ? tourActor(role) : '';
+  const moves: ((s: SetupState) => SetupStep)[] = (() => {
+    switch (action) {
+      case 'setup-sync-directory':
+        return [
+          (s) => {
+            if (s.directory.syncCount > 0) return refuse('Synced.');
+            // The tour shows Directory groups, the choice the demo simulates.
+            const r = runDirectorySync({ ...s, directory: { ...s.directory, source: 'directory-groups' } });
+            return { ok: true, next: r.next, log: r.log };
+          },
+        ];
+      case 'setup-complete-directory':
+        return [completeDirectoryStage];
+      case 'setup-send-conflict':
+        return [(s) => sendConflictToDecider(s, who)];
+      case 'setup-decide-conflict':
+        return [(s) => decideConflict(s, who, SETUP_TOUR_CONFLICT_OUTCOME, '')];
+      case 'setup-send-mapping':
+        return [(s) => sendMappingForApproval(s, who)];
+      case 'setup-approve-mapping':
+        return [(s) => approveMapping(s, who)];
+      case 'setup-test-erp':
+        return [(s) => (s.systems.erpTest ? refuse('Tested.') : recordErpTest(s, SETUP_TOUR_ERP_TEST))];
+      case 'setup-complete-systems':
+        return [completeSystemsStage];
+      case 'setup-agree-snapshot':
+        return [(s) => agreeOpeningSnapshot(s, who)];
+      case 'setup-load-policy':
+        return [(s) => loadPolicy(s, who)];
+      case 'setup-review-policy':
+        return [(s) => reviewPolicy(s, who)];
+      case 'setup-approve-policy':
+        return [(s) => approvePolicy(s, who)];
+      case 'setup-send-requests':
+        return [(s) => sendAccessRequests(s, who)];
+      case 'setup-confirm-tour-request':
+        return [(s) => decideAccessRequest(s, who, SETUP_TOUR_REQUEST_ROLE_ID, 'confirm', [], '')];
+      case 'setup-confirm-other-requests':
+        return [
+          ...accessRequestRoleIds().map((roleId) => (s: SetupState) =>
+            decideAccessRequest(s, tourActor(accessRequestDeciderRoleId(roleId)), roleId, 'confirm', [], ''),
+          ),
+          completePeopleStage,
+        ];
+      case 'setup-propose-tour-employee':
+        return [
+          (s) => {
+            const rec = setupRecommendations(s).find((r) => r.employeeId === SETUP_TOUR_EMPLOYEE_ID);
+            return rec ? proposeAssignment(s, who, rec) : refuse('No recommendation.');
+          },
+        ];
+      case 'setup-approve-tour-assignment':
+        return [(s) => decideAssignment(s, who, setupTourCaseId(s, 'assignment') ?? '', 'approve', '')];
+      case 'setup-propose-move-up':
+        return [(s) => proposeMoveUp(s, who, setupTourCaseId(s, 'assignment') ?? '')];
+      case 'setup-complete-digital':
+        return [completeDigitalStage];
+      case 'setup-dry-run':
+        return [(s) => runDryRun(s, who)];
+      case 'setup-stop-and-accept-gaps':
+        return [
+          (s) => (s.goLive.stopTest.stoppedById ? refuse('Stopped.') : runStopTest(s, who)),
+          ...goLiveRoleGaps().map((roleId) => (s: SetupState) => acceptGap(s, tourActor(gapAccepterRoleId(roleId)), roleId, GAP_REASON_SUGGESTION)),
+        ];
+      case 'setup-resume-and-sign':
+        return [(s) => runStopTest(s, who), (s) => signGoLive(s, who, log)];
+      case 'setup-sign-cfo':
+        return [(s) => signGoLive(s, who, log)];
+      case 'setup-carry-out':
+        return [(s) => carryOutGoLive(s, who), runFirstCycle];
+      case 'setup-take-first-case':
+        return [(s) => claimFirstCase(s, who)];
+      case 'setup-pass-month-end':
+        return [passFirstMonthEnd];
+      case 'setup-approve-move-up':
+        return [(s) => approveMoveUp(s, who, setupTourCaseId(s, 'move-up') ?? '')];
+    }
+  })();
+  let next = state;
+  const logs: SetupLogDraft[] = [];
+  let lastRefusal = 'Nothing to do.';
+  for (const move of moves) {
+    const step = move(next);
+    if (!step.ok) {
+      lastRefusal = step.reason;
+      continue;
+    }
+    next = step.next;
+    logs.push(step.log, ...(step.more ?? []));
+  }
+  if (logs.length === 0) return refuse(lastRefusal);
+  return { ok: true, next, log: logs[0], more: logs.slice(1) };
+}
+
+/** Whether a tour step's action is one of the onboarding tour's set-up actions. */
+export function isSetupTourAction(action: string): action is SetupTourAction {
+  return Object.prototype.hasOwnProperty.call(SETUP_TOUR_ACTION_ROLES, action);
 }

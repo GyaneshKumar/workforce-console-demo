@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowRight, Check } from 'lucide-react';
 import { ChipDot, SETUP_BUTTON, SetupStageHeader } from '../../components/setup/SetupStageHeader';
 import { CaseMeta, CheckRow, DecisionCard, Facts, muted, StepBar, StepLine, UndoForTenSeconds } from '../../components/setup/SetupCaseParts';
@@ -6,6 +6,7 @@ import { NORVIK_US } from '../../data/access/assignments';
 import { ROLES_BY_ID } from '../../data/access/roles';
 import {
   addMinutes,
+  approveMoveUp,
   approveScreening,
   approveScreeningRefusal,
   AssignmentCase,
@@ -25,6 +26,7 @@ import {
   FIRST_MONTH_END,
   GO_LIVE_STAGE_NAME as GO_LIVE_STAGE_LABEL,
   GO_LIVE_STARTS,
+  MONTH_END_PASSED_DAY,
   MOVE_UP_APPROVE_OPENS,
   moveUpCase,
   moveUpDeciderRoleId,
@@ -47,6 +49,8 @@ import {
   SETUP_SYSTEMS,
   SETUP_TOUR_CAPTIONS,
   setupRecommendations,
+  setupTourCaseId,
+  SetupTourView,
   SetupStageId,
   SetupStageStatus,
   SetupState,
@@ -63,6 +67,8 @@ interface SetupDigitalEmployeesPageProps {
   statusOf: (stageId: SetupStageId) => SetupStageStatus;
   onStep: (step: SetupStep) => void;
   onOpenStage: (stageId: SetupStageId) => void;
+  /** Onboarding tour: the case or list this screen opens on during the current step; null outside the tour. */
+  tourView?: SetupTourView | null;
 }
 
 const roleName = (roleId: RoleId) => ROLES_BY_ID[roleId].name;
@@ -245,7 +251,7 @@ const WhyPanel: React.FC<{
   const decider = assignmentDeciderRoleId(rec.roleId);
   const holder = deciderPerson(rec.roleId);
   return (
-    <section className="wc-card-next wc-card-pad" aria-labelledby="why-title">
+    <section data-tour="tour-setup-why" className="wc-card-next wc-card-pad" aria-labelledby="why-title">
       <div className="wc-label" style={{ color: 'var(--wc-primary)' }}>Why this recommendation</div>
       <h2 id="why-title" className="wc-card-title mt-1.5">
         {rec.name} for the {rec.roleName} role
@@ -481,6 +487,7 @@ const AssignmentCaseView: React.FC<{
         </div>
 
         <div className="grid gap-5 min-w-0 order-first xl:order-none">
+          <div data-tour="tour-setup-assignment-decision" className="grid gap-5 min-w-0">
           {!decided && refusal === null ? (
             <DecisionCard
               key={assignment.id}
@@ -543,8 +550,9 @@ const AssignmentCaseView: React.FC<{
               )}
             </section>
           )}
+          </div>
 
-          <section className="wc-card wc-card-pad" aria-labelledby="agreeing-title">
+          <section data-tour="tour-setup-move-up" className="wc-card wc-card-pad" aria-labelledby="agreeing-title">
             <h2 id="agreeing-title" className="wc-card-title">
               What you are agreeing to
             </h2>
@@ -562,12 +570,16 @@ const AssignmentCaseView: React.FC<{
             />
             {assignment.moveUp ? (
               <p className="mt-3 text-[13px] flex flex-wrap items-center gap-2">
-                <span className={`wc-chip ${assignment.moveUp.status === 'declined' ? 'wc-chip-neutral' : 'wc-chip-amber'}`}>
+                <span
+                  className={`wc-chip ${assignment.moveUp.status === 'declined' ? 'wc-chip-neutral' : assignment.moveUp.status === 'approved' ? 'wc-chip-ok' : 'wc-chip-amber'}`}
+                >
                   <ChipDot />
                   {assignment.moveUp.id} ·{' '}
                   {assignment.moveUp.status === 'declined'
                     ? `declined by ${personName(assignment.moveUp.decidedById ?? '')}`
-                    : `waiting for the ${roleName(assignment.moveUp.decidingRoleId)}`}
+                    : assignment.moveUp.status === 'approved'
+                      ? `approved by ${personName(assignment.moveUp.decidedById ?? '')}`
+                      : `waiting for the ${roleName(assignment.moveUp.decidingRoleId)}`}
                 </span>
                 <button type="button" onClick={() => assignment.moveUp && onOpenCase(assignment.moveUp.id)} className="font-semibold cursor-pointer" style={{ color: 'var(--wc-primary)' }}>
                   Open {assignment.moveUp.id} →
@@ -633,13 +645,19 @@ const MoveUpCaseView: React.FC<{
   const deciderHolder = roleHolderIds(decider)[0];
   const youDecide = roleHolderIds(decider).includes(personId);
   const decided = moveUp.status !== 'waiting';
+  const approved = moveUp.status === 'approved';
+  const monthEndPassed = setup.goLive.monthEndPassed;
   const proposedAt = addMinutes(assignment.proposedAt, 45);
   const activity: { time: string; who: string; what: string }[] = [
     { time: addMinutes(assignment.proposedAt, 38), who: personWithRole(assignment.decidedById ?? ''), what: `approved the ${entry.name} in "proposes only" (${assignment.id}).` },
     { time: proposedAt, who: personWithRole(moveUp.proposedById), what: 'proposed moving it up from "proposes only".' },
   ];
   if (decided && moveUp.decidedById) {
-    activity.push({ time: addMinutes(assignment.proposedAt, 52), who: personWithRole(moveUp.decidedById), what: `declined the move-up. Reason: ${moveUp.reason}` });
+    activity.push(
+      approved
+        ? { time: `${MONTH_END_PASSED_DAY} 09:10`, who: personWithRole(moveUp.decidedById), what: `approved the move-up. The ${entry.name} acts within the ${roleName(assignment.roleId)} role's limits.` }
+        : { time: addMinutes(assignment.proposedAt, 52), who: personWithRole(moveUp.decidedById), what: `declined the move-up. Reason: ${moveUp.reason}` },
+    );
   }
   const never = roleAbilities(assignment.roleId).wont.map(lowerFirst);
 
@@ -647,7 +665,7 @@ const MoveUpCaseView: React.FC<{
     <div className="max-w-[1180px]">
       <SetupStageHeader
         key={moveUp.id}
-        caption={SETUP_TOUR_CAPTIONS['move-up-case']}
+        caption={monthEndPassed ? SETUP_TOUR_CAPTIONS['after-go-live'] : SETUP_TOUR_CAPTIONS['move-up-case']}
         statusOf={statusOf}
         title={`Move the ${entry.name} up from "proposes only"?`}
       >
@@ -658,7 +676,7 @@ const MoveUpCaseView: React.FC<{
       <div className="mt-2.5">
         <CaseMeta
           kind={`Move-up · ${moveUp.id}`}
-          timer={decided ? null : requestTimerText(decider)}
+          timer={decided || monthEndPassed ? null : requestTimerText(decider)}
           raisedBy={`Proposed by ${personWithRole(moveUp.proposedById)}, owner of the ${roleName(assignment.roleId)} role`}
         />
       </div>
@@ -681,10 +699,17 @@ const MoveUpCaseView: React.FC<{
             <h2 id="mup-evidence-title" className="wc-card-title">
               Evidence so far
             </h2>
-            <p className="mt-2 text-[13.5px]">
-              Nothing has run yet. {GO_LIVE_STAGE_LABEL} starts {GO_LIVE_STARTS}, and the first month-end in "proposes only" is {FIRST_MONTH_END}.
-              Until then there is no record of what the {entry.name} proposed and what people decided.
-            </p>
+            {monthEndPassed ? (
+              <p className="mt-2 text-[13.5px]">
+                {GO_LIVE_STAGE_LABEL} went live {GO_LIVE_STARTS}, and the first month-end in "proposes only" closed on {FIRST_MONTH_END}.
+                What the {entry.name} proposed and what people decided is on record in Logs.
+              </p>
+            ) : (
+              <p className="mt-2 text-[13.5px]">
+                Nothing has run yet. {GO_LIVE_STAGE_LABEL} starts {GO_LIVE_STARTS}, and the first month-end in "proposes only" is {FIRST_MONTH_END}.
+                Until then there is no record of what the {entry.name} proposed and what people decided.
+              </p>
+            )}
           </section>
           <section className="wc-card wc-card-pad" aria-labelledby="mup-activity-title">
             <h2 id="mup-activity-title" className="wc-card-title">
@@ -704,6 +729,7 @@ const MoveUpCaseView: React.FC<{
         </div>
 
         <div className="grid gap-5 min-w-0 order-first xl:order-none">
+          <div data-tour="tour-setup-move-up-decision" className="grid gap-5 min-w-0">
           {!decided && refusal === null ? (
             <DecisionCard
               key={moveUp.id}
@@ -713,7 +739,7 @@ const MoveUpCaseView: React.FC<{
                   label: 'Approve the move-up',
                   effect: `The ${entry.name} acts within the ${roleName(assignment.roleId)} role's limits.`,
                   reasonRequired: false,
-                  unavailable: MOVE_UP_APPROVE_OPENS,
+                  ...(monthEndPassed ? {} : { unavailable: MOVE_UP_APPROVE_OPENS }),
                 },
                 {
                   id: 'decline',
@@ -724,8 +750,8 @@ const MoveUpCaseView: React.FC<{
               ]}
               reasonHint="required to decline"
               recordedAs={`Recorded as ${personWithRole(personId)}.`}
-              onDecide={(_id, reason) => {
-                const step = declineMoveUp(setup, personId, moveUp.id, reason);
+              onDecide={(id, reason) => {
+                const step = id === 'approve' ? approveMoveUp(setup, personId, moveUp.id) : declineMoveUp(setup, personId, moveUp.id, reason);
                 if (!step.ok) return step.reason;
                 onStep(step);
                 return null;
@@ -735,14 +761,19 @@ const MoveUpCaseView: React.FC<{
             <section className="wc-card wc-card-pad" aria-labelledby="mup-state-title">
               <h2 id="mup-state-title" className="wc-label">Decision</h2>
               <div className="mt-2">
-                <span className={`wc-chip ${decided ? 'wc-chip-neutral' : 'wc-chip-amber'}`}>
+                <span className={`wc-chip ${approved ? 'wc-chip-ok' : decided ? 'wc-chip-neutral' : 'wc-chip-amber'}`}>
                   <ChipDot />
-                  {decided ? 'Declined, stays in "proposes only"' : `Waiting for ${deciderHolder ? personName(deciderHolder) : roleName(decider)}`}
+                  {approved
+                    ? `Approved, acts within the ${roleName(assignment.roleId)} role's limits`
+                    : decided
+                      ? 'Declined, stays in "proposes only"'
+                      : `Waiting for ${deciderHolder ? personName(deciderHolder) : roleName(decider)}`}
                 </span>
               </div>
               {moveUp.decidedById && (
                 <p className="mt-2 text-[13px]">
-                  By {personWithRole(moveUp.decidedById)}. Reason: {moveUp.reason}
+                  By {personWithRole(moveUp.decidedById)}
+                  {moveUp.reason ? `. Reason: ${moveUp.reason}` : '.'}
                 </p>
               )}
               {!decided && refusal && (
@@ -752,6 +783,7 @@ const MoveUpCaseView: React.FC<{
               )}
             </section>
           )}
+          </div>
           <section className="wc-card wc-card-pad" aria-labelledby="mup-involved-title">
             <h2 id="mup-involved-title" className="wc-card-title">
               Who is involved
@@ -779,8 +811,13 @@ const MoveUpCaseView: React.FC<{
  * Set-up stage 7, Recommended for Norvik (Iris UI-12, o7) and the role owner's case (o7b).
  * The recommendation is worked out by recommendDigitalEmployees from the set-up's inputs.
  */
-export const SetupDigitalEmployeesPage: React.FC<SetupDigitalEmployeesPageProps> = ({ setup, personId, statusOf, onStep, onOpenStage }) => {
-  const [openCaseId, setOpenCaseId] = useState<string | null>(null);
+export const SetupDigitalEmployeesPage: React.FC<SetupDigitalEmployeesPageProps> = ({ setup, personId, statusOf, onStep, onOpenStage, tourView = null }) => {
+  const [openCaseId, setOpenCaseId] = useState<string | null>(() => setupTourCaseId(setup, tourView));
+  // The onboarding tour opens the case its step shows (the role owner's case, the move-up) or the list.
+  const tourCaseId = setupTourCaseId(setup, tourView);
+  useEffect(() => {
+    if (tourView) setOpenCaseId(tourCaseId);
+  }, [tourView, tourCaseId]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const recs = setupRecommendations(setup);
   const shown = recs.filter((r) => !r.declined);
@@ -878,7 +915,7 @@ export const SetupDigitalEmployeesPage: React.FC<SetupDigitalEmployeesPageProps>
 
       <div className="mt-5 grid gap-5 items-start xl:grid-cols-[minmax(0,1fr)_400px]">
         <div className="grid gap-5 min-w-0">
-          <section className="wc-card overflow-hidden" aria-label="Recommendations">
+          <section data-tour="tour-setup-recommendations" className="wc-card overflow-hidden" aria-label="Recommendations">
             {GROUPS.map((g) => {
               const items = shown.filter((r) => r.group === g.id);
               return (
@@ -942,7 +979,7 @@ export const SetupDigitalEmployeesPage: React.FC<SetupDigitalEmployeesPageProps>
             </section>
           )}
 
-          <section className={stageDone ? 'wc-card wc-card-pad' : 'wc-card-next wc-card-pad'} aria-labelledby="de-next-title">
+          <section data-tour="tour-setup-digital-next" className={stageDone ? 'wc-card wc-card-pad' : 'wc-card-next wc-card-pad'} aria-labelledby="de-next-title">
             <h2 id="de-next-title" className="wc-card-title">
               Suggested next step
             </h2>

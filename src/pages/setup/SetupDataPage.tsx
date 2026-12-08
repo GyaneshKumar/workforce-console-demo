@@ -124,7 +124,7 @@ export const SetupDataPage: React.FC<SetupDataPageProps> = ({ setup, personId, s
       </SetupStageHeader>
 
       <div className="mt-[18px] grid gap-5 items-start xl:grid-cols-[minmax(0,1fr)_372px]">
-        <section className="wc-card overflow-hidden min-w-0" aria-labelledby="setup-data-table-title">
+        <section data-tour="tour-setup-data-table" className="wc-card overflow-hidden min-w-0" aria-labelledby="setup-data-table-title">
           <h3 id="setup-data-table-title" className="sr-only">
             What the console found in the ERP data
           </h3>
@@ -183,6 +183,7 @@ export const SetupDataPage: React.FC<SetupDataPageProps> = ({ setup, personId, s
 
         <div className="grid gap-4 min-w-0">
           <section
+            data-tour="tour-setup-snapshot"
             className={agreedById ? 'wc-card wc-card-pad' : 'wc-card-next wc-card-pad'}
             aria-labelledby="setup-snapshot-title"
           >

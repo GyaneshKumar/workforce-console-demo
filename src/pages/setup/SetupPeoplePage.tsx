@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import { ChipDot, SETUP_BUTTON, SetupStageHeader } from '../../components/setup/SetupStageHeader';
 import { CaseMeta, DecisionCard, muted } from '../../components/setup/SetupCaseParts';
@@ -26,6 +26,8 @@ import {
   sendAccessRequestsRefusal,
   SETUP_STAGES,
   SETUP_TOUR_CAPTIONS,
+  setupTourRequestRoleId,
+  SetupTourView,
   SetupStageId,
   SetupStageStatus,
   SetupState,
@@ -39,6 +41,8 @@ interface SetupPeoplePageProps {
   statusOf: (stageId: SetupStageId) => SetupStageStatus;
   onStep: (step: SetupStep) => void;
   onOpenStage: (stageId: SetupStageId) => void;
+  /** Onboarding tour: the request or list this screen opens on during the current step; null outside the tour. */
+  tourView?: SetupTourView | null;
 }
 
 const roleName = (roleId: RoleId) => ROLES_BY_ID[roleId].name;
@@ -215,6 +219,7 @@ const AccessRequestView: React.FC<{
         </div>
 
         <div className="grid gap-5 min-w-0 order-first xl:order-none">
+          <div data-tour="tour-setup-request-decision" className="grid min-w-0">
           {canDecide ? (
             <DecisionCard
               key={roleId}
@@ -266,6 +271,7 @@ const AccessRequestView: React.FC<{
               )}
             </section>
           )}
+          </div>
 
           <section className="wc-card wc-card-pad" aria-labelledby="other-requests-title">
             <h2 id="other-requests-title" className="wc-card-title">
@@ -304,8 +310,12 @@ const AccessRequestView: React.FC<{
  * Set-up stage 6, People (Iris UI-12, o6). A thin list of the role requests and their state;
  * each request opens on the case layout, where only the owner of the role decides.
  */
-export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personId, statusOf, onStep, onOpenStage }) => {
-  const [openRoleId, setOpenRoleId] = useState<RoleId | null>(null);
+export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personId, statusOf, onStep, onOpenStage, tourView = null }) => {
+  const [openRoleId, setOpenRoleId] = useState<RoleId | null>(() => setupTourRequestRoleId(tourView));
+  // The onboarding tour opens the AP lead's request (o6) or the list of requests.
+  useEffect(() => {
+    if (tourView) setOpenRoleId(setupTourRequestRoleId(tourView));
+  }, [tourView]);
   const ids = accessRequestRoleIds();
   const sent = !!setup.people.sentById;
   const sendRefusal = sendAccessRequestsRefusal(setup, personId);
@@ -340,7 +350,7 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
         and cannot confirm them. Nobody has access until the owner of the role confirms.
       </p>
 
-      <section className="wc-card overflow-hidden mt-5" aria-labelledby="requests-title">
+      <section data-tour="tour-setup-requests" className="wc-card overflow-hidden mt-5" aria-labelledby="requests-title">
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 pt-4">
           <h2 id="requests-title" className="wc-card-title">
             Role requests

@@ -3,6 +3,7 @@ import { ArrowRight } from 'lucide-react';
 import { SetupWaitingList } from '../../components/setup/SetupWaitingList';
 import { StageCircle } from '../../components/setup/StageRibbon';
 import { TourCaption } from '../../components/setup/TourCaption';
+import { RoleMap } from '../../components/setup/RoleMap';
 import { PEOPLE } from '../../data/mockData';
 import {
   setupAdminNote,
@@ -74,7 +75,7 @@ export const SetupStartPage: React.FC<SetupStartPageProps> = ({ setup, personId,
       </p>
 
       <div className="mt-[18px] grid gap-5 items-start xl:grid-cols-[minmax(0,1fr)_372px]">
-        <ol className="wc-card overflow-hidden" aria-label="Set-up stages">
+        <ol data-tour="tour-setup-stages" className="wc-card overflow-hidden" aria-label="Set-up stages">
           {SETUP_STAGES.map((stage, i) => {
             const status = statusOf(stage.id);
             const current = status === 'current';
@@ -171,6 +172,11 @@ export const SetupStartPage: React.FC<SetupStartPageProps> = ({ setup, personId,
             </p>
           </section>
         </div>
+      </div>
+
+      {/* The role map, filled as the stages are approved. The onboarding tour returns to it after stages 2, 5, 6 and 7. */}
+      <div className="mt-6">
+        <RoleMap setup={setup} />
       </div>
     </div>
   );

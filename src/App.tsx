@@ -100,7 +100,10 @@ import {
   completeDirectoryStage,
   SetupStep,
   testDirectoryConnection,
+  isSetupTourAction,
+  runSetupTourAction,
 } from './data/setupData';
+import { SetupTourResetPrompt } from './components/setup/SetupTourResetPrompt';
 import {
   AccessLevel,
   InboxDecision,
@@ -364,6 +367,8 @@ export default function App() {
   const [tourMenuOpen, setTourMenuOpen] = useState<boolean>(false);
   const [activeTourId, setActiveTourId] = useState<TourTrackId>('source-to-pay');
   const [tourStepIndex, setTourStepIndex] = useState<number>(0);
+  /** UI-14: starting the onboarding tour from a used demo asks to reset first. */
+  const [setupTourPromptOpen, setSetupTourPromptOpen] = useState<boolean>(false);
 
   const activeTourTrack = useMemo(
     () => TOUR_TRACKS.find((t) => t.id === activeTourId) ?? TOUR_TRACKS[0],
@@ -515,9 +520,32 @@ export default function App() {
     navigate('setup');
   };
 
+  /** UI-14: the onboarding tour, from an empty console, as the Admin, on the stage list. */
+  const startOnboardingTour = () => {
+    setSetup(startSetup());
+    const admin = findSetupAdmin();
+    if (admin) setCurrentUser(admin);
+    setDemoDrawerOpen(false);
+    setSetupTourPromptOpen(false);
+    setActiveTourId('new-organisation');
+    setTourStepIndex(0);
+    setTourMenuOpen(false);
+    setTourOpen(true);
+    navigate('setup');
+  };
+
+  /** The demo has been used: set-up started, the day moved on, a case changed or the log written to. */
+  const demoIsUsed = () => {
+    const seededIds = new Set(LOG_ENTRIES_BASE.map((e) => e.id));
+    const logUsed = ledger.some((e) => !seededIds.has(e.id) && !e.id.startsWith('log-demo-reset-'));
+    return setup.running || cycleRan || businessDay !== 1 || cases !== POST_CYCLE_CASES || stops !== NO_STOPS || logUsed;
+  };
+
   const handleSelectTour = (trackId: TourTrackId) => {
     if (trackId === 'new-organisation') {
-      handleStartSetup();
+      setTourMenuOpen(false);
+      if (demoIsUsed()) setSetupTourPromptOpen(true);
+      else startOnboardingTour();
       return;
     }
     const track = TOUR_TRACKS.find((t) => t.id === trackId) ?? TOUR_TRACKS[0];
@@ -552,7 +580,8 @@ export default function App() {
   const handleRestartTour = () => {
     const trackId = activeTourId;
     if (tourChangesDemo(activeTourTrack)) handleResetDemo();
-    handleSelectTour(trackId);
+    if (trackId === 'new-organisation') startOnboardingTour();
+    else handleSelectTour(trackId);
   };
 
   const handleTourBackToHome = () => {
@@ -571,6 +600,11 @@ export default function App() {
    * A decision the presenter pressed and can still undo is written at once instead.
    */
   const runTourAction = (action: TourStepAction, step: (typeof activeTourTrack.steps)[number]) => {
+    // UI-14: the onboarding tour's set-up actions, through the same set-up functions as the screens.
+    if (isSetupTourAction(action)) {
+      applySetupStep(runSetupTourAction(setup, action, goLiveLogCheck));
+      return;
+    }
     const caseId = step.caseId ?? S2P_STORY.evidenceArrival.caseId;
     const pendingHere = caseDecisions.pending?.caseId === caseId ? caseDecisions.pending : null;
     if (pendingHere) {
@@ -622,7 +656,9 @@ export default function App() {
         setIntegrationsTab('native');
       }
       const caseId = steps[bounded].caseId;
+      const setupStageOfStep = steps[bounded].setupStageId;
       if (caseId) openCasePage(caseId);
+      else if (targetRoute === 'setup' && setupStageOfStep) openSetupStage(setupStageOfStep);
       else navigate(targetRoute);
     }
   };
@@ -1075,6 +1111,10 @@ export default function App() {
     applySetupStep(step);
   };
 
+  /** UI-14: what the set-up screen opens on during the onboarding tour's current step. */
+  const setupTourView =
+    tourOpen && activeTourId === 'new-organisation' ? (activeTourTrack.steps[tourStepIndex]?.setupView ?? null) : null;
+
   const renderSetupPage = () => {
     const stage = setupStageId ? findSetupStage(setupStageId) : undefined;
     if (!stage) {
@@ -1111,8 +1151,8 @@ export default function App() {
       if (stage.id === 'systems') return <SetupSystemsPage {...stageProps} />;
       if (stage.id === 'data-in-step') return <SetupDataPage {...stageProps} />;
       if (stage.id === 'process-and-policy') return <SetupPolicyPage {...stageProps} />;
-      if (stage.id === 'people') return <SetupPeoplePage {...stageProps} />;
-      if (stage.id === 'digital-employees') return <SetupDigitalEmployeesPage {...stageProps} />;
+      if (stage.id === 'people') return <SetupPeoplePage {...stageProps} tourView={setupTourView} />;
+      if (stage.id === 'digital-employees') return <SetupDigitalEmployeesPage {...stageProps} tourView={setupTourView} />;
       if (stage.id === 'go-live') return <SetupGoLivePage {...stageProps} logCheck={goLiveLogCheck} onOpenFirstDay={() => { setSetup(showFirstDay); navigate('inbox'); }} />;
     }
     return (
@@ -1422,6 +1462,16 @@ export default function App() {
         // Iris, 8 Dec (tours and Logs): the CFO tour's closing card offers Back to Home and Take another tour.
         {...(activeTourId === 'source-to-pay' ? { onBackToHome: handleTourBackToHome } : {})}
       />
+
+      {setupTourPromptOpen && (
+        <SetupTourResetPrompt
+          onResetAndStart={() => {
+            handleResetDemo();
+            startOnboardingTour();
+          }}
+          onCancel={() => setSetupTourPromptOpen(false)}
+        />
+      )}
 
       {demoToast && (
         <div

@@ -124,7 +124,7 @@ export const SetupDirectoryPage: React.FC<SetupDirectoryPageProps> = ({
         className={`mt-[18px] grid gap-5 items-start ${simulated ? 'xl:grid-cols-[minmax(0,1fr)_372px]' : ''}`}
       >
         <div className="grid gap-5 min-w-0">
-          <section className="wc-card wc-card-pad">
+          <section data-tour="tour-setup-directory-source" className="wc-card wc-card-pad">
             <fieldset>
               <legend className="wc-card-title">Where do roles come from at Norvik?</legend>
               <div className="mt-3 grid gap-3 md:grid-cols-2">
@@ -169,7 +169,7 @@ export const SetupDirectoryPage: React.FC<SetupDirectoryPageProps> = ({
           </section>
 
           {!simulated ? null : synced ? (
-            <section className="wc-card wc-card-pad" style={{ borderColor: 'var(--wc-ok)' }}>
+            <section data-tour="tour-setup-sync-result" className="wc-card wc-card-pad" style={{ borderColor: 'var(--wc-ok)' }}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="wc-card-title">First sync finished at {result.finishedAt}</h3>
                 <span className="wc-chip wc-chip-ok">

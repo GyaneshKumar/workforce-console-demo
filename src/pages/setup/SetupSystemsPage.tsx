@@ -162,7 +162,7 @@ export const SetupSystemsPage: React.FC<SetupSystemsPageProps> = ({ setup, perso
         </section>
 
         <div className="grid gap-4 min-w-0">
-          <section className="wc-card wc-card-pad" aria-labelledby="setup-erp-test-title">
+          <section data-tour="tour-setup-erp-test" className="wc-card wc-card-pad" aria-labelledby="setup-erp-test-title">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 id="setup-erp-test-title" className="wc-card-title">
                 {erp.name} · test
