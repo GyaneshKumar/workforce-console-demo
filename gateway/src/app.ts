@@ -6,6 +6,7 @@ import type { GatewayConfig } from './config.ts';
 import { ConnectorRegistry } from './connectors.ts';
 import { createLiveRouter } from './live/router.ts';
 import { createMcpRouter } from './mcp.ts';
+import { iapGuard } from './iap.ts';
 import type { LiveStore } from './live/store.ts';
 
 export const GATEWAY_VERSION = '0.1.0';
@@ -20,6 +21,16 @@ export function createApp(config: GatewayConfig, opts: { fetchImpl?: typeof fetc
   const registry = new ConnectorRegistry(config, log, opts.fetchImpl);
   const app = express();
   app.disable('x-powered-by');
+
+  // Hosted behind Google IAP: refuse anything that didn't come through it. /mcp signs people in itself,
+  // and the load balancer's health checks don't pass through IAP.
+  if (config.iapAudience) {
+    app.use(iapGuard(config.iapAudience, /^\/(mcp|api\/health)(\/|$)/, opts.fetchImpl));
+  }
+  // Caddy asks this before passing a request to Odoo (forward_auth), so Odoo gets the same check.
+  app.get('/api/iap-check', (_req, res) => {
+    res.status(204).end();
+  });
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, version: GATEWAY_VERSION, time: new Date().toISOString() });

@@ -29,6 +29,8 @@ export interface GatewayConfig {
   host: string;
   /** Built console to serve (hosted demo). Unset locally, where Vite serves it. */
   staticDir: string | null;
+  /** IAP backend-service audience. When set, every route but /mcp and /api/health needs IAP's signed header. */
+  iapAudience: string | null;
 }
 
 export function readConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig {
@@ -49,6 +51,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig 
     mcpToken: env.MCP_TOKEN || null,
     host: env.GATEWAY_HOST || '127.0.0.1',
     staticDir: env.STATIC_DIR || null,
+    iapAudience: env.IAP_AUDIENCE || null,
   };
 }
 

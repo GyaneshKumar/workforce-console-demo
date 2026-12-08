@@ -1,6 +1,6 @@
 # Hosted demo: one VM. Run from the repository root:
 #   docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env up -d
-# Only Caddy (ports 80 and 443) is reachable from outside. Fictional Norvik data only.
+# Only Caddy (port 80) listens, and the VM firewall admits only the Google load balancer, which runs IAP. Fictional Norvik data only.
 name: norvik-demo
 services:
   odoo-db:
@@ -78,6 +78,7 @@ services:
       ODOO_PUBLIC_URL: https://${ODOO_HOST}
       SANDBOX_HOSTS: odoo
       MCP_TOKEN: ${MCP_TOKEN:?set MCP_TOKEN}
+      IAP_AUDIENCE: ${IAP_AUDIENCE:?set IAP_AUDIENCE (the app backend service audience)}
       DEMO_RESET_CMD: npx tsx gateway/seed/demo-reset.ts reset
       PGHOST: odoo-db
       PGUSER: odoo
@@ -92,12 +93,9 @@ services:
       - gateway
     ports:
       - "80:80"
-      - "443:443"
     environment:
       DEMO_HOST: ${DEMO_HOST:?set DEMO_HOST}
       ODOO_HOST: ${ODOO_HOST:?set ODOO_HOST}
-      CONSOLE_USER: ${CONSOLE_USER:-norvik}
-      CONSOLE_PASSWORD_HASH: ${CONSOLE_PASSWORD_HASH:?set CONSOLE_PASSWORD_HASH}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data

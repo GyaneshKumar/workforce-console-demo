@@ -1,16 +1,13 @@
-# Two names on one VM: the console (with /api and /mcp) and Odoo.
-{$DEMO_HOST} {
+# Behind the Google load balancer: it holds the certificates and runs IAP, so Caddy speaks plain HTTP
+# on port 80 (reachable only from the load balancer's ranges) and routes by hostname.
+{
+	auto_https off
+}
+
+http://{$DEMO_HOST} {
 	encode gzip
-	# The MCP server checks its own bearer token (or OAuth later), so it sits outside the console sign-in.
-	handle /mcp* {
-		reverse_proxy gateway:8787
-	}
-	handle {
-		basic_auth {
-			{$CONSOLE_USER} {$CONSOLE_PASSWORD_HASH}
-		}
-		reverse_proxy gateway:8787
-	}
+	# The gateway itself checks IAP's signed header on everything except /mcp (own sign-in) and health.
+	reverse_proxy gateway:8787
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options nosniff
@@ -19,8 +16,23 @@
 	}
 }
 
-{$ODOO_HOST} {
+http://{$ODOO_HOST} {
 	encode gzip
+	# Odoo's database manager is never served, even to signed-in people.
+	@dbmanager path /web/database*
+	respond @dbmanager 404
+	# Same IAP check as the console: the gateway verifies the signed header before Odoo sees the request.
+	forward_auth gateway:8787 {
+		uri /api/iap-check
+	}
 	reverse_proxy odoo:8069
 	header -Server
+}
+
+# The load balancer's health check arrives without a hostname we know.
+:80 {
+	handle /api/health {
+		reverse_proxy gateway:8787
+	}
+	respond 404
 }
