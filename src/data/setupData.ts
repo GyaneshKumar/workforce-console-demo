@@ -1338,7 +1338,7 @@ function rosterEntry(name: string) {
 /** The role a digital employee runs under, from the roster. */
 export function digitalEmployeeRoleId(name: string): RoleId | null {
   const entry = rosterEntry(name);
-  return entry ? roleIdNamed(entry.reportsToRole) : null;
+  return entry ? entry.runsUnderRoleId : null;
 }
 
 /**
