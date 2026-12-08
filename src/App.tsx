@@ -406,12 +406,10 @@ const RESTORING_TOURS: readonly TourTrackId[] = ['source-to-pay', 'more-digital-
 export default function App() {
   const initialLocation = useMemo(() => parseHashLocation(), []);
   // K19 "storage keys carry the workspace": a reload opens the workspace that was open, as it was.
-  const [boot] = useState(() => {
-    const loaded = loadWorkspaces(browserStorage());
-    if (loaded.active) setDemoNow(loaded.active.now);
-    return loaded;
-  });
+  const [boot] = useState(() => loadWorkspaces(browserStorage()));
   const saved = boot.active;
+  /** K19: the demo clock of the workspace opened (on a reload or a switch), set once its day's clock is in place. */
+  const [restoreNow, setRestoreNow] = useState<string | null>(saved?.now ?? null);
   const [currentRoute, setCurrentRoute] = useState<RouteId>(initialLocation.route);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>(
     initialLocation.employeeId ?? 'emp-trade-compliance-analyst'
@@ -458,7 +456,9 @@ export default function App() {
     else setFirstDayClock(firstDayShown);
     // The set-up clock past the first month-end (Wed 1 Jul): the first day's labels and times follow it.
     if (firstDayShown && monthEndPassed) setDemoNow(MONTH_END_PASSED_CLOCK);
-  }, [firstDayShown, monthEndPassed, dayZero]);
+    // The clock only moves forward, so the workspace's own time is set last.
+    if (restoreNow) setDemoNow(restoreNow);
+  }, [firstDayShown, monthEndPassed, dayZero, restoreNow]);
   const [inboxDecisions, setInboxDecisions] = useState<InboxDecision[]>(saved?.inboxDecisions ?? INBOX_DECISIONS_INITIAL);
   const [proposalDecisions, setProposalDecisions] = useState<ProposalDecision[]>(
     saved?.proposalDecisions ?? PROPOSAL_DECISIONS_POST_CYCLE
@@ -851,6 +851,7 @@ export default function App() {
     caseDecisions.reset();
     resetDemoClock();
     setDemoNow(held.now);
+    setRestoreNow(held.now);
   };
 
   /** OP-01 rule 7: puts the sample back as the tour found it, its log included. */
@@ -869,6 +870,7 @@ export default function App() {
     setStops(NO_STOPS);
     caseDecisions.reset();
     resetDemoClock();
+    setRestoreNow(null);
     setSetup(startSetup());
     // K19: its own People and access and its own policy, from the start.
     peopleAccess.reset();
@@ -1483,6 +1485,7 @@ export default function App() {
     setLeftPersonIds([]);
     setSetup(SETUP_INITIAL);
     resetDemoClock();
+    setRestoreNow(null);
     setSetupStageId(null);
     setIntegrationsTab('native');
     setS2pWorkflowVersions(createBaselineS2PVersions());
