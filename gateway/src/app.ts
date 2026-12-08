@@ -7,6 +7,7 @@ import { ConnectorRegistry } from './connectors.ts';
 import { createLiveRouter } from './live/router.ts';
 import { createMcpRouter } from './mcp.ts';
 import { iapGuard } from './iap.ts';
+import { OAuthServer } from './oauth.ts';
 import type { LiveStore } from './live/store.ts';
 
 export const GATEWAY_VERSION = '0.1.0';
@@ -25,7 +26,7 @@ export function createApp(config: GatewayConfig, opts: { fetchImpl?: typeof fetc
   // Hosted behind Google IAP: refuse anything that didn't come through it. /mcp signs people in itself,
   // and the load balancer's health checks don't pass through IAP.
   if (config.iapAudience) {
-    app.use(iapGuard(config.iapAudience, /^\/(mcp|api\/health)(\/|$)/, opts.fetchImpl));
+    app.use(iapGuard(config.iapAudience, /^\/(mcp|api\/health|\.well-known|oauth\/(token|register))(\/|$)/, opts.fetchImpl));
   }
   // Caddy asks this before passing a request to Odoo (forward_auth), so Odoo gets the same check.
   app.get('/api/iap-check', (_req, res) => {
@@ -53,7 +54,9 @@ export function createApp(config: GatewayConfig, opts: { fetchImpl?: typeof fetc
     resetCommand: config.demoResetCommand,
   });
   app.use('/api/live', live.router);
-  app.use('/mcp', createMcpRouter(() => registry.odooClient(), live.store, config.odoo.publicUrl ?? config.odoo.url, config.mcpToken));
+  const oauth = config.oauth ? new OAuthServer({ ...config.oauth, fetchImpl: opts.fetchImpl }) : null;
+  if (oauth) app.use(oauth.router());
+  app.use('/mcp', createMcpRouter(() => registry.odooClient(), live.store, config.odoo.publicUrl ?? config.odoo.url, config.mcpToken, oauth));
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: { code: 'not_found', message: 'No such gateway route.' } });
@@ -63,7 +66,7 @@ export function createApp(config: GatewayConfig, opts: { fetchImpl?: typeof fetc
   const staticDir = config.staticDir;
   if (staticDir && existsSync(path.join(staticDir, 'index.html'))) {
     app.use(express.static(staticDir, { index: 'index.html', maxAge: '1h' }));
-    app.get(/^(?!\/(api|mcp)(\/|$)).*/, (_req, res) => {
+    app.get(/^(?!\/(api|mcp|oauth|\.well-known)(\/|$)).*/, (_req, res) => {
       res.set('Cache-Control', 'no-store');
       res.sendFile(path.join(staticDir, 'index.html'));
     });

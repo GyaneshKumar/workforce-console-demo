@@ -79,6 +79,10 @@ services:
       SANDBOX_HOSTS: odoo
       MCP_TOKEN: ${MCP_TOKEN:?set MCP_TOKEN}
       IAP_AUDIENCE: ${IAP_AUDIENCE:?set IAP_AUDIENCE (the app backend service audience)}
+      # OAuth for claude.ai: sign-in happens at /oauth/authorize, behind IAP; the list below is an extra check.
+      OAUTH_ISSUER: https://${DEMO_HOST}
+      OAUTH_ALLOWED_EMAILS: ${OAUTH_ALLOWED_EMAILS:-}
+      OAUTH_STATE_PATH: /data/oauth.json
       DEMO_RESET_CMD: npx tsx gateway/seed/demo-reset.ts reset
       PGHOST: odoo-db
       PGUSER: odoo

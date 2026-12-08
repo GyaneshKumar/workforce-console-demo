@@ -53,10 +53,11 @@ for u in "${USERS[@]}"; do
     --member "$u" --role roles/iap.httpsResourceAccessor >/dev/null
 done
 
-# Routes: /mcp and the OAuth endpoints on the demo host go to "mcp"; everything else to "app".
+# Routes: /mcp, OAuth discovery, token and registration go to "mcp" (called by Claude's servers, no IAP).
+# /oauth/authorize stays on "app": IAP signs the person in there, so OAuth and the console share one list.
 g compute url-maps create "$NAME-lb" --default-service "$NAME-app" --global
 g compute url-maps add-path-matcher "$NAME-lb" --global --path-matcher-name demo --default-service "$NAME-app" \
-  --path-rules "/mcp=$NAME-mcp,/mcp/*=$NAME-mcp,/.well-known/*=$NAME-mcp,/oauth/*=$NAME-mcp" --new-hosts "$DEMO_HOST"
+  --path-rules "/mcp=$NAME-mcp,/mcp/*=$NAME-mcp,/.well-known/*=$NAME-mcp,/oauth/token=$NAME-mcp,/oauth/register=$NAME-mcp" --new-hosts "$DEMO_HOST"
 g compute ssl-certificates create "$NAME-cert" --global --domains "$DEMO_HOST,$ODOO_HOST"
 g compute target-https-proxies create "$NAME-https" --url-map "$NAME-lb" --ssl-certificates "$NAME-cert" --global
 g compute forwarding-rules create "$NAME-fr" --global --load-balancing-scheme EXTERNAL_MANAGED \

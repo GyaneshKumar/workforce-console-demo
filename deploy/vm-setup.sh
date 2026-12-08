@@ -34,6 +34,7 @@ if [ ! -f "$ENV_FILE" ]; then
 DEMO_HOST=$DEMO_HOST
 ODOO_HOST=$ODOO_HOST
 IAP_AUDIENCE=$IAP_AUDIENCE
+OAUTH_ALLOWED_EMAILS=${OAUTH_ALLOWED_EMAILS:-}
 PG_PASSWORD=$(rand)
 ODOO_ADMIN_PASSWORD=$(rand)
 MCP_TOKEN=$(rand)$(rand)
@@ -63,5 +64,6 @@ The demo is up.
   Odoo admin: never public. gcloud compute ssh norvik-demo --tunnel-through-iap -- -L 8069:localhost:8069
               then http://localhost:8069 with ODOO_ADMIN_PASSWORD from $ENV_FILE
   MCP:      https://$DEMO_HOST/mcp   (Bearer token MCP_TOKEN in $ENV_FILE)
-For the Claude plugin: export DW_MCP_URL=https://$DEMO_HOST/mcp DW_MCP_TOKEN=<MCP_TOKEN>
+claude.ai: Settings > Connectors > Add custom connector, URL https://$DEMO_HOST/mcp (Google sign-in through IAP).
+Claude Code: export DW_MCP_URL=https://$DEMO_HOST/mcp DW_MCP_TOKEN=<MCP_TOKEN>
 DONE

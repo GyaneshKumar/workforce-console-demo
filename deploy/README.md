@@ -8,7 +8,8 @@ Google accounts reach the console and Odoo.
 | Piece | Where |
 | --- | --- |
 | Console, `/api` | `https://$DEMO_HOST`, behind IAP. The gateway also verifies IAP's signed header |
-| `/mcp`, OAuth endpoints | `https://$DEMO_HOST/mcp`, a second load balancer route without IAP: claude.ai can't pass IAP, so `/mcp` signs people in itself (token today, OAuth next) |
+| `/mcp`, OAuth token and discovery | `https://$DEMO_HOST/mcp`, a second load balancer route without IAP, because Claude's servers call it. Every call needs an OAuth access token (claude.ai) or the static `MCP_TOKEN` (Claude Code) |
+| OAuth sign-in page | `https://$DEMO_HOST/oauth/authorize`, behind IAP: the person signs in with Google there, so OAuth uses the same allow-list as the console |
 | Odoo | `https://$ODOO_HOST`, behind IAP (Caddy asks the gateway to verify the header first). Database manager pages blocked |
 | Odoo admin | never public: SSH tunnel over IAP to the VM's local port 8069 |
 | Postgres | inside the VM only |
@@ -54,6 +55,13 @@ rebuilds from scratch and wipes every volume (about 5 minutes).
 
 Add or remove a person: `gcloud iap web add-iam-policy-binding` (or `remove-`) on the
 `norvik-demo-app` backend service with role `roles/iap.httpsResourceAccessor`.
+
+## Connect Claude
+
+- **claude.ai, Desktop, Cowork:** Settings > Connectors > Add custom connector, URL `https://$DEMO_HOST/mcp`.
+  Claude registers itself, opens the Google sign-in (IAP), shows a consent page, and connects.
+- **Claude Code:** install the plugin from this repository's marketplace and set
+  `DW_MCP_URL=https://$DEMO_HOST/mcp` and `DW_MCP_TOKEN=<MCP_TOKEN from deploy/.env>`.
 
 ## Rules
 

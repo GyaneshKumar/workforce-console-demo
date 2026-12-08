@@ -17,6 +17,7 @@ import { computeKpis } from './live/metrics.ts';
 import { agentSummaries, publicCase } from './live/router.ts';
 import type { LiveStore } from './live/store.ts';
 import type { AgentId, LiveCase } from './live/types.ts';
+import type { OAuthIdentity, OAuthServer } from './oauth.ts';
 
 type Row = Record<string, any>;
 const AGENT_IDS = Object.keys(AGENTS) as [AgentId, ...AgentId[]];
@@ -56,7 +57,7 @@ function caseDetail(c: Omit<LiveCase, 'payload'>, odooUrl: string | null): strin
   return lines.filter((l, i, a) => !(l === '' && a[i - 1] === '')).join('\n');
 }
 
-export function buildMcpServer(getOdoo: () => OdooClient | null, store: LiveStore, odooUrl: string | null): McpServer {
+export function buildMcpServer(getOdoo: () => OdooClient | null, store: LiveStore, odooUrl: string | null, identity?: OAuthIdentity): McpServer {
   const server = new McpServer({ name: 'digital-workforce-s2p', version: '0.1.0' });
   const ctx = (): Ctx => {
     const odoo = getOdoo();
@@ -143,6 +144,7 @@ export function buildMcpServer(getOdoo: () => OdooClient | null, store: LiveStor
     },
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
   }, async ({ case_id, option_id, person_id, note }) => guard(async () => {
+    if (identity) console.log(`MCP decide ${case_id} ${option_id} as ${person_id} by ${identity.email}`);
     const c = await decideCase(ctx(), case_id, option_id, person_id, note);
     return text(`${c.id} ${c.status}: ${c.decision}. ${c.outcome}`, { case: publicCase(c) });
   }));
@@ -202,18 +204,34 @@ export function buildMcpServer(getOdoo: () => OdooClient | null, store: LiveStor
 }
 
 /** Express router for POST /mcp. Stateless: a fresh server and transport per request. */
-export function createMcpRouter(getOdoo: () => OdooClient | null, store: LiveStore, odooUrl: string | null, token: string | null): Router {
+export function createMcpRouter(
+  getOdoo: () => OdooClient | null,
+  store: LiveStore,
+  odooUrl: string | null,
+  token: string | null,
+  oauth: OAuthServer | null = null,
+): Router {
   const router = express.Router();
   router.use(express.json({ limit: '256kb' }));
+  // Either the static token (Claude Code) or an OAuth access token (claude.ai). Open only when neither is set.
   router.use((req, res, next) => {
-    if (!token) return next();
-    const given = Buffer.from(String(req.headers.authorization ?? '').replace(/^Bearer\s+/i, ''));
-    const want = Buffer.from(token);
-    if (given.length === want.length && timingSafeEqual(given, want)) return next();
+    if (!token && !oauth) return next();
+    const raw = String(req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+    if (token) {
+      const given = Buffer.from(raw);
+      const want = Buffer.from(token);
+      if (given.length === want.length && timingSafeEqual(given, want)) return next();
+    }
+    const id = oauth && raw ? oauth.verifyAccess(raw) : null;
+    if (id) {
+      res.locals.identity = id;
+      return next();
+    }
+    if (oauth) res.set('WWW-Authenticate', oauth.challenge(raw ? 'invalid_token' : undefined));
     res.status(401).json({ jsonrpc: '2.0', error: { code: -32001, message: 'Unauthorized' }, id: null });
   });
   router.post('/', async (req: Request, res: Response) => {
-    const server = buildMcpServer(getOdoo, store, odooUrl);
+    const server = buildMcpServer(getOdoo, store, odooUrl, res.locals.identity as OAuthIdentity | undefined);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on('close', () => {
       void transport.close();
