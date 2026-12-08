@@ -4,6 +4,7 @@ import {
   type ConflictDecision,
   type ConflictOutcomeId,
   conflictKey,
+  GROUP_ROLE_IDS,
   type GroupChoice,
   type GroupChoices,
   type GroupRoleChoice,
@@ -13,17 +14,19 @@ import {
   proposeAssignments,
   proposedHolders,
   roleOwnerAndCover,
+  roleStages,
+  scopeFor,
   type ScopeFrom,
   scopeFromLabel,
   suggestedScopeFrom,
   suggestGroups,
 } from '../access/groupMapping';
-import { NORVIK_DIRECTORY, NORVIK_STORY_GROUPS, type DirectoryGroup } from './setup/norvikDirectory';
+import { NORVIK_DE, NORVIK_DIRECTORY, NORVIK_STORY_GROUPS, type DirectoryGroup, type DirectoryPerson } from './setup/norvikDirectory';
 import { route, Routed } from '../access/route';
-import { NORVIK_US, ROLE_ASSIGNMENTS } from './access/assignments';
+import { NORVIK_US, PURCHASING_CATEGORIES, ROLE_ASSIGNMENTS } from './access/assignments';
 import { describeAccess } from '../access/describe';
 import { joinAnd, stageLabel } from '../access/wording';
-import { ALL_S2P_STAGES, type AuthorityRow, type CaseOutcome, type CaseType, type RoleId } from '../types/access';
+import { ALL_S2P_STAGES, type AuthorityRow, type CaseOutcome, type CaseType, type RoleId, type S2PStage as AccessStage, type Scope } from '../types/access';
 import { AUTHORITY_ROWS, resolveOwnerDecider } from './access/authority';
 import { DEFAULT_TIME_LIMIT_HOURS, ROUTING_ROWS } from './access/routing';
 import { DIGITAL_EMPLOYEES_ROSTER } from './employeeRoster';
@@ -31,7 +34,7 @@ import { isS2POngoingStep, S2P_BRANCH_STAGE_INDEX, S2P_STAGES, S2P_STAGE_STRIP_N
 import { money, S2P_STORY } from './s2pStory';
 import { FIRST_DAY_DUPLICATE } from './firstDayCase';
 import { CONFLICT_PAIRS } from './access/conflicts';
-import { blockingConflict } from '../access/directorySync';
+import { acceptedConflict, blockingConflict } from '../access/directorySync';
 import { ROLES, ROLES_BY_ID } from './access/roles';
 import { PEOPLE } from './mockData';
 import { digitalRaiser, seedCase } from './s2pCases';
@@ -208,12 +211,8 @@ export interface SetupState {
     reviewedById: string | null;
     approvedById: string | null;
   };
-  /** People (stage 6): one access request per matched group, decided by the owner of the role. */
-  people: {
-    /** The Admin who sent the requests; null until sent. */
-    sentById: string | null;
-    requests: Partial<Record<RoleId, AccessRequestState>>;
-  };
+  /** People (stage 6, K16): one access request per role, proposed by the first administrator and decided by the owner of the role. */
+  people: SetupPeopleState;
   /** Digital employees (stage 7): recommendations, proposals and the role owners' cases. */
   digital: {
     /** The Controller approved the sanctions screening connection. */
@@ -527,7 +526,7 @@ export const SETUP_INITIAL: SetupState = {
   systems: { erpTest: null },
   data: { snapshotAgreedById: null },
   policy: { loadedById: null, reviewedById: null, approvedById: null },
-  people: { sentById: null, requests: {} },
+  people: freshPeopleState(),
   digital: { screeningApprovedById: null, reminders: [], declined: [], assignments: [] },
   goLive: GO_LIVE_INITIAL,
   accounts: [...SETUP_BOOTSTRAP_ACCOUNTS],
@@ -544,7 +543,7 @@ export function startSetup(): SetupState {
     systems: { ...SETUP_INITIAL.systems },
     data: { ...SETUP_INITIAL.data },
     policy: { ...SETUP_INITIAL.policy },
-    people: { sentById: null, requests: {} },
+    people: freshPeopleState(),
     digital: { screeningApprovedById: null, reminders: [], declined: [], assignments: [] },
     goLive: { ...GO_LIVE_INITIAL, stopTest: { ...GO_LIVE_INITIAL.stopTest } },
     accounts: [...SETUP_BOOTSTRAP_ACCOUNTS],
@@ -642,7 +641,7 @@ export const SETUP_TOUR_CAPTIONS = {
   },
   people: {
     stage: 6,
-    text: 'Switch person to Claire Bennett. As owner of the AP lead role she confirms who holds it, on the normal case page.',
+    text: 'Switch person to Claire Bennett. As owner of the AP lead role she changes the proposal where needed and approves who holds it.',
   },
   'digital-employees': {
     stage: 7,
@@ -984,12 +983,14 @@ export interface SetupHolder {
 
 /**
  * Who holds a role at this point of set-up. Nobody before the sponsor approves the mapping (stage
- * 2); the mapping's proposal until People is approved (stage 6); then the people the role owners
- * confirmed. Outside set-up, the seeded role assignments.
+ * 2); the mapping's proposal until the role's owner approves its request in People (stage 6); then
+ * the people the owner approved, with the owner's changes. Outside set-up, the seeded role assignments.
  */
 export function setupRoleHolders(state: SetupState, roleId: RoleId): SetupHolder[] {
   if (state.stage < OWNERS_NAMED_IN_STAGE) return [];
   if (state.stage >= PEOPLE_CONFIRMED_IN_STAGE) return confirmedMembers(state, roleId);
+  // K16: a request the owner approved in stage 6 gives its people access at once.
+  if (state.people.requests[roleId]?.status === 'approved') return confirmedMembers(state, roleId);
   return groupMembers(state, roleId);
 }
 
@@ -2221,30 +2222,244 @@ export const SETUP_POLICY_REQUEST = {
   title: 'Approve policy version 1 and the role map',
 } as const;
 
-/* ---------- Stage 6: People (o6) ---------- */
+/* ---------- Stage 6: People (K16, Kiran 9.5; Iris EO-01 and s6) ---------- */
+
+/*
+ * Nothing is populated. Each role has a proposal: the people stage 2's groups and mapping give it,
+ * changed by the first administrator (a person moved to another role, people proposed by hand for
+ * a role no group gives, a different scope source after a request came back). The Admin sends it;
+ * the owner of the role edits it (leave out with a reason, scope, cover, an exception with a
+ * reason), then approves it or sends it back with a reason. Nobody has access before the owner
+ * approves, and every difference from the proposal is written to the log.
+ *
+ * Every approval is one function per request (`decideAccessRequest`, `editAccessRequest`,
+ * `reportWrongAssignment`), so a case page in the Inbox can call the same functions later.
+ */
 
 export const PEOPLE_LOG_DAY = 'Mon 8 Jun';
 /** Hours left on a set-up request when it is opened in the tour, before it goes to the role above. */
 export const SETUP_REQUEST_HOURS_LEFT = DEFAULT_TIME_LIMIT_HOURS - 1;
 
+/** The legal entities a role owner can give a person in Norvik's set-up (the directory's companyName values). */
+export const SETUP_ENTITIES: readonly string[] = [NORVIK_US, NORVIK_DE];
+/** Purchasing categories a scope can name (extensionAttribute3). */
+export const SETUP_CATEGORIES: readonly string[] = PURCHASING_CATEGORIES;
+
+/** A person moved by the first administrator from one role's proposal to another's. */
+export interface PersonMove {
+  key: string;
+  fromRoleId: RoleId;
+  toRoleId: RoleId;
+  byId: string;
+}
+
+/** The owner's changes to a request, held on the request until it is decided. */
+export interface OwnerEdits {
+  /** Left out by the owner, by key, with the reason. */
+  leftOut: Record<string, string>;
+  /** Scope changed by the owner, by key. */
+  scopes: Record<string, Scope>;
+  /** Marked as cover. */
+  cover: string[];
+  /** Added as an exception: in a kept group, not proposed. By key, with the reason. */
+  added: Record<string, string>;
+}
+
+export const NO_OWNER_EDITS: OwnerEdits = { leftOut: {}, scopes: {}, cover: [], added: {} };
+
+/** Where a proposed person came from. */
+export type ProposalOrigin = 'group' | 'iam' | 'move' | 'by-hand' | 'exception';
+
+/** One person in a role's proposal (or added by the owner), with the scope proposed. */
+export interface ProposedPerson {
+  key: string;
+  personId: string | null;
+  name: string;
+  jobTitle: string;
+  roleId: RoleId;
+  /** Kept groups that give the role ([] for a move, by hand, an exception or the IAM path). */
+  groupIds: string[];
+  origin: ProposalOrigin;
+  movedFromRoleId?: RoleId;
+  /** Who moved or proposed the person by hand, or the owner who added the exception. */
+  addedById?: string;
+  /** The owner's reason for an exception. */
+  addedReason?: string;
+  scope: Scope;
+  /** Held under stage 2's time-limited conflict exception. */
+  conflictException: boolean;
+}
+
+/** A row of a request as the owner sees it: the proposal with the owner's edits applied. */
+export interface RequestRow extends ProposedPerson {
+  included: boolean;
+  leftOutReason: string | null;
+  /** The scope before the owner changed it, when changed. */
+  proposedScope: Scope;
+  scopeChanged: boolean;
+  cover: boolean;
+}
+
+/** A person who holds a role once its owner approved: what every later stage reads. */
+export interface ApprovedHolder extends SetupHolder {
+  scope: Scope;
+  cover: boolean;
+  origin: ProposalOrigin;
+}
+
 export interface AccessRequestState {
-  status: 'waiting' | 'confirmed' | 'sent-back' | 'rejected';
-  /** Members the role owner unticked: they stay in the directory and get no access. */
-  leftOut: string[];
+  /** ACC-0001 onwards, given when the request is first sent. */
+  id: string;
+  status: 'waiting' | 'approved' | 'sent-back';
+  /** The Admin who sent it last. */
+  sentById: string;
+  /** "Mon 8 Jun, 09:00". */
+  askedAt: string;
+  /** 1 on the first send, +1 each time it is proposed again. */
+  round: number;
+  edits: OwnerEdits;
+  /** The owner's reason for sending it back. */
   reason: string;
   decidedById: string | null;
+  decidedAt: string | null;
+  /** Each time it was sent back, with the owner's own words. */
+  history: { round: number; byId: string; reason: string }[];
+  /** Fixed when approved. */
+  holders: ApprovedHolder[];
+  /** Differences from the proposal, fixed when approved. */
+  changes: string[];
+  reminders: number;
+  /** Path B: assignments the owner reported as wrong to the IAM tool. */
+  wrongAssignments: { key: string; reason: string; byId: string }[];
 }
+
+export interface SetupPeopleState {
+  requests: Partial<Record<RoleId, AccessRequestState>>;
+  moves: PersonMove[];
+  /** People proposed by hand by the Admin, by role (roles no group gives). */
+  byHand: Partial<Record<RoleId, string[]>>;
+  /** Scope source changed by the Admin for a role, after the mapping. */
+  scopeFrom: Partial<Record<RoleId, ScopeFrom>>;
+  /** Logged actions so far: spaces the log times of the stage. */
+  seq: number;
+}
+
+export function freshPeopleState(): SetupPeopleState {
+  return { requests: {}, moves: [], byHand: {}, scopeFrom: {}, seq: 0 };
+}
+
+/** A set-up change with no log line of its own (a draft edit); the decision that follows is logged. */
+export type SetupChange = { ok: true; next: SetupState } | { ok: false; reason: string };
 
 /** A person in a kept group, as stage 2 read them. `personId` is set when they are a console persona. */
 export type DirectoryMember = SetupHolder;
 
-/** Access requests in order: one per role the mapping gives, numbered ACC-0001 onwards. */
-export function accessRequestRoleIds(state: SetupState): RoleId[] {
-  return setupMappedRoleIds(state);
+const peopleTime = (state: SetupState, extra = 0) => `${PEOPLE_LOG_DAY} · ${addMinutes('09:00', (state.people.seq + extra) * 4)}`;
+const askedAtText = (state: SetupState) => `${PEOPLE_LOG_DAY}, ${addMinutes('09:00', state.people.seq * 4)}`;
+const bumped = (state: SetupState, people: Partial<SetupPeopleState>): SetupState => ({
+  ...state,
+  people: { ...state.people, ...people, seq: state.people.seq + 1 },
+});
+
+/** The roles on the People board: every role a directory group can give, in role-list order. */
+export function peopleBoardRoleIds(): RoleId[] {
+  return [...GROUP_ROLE_IDS];
 }
 
+/** The people stage 2's mapping proposes for a role, before any change made in stage 6. */
+export function groupMembers(state: SetupState, roleId: RoleId): DirectoryMember[] {
+  return proposedHolders(setupMapping(state), roleId).map((h) => ({ key: h.personKey, personId: h.personId, name: h.name, jobTitle: h.jobTitle }));
+}
+
+/** Everyone read from the kept groups and not left out of the console in stage 2 (path B: everyone the IAM tool sent). */
+export function peopleRead(state: SetupState): SetupHolder[] {
+  const mapping = setupMapping(state);
+  if (onIamPath(state)) {
+    const seen = new Map<string, SetupHolder>();
+    for (const h of mapping.proposals) if (!seen.has(h.personKey)) seen.set(h.personKey, { key: h.personKey, personId: h.personId, name: h.name, jobTitle: h.jobTitle });
+    return [...seen.values()];
+  }
+  return mapping.people
+    .filter((p) => state.roles.leftOut[p.key] === undefined)
+    .map((p) => ({ key: p.key, personId: p.personId, name: p.name, jobTitle: p.jobTitle }));
+}
+
+function directoryPerson(state: SetupState, key: string): DirectoryPerson | undefined {
+  return setupMapping(state).people.find((p) => p.key === key) ?? NORVIK_DIRECTORY.person(key);
+}
+
+/** The scope source in force for a role: the Admin's change in stage 6, else the kept group's. */
+export function roleScopeFrom(state: SetupState, roleId: RoleId): ScopeFrom {
+  const changed = state.people.scopeFrom[roleId];
+  if (changed) return changed;
+  const groupId = setupMapping(state).groupIds.find((id) => choiceOf(state.groups, id).roleId === roleId);
+  return (groupId ? choiceOf(state.groups, groupId).scopeFrom : null) ?? suggestedScopeFrom(roleId);
+}
+
+function scopeOf(state: SetupState, roleId: RoleId, key: string, fallback: Scope): Scope {
+  const person = directoryPerson(state, key);
+  if (!person || onIamPath(state)) return fallback;
+  return scopeFor(roleId, roleScopeFrom(state, roleId), person);
+}
+
+/**
+ * A role's proposal as the Admin sends it: stage 2's people for the role, less the people moved
+ * out, plus the people moved in and those proposed by hand. Scope follows the scope source.
+ */
+export function proposedPeople(state: SetupState, roleId: RoleId): ProposedPerson[] {
+  const mapping = setupMapping(state);
+  const iam = onIamPath(state);
+  const movedOut = new Set(state.people.moves.filter((m) => m.fromRoleId === roleId).map((m) => m.key));
+  const rows: ProposedPerson[] = proposedHolders(mapping, roleId)
+    .filter((h) => !movedOut.has(h.personKey))
+    .map((h) => ({
+      key: h.personKey,
+      personId: h.personId,
+      name: h.name,
+      jobTitle: h.jobTitle,
+      roleId,
+      groupIds: h.groupIds,
+      origin: iam ? 'iam' : 'group',
+      scope: scopeOf(state, roleId, h.personKey, h.scope),
+      conflictException: h.exception,
+    }));
+  const extra = (key: string, origin: ProposalOrigin, more: Partial<ProposedPerson>) => {
+    if (rows.some((r) => r.key === key)) return;
+    const p = directoryPerson(state, key);
+    if (!p) return;
+    rows.push({
+      key,
+      personId: p.personId,
+      name: p.name,
+      jobTitle: p.jobTitle,
+      roleId,
+      groupIds: [],
+      origin,
+      scope: scopeFor(roleId, roleScopeFrom(state, roleId), p),
+      conflictException: false,
+      ...more,
+    });
+  };
+  for (const m of state.people.moves.filter((x) => x.toRoleId === roleId)) {
+    extra(m.key, 'move', { movedFromRoleId: m.fromRoleId, addedById: m.byId });
+  }
+  for (const key of state.people.byHand[roleId] ?? []) extra(key, 'by-hand', {});
+  return rows;
+}
+
+/** Roles that have, or would have, an access request: a request already raised, or people proposed. */
+export function accessRequestRoleIds(state: SetupState): RoleId[] {
+  return peopleBoardRoleIds().filter((id) => state.people.requests[id] || proposedPeople(state, id).length > 0);
+}
+
+/** The request's id ("ACC-0003"), or "" before it is sent. */
 export function accessRequestId(state: SetupState, roleId: RoleId): string {
-  return `ACC-${String(accessRequestRoleIds(state).indexOf(roleId) + 1).padStart(4, '0')}`;
+  return state.people.requests[roleId]?.id ?? '';
+}
+
+/** The role a request id is for. */
+export function accessRequestRoleId(state: SetupState, requestId: string): RoleId | null {
+  return peopleBoardRoleIds().find((id) => state.people.requests[id]?.id === requestId) ?? null;
 }
 
 /** The Admin raises access requests; the decider comes from the owner rule (resolveOwnerDecider). */
@@ -2263,9 +2478,187 @@ export function requestTimerText(deciderRoleId: RoleId): string {
   return `${SETUP_REQUEST_HOURS_LEFT}h left${above ? `, then ${roleName(above)}` : ''}`;
 }
 
-/** The people the mapping proposes for a role (stage 2's result): people left out and roles dropped by a conflict decision are not in it. */
-export function groupMembers(state: SetupState, roleId: RoleId): DirectoryMember[] {
-  return proposedHolders(setupMapping(state), roleId).map((h) => ({ key: h.personKey, personId: h.personId, name: h.name, jobTitle: h.jobTitle }));
+/** The owner who decides a role's request, by name when the owning role has a holder: "Claire Bennett". */
+export function accessRequestDeciderNames(state: SetupState, roleId: RoleId): string[] {
+  return setupRoleHolderIds(state, accessRequestDeciderRoleId(roleId)).map(personName);
+}
+
+/** The rows of a request: the proposal (or, once sent, the proposal sent) with the owner's edits applied. */
+export function accessRequestRows(state: SetupState, roleId: RoleId): RequestRow[] {
+  const request = state.people.requests[roleId];
+  const edits = request?.status === 'waiting' ? request.edits : NO_OWNER_EDITS;
+  const proposed = proposedPeople(state, roleId);
+  const added: ProposedPerson[] = Object.entries(edits.added).flatMap(([key, reason]) => {
+    const p = directoryPerson(state, key);
+    if (!p || proposed.some((r) => r.key === key)) return [];
+    return [
+      {
+        key,
+        personId: p.personId,
+        name: p.name,
+        jobTitle: p.jobTitle,
+        roleId,
+        groupIds: [],
+        origin: 'exception' as const,
+        addedReason: reason,
+        scope: scopeFor(roleId, roleScopeFrom(state, roleId), p),
+        conflictException: false,
+      },
+    ];
+  });
+  return [...proposed, ...added].map((r) => {
+    const scope = edits.scopes[r.key] ?? r.scope;
+    return {
+      ...r,
+      included: edits.leftOut[r.key] === undefined,
+      leftOutReason: edits.leftOut[r.key] ?? null,
+      proposedScope: r.scope,
+      scope,
+      scopeChanged: !sameScope(scope, r.scope),
+      cover: edits.cover.includes(r.key),
+    };
+  });
+}
+
+function sameList(a: readonly string[] | 'all', b: readonly string[] | 'all'): boolean {
+  if (a === 'all' || b === 'all') return a === b;
+  return a.length === b.length && a.every((x) => b.includes(x));
+}
+
+export function sameScope(a: Scope, b: Scope): boolean {
+  return sameList(a.stages, b.stages) && sameList(a.categories, b.categories) && sameList(a.entities, b.entities);
+}
+
+/** "Invoice and Pay stages · Norvik Technologies Inc. (US)", "All of Source to Pay". */
+export function scopeText(scope: Scope): string {
+  if (scope.stages === 'all' && scope.categories === 'all' && scope.entities === 'all') return 'All of Source to Pay';
+  return scopeChips(scope).join(' · ');
+}
+
+/** A scope as chips: each stage, each category, each entity. */
+export function scopeChips(scope: Scope): string[] {
+  const stages = scope.stages === 'all' ? ['All stages'] : scope.stages.map(stageLabel);
+  const categories = scope.categories === 'all' ? [] : [...scope.categories];
+  const entities = scope.entities === 'all' ? ['All entities'] : [...scope.entities];
+  return [...stages, ...categories, ...entities];
+}
+
+/** The stages a role's scope may name: the role's own stages (Kiran 9.5, "within the role's allowed scope"). */
+export function roleAllowedStages(roleId: RoleId): AccessStage[] {
+  const stages = roleStages(roleId);
+  return stages === 'all' ? [...ALL_S2P_STAGES] : stages;
+}
+
+/** Why a scope is outside what the role allows, or null. */
+export function scopeRefusal(roleId: RoleId, scope: Scope): string | null {
+  const allowed = roleAllowedStages(roleId);
+  if (scope.stages !== 'all' && scope.stages.length === 0) return 'Choose at least one stage.';
+  if (scope.stages !== 'all' && scope.stages.some((s) => !allowed.includes(s))) return `The ${roleName(roleId)} role works only in ${joinAnd(allowed.map(stageLabel))}.`;
+  if (scope.stages === 'all' && roleStages(roleId) !== 'all') return `The ${roleName(roleId)} role works only in ${joinAnd(allowed.map(stageLabel))}.`;
+  if (scope.entities !== 'all' && scope.entities.length === 0) return 'Choose at least one legal entity.';
+  if (scope.categories !== 'all' && scope.categories.length === 0) return 'Choose at least one category, or all categories.';
+  return null;
+}
+
+/** People the owner may add to a request as an exception: read from a kept group, not in the request. */
+export function exceptionCandidates(state: SetupState, roleId: RoleId): SetupHolder[] {
+  const inRequest = new Set(accessRequestRows(state, roleId).map((r) => r.key));
+  return peopleRead(state).filter((p) => !inRequest.has(p.key));
+}
+
+/** The roles a person would hold, other than `roleId`: approved, or included in another request or proposal. */
+function otherRolesOf(state: SetupState, key: string, roleId: RoleId): RoleId[] {
+  return peopleBoardRoleIds().filter((id) => {
+    if (id === roleId) return false;
+    const request = state.people.requests[id];
+    if (request?.status === 'approved') return request.holders.some((h) => h.key === key);
+    return accessRequestRows(state, id).some((r) => r.key === key && r.included);
+  });
+}
+
+export interface RequestCheck {
+  tone: 'ok' | 'amber' | 'bad';
+  text: string;
+  /** True when it stops the owner approving. */
+  blocks: boolean;
+}
+
+/** The checks on a request, re-run after every change (s6, "Check on your changes"). */
+export function accessRequestChecks(state: SetupState, roleId: RoleId): RequestCheck[] {
+  const rows = accessRequestRows(state, roleId);
+  const included = rows.filter((r) => r.included);
+  const out: RequestCheck[] = [];
+  const exceptions = setupMapping(state).exceptions;
+  let conflictFound = false;
+  for (const r of included) {
+    for (const other of otherRolesOf(state, r.key, roleId)) {
+      const pair: RoleId[] = [roleId, other];
+      const excepted = exceptions.some((c) => c.personKey === r.key && c.roleIds.includes(roleId) && c.roleIds.includes(other));
+      const blocking = blockingConflict(pair);
+      if (blocking && !excepted) {
+        conflictFound = true;
+        out.push({ tone: 'bad', blocks: true, text: `${r.name} also holds ${roleName(other)}. ${blocking.reason} Leave one of them out.` });
+      } else if (blocking && excepted) {
+        conflictFound = true;
+        out.push({ tone: 'amber', blocks: false, text: `${r.name} also holds ${roleName(other)}, under the ${SETUP_DIRECTORY_CONFLICT.exceptionDays}-day exception approved in stage 2.` });
+      } else if (acceptedConflict(pair)) {
+        conflictFound = true;
+        out.push({ tone: 'amber', blocks: false, text: `${r.name} also holds ${roleName(other)}. Allowed, and shown to the auditor.` });
+      }
+    }
+  }
+  if (!conflictFound) out.unshift({ tone: 'ok', blocks: false, text: 'No one holds a conflicting role' });
+  const coverRole = coverRoleHeld(state, roleId);
+  if (included.length === 0) out.push({ tone: 'bad', blocks: true, text: 'Nobody is left to hold the role. Put someone back, or send the request back.' });
+  else if (included.some((r) => r.cover)) out.push({ tone: 'ok', blocks: false, text: 'The role has a holder and a cover' });
+  else if (coverRole) out.push({ tone: 'ok', blocks: false, text: `The role has a holder. ${coverRole} covers it, as named in stage 2` });
+  else out.push({ tone: 'amber', blocks: false, text: 'No one is marked as cover, and the cover role has no holder. The gap is listed for the sponsor in stage 8.' });
+  const unscoped = rows.find((r) => r.included && scopeRefusal(roleId, r.scope));
+  if (unscoped) out.push({ tone: 'bad', blocks: true, text: `${unscoped.name}: ${scopeRefusal(roleId, unscoped.scope)}` });
+  return out;
+}
+
+/** The differences between the proposal and the request as the owner has it now, in words. */
+export function accessRequestDifferences(state: SetupState, roleId: RoleId): string[] {
+  const request = state.people.requests[roleId];
+  if (request?.status === 'approved') return request.changes;
+  const out: string[] = [];
+  for (const r of accessRequestRows(state, roleId)) {
+    if (r.origin === 'exception') {
+      out.push(`${r.name} added as an exception${r.included ? '' : ', then left out'}. Reason: ${r.addedReason ?? ''}`);
+      continue;
+    }
+    if (!r.included) {
+      out.push(`${r.name} left out. Reason: ${r.leftOutReason ?? ''}`);
+      continue;
+    }
+    if (r.scopeChanged) out.push(`${r.name}: scope changed from ${scopeText(r.proposedScope)} to ${scopeText(r.scope)}`);
+    if (r.cover) out.push(`${r.name} marked as cover`);
+  }
+  return out;
+}
+
+/** Holders of a role once its owner approved it. */
+export function confirmedMembers(state: SetupState, roleId: RoleId): ApprovedHolder[] {
+  const request = state.people.requests[roleId];
+  return request?.status === 'approved' ? request.holders : [];
+}
+
+/** The cover role named in stage 2 when somebody holds it ("the Controller"; "the board sponsor" above the console), or null. */
+function coverRoleHeld(state: SetupState, roleId: RoleId): string | null {
+  const { coverRoleId } = roleOwnerAndCover(roleId);
+  if (coverRoleId === null) return `The ${BOARD_SPONSOR_LABEL.toLowerCase()}`;
+  return setupRoleHolders(state, coverRoleId).length > 0 ? `The ${roleName(coverRoleId)}` : null;
+}
+
+/** Whether an approved role has a cover: a holder the owner marked, or a holder of the cover role. */
+export function approvedRoleHasCover(state: SetupState, roleId: RoleId): boolean {
+  return confirmedCover(state, roleId).length > 0 || coverRoleHeld(state, roleId) !== null;
+}
+
+/** Holders the owner marked as cover for a role. */
+export function confirmedCover(state: SetupState, roleId: RoleId): ApprovedHolder[] {
+  return confirmedMembers(state, roleId).filter((h) => h.cover);
 }
 
 export interface MemberCheck {
@@ -2273,8 +2666,8 @@ export interface MemberCheck {
   text: string;
 }
 
-/** Conflict check of a member: passed, passed after the directory fix, or held under the exception. */
-export function memberConflictCheck(state: SetupState, m: DirectoryMember): MemberCheck {
+/** Conflict check of a member from stage 2: passed, passed after the directory fix, or held under the exception. */
+export function memberConflictCheck(state: SetupState, m: Pick<DirectoryMember, 'key'>): MemberCheck {
   const decision = Object.values(state.roles.conflicts).find((d) => d.personKey === m.key && d.outcome);
   if (!decision) return { tone: 'ok', text: 'Passed' };
   if (decision.outcome === 'exception') {
@@ -2288,14 +2681,7 @@ export function memberConflictCheck(state: SetupState, m: DirectoryMember): Memb
   return { tone: 'amber', text: `Passed after a fix · ${ROLES_BY_ID[other].name} dropped on ${ROLES_LOG_DAY.replace(/^\w+ /, '')}` };
 }
 
-/** Members the request would make holders of the role: every member minus the ones left out. */
-export function confirmedMembers(state: SetupState, roleId: RoleId): DirectoryMember[] {
-  const request = state.people.requests[roleId];
-  if (!request || request.status !== 'confirmed') return [];
-  return groupMembers(state, roleId).filter((m) => !request.leftOut.includes(m.key));
-}
-
-/** What a role lets its holder do, said to the role owner before confirming (o6). */
+/** What a role lets its holder do, said to the role owner before approving (s6). */
 export const ROLE_DUTY_PHRASES: Partial<Record<RoleId, string>> = {
   'supplier-master-lead': 'Create or change a supplier',
   controller: 'Release a payment',
@@ -2311,7 +2697,7 @@ export function roleAbilities(state: SetupState, roleId: RoleId): { will: string
   const wont: string[] = [];
   const scope = roleScopeSource(state, roleId).split(' · ')[0];
   if (role.permissions.includes('case.view')) {
-    will.push(scope.startsWith('All of') ? 'See every case in Source to Pay' : `See cases in the ${scope}`);
+    will.push(scope.startsWith('All of') ? 'See every case in Source to Pay' : scope === 'No group' ? 'See cases in their scope' : `See cases in the ${scope}`);
   } else {
     wont.push('See business cases');
   }
@@ -2345,137 +2731,498 @@ export function roleAbilities(state: SetupState, roleId: RoleId): { will: string
   return { will, wont };
 }
 
-/** Why `personId` may not send the access requests now, or null. */
-export function sendAccessRequestsRefusal(state: SetupState, personId: string): string | null {
-  if (state.people.sentById) return 'The requests are with the role owners.';
-  if (!setupHolds(state, personId, 'admin')) return 'Only an Admin sends the access requests.';
+/* --- The board (EO-01) --- */
+
+export type PeopleRowState = 'not-sent' | 'waiting' | 'approved' | 'sent-back' | 'no-group' | 'no-people';
+
+/** The state of a role on the People board. */
+export function peopleRowState(state: SetupState, roleId: RoleId): PeopleRowState {
+  const request = state.people.requests[roleId];
+  if (request) return request.status;
+  if (proposedPeople(state, roleId).length > 0) return 'not-sent';
+  const given = onIamPath(state) ? false : setupMapping(state).groupIds.some((id) => choiceOf(state.groups, id).roleId === roleId);
+  return given ? 'no-people' : 'no-group';
+}
+
+/** People in kept groups whom nothing proposes for a role (EO-01, "People with no role"). */
+export function peopleWithNoRole(state: SetupState): SetupHolder[] {
+  const proposed = new Set(peopleBoardRoleIds().flatMap((id) => accessRequestRows(state, id).map((r) => r.key)));
+  return peopleRead(state).filter((p) => !proposed.has(p.key));
+}
+
+export interface PeopleFigures {
+  rolesApproved: number;
+  roles: number;
+  canSignIn: number;
+  read: number;
+  waiting: number;
+  sentBack: number;
+  noRole: number;
+}
+
+/** The five figures of the board, all computed. */
+export function peopleFigures(state: SetupState): PeopleFigures {
+  const ids = peopleBoardRoleIds();
+  const read = peopleRead(state);
+  const readKeys = new Set(read.map((p) => p.key));
+  const signIn = new Set<string>();
+  for (const id of ids) for (const h of confirmedMembers(state, id)) signIn.add(h.key);
+  for (const a of state.accounts) if (readKeys.has(a.personId)) signIn.add(a.personId);
+  const count = (s: PeopleRowState) => ids.filter((id) => peopleRowState(state, id) === s).length;
+  return {
+    rolesApproved: count('approved'),
+    roles: ids.length,
+    canSignIn: signIn.size,
+    read: read.length,
+    waiting: count('waiting'),
+    sentBack: count('sent-back'),
+    noRole: peopleWithNoRole(state).length,
+  };
+}
+
+/** People who hold a blocking pair of roles among the approved requests (a stage 2 exception excepted). */
+function approvedConflicts(state: SetupState): string[] {
+  const byKey = new Map<string, { name: string; roleIds: RoleId[] }>();
+  for (const id of peopleBoardRoleIds()) {
+    for (const h of confirmedMembers(state, id)) {
+      const hit = byKey.get(h.key) ?? { name: h.name, roleIds: [] };
+      hit.roleIds.push(id);
+      byKey.set(h.key, hit);
+    }
+  }
+  const exceptions = setupMapping(state).exceptions;
+  const out: string[] = [];
+  for (const [key, { name, roleIds }] of byKey) {
+    const conflict = blockingConflict(roleIds);
+    if (!conflict) continue;
+    if (exceptions.some((c) => c.personKey === key)) continue;
+    out.push(name);
+  }
+  return out;
+}
+
+/** "Before stage 6 can close" (EO-01): computed, in the order of the drawing. */
+export function peopleCloseChecks(state: SetupState): RequestCheck[] {
+  const ids = peopleBoardRoleIds();
+  const conflicts = approvedConflicts(state);
+  const toApprove = ids.filter((id) => ['not-sent', 'waiting', 'sent-back'].includes(peopleRowState(state, id)));
+  const empty = ids.filter((id) => ['no-group', 'no-people'].includes(peopleRowState(state, id)));
+  const noCover = ids.filter((id) => peopleRowState(state, id) === 'approved' && !approvedRoleHasCover(state, id));
+  const roles = (n: number) => (n === 1 ? '1 role' : `${n} roles`);
+  const out: RequestCheck[] = [
+    conflicts.length
+      ? { tone: 'bad', blocks: true, text: `${joinAnd(conflicts)} ${conflicts.length === 1 ? 'holds' : 'hold'} a conflicting pair of roles` }
+      : { tone: 'ok', blocks: false, text: 'No approved person holds a conflicting pair of roles' },
+    toApprove.length
+      ? { tone: 'amber', blocks: true, text: `${roles(toApprove.length)} still to approve` }
+      : { tone: 'ok', blocks: false, text: 'Every role with people is approved' },
+  ];
+  if (empty.length) out.push({ tone: 'amber', blocks: false, text: `${roles(empty.length)} ${empty.length === 1 ? 'has' : 'have'} no people: ${joinAnd(empty.map(roleName))}` });
+  if (noCover.length) out.push({ tone: 'amber', blocks: false, text: `${noCover.length === 1 ? '1 approved role has' : `${noCover.length} approved roles have`} no cover` });
+  return out;
+}
+
+/* --- The first administrator's changes to the proposal --- */
+
+/** Why `personId` may not change a role's proposal now, or null. Only before it is sent, or once it is sent back. */
+export function proposalEditRefusal(state: SetupState, personId: string, roleId: RoleId): string | null {
+  if (setupStageStatus(state, 'people') !== 'current') return 'People is not the stage in progress.';
+  if (!setupHolds(state, personId, 'admin')) return 'Only the first administrator changes who is proposed. The owner of the role decides.';
+  if (onIamPath(state)) return `People and roles are managed in ${state.iam?.tool ?? 'the IAM tool'}. The role owner can report a wrong assignment.`;
+  const status = state.people.requests[roleId]?.status;
+  if (status === 'waiting') return `The ${roleName(roleId)} request is with its owner. It can change only if the owner sends it back.`;
+  if (status === 'approved') return `The ${roleName(roleId)} request is approved.`;
   return null;
 }
 
-/** The Admin sends one access request per matched group to the owner of each role. Nobody gets access yet. */
+/** Roles the Admin can move a person into or out of now. */
+export function movableRoleIds(state: SetupState, personId: string): RoleId[] {
+  return peopleBoardRoleIds().filter((id) => proposalEditRefusal(state, personId, id) === null);
+}
+
+/**
+ * "Propose a move": the Admin moves a person from one role's proposal to another's. The person
+ * leaves the first proposal and joins the second, where that role's owner decides.
+ */
+export function proposeMove(state: SetupState, personId: string, key: string, fromRoleId: RoleId, toRoleId: RoleId): SetupChange {
+  if (fromRoleId === toRoleId) return refuse('Choose a different role.');
+  const refusal = proposalEditRefusal(state, personId, fromRoleId) ?? proposalEditRefusal(state, personId, toRoleId);
+  if (refusal) return refuse(refusal);
+  if (!proposedPeople(state, fromRoleId).some((p) => p.key === key)) return refuse(`This person is not proposed for ${roleName(fromRoleId)}.`);
+  if (proposedPeople(state, toRoleId).some((p) => p.key === key)) return refuse(`This person is already proposed for ${roleName(toRoleId)}.`);
+  const moves = state.people.moves.filter((m) => !(m.key === key && m.toRoleId === fromRoleId));
+  const back = state.people.moves.some((m) => m.key === key && m.toRoleId === fromRoleId && m.fromRoleId === toRoleId);
+  const byHand = { ...state.people.byHand };
+  if (byHand[fromRoleId]?.includes(key)) byHand[fromRoleId] = byHand[fromRoleId]?.filter((k) => k !== key);
+  // Moving a person back where the groups put them undoes the move.
+  const next = back ? moves : [...moves, { key, fromRoleId, toRoleId, byId: personId }];
+  return { ok: true, next: { ...state, people: { ...state.people, moves: next, byHand } } };
+}
+
+/** "Propose people by hand": the Admin picks people read in stage 2 for a role. A normal request follows. */
+export function proposeByHand(state: SetupState, personId: string, roleId: RoleId, keys: string[]): SetupChange {
+  const refusal = proposalEditRefusal(state, personId, roleId);
+  if (refusal) return refuse(refusal);
+  const read = new Set(peopleRead(state).map((p) => p.key));
+  const unknown = keys.find((k) => !read.has(k));
+  if (unknown) return refuse('Only people read from a kept group can be proposed.');
+  return { ok: true, next: { ...state, people: { ...state.people, byHand: { ...state.people.byHand, [roleId]: [...new Set(keys)] } } } };
+}
+
+/** "Change the scope source for this role" (EO-01): all of Source to Pay, the entity attribute, or category as well. */
+export function changeRoleScopeSource(state: SetupState, personId: string, roleId: RoleId, scopeFrom: ScopeFrom): SetupChange {
+  const refusal = proposalEditRefusal(state, personId, roleId);
+  if (refusal) return refuse(refusal);
+  return { ok: true, next: { ...state, people: { ...state.people, scopeFrom: { ...state.people.scopeFrom, [roleId]: scopeFrom } } } };
+}
+
+/** What the Admin changed in a role's proposal, against stage 2's mapping, in words. */
+export function proposalChanges(state: SetupState, roleId: RoleId): string[] {
+  const out: string[] = [];
+  for (const m of state.people.moves) {
+    const name = directoryPerson(state, m.key)?.name ?? m.key;
+    if (m.toRoleId === roleId) out.push(`${name} moved here from ${roleName(m.fromRoleId)} by ${personName(m.byId)}`);
+    if (m.fromRoleId === roleId) out.push(`${name} moved to ${roleName(m.toRoleId)} by ${personName(m.byId)}`);
+  }
+  const byHand = state.people.byHand[roleId] ?? [];
+  if (byHand.length) out.push(`Proposed by hand: ${joinAnd(byHand.map((k) => directoryPerson(state, k)?.name ?? k))}`);
+  const scopeFrom = state.people.scopeFrom[roleId];
+  if (scopeFrom) out.push(`Scope source changed to ${scopeFromLabel(roleId, scopeFrom)}`);
+  return out;
+}
+
+/* --- Sending, reminding, proposing again --- */
+
+/** Why `personId` may not send the request for a role, or null. */
+export function sendAccessRequestRefusal(state: SetupState, personId: string, roleId: RoleId): string | null {
+  if (setupStageStatus(state, 'people') !== 'current') return 'People is not the stage in progress.';
+  if (!setupHolds(state, personId, 'admin')) return 'Only the first administrator sends requests. The owner of the role decides.';
+  const status = state.people.requests[roleId]?.status;
+  if (status === 'waiting') return 'The request is with the owner.';
+  if (status === 'approved') return 'The request is approved.';
+  if (proposedPeople(state, roleId).length === 0) return `Nobody is proposed for ${roleName(roleId)}. Propose people by hand first.`;
+  const decider = accessRequestDeciderRoleId(roleId);
+  if (setupRoleHolderIds(state, decider).length === 0) return `Nobody holds ${roleName(decider)}, the role that decides this request.`;
+  return null;
+}
+
+function sentRequest(state: SetupState, personId: string, roleId: RoleId, count: number): AccessRequestState {
+  const previous = state.people.requests[roleId];
+  return {
+    id: previous?.id ?? `ACC-${String(count).padStart(4, '0')}`,
+    status: 'waiting',
+    sentById: personId,
+    askedAt: askedAtText(state),
+    round: (previous?.round ?? 0) + 1,
+    edits: { ...NO_OWNER_EDITS, leftOut: {}, scopes: {}, cover: [], added: {} },
+    reason: '',
+    decidedById: null,
+    decidedAt: null,
+    history: previous?.history ?? [],
+    holders: [],
+    changes: [],
+    reminders: 0,
+    wrongAssignments: [],
+  };
+}
+
+function requestCount(state: SetupState): number {
+  return Object.values(state.people.requests).filter(Boolean).length;
+}
+
+/** "Review and send" / "Propose again as it is": the Admin sends one role's proposal to its owner. Nobody gets access. */
+export function sendAccessRequest(state: SetupState, personId: string, roleId: RoleId): SetupStep {
+  const refusal = sendAccessRequestRefusal(state, personId, roleId);
+  if (refusal) return refuse(refusal);
+  const again = state.people.requests[roleId]?.status === 'sent-back';
+  const request = sentRequest(state, personId, roleId, requestCount(state) + 1);
+  const n = proposedPeople(state, roleId).length;
+  const changes = proposalChanges(state, roleId);
+  const owners = accessRequestDeciderNames(state, roleId);
+  return {
+    ok: true,
+    next: bumped(state, { requests: { ...state.people.requests, [roleId]: request } }),
+    log: {
+      event: `${request.id}: ${personWithRole(personId)} ${again ? 'proposed again' : 'sent'} ${n} ${n === 1 ? 'person' : 'people'} for ${roleName(roleId)} to ${owners.length ? joinAnd(owners) : roleName(accessRequestDeciderRoleId(roleId))}${changes.length ? `. Changed from the mapping: ${changes.join('; ')}` : ''}. Nobody has access until the owner approves`,
+      timestamp: peopleTime(state),
+    },
+  };
+}
+
+/** Roles whose proposal is ready and not sent yet. */
+export function unsentRoleIds(state: SetupState): RoleId[] {
+  return peopleBoardRoleIds().filter((id) => peopleRowState(state, id) === 'not-sent');
+}
+
+/** Unsent requests `personId` can send now. */
+export function sendableRoleIds(state: SetupState, personId: string): RoleId[] {
+  return unsentRoleIds(state).filter((id) => sendAccessRequestRefusal(state, personId, id) === null);
+}
+
+/** Why `personId` may not send the unsent requests now, or null. */
+export function sendAccessRequestsRefusal(state: SetupState, personId: string): string | null {
+  const ids = unsentRoleIds(state);
+  if (ids.length === 0) return 'Every proposal is sent.';
+  if (sendableRoleIds(state, personId).length > 0) return null;
+  return sendAccessRequestRefusal(state, personId, ids[0]);
+}
+
+/** "Send the N unsent requests": one request per role to the owner of each role. */
 export function sendAccessRequests(state: SetupState, personId: string): SetupStep {
   const refusal = sendAccessRequestsRefusal(state, personId);
   if (refusal) return refuse(refusal);
-  const requests: SetupState['people']['requests'] = {};
-  for (const roleId of accessRequestRoleIds(state)) {
-    requests[roleId] = { status: 'waiting', leftOut: [], reason: '', decidedById: null };
+  let next = state;
+  const logs: SetupLogDraft[] = [];
+  for (const roleId of sendableRoleIds(state, personId)) {
+    const step = sendAccessRequest(next, personId, roleId);
+    if (!step.ok) continue;
+    next = step.next;
+    logs.push(step.log);
   }
-  const owners = unique(accessRequestRoleIds(state).map((id) => roleName(accessRequestDeciderRoleId(id))));
+  if (logs.length === 0) return refuse('Nothing could be sent.');
+  return { ok: true, next, log: logs[0], more: logs.slice(1) };
+}
+
+/** "Propose again as it is", after a request came back: the same proposal, or with the Admin's changes. */
+export function resendAccessRequest(state: SetupState, personId: string, roleId: RoleId): SetupStep {
+  if (state.people.requests[roleId]?.status !== 'sent-back') return refuse('Only a request sent back can be proposed again.');
+  return sendAccessRequest(state, personId, roleId);
+}
+
+/** "Remind": the Admin reminds the owner of a request waiting on them. */
+export function remindAccessRequest(state: SetupState, personId: string, roleId: RoleId): SetupStep {
+  const request = state.people.requests[roleId];
+  if (!request || request.status !== 'waiting') return refuse('Only a request with its owner can be reminded.');
+  if (!setupHolds(state, personId, 'admin')) return refuse('Only the first administrator sends reminders.');
+  const owners = accessRequestDeciderNames(state, roleId);
   return {
     ok: true,
-    next: { ...state, people: { sentById: personId, requests } },
+    next: bumped(state, { requests: { ...state.people.requests, [roleId]: { ...request, reminders: request.reminders + 1 } } }),
     log: {
-      event: `${personWithRole(personId)} sent ${accessRequestRoleIds(state).length} access requests to the role owners (${joinAnd(owners)}). Nobody has access until the owner confirms`,
-      timestamp: `${PEOPLE_LOG_DAY} · 09:00`,
+      event: `${request.id}: ${personWithRole(personId)} reminded ${owners.length ? joinAnd(owners) : roleName(accessRequestDeciderRoleId(roleId))} of the ${roleName(roleId)} request`,
+      timestamp: peopleTime(state),
     },
   };
 }
 
-export type AccessRequestOutcome = 'confirm' | 'send-back' | 'reject';
+/* --- The owner's decision: one function per request, callable from a case page --- */
 
-/** Why `personId` may not decide the request for `roleId` now, or null. */
+export type AccessRequestOutcome = 'approve' | 'send-back';
+
+/** Why `personId` may not decide or edit the request for `roleId` now, or null. */
 export function accessRequestRefusal(state: SetupState, personId: string, roleId: RoleId): string | null {
   const request = state.people.requests[roleId];
   if (!request) return 'This request has not been sent yet.';
-  if (request.status === 'confirmed' || request.status === 'rejected') return 'This request is decided.';
-  if (request.status === 'sent-back') return 'This request is back with the Admin.';
+  if (request.status === 'approved') return 'This request is approved.';
+  if (request.status === 'sent-back') return 'This request is back with the first administrator.';
   const decider = accessRequestDeciderRoleId(roleId);
   if (!setupHolds(state, personId, decider)) {
     const holder = setupRoleHolderIds(state, decider)[0];
-    return `Only the owner of the ${roleName(roleId)} role, the ${roleName(decider)}${holder ? ` ${personName(holder)}` : ''}, confirms who holds it.`;
+    return `Only the owner of the ${roleName(roleId)} role, the ${roleName(decider)}${holder ? ` ${personName(holder)}` : ''}, decides who holds it.`;
   }
   return null;
 }
 
-function decidedCount(state: SetupState): number {
-  return Object.values(state.people.requests).filter((r) => r && r.decidedById).length;
-}
+/** One change the owner makes to a request before deciding (s6). */
+export type OwnerEdit =
+  | { kind: 'leave-out'; key: string; reason: string }
+  | { kind: 'put-back'; key: string }
+  | { kind: 'scope'; key: string; scope: Scope }
+  | { kind: 'cover'; key: string; cover: boolean }
+  | { kind: 'add-exception'; key: string; reason: string }
+  | { kind: 'remove-exception'; key: string };
 
-/** The role owner confirms, sends back or rejects. A reason is required to send back or reject. */
-export function decideAccessRequest(
-  state: SetupState,
-  personId: string,
-  roleId: RoleId,
-  outcome: AccessRequestOutcome,
-  leftOut: string[],
-  reason: string,
-): SetupStep {
+/** The owner changes the request: leave out, put back, scope, cover, or an exception. Every change re-runs the checks. */
+export function editAccessRequest(state: SetupState, requestId: string, personId: string, edit: OwnerEdit): SetupChange {
+  const roleId = accessRequestRoleId(state, requestId);
+  if (!roleId) return refuse('No such request.');
   const refusal = accessRequestRefusal(state, personId, roleId);
   if (refusal) return refuse(refusal);
-  const trimmed = reason.trim();
-  if (outcome !== 'confirm' && !trimmed) return refuse('Give a reason to send back or reject.');
-  const members = groupMembers(state, roleId);
-  const kept = members.filter((m) => !leftOut.includes(m.key));
-  if (outcome === 'confirm' && kept.length === 0) return refuse('Tick at least one person to confirm, or reject the request.');
-  const status: AccessRequestState['status'] =
-    outcome === 'confirm' ? 'confirmed' : outcome === 'send-back' ? 'sent-back' : 'rejected';
-  const id = accessRequestId(state, roleId);
-  const event =
-    outcome === 'confirm'
-      ? `${id}: ${personWithRole(personId)} confirmed ${joinAnd(kept.map((m) => m.name))} as ${roleName(roleId)}${leftOut.length ? `, left out ${joinAnd(members.filter((m) => leftOut.includes(m.key)).map((m) => m.name))}` : ''}. Active from go-live`
-      : `${id}: ${personWithRole(personId)} ${outcome === 'send-back' ? 'sent the request back to the Admin' : 'rejected the request'}. Reason: ${trimmed}`;
-  return {
-    ok: true,
-    next: {
-      ...state,
-      people: {
-        ...state.people,
-        requests: {
-          ...state.people.requests,
-          [roleId]: { status, leftOut: outcome === 'confirm' ? leftOut : [], reason: trimmed, decidedById: personId },
-        },
-      },
-    },
-    log: { event, timestamp: `${PEOPLE_LOG_DAY} · ${addMinutes('10:00', decidedCount(state) * 6)}` },
-  };
-}
-
-/** The Admin sends a sent-back request again, after changing the list in the directory. */
-export function resendAccessRequest(state: SetupState, personId: string, roleId: RoleId): SetupStep {
+  if (onIamPath(state)) return refuse(`Managed in ${state.iam?.tool ?? 'the IAM tool'}. Report a wrong assignment instead.`);
   const request = state.people.requests[roleId];
-  if (!request || request.status !== 'sent-back') return refuse('Only a request sent back can be sent again.');
-  if (!setupHolds(state, personId, 'admin')) return refuse('Only an Admin sends a request again.');
+  if (!request) return refuse('No such request.');
+  const rows = accessRequestRows(state, roleId);
+  const row = rows.find((r) => r.key === edit.key);
+  const e = request.edits;
+  let edits: OwnerEdits;
+  switch (edit.kind) {
+    case 'leave-out': {
+      if (!row) return refuse('This person is not in the request.');
+      const reason = edit.reason.trim();
+      if (!reason) return refuse('Give a reason to leave this person out.');
+      edits = { ...e, leftOut: { ...e.leftOut, [edit.key]: reason }, cover: e.cover.filter((k) => k !== edit.key) };
+      break;
+    }
+    case 'put-back': {
+      const leftOut = { ...e.leftOut };
+      delete leftOut[edit.key];
+      edits = { ...e, leftOut };
+      break;
+    }
+    case 'scope': {
+      if (!row) return refuse('This person is not in the request.');
+      const why = scopeRefusal(roleId, edit.scope);
+      if (why) return refuse(why);
+      const scopes = { ...e.scopes };
+      if (sameScope(edit.scope, row.proposedScope)) delete scopes[edit.key];
+      else scopes[edit.key] = edit.scope;
+      edits = { ...e, scopes };
+      break;
+    }
+    case 'cover': {
+      if (!row || !row.included) return refuse('Only a person in the request can be marked as cover.');
+      edits = { ...e, cover: edit.cover ? [...new Set([...e.cover, edit.key])] : e.cover.filter((k) => k !== edit.key) };
+      break;
+    }
+    case 'add-exception': {
+      if (!exceptionCandidates(state, roleId).some((p) => p.key === edit.key)) return refuse('Only a person read from a kept group, and not in the request, can be added.');
+      const reason = edit.reason.trim();
+      if (!reason) return refuse('Give a reason for the exception.');
+      edits = { ...e, added: { ...e.added, [edit.key]: reason } };
+      break;
+    }
+    case 'remove-exception': {
+      const added = { ...e.added };
+      delete added[edit.key];
+      const scopes = { ...e.scopes };
+      delete scopes[edit.key];
+      edits = { ...e, added, scopes, cover: e.cover.filter((k) => k !== edit.key) };
+      break;
+    }
+  }
+  return { ok: true, next: { ...state, people: { ...state.people, requests: { ...state.people.requests, [roleId]: { ...request, edits } } } } };
+}
+
+/** Why the owner may not approve the request as it stands, or null. */
+export function approveAccessRequestRefusal(state: SetupState, personId: string, roleId: RoleId): string | null {
+  const refusal = accessRequestRefusal(state, personId, roleId);
+  if (refusal) return refusal;
+  const block = accessRequestChecks(state, roleId).find((c) => c.blocks);
+  return block ? block.text : null;
+}
+
+/**
+ * The owner of the role decides a request: approve it as edited, or send it back to the first
+ * administrator with a reason. On approval the people get access at once, the request is fixed,
+ * and each difference from the proposal is written to the log.
+ */
+export function decideAccessRequest(
+  state: SetupState,
+  requestId: string,
+  personId: string,
+  outcome: AccessRequestOutcome,
+  reason: string,
+): SetupStep {
+  const roleId = accessRequestRoleId(state, requestId);
+  if (!roleId) return refuse('No such request.');
+  const request = state.people.requests[roleId];
+  if (!request) return refuse('No such request.');
+  const trimmed = reason.trim();
+  if (outcome === 'send-back') {
+    const refusal = accessRequestRefusal(state, personId, roleId);
+    if (refusal) return refuse(refusal);
+    if (onIamPath(state)) return refuse(`Managed in ${state.iam?.tool ?? 'the IAM tool'}. Report a wrong assignment instead.`);
+    if (!trimmed) return refuse('Give a reason to send the request back.');
+    const next: AccessRequestState = {
+      ...request,
+      status: 'sent-back',
+      reason: trimmed,
+      decidedById: personId,
+      decidedAt: peopleTime(state),
+      edits: NO_OWNER_EDITS,
+      history: [...request.history, { round: request.round, byId: personId, reason: trimmed }],
+    };
+    return {
+      ok: true,
+      next: bumped(state, { requests: { ...state.people.requests, [roleId]: next } }),
+      log: {
+        event: `${request.id}: ${personWithRole(personId)} sent the ${roleName(roleId)} request back to ${personName(request.sentById)}. Reason: ${trimmed}`,
+        timestamp: peopleTime(state),
+      },
+    };
+  }
+  const refusal = approveAccessRequestRefusal(state, personId, roleId);
+  if (refusal) return refuse(refusal);
+  const rows = accessRequestRows(state, roleId).filter((r) => r.included);
+  const changes = accessRequestDifferences(state, roleId);
+  const holders: ApprovedHolder[] = rows.map((r) => ({ key: r.key, personId: r.personId, name: r.name, jobTitle: r.jobTitle, scope: r.scope, cover: r.cover, origin: r.origin }));
+  const approved: AccessRequestState = { ...request, status: 'approved', reason: trimmed, decidedById: personId, decidedAt: peopleTime(state), holders, changes };
+  const accounts = [...state.accounts];
+  for (const h of holders) {
+    if (h.personId && !accounts.some((a) => a.personId === h.personId) && PEOPLE.some((p) => p.id === h.personId)) {
+      accounts.push({ personId: h.personId, kind: 'member', since: state.stage + 1 });
+    }
+  }
+  const iam = onIamPath(state);
   return {
     ok: true,
-    next: {
-      ...state,
-      people: {
-        ...state.people,
-        requests: { ...state.people.requests, [roleId]: { status: 'waiting', leftOut: [], reason: '', decidedById: null } },
-      },
-    },
+    next: { ...bumped(state, { requests: { ...state.people.requests, [roleId]: approved } }), accounts },
     log: {
-      event: `${accessRequestId(state, roleId)}: ${personWithRole(personId)} sent the request again to the owner of the ${roleName(roleId)} role`,
-      timestamp: `${PEOPLE_LOG_DAY} · ${addMinutes('10:03', decidedCount(state) * 6)}`,
+      event: `${request.id}: ${personWithRole(personId)} ${iam ? 'acknowledged' : 'approved'} ${joinAnd(holders.map((h) => h.name))} as ${roleName(roleId)}, ${changes.length === 0 ? 'as proposed' : `${changes.length} ${changes.length === 1 ? 'difference' : 'differences'} from the proposal`}. They can sign in now`,
+      timestamp: peopleTime(state),
+    },
+    more: changes.map((c) => ({ event: `${request.id}: difference from the proposal: ${c}`, timestamp: peopleTime(state) })),
+  };
+}
+
+/** Path B: the role owner reports an assignment as wrong. It is logged and sent back to the IAM tool; nothing changes here. */
+export function reportWrongAssignment(state: SetupState, requestId: string, personId: string, key: string, reason: string): SetupStep {
+  const roleId = accessRequestRoleId(state, requestId);
+  if (!roleId) return refuse('No such request.');
+  if (!onIamPath(state)) return refuse('On the directory groups path the owner changes the request instead.');
+  const request = state.people.requests[roleId];
+  if (!request) return refuse('No such request.');
+  const decider = accessRequestDeciderRoleId(roleId);
+  if (!setupHolds(state, personId, decider)) return refuse(`Only the owner of the ${roleName(roleId)} role reports a wrong assignment.`);
+  const row = accessRequestRows(state, roleId).find((r) => r.key === key);
+  if (!row) return refuse('This person is not in the request.');
+  const trimmed = reason.trim();
+  if (!trimmed) return refuse('Say what is wrong with the assignment.');
+  const tool = state.iam?.tool ?? 'the IAM tool';
+  return {
+    ok: true,
+    next: bumped(state, {
+      requests: { ...state.people.requests, [roleId]: { ...request, wrongAssignments: [...request.wrongAssignments, { key, reason: trimmed, byId: personId }] } },
+    }),
+    log: {
+      event: `${request.id}: ${personWithRole(personId)} reported ${row.name} as a wrong ${roleName(roleId)} assignment, sent to ${tool}. Reason: ${trimmed}`,
+      timestamp: peopleTime(state),
     },
   };
 }
 
-/** Why People cannot be approved yet, or null. Every request must be confirmed or rejected. */
-export function completePeopleRefusal(state: SetupState): string | null {
-  if (!state.people.sentById) return 'Send the access requests to continue.';
-  const open = accessRequestRoleIds(state).filter((id) => {
-    const r = state.people.requests[id];
-    return !r || r.status === 'waiting' || r.status === 'sent-back';
-  });
-  if (open.length) {
-    return `Waiting on ${open.length} ${open.length === 1 ? 'request' : 'requests'}: ${joinAnd(open.map(roleName))}.`;
-  }
-  return null;
+/** One line for the go-live record: what the role owners approved in stage 6. */
+export function peopleApprovalProof(state: SetupState): string {
+  const approved = peopleBoardRoleIds().filter((id) => state.people.requests[id]?.status === 'approved');
+  const people = new Set(approved.flatMap((id) => confirmedMembers(state, id).map((h) => h.key))).size;
+  const changes = approved.reduce((n, id) => n + (state.people.requests[id]?.changes.length ?? 0), 0);
+  return `People approved by their role owners in stage 6: ${people} in ${approved.length} ${approved.length === 1 ? 'role' : 'roles'}, ${changes} ${changes === 1 ? 'difference' : 'differences'} from the proposal, each in the log`;
 }
 
-/** All requests are decided: People is approved and Digital employees opens. */
+/* --- Closing the stage --- */
+
+/** Why People cannot be approved yet, or null. Each role is approved, or its gap is listed for the sponsor in stage 8. */
+export function completePeopleRefusal(state: SetupState): string | null {
+  const block = peopleCloseChecks(state).find((c) => c.blocks);
+  if (!block) return null;
+  const open = peopleBoardRoleIds().filter((id) => ['not-sent', 'waiting', 'sent-back'].includes(peopleRowState(state, id)));
+  if (open.length) return `Waiting on ${open.length} ${open.length === 1 ? 'role' : 'roles'}: ${joinAnd(open.map(roleName))}.`;
+  return `${block.text}.`;
+}
+
+/** Every role with people is approved: People is approved and Digital employees opens. */
 export function completePeopleStage(state: SetupState): SetupStep {
   const refusal = completePeopleRefusal(state);
   if (refusal) return refuse(refusal);
   const approved = approveSetupStage(state, 'people');
   if (!approved.ok) return approved;
-  const holders = accessRequestRoleIds(state).reduce((n, id) => n + confirmedMembers(state, id).length, 0);
+  const holders = new Set(peopleBoardRoleIds().flatMap((id) => confirmedMembers(state, id).map((h) => h.key))).size;
+  const gaps = peopleBoardRoleIds().filter((id) => ['no-group', 'no-people'].includes(peopleRowState(state, id)));
   return {
     ok: true,
     next: approved.next,
     log: {
-      event: `People stage approved: ${holders} people confirmed by their role owners, active from go-live`,
+      event: `People stage approved: ${holders} people approved by their role owners${gaps.length ? `. No people for ${joinAnd(gaps.map(roleName))}: listed for the sponsor in stage 8` : ''}`,
       timestamp: `${PEOPLE_LOG_DAY} · 16:00`,
     },
   };
@@ -3202,6 +3949,7 @@ export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck
     proof: [
       `Role map for ${GO_LIVE_STAGE_NAME}: ${roleWord(roleMapStages().find((s) => s.name === GO_LIVE_STAGE_NAME)?.roleIds ?? [])}`,
       `Owner and cover named for each role when the mapping was approved${state.roles.mappingApprovedById ? ` by ${personWithRole(state.roles.mappingApprovedById)}` : ''}`,
+      peopleApprovalProof(state),
     ],
     stageId: 'process-and-policy',
   };
@@ -3705,7 +4453,12 @@ export function setupWaitingFor(state: SetupState, personId: string, log: LogCha
   if (open('people')) {
     for (const roleId of accessRequestRoleIds(state)) {
       if (accessRequestRefusal(state, personId, roleId) === null) {
-        items.push({ id: accessRequestId(state, roleId), title: `Confirm who holds the ${roleName(roleId)} role?`, stageId: 'people' });
+        items.push({ id: accessRequestId(state, roleId), title: `Who holds the ${roleName(roleId)} role?`, stageId: 'people' });
+      }
+      const request = state.people.requests[roleId];
+      if (request?.status === 'sent-back' && sendAccessRequestRefusal(state, personId, roleId) === null) {
+        const owner = request.decidedById ? personName(request.decidedById) : roleName(accessRequestDeciderRoleId(roleId));
+        items.push({ id: request.id, title: `${owner} sent ${roleName(roleId)} back: change and propose again?`, stageId: 'people' });
       }
     }
   }
@@ -3824,6 +4577,15 @@ export const SETUP_TOUR_ACTION_ROLES: Readonly<Record<SetupTourAction, SetupActo
 
 /** The access request the tour opens (o6): the AP lead role, owned by the Controller. */
 export const SETUP_TOUR_REQUEST_ROLE_ID: RoleId = 'ap-lead';
+/**
+ * K16: the request the tour has its owner send back, with the owner's own words, and the change
+ * the first administrator makes before proposing it again.
+ */
+export const SETUP_TOUR_SEND_BACK: { roleId: RoleId; reason: string; scopeFrom: ScopeFrom } = {
+  roleId: 'buyer',
+  reason: 'Buyers work by purchasing category. Take their scope from the category attribute, not only the entity.',
+  scopeFrom: 'category',
+};
 /** The digital employee the tour proposes (o7, o7b) and later moves up: the Exceptions analyst. */
 export const SETUP_TOUR_EMPLOYEE_ID = FIRST_DAY_CASE.employeeId;
 /**
@@ -3962,12 +4724,34 @@ export function runSetupTourAction(state: SetupState, action: SetupTourAction, l
         return [(s) => approvePolicy(s, who)];
       case 'setup-send-requests':
         return [(s) => sendAccessRequests(s, who)];
+      // K16: the owner edits the request on Next (a cover), approves it; another owner sends one back.
       case 'setup-confirm-tour-request':
-        return [(s) => decideAccessRequest(s, who, SETUP_TOUR_REQUEST_ROLE_ID, 'confirm', [], '')];
+        return [
+          (s) => {
+            const requestId = accessRequestId(s, SETUP_TOUR_REQUEST_ROLE_ID);
+            const rows = accessRequestRows(s, SETUP_TOUR_REQUEST_ROLE_ID).filter((r) => r.included);
+            const cover = rows[1] ?? rows[0];
+            const edited = cover && !cover.cover ? editAccessRequest(s, requestId, who, { kind: 'cover', key: cover.key, cover: true }) : null;
+            return decideAccessRequest(edited?.ok ? edited.next : s, requestId, who, 'approve', '');
+          },
+          (s) => {
+            const { roleId, reason } = SETUP_TOUR_SEND_BACK;
+            return decideAccessRequest(s, accessRequestId(s, roleId), setupTourActorId(s, accessRequestDeciderRoleId(roleId)), 'send-back', reason);
+          },
+        ];
+      // The first administrator acts on the reason, proposes again; then every owner answers in their own name.
       case 'setup-confirm-other-requests':
         return [
-          ...accessRequestRoleIds(state).map((roleId) => (s: SetupState) =>
-            decideAccessRequest(s, setupTourActorId(s, accessRequestDeciderRoleId(roleId)), roleId, 'confirm', [], ''),
+          (s) => {
+            const { roleId, scopeFrom } = SETUP_TOUR_SEND_BACK;
+            if (s.people.requests[roleId]?.status !== 'sent-back') return refuse('Nothing sent back.');
+            const admin = setupTourActorId(s, 'first-admin');
+            const changed = changeRoleScopeSource(s, admin, roleId, scopeFrom);
+            return resendAccessRequest(changed.ok ? changed.next : s, admin, roleId);
+          },
+          (s) => sendAccessRequests(s, setupTourActorId(s, 'first-admin')),
+          ...peopleBoardRoleIds().map((roleId) => (s: SetupState) =>
+            decideAccessRequest(s, accessRequestId(s, roleId), setupTourActorId(s, accessRequestDeciderRoleId(roleId)), 'approve', ''),
           ),
           completePeopleStage,
         ];

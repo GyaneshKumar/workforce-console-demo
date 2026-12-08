@@ -1269,7 +1269,7 @@ export default function App() {
       if (stage.id === 'systems') return <SetupSystemsPage {...stageProps} />;
       if (stage.id === 'data-in-step') return <SetupDataPage {...stageProps} />;
       if (stage.id === 'process-and-policy') return <SetupPolicyPage {...stageProps} />;
-      if (stage.id === 'people') return <SetupPeoplePage {...stageProps} tourView={setupTourView} />;
+      if (stage.id === 'people') return <SetupPeoplePage {...stageProps} onUpdate={setSetup} tourView={setupTourView} />;
       if (stage.id === 'digital-employees') return <SetupDigitalEmployeesPage {...stageProps} tourView={setupTourView} />;
       if (stage.id === 'go-live') return <SetupGoLivePage {...stageProps} logCheck={goLiveLogCheck} onOpenFirstDay={() => { setSetup(showFirstDay); navigate('inbox'); }} />;
     }
