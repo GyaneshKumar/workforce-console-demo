@@ -13,7 +13,9 @@
     "odoo:setup": "tsx gateway/seed/setup-odoo.ts",
     "seed:odoo": "tsx gateway/seed/seed-odoo.ts",
     "test:gateway": "tsx --test gateway/test/*.test.ts",
-    "test": "vitest run"
+    "test": "vitest run",
+    "demo:build": "tsx gateway/seed/demo-reset.ts build",
+    "demo:reset": "tsx gateway/seed/demo-reset.ts reset"
   },
   "dependencies": {
     "@fontsource/hanken-grotesk": "^5.3.1",
@@ -39,7 +41,6 @@
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",
-    "@types/express": "^4.17.21",
     "vitest": "^5.1.2"
   }
 }

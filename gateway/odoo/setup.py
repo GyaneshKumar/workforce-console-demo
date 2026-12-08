@@ -31,6 +31,7 @@ groups = [
     env.ref("purchase.group_purchase_user"),
     env.ref("stock.group_stock_user"),
     env.ref("account.group_account_invoice"),
+    env.ref("base.group_partner_manager"),
 ]
 Users = env["res.users"].with_context(no_reset_password=True)
 user = Users.search([("login", "=", GATEWAY_LOGIN)], limit=1)

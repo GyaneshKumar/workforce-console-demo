@@ -18,7 +18,11 @@ export interface GatewayConfig {
     db: string;
     apiKey: string | null;
     keyExpiresOn: string | null;
+    /** Where people open Odoo in a browser, for record links. Defaults to url. */
+    publicUrl: string | null;
   };
+  /** Restores the demo snapshot (POST /api/live/reset). Off when unset. */
+  demoResetCommand: string | null;
 }
 
 export function readConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig {
@@ -33,7 +37,9 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig 
       db: env.ODOO_DB ?? 'norvik',
       apiKey: env.ODOO_API_KEY || null,
       keyExpiresOn: env.ODOO_API_KEY_EXPIRES || null,
+      publicUrl: env.ODOO_PUBLIC_URL?.replace(/\/+$/, '') || null,
     },
+    demoResetCommand: env.DEMO_RESET_CMD || null,
   };
 }
 

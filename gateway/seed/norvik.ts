@@ -37,9 +37,17 @@ export interface SeedOrder {
     ref: string;
     daysAgo: number;
     lines: { code: string; qty: number; price: number }[];
+    /** draft (waits for the match), posted (approved, waiting for payment) or paid. Default draft. */
+    status?: 'draft' | 'posted' | 'paid';
   };
   /** What this order is in the demo story. */
   story: string;
+  /** False: left as a draft request for quotation (a purchase request or a sourcing quote). Default true. */
+  confirm?: boolean;
+  /** Source document, e.g. "REQ-7101" or "SRC-2026-014". */
+  origin?: string;
+  /** Days from order to the planned delivery date. Default 14. */
+  planDays?: number;
 }
 
 export const SUPPLIERS: SeedSupplier[] = [
