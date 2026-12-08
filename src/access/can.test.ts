@@ -12,7 +12,18 @@ import {
   type RoleId,
   type S2PStage,
 } from '../types/access';
-import { assignmentsOf, can, holdersOf, holdsRole, isChangingPermission, rolesOf } from './can';
+import {
+  assignmentsOf,
+  can,
+  canAtAll,
+  holdersOf,
+  holdsRole,
+  isChangingPermission,
+  OUT_OF_SCOPE_REASON,
+  rolesOf,
+  type AccessDecision,
+  type AccessPerson,
+} from './can';
 import { EXPECTED_MATRIX, MATRIX_COLUMNS, OTHER_ENTITY, probeCell } from './matrix.testkit';
 
 const ALL_PERMISSIONS: Permission[] = [
@@ -20,7 +31,13 @@ const ALL_PERMISSIONS: Permission[] = [
   'config.propose', 'config.approve', 'people.propose', 'people.approve',
   'agent.assign.propose', 'agent.assign.approve',
   'stop.all', 'stop.process', 'stop.agent', 'log.view', 'log.verify', 'ask.use',
+  'integrations.view', 'integrations.manage',
 ];
+
+/** `can()` about a resource, or `canAtAll()` when there is none (the page-level question). */
+function ask(p: AccessPerson, permission: Permission, resource?: AccessResource): AccessDecision {
+  return resource ? can(p, permission, resource) : canAtAll(p, permission);
+}
 
 const person = (id: string) => {
   const p = PEOPLE.find((x) => x.id === id);
@@ -52,6 +69,7 @@ const SEEDED_HOLDERS: [RoleId, string, S2PStage][] = [
   ['receiving-clerk', 'tom-gallagher', 'receive'],
   ['admin', 'morgan-ellis', 'pay'],
   ['auditor', 'ingrid-larsen', 'pay'],
+  ['platform-engineer', 'sam-okafor', 'pay'],
 ];
 
 const semis = (stage: S2PStage = 'source'): AccessResource => ({
@@ -121,12 +139,10 @@ describe('scope (R2)', () => {
     expect(can(hannah, 'case.decide', { ...semis(), decidingRoleId: 'category-manager' }).allowed).toBe(true);
     const view = can(hannah, 'case.view', packaging());
     expect(view.allowed).toBe(false);
-    expect(view.reason).toBe('Only someone whose scope covers the Packaging and indirect category can see this case.');
+    // Finding 5: a case the person cannot see is refused without naming its category.
+    expect(view.reason).toBe(OUT_OF_SCOPE_REASON);
     const decide = can(hannah, 'case.decide', { ...packaging(), decidingRoleId: 'category-manager' });
-    expect(decide).toEqual({
-      allowed: false,
-      reason: 'Only a Category manager whose scope covers the Packaging and indirect category can decide this case.',
-    });
+    expect(decide).toEqual({ allowed: false, reason: OUT_OF_SCOPE_REASON });
   });
 
   it('Leila Haddad is the mirror image', () => {
@@ -139,9 +155,7 @@ describe('scope (R2)', () => {
   it('a category-scoped resource that names no category is not covered by a category list', () => {
     const noCategory: AccessResource = { stage: 'source', entity: NORVIK_US, caseType: 'supplier-award' };
     expect(can(hannah, 'case.view', noCategory).allowed).toBe(false);
-    expect(can(hannah, 'case.view', noCategory).reason).toBe(
-      'This does not name its category, so only someone whose scope covers every category can see this case.',
-    );
+    expect(can(hannah, 'case.view', noCategory).reason).toBe(OUT_OF_SCOPE_REASON);
     expect(can({ id: 'rafael-costa' }, 'case.view', noCategory).allowed).toBe(true);
   });
 
@@ -153,24 +167,23 @@ describe('scope (R2)', () => {
     expect(can(hannah, 'case.view', { ...activation, caseType: 'supplier-award' }).allowed).toBe(false);
   });
 
-  it('David Patel works in Invoice and Pay only', () => {
+  it('David Patel sees Invoice and Pay cases only, unless a case is routed to his role (K5)', () => {
     for (const stage of ALL_S2P_STAGES) {
-      const resource = { stage, entity: NORVIK_US, category: 'Semiconductors', decidingRoleId: 'ap-lead' as const };
+      const resource: AccessResource = { stage, entity: NORVIK_US, category: 'Semiconductors' };
       const inside = stage === 'invoice' || stage === 'pay';
       expect(can(david, 'case.view', resource).allowed, stage).toBe(inside);
-      expect(can(david, 'case.decide', resource).allowed, stage).toBe(inside);
+      // Interim ruling K5: a case routed to the AP lead is his to see and decide in any stage.
+      const routed: AccessResource = { ...resource, decidingRoleId: 'ap-lead' };
+      expect(can(david, 'case.view', routed).allowed, stage).toBe(true);
+      expect(can(david, 'case.decide', routed).allowed, stage).toBe(true);
+      expect(can(david, 'case.decide', { ...routed, entity: OTHER_ENTITY }).allowed, stage).toBe(false);
     }
-    expect(can(david, 'case.view', { stage: 'order', entity: NORVIK_US }).reason).toBe(
-      'Only someone whose scope covers the Order stage can see this case.',
-    );
+    expect(can(david, 'case.view', { stage: 'order', entity: NORVIK_US }).reason).toBe(OUT_OF_SCOPE_REASON);
   });
 
-  it('an entity outside the scope is refused, and named in the reason', () => {
+  it('an entity outside the scope is refused, and not named in the reason', () => {
     const de: AccessResource = { stage: 'invoice', category: 'Semiconductors', entity: OTHER_ENTITY, decidingRoleId: 'ap-lead' };
-    expect(can(david, 'case.view', de)).toEqual({
-      allowed: false,
-      reason: `Only someone whose scope covers ${OTHER_ENTITY} can see this case.`,
-    });
+    expect(can(david, 'case.view', de)).toEqual({ allowed: false, reason: OUT_OF_SCOPE_REASON });
     expect(can(david, 'case.decide', de).allowed).toBe(false);
     expect(can(claire, 'case.view', de).allowed).toBe(false);
     expect(can(priya, 'case.view', de).allowed).toBe(false);
@@ -217,8 +230,9 @@ describe('deciding (R5, matrix "claim and decide")', () => {
 
   it('Morgan Ellis is never allowed case.decide or case.claim (or take over) on anything', () => {
     for (const permission of ['case.decide', 'case.claim', 'case.takeover'] as const) {
-      const results = [undefined, ...manyCaseResources()].map((r) => can(morgan, permission, r));
+      const results = [undefined, ...manyCaseResources()].map((r) => ask(morgan, permission, r));
       expect(results.every((r) => !r.allowed), permission).toBe(true);
+      expect(results[0].reason).toMatch(/^An Admin configures the console and does not decide business cases, so cannot .+ cases\.$/);
       expect(results[1].reason).toBe(
         `An Admin configures the console and does not decide business cases, so cannot ${permission === 'case.decide' ? 'decide' : permission === 'case.claim' ? 'take' : 'take over'} this case.`,
       );
@@ -245,10 +259,10 @@ describe('Auditor (R10)', () => {
       ...ALL_ROLE_IDS.map((runsUnderRoleId) => ({ runsUnderRoleId })),
     ];
     const changing = ALL_PERMISSIONS.filter(isChangingPermission);
-    expect(changing).toHaveLength(12);
+    expect(changing).toHaveLength(13);
     for (const permission of changing) {
       for (const resource of resources) {
-        const result = can(ingrid, permission, resource);
+        const result = ask(ingrid, permission, resource);
         expect(result.allowed, `${permission} ${JSON.stringify(resource)}`).toBe(false);
         expect(result.reason).toMatch(/^An Auditor reads everything and changes nothing, so cannot /);
       }
@@ -260,6 +274,8 @@ describe('Auditor (R10)', () => {
     expect(can(ingrid, 'log.view', { roleId: 'admin' }).allowed).toBe(true);
     expect(can(ingrid, 'log.verify').allowed).toBe(true);
     expect(can(ingrid, 'ask.use').allowed).toBe(true);
+    expect(can(ingrid, 'integrations.view').allowed).toBe(true);
+    expect(can(ingrid, 'integrations.manage').allowed).toBe(false);
   });
 });
 
@@ -271,7 +287,9 @@ describe('owner approvals (R11, A2: "for roles it owns")', () => {
     const raisedByController = { roleId: 'ap-lead' as const, raisedByRoleIds: ['controller' as const] };
     expect(can(claire, 'people.approve', raisedByController)).toEqual({
       allowed: false,
-      reason: 'Only the CFO can approve this change to people and access. A change to the AP lead role is decided by its owner.',
+      reason:
+        'Only the CFO can approve this change to people and access. ' +
+        'A change to the AP lead role goes to the CFO because the person who raised it holds the Controller role.',
     });
     expect(can(elena, 'people.approve', raisedByController).allowed).toBe(true);
     // A change concerning the CFO role is decided by the Controller.
@@ -288,18 +306,9 @@ describe('owner approvals (R11, A2: "for roles it owns")', () => {
     expect(can(morgan, 'config.propose').allowed).toBe(true);
     expect(can(morgan, 'config.approve', { roleId: 'buyer' })).toEqual({
       allowed: false,
-      reason: 'An Admin proposes changes and never approves them. Only the CFO or the Controller can approve this configuration change.',
-    });
-  });
-
-  it('[gap] the Procurement operations lead owns Buyer but holds no approve permission', () => {
-    expect(can(owen, 'config.approve', { roleId: 'buyer' })).toEqual({
-      allowed: false,
-      reason: 'Only the CFO or the Controller can approve this configuration change.',
-    });
-    expect(can(claire, 'config.approve', { roleId: 'buyer' })).toEqual({
-      allowed: false,
-      reason: 'A change to the Buyer role is decided by a Procurement operations lead, and that role cannot approve it in the console yet.',
+      reason:
+        'An Admin proposes changes and never approves them. Only a Procurement operations lead can approve this configuration change. ' +
+        'A change to the Buyer role is decided by its owner, a Procurement operations lead.',
     });
   });
 });
@@ -361,10 +370,10 @@ describe('reasons (R3)', () => {
 
   it('every denied result has a plain sentence; every allowed result has an empty reason [decide]', () => {
     let denied = 0;
-    for (const id of [...S2P_PERSONA_IDS, 'sam-okafor', 'nobody']) {
+    for (const id of [...S2P_PERSONA_IDS, 'nobody']) {
       for (const permission of ALL_PERMISSIONS) {
         for (const resource of probes) {
-          const { allowed, reason } = can({ id }, permission, resource);
+          const { allowed, reason } = ask({ id }, permission, resource);
           const where = `${id} ${permission} ${JSON.stringify(resource)}`;
           if (allowed) {
             expect(reason, where).toBe('');
@@ -381,10 +390,10 @@ describe('reasons (R3)', () => {
   });
 
   it('a person with no assignment is denied everything with a clear reason', () => {
-    for (const p of [{ id: 'nobody' }, { id: 'sam-okafor' }, { id: 'dana-whitfield' }]) {
+    for (const p of [{ id: 'nobody' }, { id: 'dana-whitfield' }]) {
       for (const permission of ALL_PERMISSIONS) {
         for (const resource of probes) {
-          const result = can(p, permission, resource);
+          const result = ask(p, permission, resource);
           expect(result.allowed, `${p.id} ${permission}`).toBe(false);
           expect(result.reason).toMatch(/^Only people who hold a role in Workforce Console can .+\. An Admin can propose a role for this person\.$/);
         }

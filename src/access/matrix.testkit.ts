@@ -1,7 +1,7 @@
 import { NORVIK_US } from '../data/access/assignments';
-import { ROLES } from '../data/access/roles';
-import type { AccessResource, RoleId, S2PStage } from '../types/access';
-import { can, type AccessPerson } from './can';
+import { ROLES, ROLES_BY_ID } from '../data/access/roles';
+import type { AccessResource, Permission, RoleId, S2PStage } from '../types/access';
+import { can, canAtAll, type AccessPerson } from './can';
 
 // Test kit for the role and permission matrix (build spec, section 3, amended by A1 and A6).
 // Used by can.test.ts (seeded people) and can.gaproles.test.ts (gap roles, test holders).
@@ -55,7 +55,9 @@ export function probeCell(
   column: MatrixColumn,
 ): Record<string, boolean> {
   const home = homeCase(homeStage);
-  const allowed = (...args: Parameters<typeof can>) => can(...args).allowed;
+  // No resource: the page-level question (canAtAll). A resource: the question about it (can).
+  const allowed = (p: AccessPerson, permission: Permission, resource?: AccessResource) =>
+    (resource ? can(p, permission, resource) : canAtAll(p, permission)).allowed;
   switch (column) {
     case 'view cases':
       return {
@@ -81,6 +83,14 @@ export function probeCell(
           decidingRoleId: below,
           escalatedToRoleId: roleId,
         });
+      }
+      // K6: once its own row is escalated, the first role keeps view only.
+      const above = ROLES_BY_ID[roleId].roleAboveId;
+      if (ROLES_BY_ID[roleId].decidesCases && above) {
+        const escalated = { ...own, escalatedToRoleId: above };
+        cell['own row after escalation: view'] = allowed(person, 'case.view', escalated);
+        cell['own row after escalation: claim'] = allowed(person, 'case.claim', escalated);
+        cell['own row after escalation: decide'] = allowed(person, 'case.decide', escalated);
       }
       return cell;
     }
@@ -147,6 +157,9 @@ const VIEW_ALL = { 'in scope': T, 'other entity, other stage': T };
 const VIEW_SCOPE = { 'in scope': T, 'other entity, other stage': F };
 const NO_DECIDE = { 'claim own row': F, 'decide own row': F, "decide another role's row": F };
 const OWN_ROWS = { 'claim own row': T, 'decide own row': T, "decide another role's row": F };
+const READ_ONLY_AFTER_ESCALATION = {
+  'own row after escalation: view': T, 'own row after escalation: claim': F, 'own row after escalation: decide': F,
+};
 const NO_PROPOSE = { propose: F };
 const NO_PROPOSE_PEOPLE = { people: F, 'agent assignment': F };
 const NO_STOP = {
@@ -169,15 +182,17 @@ const NO_APPROVE_THOSE_NOT_OWNER = { 'people, role not owned': F, 'agent assignm
 
 /** "Other deciding roles" row. `escalation`: A1 sends a lower role's cases here after the time limit. */
 function otherDeciding(owns: boolean, escalation: boolean): ExpectedRow {
+  const decide = { ...OWN_ROWS, ...READ_ONLY_AFTER_ESCALATION };
   return {
     'view cases': VIEW_SCOPE,
-    'claim and decide': escalation ? { ...OWN_ROWS, 'decide an escalation': T } : OWN_ROWS,
+    'claim and decide': escalation ? { ...decide, 'decide an escalation': T } : decide,
     'propose config': NO_PROPOSE,
-    // Matrix: "no". A role that owns others (Procurement operations lead) still cannot approve: see hand-off.
-    'approve config': owns ? { 'role not owned': F, 'role owned': F } : NO_APPROVE_CONFIG_NOT_OWNER,
+    // Interim ruling K1 (Lead), confirmed in the access spec section 8: a role that owns
+    // others (Procurement operations lead) approves changes concerning them.
+    'approve config': owns ? { 'role not owned': F, 'role owned': T } : NO_APPROVE_CONFIG_NOT_OWNER,
     'propose people or agent assignment': NO_PROPOSE_PEOPLE,
     'approve those': owns
-      ? { ...NO_APPROVE_THOSE_NOT_OWNER, 'people, role owned': F, 'agent assignment, role owned': F }
+      ? { ...NO_APPROVE_THOSE_NOT_OWNER, 'people, role owned': T, 'agent assignment, role owned': T }
       : NO_APPROVE_THOSE_NOT_OWNER,
     stop: STOP_OWN_AGENT,
     'view log': LOG_OWN_CASES,
@@ -190,9 +205,13 @@ function viewOnly(owns: boolean): ExpectedRow {
   return { ...row, 'claim and decide': NO_DECIDE, stop: NO_STOP };
 }
 
-const FINANCE_APPROVER = (escalation: boolean): ExpectedRow => ({
+const FINANCE_APPROVER = (escalation: boolean, roleAbove: boolean): ExpectedRow => ({
   'view cases': VIEW_ALL,
-  'claim and decide': escalation ? { ...OWN_ROWS, 'decide an escalation': T } : OWN_ROWS,
+  'claim and decide': {
+    ...OWN_ROWS,
+    ...(escalation ? { 'decide an escalation': T } : {}),
+    ...(roleAbove ? READ_ONLY_AFTER_ESCALATION : {}),
+  },
   'propose config': NO_PROPOSE,
   'approve config': { 'role not owned': F, 'role owned': T },
   'propose people or agent assignment': NO_PROPOSE_PEOPLE,
@@ -207,9 +226,9 @@ const FINANCE_APPROVER = (escalation: boolean): ExpectedRow => ({
 
 /** The expected matrix, one row per role in the Roles table. */
 export const EXPECTED_MATRIX: Record<RoleId, ExpectedRow> = {
-  cfo: FINANCE_APPROVER(true),
+  cfo: FINANCE_APPROVER(true, false),
   // Controller: scope is all stages of one entity, so "view cases" is the scope cell.
-  controller: { ...FINANCE_APPROVER(true), 'view cases': VIEW_SCOPE },
+  controller: { ...FINANCE_APPROVER(true, true), 'view cases': VIEW_SCOPE },
   'trade-compliance-lead': otherDeciding(false, false),
   'ap-lead': otherDeciding(false, false),
   'category-manager': otherDeciding(false, false),
@@ -233,6 +252,21 @@ export const EXPECTED_MATRIX: Record<RoleId, ExpectedRow> = {
     'view cases': VIEW_ALL,
     'view log': LOG_ALL,
     'verify log': { verify: T },
+  },
+  // Interim ruling K2 (Lead), confirmed in the access spec section 8: no case.view, no
+  // decisions, no stop; the log only for integration entries (probed in can.test.ts).
+  'platform-engineer': {
+    'view cases': { 'in scope': F, 'other entity, other stage': F },
+    'claim and decide': NO_DECIDE,
+    'propose config': NO_PROPOSE,
+    'approve config': NO_APPROVE_CONFIG_NOT_OWNER,
+    'propose people or agent assignment': NO_PROPOSE_PEOPLE,
+    'approve those': NO_APPROVE_THOSE_NOT_OWNER,
+    stop: NO_STOP,
+    'view log': {
+      'open the log': T, 'entry on a case in scope': F, 'entry on a case out of scope': F, 'entry not about a case': F,
+    },
+    'verify log': { verify: F },
   },
   // A6: Requester and AP clerk as Buyer; Budget owner a deciding role (escalates to the Controller, owns nothing).
   requester: viewOnly(false),

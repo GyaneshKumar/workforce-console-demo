@@ -4,7 +4,7 @@ import { AUTHORITY_ROWS } from '../data/access/authority';
 import { PEOPLE } from '../data/mockData';
 import type { PersonProfile } from '../types/console';
 import { money } from '../data/s2pStory';
-import { describeAccess } from './describeAccess';
+import { describeAccess } from './describe';
 
 const d = (id: string) => describeAccess({ id });
 
@@ -41,12 +41,35 @@ describe('describeAccess (A9)', () => {
     expect(david.roleIds).toEqual(['ap-lead']);
     expect(david.roleNames).toBe('AP lead');
     expect(david.sentences.sees).toBe(
-      'Sees cases in the Invoice and Pay stages, in every category, for Norvik Technologies Inc. (US).',
+      'Sees cases in the Invoice and Pay stages, in every category, for Norvik Technologies Inc. (US). ' +
+        'Also sees a case in another stage when it is routed to the AP lead role.',
     );
     expect(david.sentences.source).toBe('Holds AP lead through the directory group SG-AP-Leads.');
     expect(david.decides.map((x) => x.caseType)).toEqual(['invoice-match-exception', 'duplicate-invoice', 'supplier-claim']);
     expect(david.sentences.permissions).toContain('Stop digital employees that run under own role');
     expect(david.sentences.permissions).toContain('View the log for own cases');
+  });
+
+  it('finding 9: Hannah Brooks sees Source and onboard cases, limited to her category only where the category applies (A7)', () => {
+    expect(d('hannah-brooks').sentences.sees).toBe(
+      'Sees cases in the Source and onboard stage, for Norvik Technologies Inc. (US); ' +
+        'sourcing recommendations and supplier awards only in the Semiconductors category. ' +
+        'Also sees a case in another stage when it is routed to the Category manager role.',
+    );
+    expect(d('nadia-reyes').sentences.sees).toBe(
+      'Sees cases in the Order stage, in every category, for Norvik Technologies Inc. (US).',
+    );
+  });
+
+  it('interim rulings K1 and K2: Owen Carter approves changes for the roles he owns; Sam Okafor is a Platform engineer', () => {
+    expect(d('owen-carter').approvesChangesFor).toEqual(['category-manager', 'buyer', 'receiving-clerk']);
+    expect(d('owen-carter').accessLevel).toBe('Decides cases and approves changes');
+    const sam = d('sam-okafor');
+    expect(sam.roleNames).toBe('Platform engineer');
+    expect(sam.accessLevel).toBe('Manages integrations, does not decide cases');
+    expect(sam.sentences.sees).toBe('Sees no cases.');
+    expect(sam.sentences.source).toBe('Holds Platform engineer through the directory group SG-WFC-Engineers.');
+    expect(sam.sentences.permissions).toBe('View the log for integration entries · Use Ask · See integrations · Propose integration changes');
   });
 
   it('category managers decide in their own category', () => {
