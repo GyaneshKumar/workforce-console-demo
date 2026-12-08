@@ -116,7 +116,7 @@ describe('Source to Pay stages and steps (build spec section 2)', () => {
     expect(step('2.7').pendingDecisionsAfterRun).toBe(1);
     expect(step('2.9').pendingDecisionsAfterRun).toBe(1);
     expect(step('3.1').pendingDecisionsAfterRun).toBe(1);
-    expect(step('6.1').countAfterRun).toBe('Next run Fri · 186 invoices, 3 held for a bank change');
+    expect(step('6.1').countAfterRun).toBe('Next run Fri · 186 invoices, $612,400 · 3 held ($18,240) for a bank change');
   });
 
   it('marks the six control points', () => {

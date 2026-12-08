@@ -256,7 +256,7 @@ describe('story figures read by the cases and Home', () => {
     expect(S2P_STORY.paymentRun.heldAmount).toBe(18_240);
     expect(S2P_STORY.paymentRun.amount - S2P_STORY.paymentRun.heldAmount).toBe(594_160);
     expect(S2P_STORY.stageStrip.find((r) => r.stage === 'Pay')?.line).toBe(
-      'Next run Fri · 186 invoices, 3 held for a bank change'
+      'Next run Fri · 186 invoices, $612,400 · 3 held ($18,240) for a bank change'
     );
   });
 

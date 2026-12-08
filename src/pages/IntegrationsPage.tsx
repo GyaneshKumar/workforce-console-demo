@@ -24,6 +24,7 @@ import { holdsRole } from '../access/can';
 import { canOpenRoute, canUseControl } from '../access/screens';
 import {
   getNativeConnectors,
+  NATIVE_STATUS_LABEL,
   NATIVE_CONNECTOR_CATEGORIES,
 } from '../data/nativeConnectors';
 import { FLOWS } from '../data/mockData';
@@ -72,7 +73,8 @@ interface IntegrationsPageProps {
 }
 
 function nativeStatusDot(status: NativeConnectorRecord['status']): string {
-  if (status === 'In the demo' || status === 'Live sandbox') return 'wc-dot-sage';
+  if (status === 'Live sandbox') return 'wc-dot-sage';
+  if (status === 'Next in plan') return 'wc-dot-navy';
   if (status === 'On request' || status === 'Planned') return 'wc-dot-tan';
   return 'wc-dot-navy';
 }
@@ -348,7 +350,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
               [
                 { id: 'native', label: 'Native connectors' },
                 { id: 'connectors', label: 'Connectors' },
-                { id: 'mcp', label: 'Connector registry' },
+                { id: 'mcp', label: 'Agent tools' },
                 { id: 'access', label: 'Access' },
                 { id: 'health', label: 'Health and logs' },
               ] as Array<{ id: IntegrationsTabId; label: string }>
@@ -416,7 +418,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
                   </span>
                   <span className="wc-badge shrink-0">
                     <span className={`wc-dot ${dotClass}`} aria-hidden="true" />
-                    <span>{nc.status}</span>
+                    <span>{NATIVE_STATUS_LABEL[nc.status]}</span>
                   </span>
                 </div>
 
@@ -460,7 +462,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
                       Native connectors
                     </h2>
                     <p className="text-[15px] max-w-3xl wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-                      Native connectors to the systems you already run. Digital employees read and write through them under the same permissions as people.
+                      The systems the console is built to connect to. Today one is connected: Odoo, playing Norvik's ERP, in the Live sandbox. The rest are planned or on request, and the seeded story runs in the browser without them. Digital employees will read and write through them under the same permissions as people.
                     </p>
                   </div>
                   <span className="text-[13px] tabular-nums shrink-0" style={{ color: 'var(--wc-navy-muted)' }}>
@@ -557,7 +559,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
             <div className="min-w-0">
               <h2 className="font-display text-[20px] font-medium wc-wrap-anywhere">Business system connectors</h2>
               <p className="text-[13px] mt-0.5 wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-                Click any system row to inspect granted scopes, run a connection test, or disable access.
+                Norvik's own connections. The ERP is Odoo, connected for real in the Live sandbox; the supplier portal, bank and e-sign rows are seeded and illustrative. Click a row to inspect granted scopes, run a connection test, or disable access.
               </p>
             </div>
             <span className="text-[13px] tabular-nums shrink-0" style={{ color: 'var(--wc-navy-muted)' }}>
@@ -624,7 +626,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
         <section className="wc-card p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0">
-              <h2 className="font-display text-[20px] font-medium">Native connectors registry</h2>
+              <h2 className="font-display text-[20px] font-medium">Agent tools</h2>
               <p className="text-[13px] mt-0.5" style={{ color: 'var(--wc-navy-muted)' }}>
                 Expand actions inline or select a connector to review access, actions, and approval history.
               </p>
@@ -909,7 +911,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
             {/* Native connectors health */}
             <div className="space-y-2.5 pt-2">
               <div className="text-[13px] font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
-                Native connectors ({healthServers.length})
+                Agent tools ({healthServers.length})
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                 {healthServers.map((srv) => (
@@ -1107,7 +1109,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
                         className={`wc-dot ${nativeStatusDot(selectedNativeConnector.status)}`}
                         aria-hidden="true"
                       />
-                      <span>{selectedNativeConnector.status}</span>
+                      <span>{NATIVE_STATUS_LABEL[selectedNativeConnector.status]}</span>
                     </span>
                     <span className="wc-badge-data">{selectedNativeConnector.category}</span>
                   </div>

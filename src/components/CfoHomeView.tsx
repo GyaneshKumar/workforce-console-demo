@@ -1,3 +1,4 @@
+import { VALUE_HEADLINE } from '../data/valueModel';
 import React, { useRef, useState } from 'react';
 import { ArrowRight, ChevronRight } from 'lucide-react';
 import {
@@ -120,6 +121,12 @@ const HEALTH_CHIP: Record<HomeDigitalEmployee['health'], string> = {
 };
 
 const DOT_FOR_TONE = { ok: 'wc-dot-ok', amber: 'wc-dot-amber', primary: 'wc-dot-primary', neutral: '' } as const;
+
+const HOME_VALUE_LINE = {
+  hours: VALUE_HEADLINE[0].value,
+  saving: VALUE_HEADLINE[2].value,
+  payback: VALUE_HEADLINE[3].value,
+};
 
 interface CfoHomeViewProps {
   currentUser: PersonProfile;
@@ -369,6 +376,23 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
             </article>
           ))}
         </section>
+
+        {/* Review item M1: the money behind the counts, one click away */}
+        <button
+          type="button"
+          onClick={() => onNavigate('value')}
+          className="wc-card wc-card-pad w-full text-left flex flex-wrap items-center justify-between gap-3 cursor-pointer hover:bg-[var(--wc-hover)]"
+        >
+          <span className="text-[14px]">
+            <b className="font-semibold">{HOME_VALUE_LINE.hours}</b> returned to the AP team this week ·{' '}
+            <b className="font-semibold">{HOME_VALUE_LINE.saving}</b> net saving a year · payback{' '}
+            <b className="font-semibold">{HOME_VALUE_LINE.payback}</b>
+            <span style={muted}> · illustrative</span>
+          </span>
+          <span className="text-[13px] font-medium" style={{ color: 'var(--wc-primary)' }}>
+            See value and cash →
+          </span>
+        </button>
 
         {/* The part end to end, opened from the Suggested next step */}
         {partOpen && (

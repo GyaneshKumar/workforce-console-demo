@@ -111,8 +111,8 @@ describe('Home for the CFO (UI-06)', () => {
     ]);
     const approved = withStatus(POST_CYCLE_CASES, 'S2P-6109', 'Resolved');
     expect(homeControls(approved)[2]).toEqual({ label: BANK_CHANGE_VERIFIED_LABEL, count: 1, tone: 'ok' });
-    expect(payStageLine(POST_CYCLE_CASES)).toBe('Next run Fri · 186 invoices, 3 held for a bank change');
-    expect(payStageLine(approved)).toBe('Next run Fri · 186 invoices, none held');
+    expect(payStageLine(POST_CYCLE_CASES)).toBe('Next run Fri · 186 invoices, $612,400 · 3 held ($18,240) for a bank change');
+    expect(payStageLine(approved)).toBe('Next run Fri · 186 invoices, $612,400 · none held');
   });
 });
 

@@ -1,3 +1,4 @@
+import type { ProposedWorkflowChange } from '../domain/changeControl';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
@@ -45,7 +46,8 @@ interface SourceToPayFlowPageProps {
   tourTargetId?: string;
   onRunCycle: () => void;
   /** Returns null when the signed-in person may not change the workflow; the App shows why. */
-  onSaveStageWorkflow: (stageIndex: number, stageWorkflow: S2PStageWorkflow) => S2PWorkflowVersion | null;
+  /** Review item M3: proposes the edit; it publishes only after the role owner approves it on Changes. */
+  onSaveStageWorkflow: (stageIndex: number, stageWorkflow: S2PStageWorkflow) => ProposedWorkflowChange | null;
   onNavigate: (route: RouteId) => void;
   onOpenEmployeeProfile: (employeeIdOrTitle: string) => void;
 }
@@ -483,7 +485,9 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
     setSelectedEditConnectorId(null);
     setConnectMode(false);
     setValidationErrors({ stageErrors: [], nodeErrors: {} });
-    setSavedBanner(`Version ${saved.version} saved by ${saved.savedBy}`);
+    setSavedBanner(
+      `${saved.changeId} proposed. The current version stays live until the ${saved.approverName} approves it on Changes.`
+    );
   };
 
   const handleMoveNode = (nodeId: string, x: number, y: number) => {
@@ -1025,7 +1029,7 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
                       className="inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-medium wc-btn-primary cursor-pointer whitespace-nowrap"
                     >
                       <Save size={15} />
-                      <span>Save</span>
+                      <span>Propose change</span>
                     </button>
                   </span>
                 </div>

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download } from 'lucide-react';
 import { can, holdersOf, holdsRole } from '../access/can';
 import { findDecidingRow } from '../data/access/authority';
 import { ROLES_BY_ID } from '../data/access/roles';
@@ -30,6 +30,8 @@ import { casesVisibleTo } from '../utils/visibleCases';
 import { sentBackSubLine } from '../utils/casesList';
 import { caseTypeDef } from '../domain/decide';
 import { ActivityList, type ActivityRow } from '../components/case/ActivityList';
+import { logEntriesForCase } from '../data/auditLog';
+import type { ChainedLogEntry } from '../utils/auditChain';
 import { DecisionCard, type DecisionCardMode } from '../components/case/DecisionCard';
 import { DocumentCard } from '../components/case/DocumentCard';
 import { StepLine } from '../components/case/StepLine';
@@ -53,6 +55,8 @@ interface CasePageProps {
   onBackToCases: () => void;
   /** The tour step's pre-filled choice and reason for this case (CFO tour step 5). */
   decisionPrefill?: { choiceId: string; reason: string } | null;
+  /** The whole hash-chained audit log, for this case's evidence pack (review item M4). */
+  auditLog?: ChainedLogEntry[];
 }
 
 type TabId = 'activity' | 'documents' | 'related' | 'notes';
@@ -111,6 +115,7 @@ export const CasePage: React.FC<CasePageProps> = ({
   onOpenCase,
   onBackToCases,
   decisionPrefill = null,
+  auditLog,
 }) => {
   const [tab, setTab] = useState<TabId>('activity');
   const record = cases.find((c) => c.id === caseId);
@@ -375,6 +380,37 @@ export const CasePage: React.FC<CasePageProps> = ({
 
   const reasons = detail?.reasons;
 
+  // Evidence pack (review item M4): everything an auditor asks for about one case, in one file.
+  const caseLog = logEntriesForCase(auditLog ?? [], record.id);
+  const exportEvidencePack = () => {
+    const pack = {
+      exportedAt: new Date().toISOString(),
+      exportedBy: `${currentUser.name} (${currentUser.role})`,
+      note: 'Fictional Norvik data; figures illustrative.',
+      case: {
+        id: record.id,
+        question: record.title,
+        type: record.type,
+        status: record.status,
+        amount: record.amount ?? null,
+        decides: routed.decidingRoleId ? roleName(routed.decidingRoleId) : null,
+      },
+      documents,
+      activity: activityRows.map(({ at, actor, role, text }) => ({ at, actor, role, text })),
+      auditLog: caseLog.map(({ id, timestamp, actor, actorRole, actorType, event, outcome, prevHash, hash }) => ({
+        id, timestamp, actor, role: actorRole ?? actorType, event, outcome, prevHash, hash,
+      })),
+      chainMethod: 'SHA-256 over the previous entry hash followed by the entry fields; verify on the Logs page',
+    };
+    const blob = new Blob([JSON.stringify(pack, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `evidence-pack-${record.id}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="space-y-5">
       {/* 1. Chips, question, Previous and Next */}
@@ -524,7 +560,23 @@ export const CasePage: React.FC<CasePageProps> = ({
               tabIndex={0}
               className="wc-card-pad"
             >
-              {tab === 'activity' && (activityRows.length > 0 ? <ActivityList rows={activityRows} /> : <NothingYet />)}
+              {tab === 'activity' && (
+                <div className="grid gap-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]" style={{ color: 'var(--wc-muted)' }}>
+                    <span>
+                      {caseLog.length} {caseLog.length === 1 ? 'entry' : 'entries'} for this case in the hash-chained audit log
+                    </span>
+                    <button
+                      type="button"
+                      onClick={exportEvidencePack}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[13px] font-medium wc-btn-outline cursor-pointer"
+                    >
+                      <Download size={15} aria-hidden="true" /> Export evidence pack
+                    </button>
+                  </div>
+                  {activityRows.length > 0 ? <ActivityList rows={activityRows} /> : <NothingYet />}
+                </div>
+              )}
               {tab === 'documents' &&
                 (documents.length > 0 ? (
                   <ul className="grid gap-2.5 text-[14.5px]">

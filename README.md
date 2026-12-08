@@ -56,7 +56,7 @@ Then open **Demo controls**, set **Data source** to **Live sandbox**, and go to 
 - Odoo's admin login for poking around is `admin` / `admin`; it is a local sandbox only.
 - Gateway tests: `npm run test:gateway` (no live system needed).
 
-What the seed contains: seven active suppliers (SUP-1041 to SUP-1047) with fictional bank accounts, six NVK products billed on received quantities, and four purchase orders: PO-4468 (clean match), PO-4471 (price variance), PO-4478 (quantity variance, 300 still to receive) and PO-4482 (open, nothing received). Onboarding samples such as Tembusu Microdevices are not in Odoo: a supplier reaches the ERP only when a person approves it.
+What the seed contains: seven active suppliers (SUP-1041 to SUP-1047) with fictional bank accounts, six NVK products billed on received quantities, and four purchase orders: PO-4468 (clean match), PO-4473 (price variance), PO-4478 (quantity variance, 300 still to receive) and PO-4482 (open, nothing received). Onboarding samples such as Tembusu Microdevices are not in Odoo: a supplier reaches the ERP only when a person approves it. PO-4471 (Tembusu, lot L-2211) is the seeded story's order and lives only in the browser seed, where it matched cleanly at step 5.2.
 
 ## Where the code lives
 
