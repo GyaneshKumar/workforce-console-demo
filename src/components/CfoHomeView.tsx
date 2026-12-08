@@ -1,22 +1,19 @@
 import React from 'react';
-import { ArrowDownRight, ArrowRight, ArrowUpRight } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import {
   CFO_END_TO_END_STORY,
   CFO_NEEDS_DECISION,
-  CFO_PILLAR_CARDS,
   CFO_VALUE_TILES,
 } from '../data/cfoData';
 import { DIGITAL_EMPLOYEES_ROSTER } from '../data/employeeRoster';
 import {
-  DemoFaults,
   DigitalEmployeeRecord,
   InboxDecision,
   OperationalCase,
   PersonProfile,
-  ProcessScope,
   RouteId,
 } from '../types/console';
-import { formatProcessLabel, pluralize } from '../utils/format';
+import { pluralize } from '../utils/format';
 import { getDecisionsForUser } from '../utils/inboxDecisions';
 
 export interface S2PMoveSummary {
@@ -47,7 +44,6 @@ const CASE_DECISION_META: Record<string, { amount: string; stepLabel: string }> 
   'S2P-6104': { amount: '$42,000 · illustrative', stepLabel: 'Source 2.7' },
   'S2P-6105': { amount: '$10,500 · illustrative', stepLabel: 'Pay 6.1' },
   'S2P-3102': { amount: '$42,000 · illustrative', stepLabel: 'Order 3.1' },
-  'STK-2042': { amount: '$11,200 · illustrative', stepLabel: 'Inventory Act' },
 };
 
 export function buildS2PSixMoves(cycleRan: boolean, seedWeekHistory = false): S2PMoveSummary[] {
@@ -104,10 +100,9 @@ export const DigitalEmployeeTodayItem: React.FC<{
   emp: DigitalEmployeeRecord;
   runs: number;
   emergencyStop: boolean;
-  isDepotFault: boolean;
   onClick: () => void;
-}> = ({ emp, runs, emergencyStop, isDepotFault, onClick }) => {
-  const hasIssue = emergencyStop || isDepotFault;
+}> = ({ emp, runs, emergencyStop, onClick }) => {
+  const hasIssue = emergencyStop;
   return (
     <button
       type="button"
@@ -119,7 +114,7 @@ export const DigitalEmployeeTodayItem: React.FC<{
           {emp.name}
         </div>
         <div className="text-[12px] font-medium tabular-nums whitespace-nowrap shrink-0 pt-0.5">
-          {isDepotFault ? '1 failed' : pluralize(runs, 'run')}
+          {pluralize(runs, 'run')}
         </div>
       </div>
       <div
@@ -127,16 +122,11 @@ export const DigitalEmployeeTodayItem: React.FC<{
         style={{ color: 'var(--wc-navy-muted)' }}
       >
         <span className="min-w-0">
-          {emp.process === 'all'
-            ? 'Shared (Inv, S2P & Trade)'
-            : emp.flowId === 'source-to-pay'
-              ? 'Norvik S2P'
-              : formatProcessLabel(emp.flowId)}{' '}
-          · {emp.role}
+          Norvik S2P · {emp.role}
         </span>
         <span className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
           {hasIssue && <span className="wc-dot wc-dot-brick" />}
-          <span>{emergencyStop ? 'Stopped' : isDepotFault ? 'Attention' : emp.autonomy}</span>
+          <span>{emergencyStop ? 'Stopped' : emp.autonomy}</span>
         </span>
       </div>
     </button>
@@ -194,11 +184,9 @@ interface CfoHomeViewProps {
   businessDay: number;
   cycleRan: boolean;
   emergencyStop: boolean;
-  faults: DemoFaults;
   cases: OperationalCase[];
   decisions: InboxDecision[];
   dutyDecisionOutcome: 'pending' | 'approved' | 'rejected';
-  processScope: ProcessScope;
   scopedEmployees: DigitalEmployeeRecord[];
   limitsChangedCount?: number;
   tourTargetId?: string;
@@ -225,7 +213,6 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
     currentUser,
     cycleRan,
     cases,
-    processScope: 'all',
   });
 
   const visibleDecisions = decisionCases.map((c, idx) => {
@@ -237,11 +224,7 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
       amount: meta?.amount ?? fallback?.amount ?? 'illustrative',
       proposedBy: c.digitalEmployee,
       stepLabel: meta?.stepLabel ?? c.scope,
-      targetRoute: (c.flowId === 'inventory'
-        ? 'inventory-cases'
-        : c.flowId === 'trade-compliance'
-          ? 'tc-cases'
-          : 's2p-cases') as RouteId,
+      targetRoute: 's2p-cases' satisfies RouteId,
     };
   });
 
@@ -249,8 +232,9 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
     .filter((d) => d.period === 'Today')
     .slice(0, 3);
 
+  const lastStoryStep = CFO_END_TO_END_STORY.length;
   const endToEndStory = CFO_END_TO_END_STORY.map((step) => {
-    if (step.stepNumber !== 6) return step;
+    if (step.stepNumber !== lastStoryStep) return step;
     if (dutyDecisionOutcome === 'approved') {
       return {
         ...step,
@@ -294,7 +278,7 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
           <p className="text-[13px] leading-snug" style={{ color: 'var(--wc-navy-muted)' }}>
             {emergencyStop
               ? 'Digital employees are paused under Governance emergency stop.'
-              : `This week your digital employees handled the routine work across inventory, procurement and trade compliance. ${visibleDecisions.length} ${visibleDecisions.length === 1 ? 'decision needs' : 'decisions need'} you.`}
+              : `This week your digital employees handled the routine work across Source to Pay. ${visibleDecisions.length} ${visibleDecisions.length === 1 ? 'decision needs' : 'decisions need'} you.`}
           </p>
         </div>
       </section>
@@ -304,7 +288,12 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
         id="tour-home-value"
         data-tour="tour-home-value"
         aria-label="Weekly value metrics"
-        style={highlightStyle('tour-home-value')}
+        style={
+          {
+            ...highlightStyle('tour-home-value'),
+            '--cfo-cols': CFO_VALUE_TILES.length,
+          } as React.CSSProperties
+        }
         className="cfo-value-tiles-grid"
       >
         {CFO_VALUE_TILES.map((tile) => (
@@ -340,91 +329,6 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
             </p>
           </article>
         ))}
-      </section>
-
-      {/* BY PILLAR ROW (3 equal cards: Procurement, Inventory, Trade compliance) */}
-      <section aria-label="By pillar" className="space-y-1.5 min-w-0">
-        <div className="flex items-center justify-between gap-2 px-0.5">
-          <h3 className="font-display text-[17px] font-medium leading-tight">By pillar</h3>
-          <span className="text-[11px]" style={{ color: 'var(--wc-navy-subtle)' }}>
-            illustrative
-          </span>
-        </div>
-
-        <div className="cfo-pillars-grid">
-          {CFO_PILLAR_CARDS.map((pillar) => (
-            <article
-              key={pillar.id}
-              data-tour={`tour-pillar-${pillar.id}`}
-              className="wc-card p-3 space-y-2 min-w-0 flex flex-col justify-between"
-            >
-              <div
-                className="flex items-center justify-between gap-2 pb-1.5"
-                style={{ borderBottom: '1px solid var(--wc-border)' }}
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <h4 className="font-display text-[16px] font-medium leading-tight truncate">
-                    {pillar.name}
-                  </h4>
-                  <span
-                    className="inline-flex items-center gap-1 text-[11px] font-medium whitespace-nowrap shrink-0"
-                    style={{ color: 'var(--wc-navy-muted)' }}
-                  >
-                    <span
-                      className={`wc-dot ${pillar.statusTone === 'sage' ? 'wc-dot-sage' : 'wc-dot-tan'}`}
-                      aria-hidden="true"
-                    />
-                    <span>{pillar.status}</span>
-                  </span>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => onNavigate(pillar.flowRoute)}
-                  className="inline-flex items-center gap-1 text-[12px] font-medium underline underline-offset-2 cursor-pointer whitespace-nowrap shrink-0"
-                  style={{ color: 'var(--wc-navy)' }}
-                >
-                  <span>Open</span>
-                  <ArrowRight size={12} />
-                </button>
-              </div>
-
-              <div className="space-y-1.5">
-                {pillar.metrics.map((metric) => (
-                  <div
-                    key={metric.label}
-                    className="flex items-baseline justify-between gap-2 text-[12px] leading-tight min-w-0"
-                  >
-                    <span
-                      className="min-w-0 truncate"
-                      style={{ color: 'var(--wc-navy-muted)' }}
-                      title={metric.label}
-                    >
-                      {metric.label}
-                    </span>
-                    <span className="inline-flex items-center gap-1 shrink-0 whitespace-nowrap tabular-nums">
-                      <span className="font-medium" style={{ color: 'var(--wc-navy)' }}>
-                        {metric.value}
-                      </span>
-                      {metric.detail && (
-                        <span className="text-[11px]" style={{ color: 'var(--wc-navy-muted)' }}>
-                          ({metric.detail})
-                        </span>
-                      )}
-                      {metric.trend === 'up' ? (
-                        <ArrowUpRight size={12} style={{ color: 'var(--wc-sage)' }} aria-hidden="true" />
-                      ) : metric.trend === 'down' ? (
-                        <ArrowDownRight size={12} style={{ color: 'var(--wc-sage)' }} aria-hidden="true" />
-                      ) : (
-                        <ArrowRight size={12} style={{ color: 'var(--wc-tan)' }} aria-hidden="true" />
-                      )}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </article>
-          ))}
-        </div>
       </section>
 
       {/* 3. TWO COLUMNS: Left 2/3 Needs your decision + Decided today; Right 1/3 Can you trust it? */}
@@ -563,7 +467,7 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
             </span>
           </div>
 
-          {/* Top section: Handled without you (Inventory, Source to Pay, Trade compliance) */}
+          {/* Top section: Handled without you */}
           <div className="space-y-1">
             <div
               className="text-[12px] font-medium"
@@ -573,21 +477,9 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
             </div>
             <div className="space-y-1">
               <div className="flex items-baseline justify-between gap-2 text-[12.5px] py-0.5">
-                <span className="font-medium whitespace-nowrap">212 stock checks</span>
-                <span className="text-[11.5px] truncate text-right" style={{ color: 'var(--wc-navy-muted)' }}>
-                  Inventory · positions &amp; bounded restocks
-                </span>
-              </div>
-              <div className="flex items-baseline justify-between gap-2 text-[12.5px] py-0.5">
                 <span className="font-medium whitespace-nowrap">148 invoices</span>
                 <span className="text-[11.5px] truncate text-right" style={{ color: 'var(--wc-navy-muted)' }}>
                   Source to Pay · within $25 / 1% tolerance
-                </span>
-              </div>
-              <div className="flex items-baseline justify-between gap-2 text-[12.5px] py-0.5">
-                <span className="font-medium whitespace-nowrap">37 screenings</span>
-                <span className="text-[11.5px] truncate text-right" style={{ color: 'var(--wc-navy-muted)' }}>
-                  Trade compliance · 0 hits &amp; origin checks
                 </span>
               </div>
             </div>
@@ -646,7 +538,7 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
         </div>
       </section>
 
-      {/* 4. ONE PART, END TO END (compact single row of six small cards, full width) */}
+      {/* 4. ONE PART, END TO END (compact single row of small cards, full width) */}
       <section
         id="tour-home-end-to-end"
         data-tour="tour-home-end-to-end"
@@ -671,7 +563,10 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
           </button>
         </div>
 
-        <div className="cfo-end-to-end-grid">
+        <div
+          className="cfo-end-to-end-grid"
+          style={{ '--cfo-cols': endToEndStory.length } as React.CSSProperties}
+        >
           {endToEndStory.map((step) => (
             <div
               key={step.stepNumber}

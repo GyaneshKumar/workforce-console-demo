@@ -1,4 +1,4 @@
-import { FlowId, ProcessScope } from '../types/console';
+import { FlowId } from '../types/console';
 
 export function pluralize(
   count: number,
@@ -8,15 +8,9 @@ export function pluralize(
   return `${count} ${count === 1 ? singular : plural}`;
 }
 
-export function formatProcessLabel(process: ProcessScope | FlowId): string {
+export function formatProcessLabel(process: FlowId): string {
   switch (process) {
-    case 'inventory':
-      return 'Inventory';
     case 'source-to-pay':
       return 'Source to Pay';
-    case 'trade-compliance':
-      return 'Trade compliance';
-    default:
-      return 'All processes';
   }
 }

@@ -1,6 +1,5 @@
-export type FlowId = 'inventory' | 'source-to-pay' | 'trade-compliance';
-
-export type ProcessScope = 'all' | FlowId;
+/** The demo runs one process, Source to Pay. */
+export type FlowId = 'source-to-pay';
 
 export type Department =
   | 'Procurement'
@@ -15,20 +14,11 @@ export type RouteId =
   | 'home'
   | 'inbox'
   | 'ask'
-  | 'inventory-flow'
-  | 'inventory-cases'
-  | 'inventory-employees'
-  | 'inventory-brief'
-  | 'inventory-ask'
   | 's2p-flow'
   | 's2p-cases'
   | 's2p-employees'
   | 's2p-brief'
   | 's2p-ask'
-  | 'tc-flow'
-  | 'tc-cases'
-  | 'tc-employees'
-  | 'tc-brief'
   | 'supervisor'
   | 'directory'
   | 'governance'
@@ -46,7 +36,6 @@ export interface PersonProfile {
   initials: string;
   role: string;
   scope: string;
-  lockedProcess?: FlowId;
   reportsToPersonId?: string;
   sees: string;
   does: string;
@@ -86,7 +75,7 @@ export interface DigitalEmployeeRecord {
   name: string;
   role: string;
   flowId: FlowId;
-  process: ProcessScope;
+  process: FlowId;
   department: Department;
   stageName: string;
   oneLineJob: string;
@@ -96,7 +85,6 @@ export interface DigitalEmployeeRecord {
   sentToPeopleAfterCycle: number;
   whoWorkGoesTo: string;
   reportsTo?: string;
-  isShared?: boolean;
   profileId?: string;
   status: 'Active' | 'Paused' | 'Attention';
   autonomy: 'Acts within its limits' | 'Reports only';
@@ -110,13 +98,12 @@ export interface DesignedEmployeeRecord {
   name: string;
   role: string;
   flowId: FlowId;
-  process: ProcessScope;
+  process: FlowId;
   department: Department;
   stageName: string;
   plannedJob: string;
   projectedNote: string;
   reportsTo?: string;
-  isShared?: boolean;
   profileId?: string;
 }
 
@@ -177,14 +164,13 @@ export interface SupervisorIncident {
   department: Department;
   severity: 'High' | 'Medium';
   owner: string;
-  triggeredByFault?: keyof DemoFaults;
 }
 
 export interface SupervisorRule {
   id: string;
   code: string;
   flow: string;
-  process: ProcessScope;
+  process: FlowId;
   department: Department;
   condition: string;
   action: string;
@@ -222,7 +208,7 @@ export interface LogEntry {
   tab: 'Activity' | 'Change history';
   timestamp: string;
   flow: string;
-  process: ProcessScope;
+  process: FlowId;
   department: Department;
   actor: string;
   actorType: 'Digital' | 'Person' | 'System';
@@ -251,12 +237,7 @@ export interface TourStep {
   targetLabel: string;
 }
 
-export type TourTrackId =
-  | 'full-story'
-  | 'source-to-pay'
-  | 'inventory'
-  | 'trade-compliance'
-  | 'admin-workflow';
+export type TourTrackId = 'source-to-pay' | 'admin-workflow';
 
 export interface TourTrackConfig {
   id: TourTrackId;
@@ -268,12 +249,6 @@ export interface TourTrackConfig {
   completionTitle: string;
   completionBody: string;
   steps: TourStep[];
-}
-
-export interface DemoFaults {
-  dataFeedDelay: boolean;
-  supervisorEscalation: boolean;
-  depotRunFailure: boolean;
 }
 
 export interface BriefContent {
@@ -330,7 +305,7 @@ export interface SystemConnector {
   status: ConnectorStatus;
   lastSync: string;
   usedBy: FlowId[];
-  process: ProcessScope;
+  process: FlowId;
   department: Department;
   owner: string;
   endpointLabel: string;
@@ -375,7 +350,7 @@ export interface McpServerRecord {
   status: McpLifecycleStatus;
   version: string;
   lastUsed: string;
-  process: ProcessScope;
+  process: FlowId;
   department: Department;
   approvalHistory: McpApprovalEntry[];
   uptimeSeries: number[];
@@ -404,13 +379,16 @@ export interface DigitalEmployeeProfile {
   name: string;
   title: string;
   department: Department;
-  process: ProcessScope;
+  /**
+   * Set on every profile the demo shows. Profiles without it belonged to a process
+   * that was removed; no screen lists them and prompt R2 deletes them.
+   */
+  process?: FlowId;
   steps: string[];
   reportsTo: string;
   reportsToRole: string;
   reportsToPersonId?: string;
   state: 'Live' | 'Designed';
-  isShared?: boolean;
   brief: string;
   responsibilities: string[];
   decisionTiers: {

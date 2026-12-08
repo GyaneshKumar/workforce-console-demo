@@ -331,10 +331,11 @@
   border-color: color-mix(in srgb, var(--wc-primary) 20%, transparent);
 }
 
-/* CFO Home: 5 value tiles in one row whenever content or viewport is wider than 900px */
+/* CFO Home: every value tile in one row whenever content or viewport is wider than 900px.
+   --cfo-cols is set from the number of tiles. */
 .cfo-value-tiles-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--cfo-cols, 5), minmax(0, 1fr));
   gap: 0.625rem;
 }
 
@@ -362,10 +363,10 @@
   }
 }
 
-/* CFO Home: One part end-to-end 6 cards grid */
+/* CFO Home: One part end-to-end cards in one row; --cfo-cols is set from the number of steps */
 .cfo-end-to-end-grid {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--cfo-cols, 6), minmax(0, 1fr));
   gap: 0.625rem;
 }
 
@@ -390,25 +391,6 @@
 @container (max-width: 600px) {
   .cfo-end-to-end-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-/* CFO Home: 3 By-pillar cards in one row at 1280px and 1440px */
-.cfo-pillars-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.625rem;
-}
-
-@media (max-width: 900px) {
-  .cfo-pillars-grid {
-    grid-template-columns: repeat(1, minmax(0, 1fr));
-  }
-}
-
-@container (max-width: 900px) {
-  .cfo-pillars-grid {
-    grid-template-columns: repeat(1, minmax(0, 1fr));
   }
 }
 

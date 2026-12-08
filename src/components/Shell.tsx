@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity,
   Bot,
-  Boxes,
   ChevronDown,
   ChevronRight,
   Compass,
@@ -16,7 +15,6 @@ import {
   MessageSquareText,
   Plug,
   Receipt,
-  Scale,
   ScrollText,
   ShieldCheck,
   SlidersHorizontal,
@@ -26,15 +24,8 @@ import {
   X,
 } from 'lucide-react';
 import { ROUTE_PATHS, ROUTE_TITLES } from '../data/mockData';
-import {
-  PersonProfile,
-  ProcessScope,
-  RouteId,
-  TourTrackConfig,
-  TourTrackId,
-} from '../types/console';
+import { PersonProfile, RouteId, TourTrackConfig, TourTrackId } from '../types/console';
 import { PersonAvatar } from './PersonAvatar';
-import { ProcessSwitcher } from './ProcessSwitcher';
 
 interface ShellProps {
   currentRoute: RouteId;
@@ -43,9 +34,6 @@ interface ShellProps {
   businessDay: number;
   inboxCount: number;
   emergencyStop: boolean;
-  processScope: ProcessScope;
-  processLocked: boolean;
-  onChangeProcessScope: (next: ProcessScope) => void;
   tourTracks: TourTrackConfig[];
   tourMenuOpen: boolean;
   onToggleTourMenu: () => void;
@@ -61,25 +49,11 @@ interface SubNavItem {
   icon: React.ReactNode;
 }
 
-const INVENTORY_ITEMS: SubNavItem[] = [
-  { id: 'inventory-flow', label: 'Flow', icon: <GitBranch size={18} /> },
-  { id: 'inventory-cases', label: 'Cases', icon: <FolderKanban size={18} /> },
-  { id: 'inventory-employees', label: 'Digital employees', icon: <Bot size={18} /> },
-  { id: 'inventory-brief', label: 'Brief', icon: <FileText size={18} /> },
-];
-
 const S2P_ITEMS: SubNavItem[] = [
   { id: 's2p-flow', label: 'Flow', icon: <GitBranch size={18} /> },
   { id: 's2p-cases', label: 'Cases', icon: <FolderKanban size={18} /> },
   { id: 's2p-employees', label: 'Digital employees', icon: <Bot size={18} /> },
   { id: 's2p-brief', label: 'Brief', icon: <FileText size={18} /> },
-];
-
-const TC_ITEMS: SubNavItem[] = [
-  { id: 'tc-flow', label: 'Flow', icon: <GitBranch size={18} /> },
-  { id: 'tc-cases', label: 'Cases', icon: <FolderKanban size={18} /> },
-  { id: 'tc-employees', label: 'Digital employees', icon: <Bot size={18} /> },
-  { id: 'tc-brief', label: 'Brief', icon: <FileText size={18} /> },
 ];
 
 const OVERSIGHT_ITEMS: SubNavItem[] = [
@@ -91,35 +65,12 @@ const OVERSIGHT_ITEMS: SubNavItem[] = [
   { id: 'logs', label: 'Logs', icon: <ScrollText size={18} /> },
 ];
 
-const SCOPED_ROUTES = new Set<RouteId>([
-  'inbox',
-  'supervisor',
-  'directory',
-  'governance',
-  'integrations',
-  'change-requests',
-  'logs',
-]);
-
-const RESET_TO_ALL_ROUTES = new Set<RouteId>([
-  'home',
-  'supervisor',
-  'directory',
-  'governance',
-  'integrations',
-  'change-requests',
-  'logs',
-]);
-
 export const Shell: React.FC<ShellProps> = ({
   currentRoute,
   onNavigate,
   currentUser,
   inboxCount,
   emergencyStop,
-  processScope,
-  processLocked,
-  onChangeProcessScope,
   tourTracks,
   tourMenuOpen,
   onToggleTourMenu,
@@ -128,9 +79,7 @@ export const Shell: React.FC<ShellProps> = ({
   onOpenDemoControls,
   children,
 }) => {
-  const [inventoryOpen, setInventoryOpen] = useState(true);
   const [s2pOpen, setS2pOpen] = useState(true);
-  const [tcOpen, setTcOpen] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const tourMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -155,21 +104,9 @@ export const Shell: React.FC<ShellProps> = ({
   }, [tourMenuOpen, onCloseTourMenu]);
 
   const handleNav = (route: RouteId) => {
-    if (!processLocked && RESET_TO_ALL_ROUTES.has(route)) {
-      onChangeProcessScope('all');
-    }
     onNavigate(route);
     setMobileMenuOpen(false);
   };
-
-  const scopeLineLabel =
-    processScope === 'all'
-      ? 'Showing all processes'
-      : processScope === 'inventory'
-        ? 'Showing Inventory'
-        : processScope === 'source-to-pay'
-          ? 'Showing Source to Pay'
-          : 'Showing Trade compliance';
 
   const renderNavItem = (
     route: RouteId,
@@ -276,30 +213,6 @@ export const Shell: React.FC<ShellProps> = ({
             Process flows
           </div>
 
-          {/* Collapsible Inventory */}
-          <div>
-            <button
-              type="button"
-              onClick={() => setInventoryOpen((prev) => !prev)}
-              aria-expanded={inventoryOpen}
-              className="w-full flex items-center justify-between px-3 py-2 text-[15px] font-medium wc-control transition-colors hover:bg-[var(--wc-hover)] cursor-pointer"
-              style={{ color: 'var(--wc-navy)' }}
-            >
-              <span className="flex items-center gap-2 min-w-0">
-                <Boxes size={18} className="shrink-0 opacity-80" />
-                <span className="truncate">Inventory</span>
-              </span>
-              {inventoryOpen ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
-            </button>
-            {inventoryOpen && (
-              <div className="mt-0.5 space-y-0.5">
-                {INVENTORY_ITEMS.map((item) =>
-                  renderNavItem(item.id, item.label, item.icon, undefined, true)
-                )}
-              </div>
-            )}
-          </div>
-
           {/* Collapsible Source to Pay */}
           <div>
             <button
@@ -318,30 +231,6 @@ export const Shell: React.FC<ShellProps> = ({
             {s2pOpen && (
               <div className="mt-0.5 space-y-0.5">
                 {S2P_ITEMS.map((item) =>
-                  renderNavItem(item.id, item.label, item.icon, undefined, true)
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Collapsible Trade compliance */}
-          <div>
-            <button
-              type="button"
-              onClick={() => setTcOpen((prev) => !prev)}
-              aria-expanded={tcOpen}
-              className="w-full flex items-center justify-between px-3 py-2 text-[15px] font-medium wc-control transition-colors hover:bg-[var(--wc-hover)] cursor-pointer"
-              style={{ color: 'var(--wc-navy)' }}
-            >
-              <span className="flex items-center gap-2 min-w-0">
-                <Scale size={18} className="shrink-0 opacity-80" />
-                <span className="truncate">Trade compliance</span>
-              </span>
-              {tcOpen ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
-            </button>
-            {tcOpen && (
-              <div className="mt-0.5 space-y-0.5">
-                {TC_ITEMS.map((item) =>
                   renderNavItem(item.id, item.label, item.icon, undefined, true)
                 )}
               </div>
@@ -451,24 +340,10 @@ export const Shell: React.FC<ShellProps> = ({
               <h1 className="font-display text-[26px] sm:text-[28px] font-medium leading-tight wc-wrap-anywhere">
                 {ROUTE_TITLES[currentRoute]}
               </h1>
-              {SCOPED_ROUTES.has(currentRoute) && (
-                <div className="text-[13px] mt-0.5 wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-                  Scope: <span className="font-medium">{scopeLineLabel}</span>
-                </div>
-              )}
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 max-w-full min-w-0">
-            {/* Process filter only on cross-process pages (Inbox, Supervisor, Directory, Governance, Change requests, Logs, Integrations) */}
-            {SCOPED_ROUTES.has(currentRoute) && (
-              <ProcessSwitcher
-                value={processScope}
-                locked={processLocked}
-                onChange={onChangeProcessScope}
-              />
-            )}
-
             {/* Tour menu dropdown (neutral outline style) */}
             <div ref={tourMenuRef} className="relative shrink-0">
               <button

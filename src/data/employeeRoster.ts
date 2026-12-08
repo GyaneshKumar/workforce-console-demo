@@ -12,13 +12,12 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     name: 'Trade compliance analyst',
     title: 'Trade compliance analyst',
     department: 'Trade compliance',
-    process: 'all',
+    process: 'source-to-pay',
     steps: ['Trade compliance 2.2, 2.3, 3.2', 'Source to Pay 2.4', 'Source to Pay 6.1', 'Inventory Establish'],
     reportsTo: 'Priya Raman',
     reportsToRole: 'Trade compliance lead',
     reportsToPersonId: 'priya-raman',
     state: 'Live',
-    isShared: true,
     brief: "Keeps every bought part's origin, tariff code and duty right, from supplier onboarding to payment.",
     responsibilities: [
       "Screens new suppliers' owners against restricted-party lists.",
@@ -56,7 +55,6 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     name: 'Classification assistant',
     title: 'Classification assistant',
     department: 'Trade compliance',
-    process: 'trade-compliance',
     steps: ['Trade compliance 1.1', 'Trade compliance 4.2'],
     reportsTo: 'Priya Raman',
     reportsToRole: 'Trade compliance lead',
@@ -106,7 +104,6 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     name: 'Screening specialist',
     title: 'Screening specialist',
     department: 'Trade compliance',
-    process: 'trade-compliance',
     steps: ['Trade compliance 2.1', 'Trade compliance 4.1'],
     reportsTo: 'Priya Raman',
     reportsToRole: 'Trade compliance lead',
@@ -156,7 +153,6 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     name: 'Customs entry checker',
     title: 'Customs entry checker',
     department: 'Trade compliance',
-    process: 'trade-compliance',
     steps: ['Trade compliance 3.1'],
     reportsTo: 'Priya Raman',
     reportsToRole: 'Trade compliance lead',
@@ -533,7 +529,6 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     name: 'Inventory data quality analyst',
     title: 'Inventory data quality analyst',
     department: 'Operations',
-    process: 'inventory',
     steps: ['Inventory Establish'],
     reportsTo: 'Mei Tanaka',
     reportsToRole: 'Data steward',
@@ -588,7 +583,6 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     name: 'Inventory enquiries assistant',
     title: 'Inventory enquiries assistant',
     department: 'Operations',
-    process: 'inventory',
     steps: ['Inventory Understand'],
     reportsTo: 'Arjun Mehta',
     reportsToRole: 'Inventory lead',
@@ -640,7 +634,6 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     name: 'Inventory risk analyst',
     title: 'Inventory risk analyst',
     department: 'Operations',
-    process: 'inventory',
     steps: ['Inventory Understand'],
     reportsTo: 'Arjun Mehta',
     reportsToRole: 'Inventory lead',
@@ -694,7 +687,6 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     name: 'Daily briefing assistant',
     title: 'Daily briefing assistant',
     department: 'Operations',
-    process: 'inventory',
     steps: ['Inventory Watch, govern, close'],
     reportsTo: 'Arjun Mehta',
     reportsToRole: 'Inventory lead',
@@ -746,7 +738,6 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     name: 'Replenishment planner',
     title: 'Replenishment planner',
     department: 'Operations',
-    process: 'inventory',
     steps: ['Inventory Act'],
     reportsTo: 'Dana Whitfield',
     reportsToRole: 'Supply planner',
@@ -800,7 +791,6 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     name: 'Data steward assistant',
     title: 'Data steward assistant',
     department: 'Operations',
-    process: 'inventory',
     steps: ['Inventory Establish'],
     reportsTo: 'Mei Tanaka',
     reportsToRole: 'Data steward',
@@ -850,7 +840,6 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     name: 'Cycle count clerk',
     title: 'Cycle count clerk',
     department: 'Operations',
-    process: 'inventory',
     steps: ['Inventory Establish'],
     reportsTo: 'Arjun Mehta',
     reportsToRole: 'Inventory lead',
@@ -900,7 +889,6 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     name: 'Inventory policy planner',
     title: 'Inventory policy planner',
     department: 'Operations',
-    process: 'inventory',
     steps: ['Inventory Understand'],
     reportsTo: 'Arjun Mehta',
     reportsToRole: 'Inventory lead',
@@ -950,7 +938,6 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     name: 'Supplier follow-up specialist',
     title: 'Supplier follow-up specialist',
     department: 'Operations',
-    process: 'inventory',
     steps: ['Inventory Act'],
     reportsTo: 'Dana Whitfield',
     reportsToRole: 'Supply planner',
@@ -1000,7 +987,6 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     name: 'Operations control specialist',
     title: 'Operations control specialist',
     department: 'Operations',
-    process: 'inventory',
     steps: ['Inventory Understand'],
     reportsTo: 'Arjun Mehta',
     reportsToRole: 'Inventory lead',
@@ -1050,7 +1036,7 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     name: 'Supervisor',
     title: 'Supervisor',
     department: 'Oversight',
-    process: 'all',
+    process: 'source-to-pay',
     steps: ['All flows'],
     reportsTo: 'Morgan Ellis',
     reportsToRole: 'Governance board',
@@ -1099,6 +1085,11 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
   },
 ];
 
+/** The profiles the demo lists: everyone in Source to Pay, the Supervisor included. */
+export const SOURCE_TO_PAY_ROSTER: DigitalEmployeeProfile[] = DIGITAL_EMPLOYEES_ROSTER.filter(
+  (p) => p.process === 'source-to-pay'
+);
+
 interface OperationalMeta {
   roleByFlow?: Partial<Record<FlowId, string>>;
   stageByFlow?: Partial<Record<FlowId, string>>;
@@ -1116,23 +1107,17 @@ interface OperationalMeta {
 const OPERATIONAL_META: Record<string, OperationalMeta> = {
   'emp-trade-compliance-analyst': {
     roleByFlow: {
-      inventory: 'Origin & tariff screening (Stage 1)',
       'source-to-pay': 'Trade & customs compliance (2.4 & 6.1)',
-      'trade-compliance': 'Ownership, origin & duty review (2.2, 2.3, 3.2)',
     },
     stageByFlow: {
-      inventory: 'Establish a trusted position',
       'source-to-pay': 'Source 2.4 & Pay 6.1',
-      'trade-compliance': 'Screen 2.2–2.3 & Import and duty 3.2',
     },
-    runsBase: { inventory: 3, 'source-to-pay': 3, 'trade-compliance': 3 },
-    runsAfter: { inventory: 3, 'source-to-pay': 3, 'trade-compliance': 3 },
-    releasedAfter: { inventory: 2, 'source-to-pay': 2, 'trade-compliance': 2 },
-    sentAfter: { inventory: 1, 'source-to-pay': 1, 'trade-compliance': 1 },
+    runsBase: { 'source-to-pay': 3 },
+    runsAfter: { 'source-to-pay': 3 },
+    releasedAfter: { 'source-to-pay': 2 },
+    sentAfter: { 'source-to-pay': 1 },
     whoWorkGoesTo: {
-      inventory: 'Priya Raman & Mei Tanaka',
       'source-to-pay': 'Priya Raman (Trade compliance lead)',
-      'trade-compliance': 'Priya Raman (Trade compliance lead)',
     },
     autonomy: 'Acts within its limits',
     dailyLimit: 'Requests missing declarations and re-screens watchlists; cannot release goods or approve > $1,000 duty corrections',
@@ -1162,66 +1147,6 @@ const OPERATIONAL_META: Record<string, OperationalMeta> = {
     dailyLimit: 'Auto-clears clean matches up to $15,000 within $25 / 1% tolerance',
     escalationThreshold: 'Price/qty variance > $25, missing receipt, or unmodelled customs duty',
   },
-  'emp-sentry': {
-    roleByFlow: { inventory: 'Stock & lot origin validation' },
-    stageByFlow: { inventory: 'Establish a trusted position' },
-    runsBase: { inventory: 3 },
-    runsAfter: { inventory: 3 },
-    releasedAfter: { inventory: 2 },
-    sentAfter: { inventory: 1 },
-    whoWorkGoesTo: { inventory: 'Mei Tanaka (Data steward)' },
-    autonomy: 'Acts within its limits',
-    dailyLimit: 'Auto-clears minor timestamp drift < 2 hrs; holds all origin or UoM mismatches',
-    escalationThreshold: 'Origin conflict (lot L-2211), balance delta > 5%, or negative bin count',
-  },
-  'emp-lantern': {
-    roleByFlow: { inventory: 'Grounded ledger queries' },
-    stageByFlow: { inventory: 'Understand and prioritise' },
-    runsBase: { inventory: 4 },
-    runsAfter: { inventory: 4 },
-    releasedAfter: { inventory: 4 },
-    sentAfter: { inventory: 0 },
-    whoWorkGoesTo: { inventory: 'Dana Whitfield & Luis Ortega' },
-    autonomy: 'Reports only',
-    dailyLimit: 'Read-only; zero write permissions',
-    escalationThreshold: 'Flags stale data when Inventory data quality analyst hold is open',
-  },
-  'emp-scout': {
-    roleByFlow: { inventory: 'Cover & lead-time risk' },
-    stageByFlow: { inventory: 'Understand and prioritise' },
-    runsBase: { inventory: 3 },
-    runsAfter: { inventory: 3 },
-    releasedAfter: { inventory: 1 },
-    sentAfter: { inventory: 2 },
-    whoWorkGoesTo: { inventory: 'Arjun Mehta (Inventory lead)' },
-    autonomy: 'Reports only',
-    dailyLimit: 'Advisory risk scoring only; cannot place orders',
-    escalationThreshold: 'Cover < 3 weeks on NX-800 module components',
-  },
-  'emp-herald': {
-    roleByFlow: { inventory: 'Morning digest compilation' },
-    stageByFlow: { inventory: 'Watch / govern / close' },
-    runsBase: { inventory: 1 },
-    runsAfter: { inventory: 1 },
-    releasedAfter: { inventory: 1 },
-    sentAfter: { inventory: 0 },
-    whoWorkGoesTo: { inventory: 'All Inventory roles' },
-    autonomy: 'Reports only',
-    dailyLimit: '1 daily digest publication per cycle',
-    escalationThreshold: 'Withholds brief if Stage 1 position fails',
-  },
-  'emp-depot': {
-    roleByFlow: { inventory: 'Order & shortage req drafting' },
-    stageByFlow: { inventory: 'Act' },
-    runsBase: { inventory: 5 },
-    runsAfter: { inventory: 5 },
-    releasedAfter: { inventory: 3 },
-    sentAfter: { inventory: 2 },
-    whoWorkGoesTo: { inventory: 'Dana Whitfield & Luis Ortega' },
-    autonomy: 'Acts within its limits',
-    dailyLimit: 'Auto-release up to $4,000 per PO; max $18,000/day',
-    escalationThreshold: 'Order > $4,000, shortage req > 3-week risk, or lead-time > 14 days',
-  },
   'emp-sourcing-analyst': {
     roleByFlow: { 'source-to-pay': 'Second-source benchmarking (Source 2.1)' },
     stageByFlow: { 'source-to-pay': 'Source · Step 2.1' },
@@ -1242,61 +1167,11 @@ const OPERATIONAL_META: Record<string, OperationalMeta> = {
     stageByFlow: { 'source-to-pay': 'Pay · Step 6.2' },
     projectedNote: 'Est. ~$48,000/yr early-pay discount capture (illustrative)',
   },
-  'des-mender': {
-    roleByFlow: { inventory: 'Auto-reconciliation' },
-    stageByFlow: { inventory: 'Establish a trusted position' },
-    projectedNote: 'Est. $14,000/yr stewardship effort saved (illustrative)',
-  },
-  'des-tally': {
-    roleByFlow: { inventory: 'Cycle count check' },
-    stageByFlow: { inventory: 'Establish a trusted position' },
-    projectedNote: 'Est. 99.4% count coverage accuracy target (illustrative)',
-  },
-  'des-gauge': {
-    roleByFlow: { inventory: 'Safety-stock policy modelling' },
-    stageByFlow: { inventory: 'Understand and prioritise' },
-    projectedNote: 'Est. -$120,000 working capital optimization (illustrative)',
-  },
-  'des-beacon': {
-    roleByFlow: { inventory: 'Inbound transit & customs radar' },
-    stageByFlow: { inventory: 'Understand and prioritise' },
-    projectedNote: 'Est. 3.5 days earlier delay warning (illustrative)',
-  },
-  'des-liaison': {
-    roleByFlow: { inventory: 'Vendor expediting' },
-    stageByFlow: { inventory: 'Act' },
-    projectedNote: 'Est. 14 hrs/wk planner follow-up saved (illustrative)',
-  },
-  'des-classification-assistant': {
-    roleByFlow: { 'trade-compliance': 'Part HTS & FTA qualification (1.1, 4.2)' },
-    stageByFlow: { 'trade-compliance': 'Classify 1.1 & Watch 4.2' },
-    projectedNote: 'Est. $24,000/yr FTA duty savings scoped (illustrative)',
-  },
-  'des-screening-specialist': {
-    roleByFlow: { 'trade-compliance': 'Restricted-party & tariff watch (2.1, 4.1)' },
-    stageByFlow: { 'trade-compliance': 'Screen 2.1 & Watch 4.1' },
-    projectedNote: 'Est. 14 days earlier tariff-rule alert (illustrative)',
-  },
-  'des-customs-entry-checker': {
-    roleByFlow: { 'trade-compliance': 'Customs entry vs PO pre-check (3.1)' },
-    stageByFlow: { 'trade-compliance': 'Import and duty · Step 3.1' },
-    projectedNote: 'Est. 6 hrs/wk broker rework avoided (illustrative)',
-  },
 };
 
 function rosterMatchesFlow(profile: DigitalEmployeeProfile, flowId: FlowId): boolean {
   if (profile.department === 'Oversight') return false;
-  if (profile.process === flowId) return true;
-  if (profile.process === 'all') {
-    const flowPrefix =
-      flowId === 'inventory'
-        ? 'Inventory'
-        : flowId === 'source-to-pay'
-          ? 'Source to Pay'
-          : 'Trade compliance';
-    return profile.steps.some((st) => st.startsWith(flowPrefix));
-  }
-  return false;
+  return profile.process === flowId;
 }
 
 export function getRosterActiveEmployeesForFlow(flowId: FlowId): DigitalEmployeeRecord[] {
@@ -1310,7 +1185,7 @@ export function getRosterActiveEmployeesForFlow(flowId: FlowId): DigitalEmployee
       name: p.title,
       role: meta.roleByFlow?.[flowId] ?? p.steps.join(', '),
       flowId,
-      process: p.process,
+      process: flowId,
       department: p.department,
       stageName: meta.stageByFlow?.[flowId] ?? p.steps[0] ?? '',
       oneLineJob: p.brief,
@@ -1320,7 +1195,6 @@ export function getRosterActiveEmployeesForFlow(flowId: FlowId): DigitalEmployee
       sentToPeopleAfterCycle: meta.sentAfter?.[flowId] ?? 0,
       whoWorkGoesTo: meta.whoWorkGoesTo?.[flowId] ?? `${p.reportsTo} (${p.reportsToRole})`,
       reportsTo: `${p.reportsTo} (${p.reportsToRole})`,
-      isShared: Boolean(p.isShared),
       status: 'Active',
       autonomy: meta.autonomy ?? 'Acts within its limits',
       healthNote: p.healthNote ?? p.brief,
@@ -1341,7 +1215,7 @@ export function getRosterDesignedEmployeesForFlow(flowId: FlowId): DesignedEmplo
       name: p.title,
       role: meta.roleByFlow?.[flowId] ?? p.steps.join(', '),
       flowId,
-      process: p.process,
+      process: flowId,
       department: p.department,
       stageName: meta.stageByFlow?.[flowId] ?? p.steps.join(', '),
       plannedJob: p.brief,
@@ -1351,7 +1225,6 @@ export function getRosterDesignedEmployeesForFlow(flowId: FlowId): DesignedEmplo
           ? `Est. ${p.measures[0].value} (${p.measures[0].label.toLowerCase()}, illustrative)`
           : 'Est. illustrative'),
       reportsTo: `${p.reportsTo} (${p.reportsToRole})`,
-      isShared: Boolean(p.isShared),
     };
   });
 }
