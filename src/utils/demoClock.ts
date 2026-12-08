@@ -39,3 +39,23 @@ export function subscribeDemoClock(listener: () => void): () => void {
     listeners.delete(listener);
   };
 }
+
+const DAY_MS = 86_400_000;
+const utcDay = (isoDay: string) => new Date(`${isoDay}T00:00:00Z`);
+const fmt = (d: Date, o: Intl.DateTimeFormatOptions) => d.toLocaleDateString('en-GB', { ...o, timeZone: 'UTC' }).replace(',', '');
+
+/**
+ * Home's day chip on the demo clock: "Day 1 - Tue 17 Nov", "Day 2 - Wed 18 Nov" once time
+ * moves past midnight or the presenter goes to Day 2 (whichever is later).
+ */
+export function demoDayChip(businessDay = 1, iso = current): string {
+  const start = utcDay(S2P_STORY.now.slice(0, 10)).getTime();
+  const days = Math.max(businessDay - 1, Math.round((utcDay(iso.slice(0, 10)).getTime() - start) / DAY_MS));
+  return `Day ${days + 1} - ${fmt(new Date(start + days * DAY_MS), { weekday: 'short', day: 'numeric', month: 'short' })}`;
+}
+
+/** Inbox's day line on the demo clock: "TUESDAY 17 NOVEMBER · SOURCE TO PAY". */
+export function demoTodayLabel(iso = current): string {
+  const day = fmt(utcDay(iso.slice(0, 10)), { weekday: 'long', day: 'numeric', month: 'long' }).toUpperCase();
+  return [day, ...S2P_STORY.todayLabel.split(' · ').slice(1)].join(' · ');
+}

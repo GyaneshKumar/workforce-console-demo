@@ -1,5 +1,6 @@
 import { queueFor } from '../access/queue';
 import { holdsRole, type AccessPerson } from '../access/can';
+import { actingRoleOf } from '../access/decision';
 import { describeAccess } from '../access/describe';
 import { roleWithArticle, stageLabel } from '../access/wording';
 import { TO_DECIDE_STATUS } from '../data/access/caseNames';
@@ -47,7 +48,7 @@ export function informedCasesFor(person: AccessPerson, cases: readonly Operation
 export function inboxHeadline(decisions: readonly OperationalCase[]): string {
   const n = decisions.length;
   if (n === 0) return 'Nothing needs a decision from you right now.';
-  const roles = [...new Set(decisions.map((c) => c.decidingRoleId).filter((r): r is RoleId => Boolean(r)))];
+  const roles = [...new Set(decisions.map(actingRoleOf).filter((r): r is RoleId => Boolean(r)))];
   const forWhom = roles.length === 1 ? roleWithArticle(roles[0]) : 'you';
   return `${countWord(n)} ${n === 1 ? 'case is' : 'cases are'} waiting for ${forWhom}.`;
 }
@@ -71,10 +72,11 @@ export function factsLine(c: OperationalCase): string {
     .join(' · ');
 }
 
-/** "Waiting on Supplier master lead": the role the case was sent to. Null when nothing waits on a person. */
+/** "Waiting on Supplier master lead": the role that decides now (after any escalation). Null when nothing waits on a person. */
 export function waitingOnLabel(c: OperationalCase): string | null {
-  if (c.status !== TO_DECIDE_STATUS || !c.decidingRoleId) return null;
-  return `Waiting on ${ROLES_BY_ID[c.decidingRoleId].name}`;
+  const roleId = actingRoleOf(c);
+  if (c.status !== TO_DECIDE_STATUS || !roleId) return null;
+  return `Waiting on ${ROLES_BY_ID[roleId].name}`;
 }
 
 export interface AccessRow {

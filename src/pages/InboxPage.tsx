@@ -5,8 +5,8 @@ import { caseResource } from '../access/caseResource';
 import { canOpenRoute } from '../access/screens';
 import { PEOPLE } from '../data/mockData';
 import { timeLeftLabel } from '../data/s2pCases';
-import { S2P_STORY } from '../data/s2pStory';
 import { OperationalCase, PersonProfile, RouteId } from '../types/console';
+import { demoTodayLabel } from '../utils/demoClock';
 import {
   accessRowsFor,
   decidesAnyCase,
@@ -148,7 +148,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
     <div id="inbox-main" className="space-y-5 min-w-0">
       <div className="space-y-2">
         <div className="wc-label" style={{ color: 'var(--wc-muted)' }}>
-          {S2P_STORY.todayLabel}
+          {demoTodayLabel()}
         </div>
         <h1 className="font-display text-[34px] leading-tight wc-wrap-anywhere" style={{ color: 'var(--wc-ink)' }}>
           {headline}

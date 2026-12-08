@@ -2,6 +2,7 @@
 // selectors, so Home cannot drift from Inbox, Cases or a case's current status.
 
 import { can, type AccessPerson } from '../access/can';
+import { actingRoleOf } from '../access/decision';
 import { queueFor } from '../access/queue';
 import { stageLabel } from '../access/wording';
 import type { RoleId } from '../types/access';
@@ -70,17 +71,19 @@ export function claimerName(c: OperationalCase, people: readonly NamedPerson[]):
 
 /** "Priya Raman" when claimed, else the deciding role: "Supplier master lead". */
 export function waitingOn(c: OperationalCase, people: readonly NamedPerson[]): string {
-  return claimerName(c, people) ?? (c.decidingRoleId ? roleName(c.decidingRoleId) : (c.decidesText ?? ''));
+  const roleId = actingRoleOf(c);
+  return claimerName(c, people) ?? (roleId ? roleName(roleId) : (c.decidesText ?? ''));
 }
 
 /** "Invoice · with Trade compliance lead · Priya Raman · duty paid Friday". */
 export function decisionRowLine(c: OperationalCase, people: readonly NamedPerson[]): string {
   const parts: string[] = [];
   if (c.stage) parts.push(stageLabel(c.stage));
-  if (c.decidingRoleId) parts.push(`with ${roleName(c.decidingRoleId)}`);
+  const roleId = actingRoleOf(c);
+  if (roleId) parts.push(`with ${roleName(roleId)}`);
   parts.push(claimerName(c, people) ?? 'unclaimed');
   const second = c.secondApproval?.roleId;
-  if (second && second !== c.decidingRoleId) parts.push(`then ${roleName(second)} as second approver`);
+  if (second && second !== roleId) parts.push(`then ${roleName(second)} as second approver`);
   if (c.businessDeadline) parts.push(lowerFirst(c.businessDeadline));
   return parts.join(' · ');
 }
@@ -200,7 +203,8 @@ export function suggestedNextStep(cases: readonly OperationalCase[], people: rea
   const duty = money(c.amount ?? PO.entrySummary.duty);
   const importer = PO.purchaseOrder.importer;
   const found = `The ${c.raisedByLabel ?? c.digitalEmployee} found a ${PO.entrySummary.declaredOrigin} origin on lot ${PO.goodsReceipt.lot} that the landed cost did not include.`;
-  const holder = claimerName(c, people) ?? (c.decidingRoleId ? `The ${roleName(c.decidingRoleId)}` : 'A person');
+  const roleId = actingRoleOf(c);
+  const holder = claimerName(c, people) ?? (roleId ? `The ${roleName(roleId)}` : 'A person');
   const now: Record<OperationalCase['status'], string> = {
     'Needs a person': `${holder} decides whether ${importer} claims it back.`,
     'Sent back': `${holder} waits for ${PO.supplier.shortName}'s origin evidence before deciding whether ${importer} claims it back.`,

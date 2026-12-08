@@ -27,6 +27,7 @@ import {
   timeLeftText,
 } from '../utils/caseView';
 import { casesVisibleTo } from '../utils/visibleCases';
+import { sentBackSubLine } from '../utils/casesList';
 import { caseTypeDef } from '../domain/decide';
 import { ActivityList, type ActivityRow } from '../components/case/ActivityList';
 import { DecisionCard, type DecisionCardMode } from '../components/case/DecisionCard';
@@ -229,7 +230,7 @@ export const CasePage: React.FC<CasePageProps> = ({
     mode = {
       kind: 'closed',
       status: record.status,
-      subLine: record.status === 'Sent back' ? typeDef?.sentBackLine : undefined,
+      subLine: sentBackSubLine(record, typeDef?.sentBackWaiting),
       line:
         who && lastPersonLine
           ? `${who.actor} (${who.role}) ${lastPersonLine.text}`
@@ -279,7 +280,12 @@ export const CasePage: React.FC<CasePageProps> = ({
   // ---- Who is involved ----
   const involved: [string, React.ReactNode][] = [];
   if (decidingRoleId && currentRoleId) {
-    involved.push(['Decides', <b className="font-semibold">{decidingRoleHeld ? `${roleName(currentRoleId)} · you` : roleWithHolders(currentRoleId)}</b>]);
+    // A8: the first approver holds the role but may not give the second approval.
+    const gaveFirst = record.firstApproval?.personId === currentUser.id;
+    const decidesText = gaveFirst
+      ? `${roleName(currentRoleId)} · another person: you gave the first approval`
+      : decidingRoleHeld ? `${roleName(currentRoleId)} · you` : roleWithHolders(currentRoleId);
+    involved.push(['Decides', <b className="font-semibold">{decidesText}</b>]);
     if (record.escalatedToRoleId && record.escalatedToRoleId !== decidingRoleId) {
       involved.push([
         'Moved',
