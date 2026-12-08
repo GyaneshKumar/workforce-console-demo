@@ -2639,9 +2639,24 @@ export function loadPolicyRefusal(state: SetupState, personId: string): string |
   return null;
 }
 
-/** The Admin loads policy version 1, pre-filled from the ERP's approval set-up. */
-export function loadPolicy(state: SetupState, personId: string): SetupStep {
-  const refusal = loadPolicyRefusal(state, personId);
+/**
+ * Why `personId` may not send the policy for review now, or null. `unsaved` are the rows whose
+ * inputs hold a change that is not saved: sending is refused while any is, and the sentence names
+ * each, ahead of any other reason, so the person sees which row to save.
+ */
+export function policySendRefusal(state: SetupState, personId: string, unsaved: readonly CaseType[] = []): string | null {
+  const kinds = state.policy.draft && !state.policy.loadedById
+    ? approvalPolicyRows(state).filter((r) => unsaved.includes(r.caseType)).map((r) => r.kind)
+    : [];
+  if (kinds.length > 0 && setupHolds(state, personId, POLICY_CHAIN.loads)) {
+    return `${kinds.join(', ')}: ${kinds.length === 1 ? 'a change is' : 'changes are'} not saved. Save ${kinds.length === 1 ? 'it' : 'each'}, or put back the saved value, before sending for review.`;
+  }
+  return loadPolicyRefusal(state, personId);
+}
+
+/** The Admin loads policy version 1, pre-filled from the ERP's approval set-up. Refused while a row has an unsaved change. */
+export function loadPolicy(state: SetupState, personId: string, unsaved: readonly CaseType[] = []): SetupStep {
+  const refusal = policySendRefusal(state, personId, unsaved);
   if (refusal) return refuse(refusal);
   const { differs, total } = policyDifferenceCount(state);
   const edited = editedPolicyRows(state).length;

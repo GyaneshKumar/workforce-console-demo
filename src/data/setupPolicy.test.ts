@@ -21,6 +21,7 @@ import {
   erpTestResultFrom,
   isRoleGap,
   loadPolicy,
+  policySendRefusal,
   confirmSuggestedPolicyRows,
   editedPolicyRows,
   policyEditLines,
@@ -278,5 +279,33 @@ describe('an edited limit carries past approval', () => {
     expect(approvalPolicyRows(approved).find((r) => r.caseType === 'po-above-buyer-cap')?.policy).toBe(`Above ${money(40_000)}`);
     const check = goLiveChecks(approved, null).find((c) => c.id === 'policy')!;
     expect(check.proof.join(' ')).toContain(`above ${money(40_000)}`);
+  });
+});
+
+describe('Process and policy: an unsaved edit blocks sending for review', () => {
+  it('names the unsaved row before any other reason, in every state where sending could follow', () => {
+    const data = afterData();
+    // Before start there is no draft: no unsaved rows to name.
+    expect(policySendRefusal(data, MORGAN, ['supplier-claim'])).toBe('Start from the suggested policy first.');
+
+    // After start, rows still suggested: the unsaved row is named first.
+    const started = ok(startSuggestedPolicy(data, MORGAN));
+    const kind = approvalPolicyRows(started).find((r) => r.caseType === 'supplier-claim')!.kind;
+    expect(policySendRefusal(started, MORGAN, ['supplier-claim'])).toContain(`${kind}: a change is not saved`);
+    expect(loadPolicy(started, MORGAN, ['supplier-claim'])).toMatchObject({ ok: false });
+
+    // Every row confirmed: ready to send, until one input holds a change that is not saved.
+    const ready = ok(confirmSuggestedPolicyRows(started, MORGAN));
+    expect(policySendRefusal(ready, MORGAN)).toBeNull();
+    const refusal = policySendRefusal(ready, MORGAN, ['supplier-claim']);
+    expect(refusal).toContain(`${kind}: a change is not saved`);
+    const step = loadPolicy(ready, MORGAN, ['supplier-claim']);
+    expect(step).toMatchObject({ ok: false, reason: refusal });
+
+    // Two unsaved rows are both named; once saved (none unsaved), sending goes ahead.
+    const both = policySendRefusal(ready, MORGAN, ['supplier-claim', 'po-above-buyer-cap']);
+    expect(both).toContain('changes are not saved');
+    expect(both).toContain(kind);
+    expect(loadPolicy(ready, MORGAN, []).ok).toBe(true);
   });
 });

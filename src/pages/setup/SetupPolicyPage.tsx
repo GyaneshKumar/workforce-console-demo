@@ -10,6 +10,7 @@ import {
   confirmSuggestedPolicyRows,
   loadPolicy,
   loadPolicyRefusal,
+  policySendRefusal,
   policyEditLines,
   policyLimitBounds,
   policyLimitRangeText,
@@ -151,6 +152,11 @@ const PolicyRowView: React.FC<{
               <button type="button" onClick={() => run('confirm')} className={`wc-btn-secondary ${SETUP_BUTTON} cursor-pointer`}>
                 Confirm<span className="sr-only"> {label}</span>
               </button>
+            )}
+            {dirty && (
+              <p className="mt-1 text-[12px] font-semibold" style={{ color: 'var(--wc-ink)' }}>
+                Not saved: sending for review waits for this row.
+              </p>
             )}
           </div>
         )}
@@ -464,16 +470,9 @@ export const SetupPolicyPage: React.FC<SetupPolicyPageProps> = ({ setup, personI
       refusal = setupHolds(setup, personId, POLICY_CHAIN.loads) ? null : loadPolicyRefusal(setup, personId);
       if (!refusal) action = { label: 'Start from the suggested policy', run: () => startSuggestedPolicy(setup, personId) };
     } else {
-      const unsavedKinds = approvalPolicyRows(setup)
-        .filter((r) => unsavedRows.includes(r.caseType))
-        .map((r) => r.kind);
-      refusal =
-        loadPolicyRefusal(setup, personId) ??
-        (unsavedKinds.length
-          ? `${unsavedKinds.join(', ')}: a change is not saved. Save it, or put back the saved value, before sending.`
-          : null);
-      if (!refusal) action = { label: `Send to the ${roleName(POLICY_CHAIN.reviews)} for review`, run: () => loadPolicy(setup, personId) };
-      else if (stillSuggested > 0 && setupHolds(setup, personId, POLICY_CHAIN.loads)) confirmRest = () => confirmSuggestedPolicyRows(setup, personId);
+      refusal = policySendRefusal(setup, personId, unsavedRows);
+      if (!refusal) action = { label: `Send to the ${roleName(POLICY_CHAIN.reviews)} for review`, run: () => loadPolicy(setup, personId, unsavedRows) };
+      else if (stillSuggested > 0 && unsavedRows.length === 0 && setupHolds(setup, personId, POLICY_CHAIN.loads)) confirmRest = () => confirmSuggestedPolicyRows(setup, personId);
     }
   }
   // IN-01: the review and the approval are made on the case RUL-0001, from the Controller's and then
@@ -640,7 +639,7 @@ export const SetupPolicyPage: React.FC<SetupPolicyPageProps> = ({ setup, personI
                   </div>
                 ) : (
                   refusal && (
-                    <p className="mt-3 text-[13px]" style={muted}>
+                    <p role="status" data-policy-refusal className="mt-3 text-[13px]" style={unsavedRows.length > 0 ? { color: 'var(--wc-ink)', fontWeight: 600 } : muted}>
                       {refusal}
                     </p>
                   )
