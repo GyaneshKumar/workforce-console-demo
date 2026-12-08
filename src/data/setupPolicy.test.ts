@@ -255,3 +255,28 @@ describe('policy amount limits stay inside their band', () => {
     expect(policyLimitBounds('supplier-award')).toBeNull();
   });
 });
+
+describe('a saved limit carries into every band of its row', () => {
+  it('duty variance at $24,999: who decides and "then" both start their first band at the saved limit', () => {
+    const started = ok(startSuggestedPolicy(afterData(), MORGAN));
+    const saved = ok(setPolicyRow(started, MORGAN, 'duty-correction', { ...policyRowValues(started, 'duty-correction'), limit: 24_999 }));
+    const duty = approvalPolicyRows(saved).find((r) => r.caseType === 'duty-correction')!;
+    const bands = [...duty.whoDecides, ...duty.ifNoAnswer].map((l) => l.band).filter((b): b is string => b !== null);
+    expect(duty.whoDecides[0].band).toMatch(new RegExp(`^${money(24_999).replace('$', '\\$')}`));
+    if (duty.ifNoAnswer.length > 1) expect(duty.ifNoAnswer[0].band).toBe(duty.whoDecides[0].band);
+    expect(bands.some((b) => b.startsWith(money(1_000)))).toBe(false);
+  });
+});
+
+describe('an edited limit carries past approval', () => {
+  it('a purchase order limit of $40,000 confirmed in stage 5 shows in the approved policy and the go-live check', async () => {
+    const { goLiveChecks, policyLimitFor } = await import('./setupData');
+    const started = ok(startSuggestedPolicy(afterData(), MORGAN));
+    const edited = ok(setPolicyRow(started, MORGAN, 'po-above-buyer-cap', { ...policyRowValues(started, 'po-above-buyer-cap'), limit: 40_000 }));
+    const approved = ok(approvePolicy(ok(reviewPolicy(ok(loadPolicy(ok(confirmSuggestedPolicyRows(edited, MORGAN)), MORGAN)), CLAIRE)), ELENA));
+    expect(policyLimitFor(approved, 'po-above-buyer-cap')).toBe(40_000);
+    expect(approvalPolicyRows(approved).find((r) => r.caseType === 'po-above-buyer-cap')?.policy).toBe(`Above ${money(40_000)}`);
+    const check = goLiveChecks(approved, null).find((c) => c.id === 'policy')!;
+    expect(check.proof.join(' ')).toContain(`above ${money(40_000)}`);
+  });
+});

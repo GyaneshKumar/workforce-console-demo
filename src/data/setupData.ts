@@ -2549,6 +2549,9 @@ export function approvalPolicyRows(state: Pick<SetupState, 'policy'> | null = nu
     const values = policyRowValues(state, caseType);
     const policy = limitText(caseType, values.limit);
     const firstSecond = rows.find((r) => r.secondApproverRoleId);
+    // Every band in the row reads from the saved limit: the first band starts at it.
+    const bandOf = (r: AuthorityRow): string | null =>
+      split ? policyBandLabel(r === rows[0] && values.limit !== null ? { min: values.limit, max: r.max } : r) : null;
     return {
       secondApprover: firstSecond?.secondApproverRoleId
         ? `${roleName(firstSecond.secondApproverRoleId)}${firstSecond.secondApproverWhen === 'always' ? '' : ', in some cases'}`
@@ -2568,14 +2571,13 @@ export function approvalPolicyRows(state: Pick<SetupState, 'policy'> | null = nu
         const second =
           r.secondApproverRoleId && r.secondApproverWhen === 'always' ? `, then ${roleName(r.secondApproverRoleId)} as second approver` : '';
         const note = r.note && !r.note.startsWith(decider) ? r.note : null;
-        const band = split ? (r === rows[0] && values.limit !== null ? policyBandLabel({ min: values.limit, max: r.max }) : policyBandLabel(r)) : null;
-        return { band, text: `${decider}${second}`, note };
+        return { band: bandOf(r), text: `${decider}${second}`, note };
       }),
       ifNoAnswer: collapseSame(
         rows.map((r) => {
           if (r.decidingRoleId === 'owner-of-role-concerned') return { band: null, text: 'The role above the owner', note: null };
           const above = ROLES_BY_ID[deciderOf(r)].roleAboveId;
-          return { band: split ? policyBandLabel(r) : null, text: above ? roleName(above) : 'No role above', note: null };
+          return { band: bandOf(r), text: above ? roleName(above) : 'No role above', note: null };
         }),
       ),
     };
@@ -3153,6 +3155,22 @@ export function proposedPeople(state: SetupState, roleId: RoleId): ProposedPerso
 /** Roles that have, or would have, an access request: a request already raised, or people proposed. */
 export function accessRequestRoleIds(state: SetupState): RoleId[] {
   return peopleBoardRoleIds().filter((id) => state.people.requests[id] || proposedPeople(state, id).length > 0);
+}
+
+/**
+ * Where a request stands among the owner's own: "Request 2 of 4: Claire Bennett, Buyer". Counts the
+ * requests this person approved and those waiting for them, so each approval visibly moves it on
+ * (the set-up tour's "she approves each" step). Null when the person decides only one.
+ */
+export function ownRequestProgress(state: SetupState, personId: string, roleId: RoleId): { index: number; total: number; text: string } | null {
+  const ids = accessRequestRoleIds(state);
+  const waiting = ids.filter((r) => state.people.requests[r]?.status === 'waiting' && accessRequestRefusal(state, personId, r) === null);
+  const decided = ids.filter((r) => state.people.requests[r]?.status === 'approved' && state.people.requests[r]?.decidedById === personId);
+  const total = waiting.length + decided.length;
+  const at = waiting.indexOf(roleId);
+  if (total < 2 || at < 0) return null;
+  const index = decided.length + at + 1;
+  return { index, total, text: `Request ${index} of ${total}: ${personName(personId)}, ${roleName(roleId)}` };
 }
 
 /** The request's id ("ACC-0003"), or "" before it is sent. */

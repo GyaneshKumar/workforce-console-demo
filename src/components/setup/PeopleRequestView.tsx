@@ -18,6 +18,7 @@ import {
   editAccessRequest,
   exceptionCandidates,
   movableRoleIds,
+  ownRequestProgress,
   onIamPath,
   type OwnerEdit,
   peopleRead,
@@ -292,6 +293,8 @@ export const PeopleRequestView: React.FC<PeopleRequestViewProps> = ({ setup, per
   const iam = onIamPath(setup);
   const owner = asCase && accessRequestRefusal(setup, personId, roleId) === null;
   const adminEdit = proposalEditRefusal(setup, personId, roleId) === null;
+  // On the owner's case page: which of their requests this is, so approving each one shows progress.
+  const progress = owner ? ownRequestProgress(setup, personId, roleId) : null;
   const sendRefusal = sendAccessRequestRefusal(setup, personId, roleId);
   const [error, setError] = useState<string | null>(null);
   const [scopeOf, setScopeOf] = useState<string | null>(null);
@@ -479,9 +482,16 @@ export const PeopleRequestView: React.FC<PeopleRequestViewProps> = ({ setup, per
       <div className="mt-5 grid gap-5 items-start xl:grid-cols-[minmax(0,1fr)_300px]">
         <section data-tour="tour-setup-request-decision" className="wc-card overflow-hidden min-w-0" aria-labelledby="proposed-title">
           <div className="flex flex-wrap items-center justify-between gap-3 px-5 pt-4">
-            <h2 id="proposed-title" className="wc-card-title">
-              {approved ? 'Approved people' : 'Proposed people'}
-            </h2>
+            <div>
+              <h2 id="proposed-title" className="wc-card-title">
+                {approved ? 'Approved people' : 'Proposed people'}
+              </h2>
+              {progress && (
+                <p className="mt-0.5 text-[12.5px]" style={muted} data-request-progress>
+                  {progress.text}
+                </p>
+              )}
+            </div>
             {candidates.length > 0 && (
               <div className="flex flex-wrap items-center gap-2">
                 <label htmlFor={ids.exception} className="sr-only">
