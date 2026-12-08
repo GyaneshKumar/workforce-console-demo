@@ -8,7 +8,7 @@ import {
   selectTopSixEmployees,
 } from '../components/CfoHomeView';
 import { SOURCE_TO_PAY_ROSTER } from '../data/employeeRoster';
-import { BUSINESS_DAYS, FLOWS, PEOPLE } from '../data/mockData';
+import { FLOWS, PEOPLE } from '../data/mockData';
 import { OperationalCase, PersonProfile, RouteId } from '../types/console';
 import { formatProcessLabel } from '../utils/format';
 import { caseFilterCounts, timeLeftLabel } from '../data/s2pCases';
@@ -16,6 +16,7 @@ import { decisionRowLine, homeCountsFor, waitingOn } from '../data/cfoData';
 import { S2P_STORY } from '../data/s2pStory';
 import { holdsRole } from '../access/can';
 import { personLineFor } from '../utils/personLine';
+import { demoDayChip } from '../utils/demoClock';
 import { casesVisibleTo } from '../utils/visibleCases';
 
 interface HomePageProps {
@@ -44,7 +45,6 @@ export const HomePage: React.FC<HomePageProps> = ({
   onOpenEmployeeProfile,
 }) => {
   const firstName = currentUser.name.split(' ')[0];
-  const dayMeta = BUSINESS_DAYS[businessDay] ?? BUSINESS_DAYS[1];
 
   const scopedEmployees = FLOWS['source-to-pay'].activeEmployees;
   const scopedCases = cases.filter((c) => c.process === 'source-to-pay');
@@ -93,7 +93,7 @@ export const HomePage: React.FC<HomePageProps> = ({
       >
         <div className="space-y-1 min-w-0 flex-1">
           <div className="text-[13px] font-medium wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-            {dayMeta.chip} · {personLineFor(currentUser)}
+            {demoDayChip(businessDay)} · {personLineFor(currentUser)}
           </div>
           <h1 className="font-display text-[28px] font-medium leading-tight wc-wrap-anywhere">
             Good morning, {firstName}

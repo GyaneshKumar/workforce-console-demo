@@ -8,6 +8,7 @@ import {
   s2pLiveStepCodes,
 } from '../data/s2pFlowData';
 import { S2P_STORY, S2PStageName } from '../data/s2pStory';
+import { demoTodayLabel } from '../utils/demoClock';
 import {
   HOME_FIGURES,
   homeControls,
@@ -176,7 +177,7 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
         style={highlight('home-cycle-header')}
         className="min-w-0 xl:col-start-1 xl:row-start-1"
       >
-        <div className="wc-label">{S2P_STORY.todayLabel}</div>
+        <div className="wc-label">{demoTodayLabel()}</div>
         <h1
           className="mt-2 text-[30px] xl:text-[34px] font-semibold leading-[1.15] wc-wrap-anywhere"
           style={{ color: 'var(--wc-ink)', letterSpacing: '-0.02em' }}

@@ -82,6 +82,8 @@ export interface CaseTypeDef {
   outcomes: readonly OutcomeDef[];
   /** The line under the state while the case is Sent back. */
   sentBackLine?: string;
+  /** What a Sent back case waits for; the case page adds its return day from `returnsAt`. */
+  sentBackWaiting?: string;
 }
 
 // ---- Duty refund claim (section 4.1) ----
@@ -192,6 +194,7 @@ export const DUTY_REFUND_CLAIM: CaseTypeDef = {
   intro: `Whatever you choose, the ${money(DUTY)} duty is paid on Friday ${PO.dutyPayment.basis}. You decide whether Norvik claims it back.`,
   outcomes: [FILE_CLAIM, WAIT_FOR_EVIDENCE, ACCEPT_CHINA_ORIGIN],
   sentBackLine: `Waiting for ${SUPPLIER}'s origin evidence · returns by ${SENT_BACK_RETURN_DAY}`,
+  sentBackWaiting: `Waiting for ${SUPPLIER}'s origin evidence`,
 };
 
 const CASE_TYPES: Partial<Record<CaseType, CaseTypeDef>> = {

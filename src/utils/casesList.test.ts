@@ -3,8 +3,11 @@ import { can } from '../access/can';
 import { caseResource } from '../access/caseResource';
 import { PEOPLE, POST_CYCLE_CASES } from '../data/mockData';
 import { caseFilterCounts, teamDecisionsFor } from '../data/s2pCases';
-import { claimCase, decidesCell, matchesSearch, questionSubline, stagesOf, stateCell } from './casesList';
-import { accessRowsFor, factsLine, getDecisionsForUser, inboxHeadline, informedCasesFor, raisedLine } from './inboxDecisions';
+import { decisionRowLine, waitingOn } from '../data/cfoData';
+import { advanceTo, decideCase } from '../domain/caseLifecycle';
+import { claimCase, decidesCell, matchesSearch, questionSubline, sentBackSubLine, stagesOf, stateCell } from './casesList';
+import { demoDayChip, demoTodayLabel } from './demoClock';
+import { accessRowsFor, factsLine, getDecisionsForUser, inboxHeadline, informedCasesFor, raisedLine, waitingOnLabel } from './inboxDecisions';
 import { casesVisibleTo } from './visibleCases';
 
 const person = (id: string) => {
@@ -129,5 +132,38 @@ describe("Owen Carter's Home: waiting with others", () => {
     const waiting = teamDecisionsFor(owen, visible);
     for (const c of waiting) expect(visible.some((v) => v.id === c.id)).toBe(true);
     expect(waiting.map((c) => c.id)).toEqual([]);
+  });
+});
+
+describe('QA fix round: return date and who decides now', () => {
+  it('a Sent back case shows its return date from returnsAt, on any case type', () => {
+    const r = decideCase(POST_CYCLE_CASES, 'S2P-3102', owen, 'send-back', 'Need the quote.', '2026-11-17T11:30', PEOPLE);
+    if (!r.ok) throw new Error(r.why);
+    const c = r.cases.find((x) => x.id === 'S2P-3102')!;
+    expect(c.returnsAt).toBe('2026-11-24T11:30');
+    expect(stateCell(c, owen, PEOPLE).label).toBe('Sent back · returns by Tue 24 Nov');
+    expect(sentBackSubLine(c)).toBe('Returns by Tue 24 Nov');
+    expect(sentBackSubLine(c, 'Waiting for the quote')).toBe('Waiting for the quote · returns by Tue 24 Nov');
+    expect(sentBackSubLine(caseById('S2P-6104'))).toBeUndefined();
+  });
+
+  it('after escalation, Inbox and Home name the Controller, and the day follows the demo clock', () => {
+    const later = '2026-11-18T11:30';
+    const { cases } = advanceTo(POST_CYCLE_CASES, later, PEOPLE);
+    const claire = person('claire-bennett');
+    const mine = getDecisionsForUser({ currentUser: claire, cycleRan: true, cases });
+    expect(mine.length).toBeGreaterThan(0);
+    for (const c of mine) {
+      expect(c.escalatedToRoleId).toBe('controller');
+      expect(waitingOnLabel(c)).toBe('Waiting on Controller');
+      expect(waitingOn(c, PEOPLE)).toBe('Controller');
+      expect(decisionRowLine(c, PEOPLE)).toContain('with Controller');
+    }
+    expect(inboxHeadline(mine)).toMatch(/waiting for the Controller\.$/);
+    expect(demoTodayLabel('2026-11-17T11:30')).toBe('TUESDAY 17 NOVEMBER · SOURCE TO PAY');
+    expect(demoTodayLabel(later)).toBe('WEDNESDAY 18 NOVEMBER · SOURCE TO PAY');
+    expect(demoDayChip(1, '2026-11-17T11:30')).toBe('Day 1 - Tue 17 Nov');
+    expect(demoDayChip(1, later)).toBe('Day 2 - Wed 18 Nov');
+    expect(demoDayChip(2, '2026-11-17T11:30')).toBe('Day 2 - Wed 18 Nov');
   });
 });

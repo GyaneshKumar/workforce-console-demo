@@ -58,8 +58,25 @@ export function stateCell(
     return { label: `Claimed by ${nameOf(claimer, people)}`, tone: 'neutral', live: false };
   }
   if (c.status === 'Resolved') return { label: 'Resolved', tone: 'ok', live: true };
-  if (c.status === 'Returned' || c.status === 'Sent back') return { label: c.status, tone: 'bad', live: false };
+  if (c.status === 'Returned' || c.status === 'Sent back') {
+    return { label: [c.status, returnsByLabel(c)].filter(Boolean).join(' · '), tone: 'bad', live: false };
+  }
   return { label: c.status, tone: 'neutral', live: false };
+}
+
+/** "returns by Tue 24 Nov": the day a Sent back case returns (`returnsAt`). Null otherwise. */
+export function returnsByLabel(c: OperationalCase): string | null {
+  if (c.status !== 'Sent back' || !c.returnsAt) return null;
+  const day = new Date(`${c.returnsAt}:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+  return `returns by ${day.replace(',', '')}`;
+}
+
+/** Under a Sent back case's state: "Waiting for ... · returns by Tue 24 Nov", or "Returns by Tue 24 Nov". */
+export function sentBackSubLine(c: OperationalCase, waiting?: string): string | undefined {
+  if (c.status !== 'Sent back') return undefined;
+  const by = returnsByLabel(c);
+  if (!by) return waiting;
+  return waiting ? `${waiting} · ${by}` : `R${by.slice(1)}`;
 }
 
 /** "Source and onboard 2.9 · raised by Onboarding specialist". */
