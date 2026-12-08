@@ -2143,6 +2143,13 @@ export default function App() {
 
   // Set-up cases on the Cases page: the same selector as the set-up Inbox, plus the decided ones.
   const setupCaseRows = useMemo(() => setupCasesFor(setup, currentUser.id, goLiveLogCheck), [setup, currentUser.id, goLiveLogCheck]);
+  // K19 (QA D): on the first day the first-day case is listed on Cases beside the set-up cases, for
+  // those who may see it (its record is kept off the sample's lists with `listed: false`).
+  const casesPageCases = useMemo(() => {
+    if (!firstDayOn) return viewCases;
+    const firstDayIds = new Set(firstDayCaseRecords(setup).map((c) => c.id));
+    return viewCases.map((c) => (firstDayIds.has(c.id) ? { ...c, listed: true } : c));
+  }, [firstDayOn, viewCases, setup]);
   const openCaseFromCases = (caseId: string) => (isSetupCaseId(setup, caseId, goLiveLogCheck) ? openSetupCase(caseId) : openCasePage(caseId));
 
   const needsAPersonCaseCount = useMemo(
@@ -2342,7 +2349,7 @@ export default function App() {
           <CasesPage
             flowId="source-to-pay"
             currentUser={currentUser}
-            cases={viewCases}
+            cases={casesPageCases}
             setupCases={setupCaseRows}
             tourTargetId={activeTourTargetId}
             onOpenCase={openCaseFromCases}

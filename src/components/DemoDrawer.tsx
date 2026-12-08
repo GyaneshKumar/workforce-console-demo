@@ -184,8 +184,9 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
           </button>
         </section>
 
-        {/* EO-04, EO-05: the first review, and a person joins, leaves or moves, after go-live */}
-        <OnboardingDemoControls />
+        {/* EO-04, EO-05: the first review, and a person joins, leaves or moves, after go-live. They act on
+            the new organisation's go-live; the sample has been live since June, so they are not offered there (QA C). */}
+        {workspace === 'new-org' && <OnboardingDemoControls />}
 
         {/* Business Day */}
         <section className="wc-tile-green p-5 space-y-3 min-w-0">
