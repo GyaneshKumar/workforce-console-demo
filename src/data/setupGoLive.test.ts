@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   accessRequestDeciderRoleId,
+  accessRequestId,
   accessRequestRoleIds,
   acceptGap,
   approveScreening,
@@ -71,7 +72,7 @@ function atGoLive(): SetupState {
     policy: { loadedById: ADMIN, reviewedById: CONTROLLER, approvedById: CFO },
   };
   s = ok(sendAccessRequests(s, ADMIN));
-  for (const roleId of accessRequestRoleIds(s)) s = ok(decideAccessRequest(s, holders[accessRequestDeciderRoleId(roleId)], roleId, 'confirm', [], ''));
+  for (const roleId of accessRequestRoleIds(s)) s = ok(decideAccessRequest(s, accessRequestId(s, roleId), holders[accessRequestDeciderRoleId(roleId)], 'approve', ''));
   s = ok(completePeopleStage(s));
   s = ok(approveScreening(s, CONTROLLER));
   const rec = setupRecommendations(s).find((r) => r.employeeId === 'emp-match-assistant');

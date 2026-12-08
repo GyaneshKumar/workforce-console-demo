@@ -53,7 +53,7 @@ function atPeople(): SetupState {
 function atDigital(): SetupState {
   let s = ok(sendAccessRequests(atPeople(), 'morgan-ellis'));
   for (const roleId of accessRequestRoleIds(s)) {
-    s = ok(decideAccessRequest(s, setupTourActorId(s, accessRequestDeciderRoleId(roleId)), roleId, 'confirm', [], ''));
+    s = ok(decideAccessRequest(s, accessRequestId(s, roleId), setupTourActorId(s, accessRequestDeciderRoleId(roleId)), 'approve', ''));
   }
   return ok(completePeopleStage(s));
 }
@@ -68,7 +68,9 @@ describe('People (stage 6)', () => {
       const people = matched.filter((g) => g.roleId === roleId).reduce((n, g) => n + g.people, 0);
       expect(groupMembers(s, roleId).length, roleId).toBe(people);
     }
-    expect(accessRequestId(s, 'ap-lead')).toBe('ACC-0004');
+    // K16: a request has an id once it is sent, numbered in board order.
+    expect(accessRequestId(s, 'ap-lead')).toBe('');
+    expect(accessRequestId(ok(sendAccessRequests(s, 'morgan-ellis')), 'ap-lead')).toBe('ACC-0004');
     expect(accessRequestRoleIds(s)).not.toContain('ap-clerk');
     expect(accessRequestRoleIds(s)).toContain('receiving-clerk');
   });
@@ -85,15 +87,17 @@ describe('People (stage 6)', () => {
     expect(groupMembers(s, 'supplier-master-lead').map((m) => m.name)).not.toContain('Jun Ishikawa');
   });
 
-  it('lets only the role owner decide; the Admin sends and cannot confirm', () => {
+  // K16: the owner approves or sends back with a reason; "reject" is gone (Kiran 9.5 and s6 have approve and send back).
+  it('lets only the role owner decide; the Admin sends and cannot approve', () => {
     const s = ok(sendAccessRequests(atPeople(), 'morgan-ellis'));
-    expect(decideAccessRequest(s, 'morgan-ellis', 'ap-lead', 'confirm', [], '').ok).toBe(false);
-    expect(decideAccessRequest(s, 'david-patel', 'ap-lead', 'confirm', [], '').ok).toBe(false);
-    expect(decideAccessRequest(s, 'claire-bennett', 'ap-lead', 'reject', [], ' ').ok).toBe(false);
-    expect(decideAccessRequest(s, 'claire-bennett', 'ap-lead', 'confirm', [], '').ok).toBe(true);
+    const id = accessRequestId(s, 'ap-lead');
+    expect(decideAccessRequest(s, id, 'morgan-ellis', 'approve', '').ok).toBe(false);
+    expect(decideAccessRequest(s, id, 'david-patel', 'approve', '').ok).toBe(false);
+    expect(decideAccessRequest(s, id, 'claire-bennett', 'send-back', ' ').ok).toBe(false);
+    expect(decideAccessRequest(s, id, 'claire-bennett', 'approve', '').ok).toBe(true);
   });
 
-  it('opens Digital employees only when every request is confirmed or rejected', () => {
+  it('opens Digital employees only when every request is approved', () => {
     const s = ok(sendAccessRequests(atPeople(), 'morgan-ellis'));
     expect(completePeopleRefusal(s)).not.toBeNull();
     expect(atDigital().stage).toBe(6);
