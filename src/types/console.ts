@@ -26,7 +26,8 @@ export type RouteId =
   | 'change-requests'
   | 'logs'
   | 'architecture'
-  | 'employee-profile';
+  | 'employee-profile'
+  | 'setup';
 
 export type LlmMode = 'Off' | 'Recorded' | 'Live';
 
@@ -237,7 +238,7 @@ export interface TourStep {
   targetLabel: string;
 }
 
-export type TourTrackId = 'source-to-pay' | 'admin-workflow';
+export type TourTrackId = 'source-to-pay' | 'admin-workflow' | 'new-organisation';
 
 export interface TourTrackConfig {
   id: TourTrackId;

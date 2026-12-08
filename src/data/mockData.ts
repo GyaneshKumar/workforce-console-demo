@@ -1256,6 +1256,18 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
       },
     ],
   },
+  {
+    // UI-09: opens the set-up screens with their caption bars and no guided overlay.
+    // UI-14 adds the guided steps for the nine tour stages.
+    id: 'new-organisation',
+    name: 'Set up a new organisation',
+    description: 'Norvik Technologies from an empty console, stage by stage',
+    duration: 'about 2 min',
+    personaId: 'morgan-ellis',
+    completionTitle: 'Set-up started',
+    completionBody: 'Norvik Technologies is set up one stage at a time. Reset demo returns to the daily story.',
+    steps: [],
+  },
 ];
 
 export const ROUTE_TITLES: Record<RouteId, string> = {
@@ -1276,6 +1288,7 @@ export const ROUTE_TITLES: Record<RouteId, string> = {
   logs: 'Logs',
   architecture: 'Architecture',
   'employee-profile': 'Digital employee profile',
+  setup: 'Set up Norvik Technologies',
 };
 
 export const ROUTE_PATHS: Record<RouteId, string> = {
@@ -1296,6 +1309,7 @@ export const ROUTE_PATHS: Record<RouteId, string> = {
   logs: '#/oversight/logs',
   architecture: '#/architecture',
   'employee-profile': '#/employees',
+  setup: '#/setup',
 };
 
 export const CONNECTORS_INITIAL: SystemConnector[] = [

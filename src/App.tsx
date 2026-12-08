@@ -54,6 +54,19 @@ import { LogsPage } from './pages/LogsPage';
 import { SignInPage } from './pages/SignInPage';
 import { SourceToPayFlowPage } from './pages/SourceToPayFlowPage';
 import { SupervisorPage } from './pages/SupervisorPage';
+import { SetupDirectoryPage } from './pages/setup/SetupDirectoryPage';
+import { SetupLockedStagePage } from './pages/setup/SetupLockedStagePage';
+import { SetupStartPage } from './pages/setup/SetupStartPage';
+import {
+  findSetupStage,
+  runDirectorySync,
+  SETUP_INITIAL,
+  setupStageStatus,
+  SetupStageId,
+  SetupState,
+  startSetup,
+  testDirectoryConnection,
+} from './data/setupData';
 import {
   AccessLevel,
   CaseDecisionOutcome,
@@ -124,6 +137,8 @@ const SOURCE_TO_PAY_EMPLOYEE_IDS = new Set(SOURCE_TO_PAY_ROSTER.map((p) => p.id)
 interface HashLocation {
   route: RouteId;
   employeeId: string | null;
+  /** Set-up stage at #/setup/<stage>; null at #/setup (the stage list). */
+  setupStageId?: SetupStageId | null;
   /** True when the address is unknown or removed, or names a profile outside Source to Pay. */
   redirectHome: boolean;
 }
@@ -137,6 +152,12 @@ function parseHashLocation(): HashLocation {
       return { route: 'employee-profile', employeeId: empId, redirectHome: false };
     }
     return { route: 'home', employeeId: null, redirectHome: true };
+  }
+  if (cleanHash.startsWith('#/setup/')) {
+    const stage = findSetupStage(decodeURIComponent(cleanHash.slice('#/setup/'.length)).trim());
+    return stage
+      ? { route: 'setup', employeeId: null, setupStageId: stage.id, redirectHome: false }
+      : { route: 'home', employeeId: null, redirectHome: true };
   }
   if (
     cleanHash === '#/flows/source-to-pay/ask' ||
@@ -167,6 +188,12 @@ export default function App() {
     initialLocation.employeeId ?? 'emp-trade-compliance-analyst'
   );
   const [previousRoute, setPreviousRoute] = useState<RouteId>('home');
+  const [setupStageId, setSetupStageId] = useState<SetupStageId | null>(
+    initialLocation.setupStageId ?? null
+  );
+  const [setup, setSetup] = useState<SetupState>(() =>
+    initialLocation.route === 'setup' ? startSetup() : SETUP_INITIAL
+  );
   const [selectedDirectoryPersonId, setSelectedDirectoryPersonId] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<PersonProfile>(PEOPLE[0]);
   const [businessDay, setBusinessDay] = useState<number>(1);
@@ -224,6 +251,10 @@ export default function App() {
         return;
       }
       setCurrentRoute(parsed.route);
+      if (parsed.route === 'setup') {
+        setSetupStageId(parsed.setupStageId ?? null);
+        setSetup((prev) => (prev.running ? prev : startSetup()));
+      }
       if (parsed.employeeId) {
         setSelectedEmployeeId(parsed.employeeId);
       }
@@ -259,6 +290,7 @@ export default function App() {
       setPreviousRoute(currentRoute);
     }
     setCurrentRoute(targetRoute);
+    if (targetRoute === 'setup') setSetupStageId(null);
     const nextHash = ROUTE_PATHS[targetRoute];
     if (window.location.hash !== nextHash) {
       window.location.hash = nextHash;
@@ -291,7 +323,32 @@ export default function App() {
     navigate('home');
   };
 
+  const openSetupStage = (stageId: SetupStageId) => {
+    setPreviousRoute(currentRoute);
+    setSetupStageId(stageId);
+    setCurrentRoute('setup');
+    const nextHash = `${ROUTE_PATHS.setup}/${stageId}`;
+    if (window.location.hash !== nextHash) {
+      window.location.hash = nextHash;
+    }
+  };
+
+  /** "Start as a new organisation": fresh set-up state, signed in as the Admin, on the stage list. */
+  const handleStartSetup = () => {
+    setSetup(startSetup());
+    const admin = PEOPLE.find((p) => p.id === 'morgan-ellis');
+    if (admin) setCurrentUser(admin);
+    setDemoDrawerOpen(false);
+    setTourMenuOpen(false);
+    setTourOpen(false);
+    navigate('setup');
+  };
+
   const handleSelectTour = (trackId: TourTrackId) => {
+    if (trackId === 'new-organisation') {
+      handleStartSetup();
+      return;
+    }
     const track = TOUR_TRACKS.find((t) => t.id === trackId) ?? TOUR_TRACKS[0];
     const targetPerson =
       PEOPLE.find((p) => p.id === track.personaId) ??
@@ -365,6 +422,8 @@ export default function App() {
     setAccessMatrix(ACCESS_MATRIX_INITIAL);
     setToolCalls(TOOL_CALLS_INITIAL);
     setCustomLogs([]);
+    setSetup(SETUP_INITIAL);
+    setSetupStageId(null);
     setIntegrationsTab('native');
     setS2pWorkflowVersions(createBaselineS2PVersions());
     setLimitsChangedCount(2);
@@ -605,13 +664,17 @@ export default function App() {
     department: LogEntry['department'];
     event: string;
     outcome?: LogEntry['outcome'];
+    tab?: LogEntry['tab'];
+    timestamp?: string;
   }) => {
     const now = new Date();
-    const timestamp = now.toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
+    const timestamp =
+      params.timestamp ??
+      now.toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      });
     const flowLabel = formatProcessLabel(params.process);
     const checksum = `chk-${Math.abs(
       params.event.split('').reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) | 0, 7)
@@ -622,7 +685,7 @@ export default function App() {
 
     const entry: LogEntry = {
       id: `log-int-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      tab: 'Change history',
+      tab: params.tab ?? 'Change history',
       timestamp,
       flow: flowLabel,
       process: params.process,
@@ -725,6 +788,48 @@ export default function App() {
         outcome: 'Completed',
       });
     }
+  };
+
+  const handleDirectorySync = () => {
+    const { next, log } = runDirectorySync(setup);
+    setSetup(next);
+    appendChangeLog({
+      process: 'source-to-pay',
+      department: 'Oversight',
+      event: log.event,
+      tab: 'Activity',
+      timestamp: log.timestamp,
+    });
+  };
+
+  const setupStatusOf = (stageId: SetupStageId) => setupStageStatus(setup, stageId);
+
+  const renderSetupPage = () => {
+    const stage = setupStageId ? findSetupStage(setupStageId) : undefined;
+    if (!stage) {
+      return <SetupStartPage statusOf={setupStatusOf} onOpenStage={openSetupStage} />;
+    }
+    if (stage.id === 'directory' && setupStatusOf('directory') !== 'locked') {
+      return (
+        <SetupDirectoryPage
+          setup={setup}
+          statusOf={setupStatusOf}
+          onBackToStart={() => navigate('setup')}
+          onChooseSource={(source) =>
+            setSetup((prev) => ({ ...prev, directory: { ...prev.directory, source } }))
+          }
+          onTestConnection={() => setSetup(testDirectoryConnection)}
+          onSyncNow={handleDirectorySync}
+        />
+      );
+    }
+    return (
+      <SetupLockedStagePage
+        stage={stage}
+        statusOf={setupStatusOf}
+        onBackToStart={() => navigate('setup')}
+      />
+    );
   };
 
   const inboxCount = useMemo(
@@ -911,6 +1016,8 @@ export default function App() {
         );
       case 'architecture':
         return <ArchitecturePage tourTargetId={activeTourTargetId} />;
+      case 'setup':
+        return renderSetupPage();
       case 'employee-profile':
         return (
           <EmployeeProfilePage
@@ -929,7 +1036,7 @@ export default function App() {
         onNavigate={navigate}
         currentUser={currentUser}
         businessDay={businessDay}
-        inboxCount={inboxCount}
+        inboxCount={setup.running ? 0 : inboxCount}
         emergencyStop={emergencyStop}
         tourTracks={TOUR_TRACKS}
         tourMenuOpen={tourMenuOpen}
@@ -953,6 +1060,7 @@ export default function App() {
         onSetLlmMode={setLlmMode}
         onSetDataSource={setDataSource}
         onResetDemo={handleResetDemo}
+        onStartSetup={handleStartSetup}
       />
 
       <TourOverlay
