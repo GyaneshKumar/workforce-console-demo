@@ -145,7 +145,8 @@ describe('directory sync (simulated)', () => {
 
 describe('where Norvik stands', () => {
   it('counts the roles that need an owner from the role list: every role but the three gaps', () => {
-    expect(SETUP_STANDING_START.rolesTotal).toBe(11);
+    // 14 roles in the Roles table plus Platform engineer (architect's answer K2), less the three gaps.
+    expect(SETUP_STANDING_START.rolesTotal).toBe(12);
     for (const gap of ['requester', 'budget-owner', 'ap-clerk']) {
       expect(SETUP_ROLES_NEEDING_OWNER.some((r) => r.id === gap), gap).toBe(false);
     }
