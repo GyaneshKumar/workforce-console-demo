@@ -17,6 +17,7 @@ import {
   S2P_MISSION,
   S2P_STAGE_STRIP_NOTE,
   S2PStep,
+  s2pRunSummary,
   StepRunPhase,
 } from '../data/s2pFlowData';
 import {
@@ -652,7 +653,7 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
           >
             {isAnimating
               ? 'Running today’s cycle...'
-              : 'Norvik Technologies · 1 invoice released · 1 duty variance · 1 payment hold'}
+              : `Norvik Technologies · ${s2pRunSummary()}`}
           </span>
         </div>
       )}

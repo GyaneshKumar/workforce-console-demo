@@ -1004,7 +1004,7 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
                   <span className="wc-badge text-[11px] leading-none">
                     <span className="wc-dot wc-dot-tan" aria-hidden="true" />
                     <Lock size={11} />
-                    <span>Blocked</span>
+                    <span>Waiting on a person</span>
                   </span>
                 )}
                 {!isEditing && isFailed && (

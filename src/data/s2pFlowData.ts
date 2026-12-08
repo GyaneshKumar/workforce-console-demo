@@ -82,8 +82,9 @@ const RUN = STORY.paymentRun;
 const DUTY = money(PO.entrySummary.duty);
 const LOT = PO.goodsReceipt.lot;
 const BUYER_LIMIT = money(STORY.buyerLimit);
-/** Trade compliance lead decides a duty difference above this (build spec section 2, step 5.4). */
-const DUTY_DECISION_LIMIT = money(1_000);
+/** USD. Trade compliance lead decides a duty difference above this (build spec section 2, step 5.4). */
+export const S2P_DUTY_DECISION_LIMIT = 1_000;
+const DUTY_DECISION_LIMIT = money(S2P_DUTY_DECISION_LIMIT);
 /** The CFO is second approver of a payment run above this (build spec section 2, step 6.2). */
 const CFO_SECOND_APPROVER_LIMIT = money(1_000_000);
 const PART_LINE = `${PO.purchaseOrder.quantity.toLocaleString('en-US')} × ${STORY.part.number}`;
@@ -676,4 +677,45 @@ export function s2pStagesAsFlowStages(): FlowStage[] {
       };
     }),
   }));
+}
+
+/** Invoices the Exceptions analyst matches and schedules in today's run (the 08:12 run log, step 5.2). */
+export const S2P_MATCHED_TODAY = 7;
+
+/** Codes of the live steps of one stage (1-based stage index), in order. */
+export function s2pLiveStepCodes(stageIndex: number): string[] {
+  return ALL_S2P_STEPS.filter((s) => s.stageIndex === stageIndex && s.live).map((s) => s.code);
+}
+
+/**
+ * The steps that are not live, as runs of consecutive codes: "1.1–2.2, 2.4, 2.6–2.7, ...".
+ * Derived from the status column so it cannot drift from the step table.
+ */
+export function s2pNotLiveStepsLabel(): string {
+  const runs: string[][] = [];
+  let current: string[] = [];
+  for (const step of ALL_S2P_STEPS) {
+    if (step.live) {
+      if (current.length) runs.push(current);
+      current = [];
+    } else {
+      current.push(step.code);
+    }
+  }
+  if (current.length) runs.push(current);
+  const parts = runs.map((r) => (r.length === 1 ? r[0] : `${r[0]}–${r[r.length - 1]}`));
+  return `Steps ${parts.join(', ')}`;
+}
+
+/**
+ * The Flow page line after today's run (build spec section 3): matched invoices, the duty
+ * difference waiting on the Trade compliance lead, and the invoices held for the bank change.
+ * The duty is never a payment hold.
+ */
+export function s2pRunSummary(): string {
+  return [
+    `${S2P_MATCHED_TODAY} invoices matched today`,
+    `1 duty difference of ${DUTY} waiting on the Trade compliance lead`,
+    `${RUN.held} invoices held for ${RUN.heldReason}`,
+  ].join(' · ');
 }
