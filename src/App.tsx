@@ -29,6 +29,7 @@ import {
   POST_CYCLE_CASES,
   PROPOSAL_DECISIONS_POST_CYCLE,
   ROUTE_PATHS,
+  SUPERVISOR_INCIDENTS,
   TOOL_CALLS_INITIAL,
   TOUR_TRACKS,
 } from './data/mockData';
@@ -149,7 +150,8 @@ function parseHashLocation(): HashLocation {
   const entry = (Object.entries(ROUTE_PATHS) as [RouteId, string][]).find(
     ([, path]) => path === cleanHash
   );
-  return entry
+  // Change requests left the menu (a configuration change is a case): its address opens Home.
+  return entry && entry[0] !== 'change-requests'
     ? { route: entry[0], employeeId: null, redirectHome: false }
     : { route: 'home', employeeId: null, redirectHome: true };
 }
@@ -251,6 +253,9 @@ export default function App() {
     let targetRoute = route;
     if (targetRoute === 's2p-ask') {
       targetRoute = 'ask';
+    }
+    if (targetRoute === 'change-requests') {
+      targetRoute = 'home';
     }
     if (targetRoute !== 'integrations') {
       setIntegrationsTab('native');
@@ -737,6 +742,15 @@ export default function App() {
     [cycleRan, cases, currentUser]
   );
 
+  const openCaseCount = useMemo(
+    () => cases.filter((c) => c.flowId === 'source-to-pay' && c.status !== 'Resolved').length,
+    [cases]
+  );
+
+  const supervisorIncidentCount = SUPERVISOR_INCIDENTS.filter(
+    (incident) => incident.process === 'source-to-pay'
+  ).length;
+
   const activeTourTargetId = tourOpen
     ? activeTourTrack.steps[tourStepIndex]?.targetId
     : undefined;
@@ -930,6 +944,8 @@ export default function App() {
         currentUser={currentUser}
         businessDay={businessDay}
         inboxCount={inboxCount}
+        caseCount={openCaseCount}
+        supervisorCount={supervisorIncidentCount}
         emergencyStop={emergencyStop}
         tourTracks={TOUR_TRACKS}
         tourMenuOpen={tourMenuOpen}
@@ -937,6 +953,7 @@ export default function App() {
         onCloseTourMenu={() => setTourMenuOpen(false)}
         onSelectTour={handleSelectTour}
         onOpenDemoControls={() => setDemoDrawerOpen(true)}
+        onSwitchPerson={handleSelectUser}
       >
         {renderPage()}
       </Shell>
