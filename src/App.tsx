@@ -11,6 +11,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { usePendingDecision, type PendingDecision } from './components/case/usePendingDecision';
+import { useCaseLifecycle } from './components/case/useCaseLifecycle';
+import { dayAndTime } from './domain/caseLifecycle';
 import { DemoDrawer } from './components/DemoDrawer';
 import { Shell } from './components/Shell';
 import { TourOverlay } from './components/TourOverlay';
@@ -45,6 +47,7 @@ import { AskPage } from './pages/AskPage';
 import { BriefPage } from './pages/BriefPage';
 import { CasesPage } from './pages/CasesPage';
 import { CasePage } from './pages/CasePage';
+import { ROLES_BY_ID } from './data/access/roles';
 import { ChangeRequestsPage } from './pages/ChangeRequestsPage';
 import { DigitalEmployeesPage } from './pages/DigitalEmployeesPage';
 import { DirectoryPage } from './pages/DirectoryPage';
@@ -58,7 +61,10 @@ import { SourceToPayFlowPage } from './pages/SourceToPayFlowPage';
 import { SupervisorPage } from './pages/SupervisorPage';
 import { SetupDirectoryPage } from './pages/setup/SetupDirectoryPage';
 import { SetupDataPage } from './pages/setup/SetupDataPage';
+import { SetupDigitalEmployeesPage } from './pages/setup/SetupDigitalEmployeesPage';
 import { SetupLockedStagePage } from './pages/setup/SetupLockedStagePage';
+import { SetupPeoplePage } from './pages/setup/SetupPeoplePage';
+import { SetupPolicyPage } from './pages/setup/SetupPolicyPage';
 import { SetupRolesPage } from './pages/setup/SetupRolesPage';
 import { SetupSystemsPage } from './pages/setup/SetupSystemsPage';
 import { SetupStartPage } from './pages/setup/SetupStartPage';
@@ -78,7 +84,6 @@ import {
 } from './data/setupData';
 import {
   AccessLevel,
-  CaseDecisionOutcome,
   InboxDecision,
   DataSource,
   LlmMode,
@@ -92,14 +97,19 @@ import {
   SystemConnector,
   FlowId,
   ToolCallLogEntry,
+  TourStepAction,
   TourTrackId,
 } from './types/console';
 import { countNeedsAPerson } from './utils/caseCounts';
 import { casesVisibleTo } from './utils/visibleCases';
-import { clockTime, statusAfterDecision } from './utils/caseView';
+import { activityLogEntries, caseContext, clockTime, withEvidenceReceived } from './utils/caseView';
 import { S2P_STORY } from './data/s2pStory';
+import { setDemoNow } from './utils/demoClock';
+import { evidenceControl } from './utils/evidenceControl';
 import { formatProcessLabel } from './utils/format';
 import { getDecisionsForUser } from './utils/inboxDecisions';
+import { can } from './access/can';
+import { caseResource } from './access/caseResource';
 import { describeAccess } from './access/describe';
 import { canOpenRoute, canUseControl } from './access/screens';
 
@@ -244,7 +254,6 @@ export default function App() {
   const [proposalDecisions, setProposalDecisions] = useState<ProposalDecision[]>(
     PROPOSAL_DECISIONS_POST_CYCLE
   );
-  const [dutyDecisionOutcome, setDutyDecisionOutcome] = useState<'pending' | 'approved' | 'rejected'>('pending');
   const [openCaseId, setOpenCaseId] = useState<string | null>(initialLocation.caseId ?? null);
   const [demoToast, setDemoToast] = useState<string | null>(null);
   const [connectors, setConnectors] = useState<SystemConnector[]>(CONNECTORS_INITIAL);
@@ -254,6 +263,8 @@ export default function App() {
   );
   const [toolCalls, setToolCalls] = useState<ToolCallLogEntry[]>(TOOL_CALLS_INITIAL);
   const [customLogs, setCustomLogs] = useState<LogEntry[]>([]);
+  // K5, K6: the demo clock and the case lifecycle (claim, release, take over, decide, time limit).
+  const lifecycle = useCaseLifecycle({ cases, setCases, setLogs: setCustomLogs, toast: setDemoToast });
   const [integrationsTab, setIntegrationsTab] = useState<IntegrationsTabId>('native');
   const [s2pWorkflowVersions, setS2pWorkflowVersions] = useState<S2PWorkflowVersion[]>(
     loadInitialS2PVersions
@@ -366,6 +377,15 @@ export default function App() {
     }
   };
 
+  /** Inbox "Take this case" (UI-07, K5): the person claims the case, then its page opens. */
+  const takeCase = (caseId: string) => {
+    const target = cases.find((c) => c.id === caseId);
+    if (target && !target.claimedBy && can(currentUser, 'case.claim', caseResource(target)).allowed) {
+      lifecycle.take(caseId, currentUser);
+    }
+    openCasePage(caseId);
+  };
+
   const openDirectoryPerson = (personId: string) => {
     setSelectedDirectoryPersonId(personId);
     navigate('directory');
@@ -431,6 +451,7 @@ export default function App() {
 
   const handleCloseTour = () => {
     setTourOpen(false);
+    if (activeTourTrack.steps[tourStepIndex]?.demoControlsOpen) setDemoDrawerOpen(false);
     if (activeTourId === 'admin-workflow') {
       const elena = PEOPLE.find((p) => p.id === 'elena-marsh');
       if (elena) {
@@ -445,18 +466,64 @@ export default function App() {
     setTourMenuOpen(true);
   };
 
+  /**
+   * R7: Next does a step's action when the presenter has not, so the tour cannot get stuck.
+   * A decision the presenter pressed and can still undo is written at once instead.
+   */
+  const runTourAction = (action: TourStepAction, step: (typeof activeTourTrack.steps)[number]) => {
+    const caseId = step.caseId ?? S2P_STORY.evidenceArrival.caseId;
+    const pendingHere = caseDecisions.pending?.caseId === caseId ? caseDecisions.pending : null;
+    if (pendingHere) {
+      caseDecisions.undo();
+      writeCaseDecision(pendingHere);
+      return;
+    }
+    if (action === 'evidence-received') {
+      handleEvidenceReceived(caseId, S2P_STORY.evidenceArrival.at);
+      return;
+    }
+    const target = cases.find((c) => c.id === caseId);
+    const roleId = target ? caseContext(target).routed.decidingRoleId : null;
+    if (!target || !roleId || target.status !== 'Needs a person') return;
+    const outcomeId = action === 'wait-for-evidence' ? step.prefill?.choiceId : action === 'file-refund-claim' ? 'file-refund-claim' : null;
+    if (!outcomeId) return;
+    // Next takes the case for the presenter when they have not, then writes the decision at once.
+    handleDecideCase(
+      {
+        caseId,
+        decision: action === 'wait-for-evidence' ? 'sent-back' : 'approved',
+        outcomeId,
+        roleId,
+        label: outcomeId,
+        reason: action === 'wait-for-evidence' ? (step.prefill?.reason ?? '') : '',
+        person: currentUser,
+        roleName: ROLES_BY_ID[roleId].name,
+        writeAt: Date.now(),
+      },
+      { claimFirst: true },
+    );
+  };
+
   const handleTourStepChange = (nextIndex: number) => {
     const steps = activeTourTrack.steps;
     const bounded = Math.max(0, Math.min(steps.length, nextIndex));
+    const leaving = steps[tourStepIndex];
+    if (bounded === tourStepIndex + 1 && leaving?.action) runTourAction(leaving.action, leaving);
     setTourStepIndex(bounded);
+    setDemoDrawerOpen(Boolean(steps[bounded]?.demoControlsOpen));
     if (bounded < steps.length) {
       const stepPerson = PEOPLE.find((p) => p.id === (steps[bounded].personaId ?? activeTourTrack.personaId));
-      if (stepPerson && stepPerson.id !== currentUser.id) setCurrentUser(stepPerson);
+      if (stepPerson && stepPerson.id !== currentUser.id) {
+        setCurrentUser(stepPerson);
+        setDemoToast(`Now signed in as ${stepPerson.name} (${stepPerson.role})`);
+      }
       const targetRoute = steps[bounded].route;
       if (targetRoute === 'integrations') {
         setIntegrationsTab('native');
       }
-      navigate(targetRoute);
+      const caseId = steps[bounded].caseId;
+      if (caseId) openCasePage(caseId);
+      else navigate(targetRoute);
     }
   };
 
@@ -490,8 +557,8 @@ export default function App() {
     setCases(POST_CYCLE_CASES);
     setInboxDecisions(INBOX_DECISIONS_INITIAL);
     setProposalDecisions(PROPOSAL_DECISIONS_POST_CYCLE);
-    setDutyDecisionOutcome('pending');
     caseDecisions.reset();
+    lifecycle.reset();
     setConnectors(CONNECTORS_INITIAL);
     setMcpServers(MCP_SERVERS_INITIAL);
     setAccessMatrix(ACCESS_MATRIX_INITIAL);
@@ -636,102 +703,88 @@ export default function App() {
     return newVersion;
   };
 
-  const handleDecideCase = (
-    caseId: string,
-    decision: CaseDecisionOutcome,
-    reason = '',
-    actor: PersonProfile = currentUser,
-    actorRoleName: string = currentUser.role
-  ) => {
-    const target = cases.find((c) => c.id === caseId);
+  /** K5: a decision written after its 10-second undo, through decide() (src/domain/caseLifecycle.ts). */
+  const handleDecideCase = (pending: PendingDecision, options: { claimFirst?: boolean } = {}) => {
+    const target = cases.find((c) => c.id === pending.caseId);
     if (!target) return;
+    const result = lifecycle.decideNow(pending.caseId, pending.person, pending.outcomeId, pending.reason, options);
+    if (!result || !result.ok) return;
+    const raised = result.cases.find((c) => c.id === result.followOnId);
+    if (raised) setDemoToast(`${raised.id} raised for the ${raised.decidesText ?? raised.assignedTo}`);
 
-    // The demo clock (S2P_STORY.now, 11:30), in the style of the seeded rows.
-    const timeShort = clockTime(S2P_STORY.now);
-    const timeSec = `${timeShort}:00`;
-
-    setCases((prev) =>
-      prev.map((c) =>
-        c.id === caseId ? { ...c, status: statusAfterDecision(decision), updatedAt: timeShort } : c
-      )
-    );
-
-    const isDutyCase = caseId === 'S2P-6105';
+    // The demo clock, in the style of the seeded rows.
+    const timeShort = clockTime(lifecycle.now);
+    const { decision, reason } = pending;
     const approved = decision === 'approved';
-
     const sentBack = decision === 'sent-back';
-    if (isDutyCase && !sentBack) {
-      setDutyDecisionOutcome(approved ? 'approved' : 'rejected');
-    }
-
     const outcomeWord = approved ? 'Approved' : sentBack ? 'Sent back' : 'Rejected';
-    const reasonSuffix = reason ? `. Reason: ${reason}` : '';
-    const outcomeText = approved
-      ? `Approved: ${target.proposedAction.replace(/\.$/, '')}`
-      : sentBack
-        ? `Sent back to ${target.digitalEmployee}${reasonSuffix}`
-        : `Rejected, returned to ${target.digitalEmployee}${reasonSuffix}`;
+    // The Logs sentence names the real person and the role they decided in (R8).
+    const outcomeText = result.events[0]?.logEvent ?? outcomeWord;
+    const proposalText = `${outcomeWord} ${target.id} as ${pending.roleName}: ${target.title}`;
 
-    // The real person and the role they decided in (UI-03).
-    const proposalText = `${outcomeWord} ${target.id} as ${actorRoleName}: ${target.title}`;
-
-    const proposalReason =
-      reason || (approved ? target.proposedAction : `Returned to ${target.digitalEmployee} for revision.`);
-
-    const newInboxDecision: InboxDecision = {
-      id: `dec-live-${Date.now()}`,
-      period: 'Today',
-      flowName: formatProcessLabel(target.flowId),
-      process: target.process,
-      department: target.department,
-      caseTitle: target.title,
-      decidedBy: actor.name,
-      outcome: outcomeText,
-      timestamp: `Today · ${timeShort}`,
-    };
-    setInboxDecisions((prev) => [newInboxDecision, ...prev]);
-
-    const newProposalDecision: ProposalDecision = {
-      id: `prop-live-${Date.now()}`,
-      employeeName: target.digitalEmployee,
-      process: target.process,
-      department: target.department,
-      proposal: proposalText,
-      person: actor.name,
-      decision: outcomeWord,
-      reason: proposalReason,
-      time: timeShort,
-    };
-    setProposalDecisions((prev) => [newProposalDecision, ...prev]);
-
-    const checksum = `chk-${Math.abs(
-      proposalText.split('').reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) | 0, 11)
-    )
-      .toString(16)
-      .slice(0, 4)
-      .padStart(4, '0')}`;
-
-    const logEntry: LogEntry = {
-      id: `log-dec-${Date.now()}`,
-      tab: 'Activity',
-      timestamp: timeSec,
-      flow: formatProcessLabel(target.flowId),
-      process: target.process,
-      department: target.department,
-      actor: actor.name,
-      actorType: 'Person',
-      actorRole: actorRoleName,
-      event: reason ? `${proposalText} Reason: ${reason}` : proposalText,
-      outcome: approved ? 'Approved' : sentBack ? 'Sent back' : 'Returned',
-      checksum,
-    };
-    setCustomLogs((prev) => [logEntry, ...prev]);
+    setInboxDecisions((prev) => [
+      {
+        id: `dec-live-${prev.length + 1}-${target.id}`,
+        period: 'Today',
+        flowName: formatProcessLabel(target.flowId),
+        process: target.process,
+        department: target.department,
+        caseTitle: target.title,
+        decidedBy: pending.person.name,
+        outcome: outcomeText,
+        timestamp: `Today · ${timeShort}`,
+      },
+      ...prev,
+    ]);
+    setProposalDecisions((prev) => [
+      {
+        id: `prop-live-${prev.length + 1}-${target.id}`,
+        employeeName: target.digitalEmployee,
+        process: target.process,
+        department: target.department,
+        proposal: proposalText,
+        person: pending.person.name,
+        decision: outcomeWord,
+        reason: reason || outcomeText,
+        time: timeShort,
+      },
+      ...prev,
+    ]);
   };
 
-  const writeCaseDecision = (pending: PendingDecision) => {
-    handleDecideCase(pending.caseId, pending.decision, pending.reason, pending.person, pending.roleName);
+  const writeCaseDecision = (pending: PendingDecision) => handleDecideCase(pending);
+  /** Pressing a decision: refused at once with a plain reason, or held for the 10-second undo. */
+  const startCaseDecision = (pending: Omit<PendingDecision, 'writeAt'>) => {
+    const check = lifecycle.check(pending.caseId, pending.person, pending.outcomeId, pending.reason);
+    if (!check.ok) {
+      setDemoToast(check.why);
+      return;
+    }
+    caseDecisions.start(pending);
   };
   const caseDecisions = usePendingDecision(writeCaseDecision);
+  // The open tour step's pre-filled decision, for the case it shows (CFO tour step 5).
+  const tourStep = tourOpen ? activeTourTrack.steps[tourStepIndex] : undefined;
+  const tourPrefill = tourStep?.prefill && tourStep.caseId === openCaseId ? tourStep.prefill : null;
+
+  /**
+   * R7 "Tembusu evidence received" in Demo controls (rohan-s2p-process.md section 4.2): the
+   * evidence for a case arrives at the demo time `atIso`. Moves the demo clock, returns the case,
+   * writes its Activity line to Logs and shows the toast. Only while the case is Sent back.
+   * Read the state with `isEvidenceReceived()` from src/utils/caseView.ts.
+   */
+  const evidence = evidenceControl(cases, PEOPLE);
+  const handleEvidenceReceived = (caseId: string, atIso: string) => {
+    if (caseId !== evidence.caseId || !evidence.enabled) return;
+    const next = withEvidenceReceived(cases, caseId, atIso);
+    const updated = next.find((c) => c.id === caseId);
+    if (!updated || updated === cases.find((c) => c.id === caseId)) return;
+    setDemoNow(atIso);
+    setCases(next);
+    const line = updated.addedActivity?.[0];
+    if (line) setCustomLogs((prev) => [...activityLogEntries(updated, [line], `${clockTime(atIso)}:00`, PEOPLE), ...prev]);
+    setDemoToast(evidence.toast);
+  };
 
   const appendChangeLog = (params: {
     process: FlowId;
@@ -939,6 +992,9 @@ export default function App() {
       if (stage.id === 'roles-and-scope') return <SetupRolesPage {...stageProps} />;
       if (stage.id === 'systems') return <SetupSystemsPage {...stageProps} />;
       if (stage.id === 'data-in-step') return <SetupDataPage {...stageProps} />;
+      if (stage.id === 'process-and-policy') return <SetupPolicyPage {...stageProps} />;
+      if (stage.id === 'people') return <SetupPeoplePage {...stageProps} />;
+      if (stage.id === 'digital-employees') return <SetupDigitalEmployeesPage {...stageProps} />;
     }
     return (
       <SetupLockedStagePage
@@ -982,9 +1038,6 @@ export default function App() {
             cycleRan={cycleRan}
             emergencyStop={emergencyStop}
             cases={cases}
-            decisions={inboxDecisions}
-            dutyDecisionOutcome={dutyDecisionOutcome}
-            limitsChangedCount={limitsChangedCount}
             tourTargetId={activeTourTargetId}
             onRunCycle={handleRunCycle}
             onNavigate={navigate}
@@ -998,11 +1051,10 @@ export default function App() {
             currentUser={currentUser}
             cycleRan={cycleRan}
             cases={cases}
-            decisions={inboxDecisions}
             tourTargetId={activeTourTargetId}
             onNavigate={navigate}
             onOpenCase={openCasePage}
-            onOpenEmployeeProfile={openEmployeeProfile}
+            onTakeCase={takeCase}
           />
         );
       case 'ask':
@@ -1035,22 +1087,24 @@ export default function App() {
             caseId={openCaseId}
             cases={cases}
             currentUser={currentUser}
+            now={lifecycle.now}
             pending={caseDecisions.pending}
-            written={caseDecisions.written}
-            onDecide={caseDecisions.start}
+            onDecide={startCaseDecision}
             onUndo={caseDecisions.undo}
+            onTakeCase={(id) => lifecycle.take(id, currentUser)}
+            onReleaseCase={(id) => lifecycle.release(id, currentUser)}
+            onTakeOverCase={(id, reason) => lifecycle.takeOver(id, currentUser, reason)}
             onOpenCase={openCasePage}
             onBackToCases={() => navigate('s2p-cases')}
+            decisionPrefill={tourPrefill}
           />
         ) : (
           <CasesPage
             flowId="source-to-pay"
             currentUser={currentUser}
-            cycleRan={cycleRan}
             cases={cases}
             tourTargetId={activeTourTargetId}
             onOpenCase={openCasePage}
-            onOpenEmployeeProfile={openEmployeeProfile}
           />
         );
       case 's2p-employees':
@@ -1202,6 +1256,10 @@ export default function App() {
         onSetDataSource={setDataSource}
         onResetDemo={handleResetDemo}
         onStartSetup={handleStartSetup}
+        evidence={evidence}
+        onEvidenceReceived={() => handleEvidenceReceived(evidence.caseId, evidence.at)}
+        clockLabel={dayAndTime(lifecycle.now)}
+        onMoveTimeForward={() => lifecycle.moveTimeForward(24)}
       />
 
       <TourOverlay

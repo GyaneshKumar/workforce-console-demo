@@ -18,6 +18,8 @@ const n = (v: number) => v.toLocaleString('en-US');
 
 /** The story's day (Tue 17 Nov), so times on case facts follow its clock. */
 const DAY = S2P_STORY.now.slice(0, 10);
+/** "14:10": when Tembusu's origin evidence arrives (section 4.2). */
+const EVIDENCE_AT = S2P_STORY.evidenceArrival.at.slice(11, 16);
 
 const DUTY_CASE: CaseDetail = {
   facts: { category: 'Semiconductors' },
@@ -115,6 +117,16 @@ const DUTY_CASE: CaseDetail = {
     { title: `Entry summary for lot ${receipt.lot}`, status: 'On the case' },
     { title: `${po.supplier.shortName} origin evidence`, status: 'requested 08:22 · not received', outstanding: true },
   ],
+  // R6 seed: the evidence is not on the case at 11:30. Section 4.2 gives the received row.
+  evidence: {
+    complete: false,
+    received: {
+      title: `${po.supplier.shortName} origin evidence`,
+      status: `certificate of origin and manufacturer's statement · received ${EVIDENCE_AT}`,
+    },
+    nowKnown: `${po.supplier.shortName}'s certificate of origin and manufacturer's statement are on the case.`,
+    backWithYou: `Back with you. ${po.supplier.shortName}'s origin evidence arrived at ${EVIDENCE_AT} and supports ${landed.assumedOrigin} origin. You can now file the refund claim.`,
+  },
   related: [
     {
       title: order.number,
@@ -140,8 +152,7 @@ const CASE_DETAILS: Readonly<Record<string, CaseDetail>> = {
   'S2P-6104': { facts: { category: 'Semiconductors' } },
   'S2P-3102': { facts: { category: 'Semiconductors' } },
   'S2P-6106': { facts: { category: 'Semiconductors' } },
-  'S2P-6107': { facts: { category: 'Semiconductors' } },
-};
+  'S2P-6107': { facts: { category: 'Semiconductors' } },};
 
 /** The case page content for a case id, or undefined when there is none. */
 export function getCaseDetail(caseId: string): CaseDetail | undefined {

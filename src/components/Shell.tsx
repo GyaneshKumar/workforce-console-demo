@@ -107,10 +107,10 @@ function breadcrumbFor(route: RouteId, setupStageId?: SetupStageId | null): stri
 
 /**
  * The page's h1 when the page brings none of its own (I7): its menu label. The case page and
- * the set-up screens open with their own h1, so the Shell adds none there.
+ * the set-up screens, Home, Inbox and Cases open with their own h1, so the Shell adds none there.
  */
 function pageTitleFor(route: RouteId, hasCaseCrumb: boolean): string | null {
-  if (route === 'setup' || hasCaseCrumb) return null;
+  if (route === 'setup' || route === 'home' || route === 'inbox' || route === 's2p-cases' || hasCaseCrumb) return null;
   const crumbs = breadcrumbFor(route);
   return crumbs[crumbs.length - 1];
 }

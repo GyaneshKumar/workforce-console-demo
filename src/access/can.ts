@@ -23,6 +23,12 @@ import { joinAnd, joinOr, roleWithArticle, roleWithArticleAtStart } from './word
 /** Anything with an id: a `PersonProfile`, or `{ id }` for a person who is not in PEOPLE. */
 export interface AccessPerson {
   id: string;
+  /**
+   * K3: the assignments a digital employee borrows from the role it runs under
+   * (src/access/agentAccess.ts). Left out for people: their assignments come from
+   * src/data/access/assignments.ts.
+   */
+  borrowedAssignments?: readonly RoleAssignment[];
 }
 
 export interface AccessDecision {
@@ -69,6 +75,7 @@ function deny(reason: string): AccessDecision {
 
 /** The person's role assignments, in seed order. Empty for an unknown id. */
 export function assignmentsOf(person: AccessPerson): RoleAssignment[] {
+  if (person.borrowedAssignments) return [...person.borrowedAssignments];
   return ROLE_ASSIGNMENTS.filter((a) => a.personId === person.id);
 }
 
@@ -190,10 +197,51 @@ function routedRoleIds(resource: AccessResource): RoleId[] {
     if (r && !roles.includes(r)) roles.push(r);
   };
   add(resource.decidingRoleId); // after escalation the first role keeps view only (K6)
+  // Interim ruling Q5 (Lead, K4) [decide]: after two escalations every role passed on the way
+  // up keeps view only, not just the first. The path is the roleAboveId chain.
+  for (const r of escalationPath(resource)) add(r);
   add(resource.escalatedToRoleId);
+  // Interim ruling Q4 (Lead, K4) [decide]: the role above the role that decides now sees the
+  // case read-only, so it can take over before the time limit (access spec section 8, K6).
+  const current = currentDecidingRoleId(resource);
+  if (current) add(ROLES_BY_ID[current].roleAboveId);
   add(resource.secondApproverRoleId);
-  for (const r of resource.informedRoleIds ?? []) add(r);
   return roles;
+}
+
+/**
+ * The roles between `decidingRoleId` and `escalatedToRoleId` on the roleAboveId chain,
+ * both ends excluded. Empty when the case is not escalated or the chain does not reach it.
+ */
+export function escalationPath(resource: Pick<AccessResource, 'decidingRoleId' | 'escalatedToRoleId'>): RoleId[] {
+  const from = resource.decidingRoleId;
+  const to = resource.escalatedToRoleId;
+  if (!from || !to || from === to) return [];
+  const path: RoleId[] = [];
+  let r = ROLES_BY_ID[from].roleAboveId;
+  while (r && r !== to && !path.includes(r)) {
+    path.push(r);
+    r = ROLES_BY_ID[r].roleAboveId;
+  }
+  return r === to ? path : [];
+}
+
+/**
+ * Dimensions checked for an informed role (A1, interim ruling Q2): as for a routed role, and
+ * when the case names a category, the category as well, so only the Category manager for that
+ * category is informed.
+ */
+function informedDimensionsFor(resource: AccessResource): readonly ScopeDimension[] {
+  const dims = routedDimensionsFor(resource);
+  return resource.category !== undefined && !dims.includes('categories') ? [...dims, 'categories'] : dims;
+}
+
+/** True when the person holds a role informed about this case and that holding covers it (A1, Q2). */
+export function isInformedOn(person: AccessPerson, resource: AccessResource): boolean {
+  const informed = resource.informedRoleIds ?? [];
+  return assignmentsOf(person).some(
+    (a) => informed.includes(a.roleId) && covers(a, resource, informedDimensionsFor(resource)),
+  );
 }
 
 /** May the person view this case? By scope, by the K5 routing grant, or as its raiser. */
@@ -202,8 +250,11 @@ function canViewCase(person: AccessPerson, resource: AccessResource): boolean {
   if (viewers.length === 0) return false;
   if (viewers.some((a) => covers(a, resource, dimensionsFor(resource)))) return true;
   // Interim ruling K5 (Lead), confirmed by the architect (access spec section 8, K5).
+  // Interim ruling Q1 (Lead, K4) [decide]: the grant keeps the entity check.
   const routed = routedRoleIds(resource);
   if (viewers.some((a) => routed.includes(a.roleId) && covers(a, resource, routedDimensionsFor(resource)))) return true;
+  const informed = resource.informedRoleIds ?? [];
+  if (viewers.some((a) => informed.includes(a.roleId) && covers(a, resource, informedDimensionsFor(resource)))) return true;
   // Access spec section 8, K5: the person who raised the case may view it.
   return resource.raisedByPersonId !== undefined && resource.raisedByPersonId === person.id;
 }
@@ -332,8 +383,26 @@ function checkCaseDecision(
   // waived, category and entity still apply. The person can see the case, so the detailed
   // scope reason reveals nothing new.
   const dimensions = routedDimensionsFor(resource);
-  if (inRole.some((a) => covers(a, resource, dimensions))) return ALLOWED;
+  if (inRole.some((a) => covers(a, resource, dimensions))) return segregationOfDuties(person, permission, resource);
   return detailedOutOfScope(inRole, resource, dimensions, what, joinOr(inRole.map((a) => roleWithArticle(a.roleId))));
+}
+
+/**
+ * R7, after the role and scope checks pass: the person who raised or prepared a case never
+ * claims, decides or takes it over, and the first approver never gives the second approval.
+ */
+function segregationOfDuties(person: AccessPerson, permission: Permission, resource: AccessResource): AccessDecision {
+  const what = action(permission, resource);
+  if (resource.raisedByPersonId !== undefined && resource.raisedByPersonId === person.id) {
+    return deny(`You raised this case, so another person must ${what}.`);
+  }
+  if (resource.preparedByPersonId !== undefined && resource.preparedByPersonId === person.id) {
+    return deny(`You prepared this case, so another person must ${what}.`);
+  }
+  if (resource.firstApproverPersonId !== undefined && resource.firstApproverPersonId === person.id) {
+    return deny(`You gave the first approval, so another person must give the second.`);
+  }
+  return ALLOWED;
 }
 
 // ---- Owner approvals (R11, A2, K1, K4) ----

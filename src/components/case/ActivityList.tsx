@@ -3,9 +3,10 @@ import React from 'react';
 export interface ActivityRow {
   key: string;
   at: string;
-  actor: string;
+  /** Left out on a line that records an effect rather than an action. */
+  actor?: string;
   /** "running under Trade compliance lead" or "Receiving clerk": the role the actor acted in. */
-  role: string;
+  role?: string;
   text: string;
 }
 
@@ -23,8 +24,13 @@ export const ActivityList: React.FC<{ rows: ActivityRow[] }> = ({ rows }) => (
           aria-hidden="true"
         />
         <span className="min-w-0">
-          <b className="font-semibold">{row.actor}</b>{' '}
-          <span style={{ color: 'var(--wc-muted)' }}>({row.role})</span> {row.text}
+          {row.actor && (
+            <>
+              <b className="font-semibold">{row.actor}</b>{' '}
+              {row.role && <span style={{ color: 'var(--wc-muted)' }}>({row.role}) </span>}
+            </>
+          )}
+          {row.text}
         </span>
       </li>
     ))}

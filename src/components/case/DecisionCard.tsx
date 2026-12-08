@@ -2,6 +2,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import {
   canSubmitDecision,
   decisionButtonLabel,
+  labelInSentence,
   reasonHint,
   type DecisionChoice,
 } from '../../utils/caseView';
@@ -9,20 +10,109 @@ import type { PendingDecision } from './usePendingDecision';
 
 export type DecisionCardMode =
   | { kind: 'decide' }
-  /** The person may not decide: the reason comes from can(). */
-  | { kind: 'read-only'; reason: string }
+  /** K5: nobody has taken the case and this person may: "Take this case" replaces the button. */
+  | { kind: 'claim' }
+  /** The person may not decide: the reason comes from can(). `takeOver`: they may take it over with a reason. */
+  | { kind: 'read-only'; reason: string; takeOver?: boolean }
   /** The case is no longer waiting on a person. */
-  | { kind: 'closed'; status: string; line?: string };
+  | { kind: 'closed'; status: string; line?: string; subLine?: string };
 
 interface DecisionCardProps {
   mode: DecisionCardMode;
+  /** Above the choices, from the case type: "Whatever you choose, ...". */
+  intro?: string;
   choices: DecisionChoice[];
   /** "Priya Raman (Trade compliance lead)". */
   recordedAs: string;
   pending: PendingDecision | null;
+  /** Shown above the reason when every outcome needs one (decided outside the case's own row). */
+  reasonNote?: string;
   onSubmit: (choice: DecisionChoice, reason: string) => void;
   onUndo: () => void;
+  onTake: () => void;
+  onTakeOver: (reason: string) => void;
+  /**
+   * The tour's pre-filled choice and reason (CFO tour step 5): shown in the card, chosen and in
+   * the reason box, so the presenter sees them before Next files the decision.
+   */
+  prefill?: { choiceId: string; reason: string } | null;
 }
+
+/** K5: "Take over this case", then a required reason and a confirm step. Escape cancels. */
+const TakeOver: React.FC<{ onTakeOver: (reason: string) => void }> = ({ onTakeOver }) => {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  const reasonId = useId();
+  const openRef = useRef<HTMLButtonElement | null>(null);
+  const fieldRef = useRef<HTMLTextAreaElement | null>(null);
+  useEffect(() => {
+    if (open) fieldRef.current?.focus();
+  }, [open]);
+  const cancel = () => {
+    setOpen(false);
+    setReason('');
+    window.setTimeout(() => openRef.current?.focus(), 0);
+  };
+  if (!open) {
+    return (
+      <button
+        ref={openRef}
+        type="button"
+        onClick={() => setOpen(true)}
+        className="mt-3 w-full wc-btn-secondary px-4 py-2 text-[14px] font-semibold cursor-pointer"
+      >
+        Take over this case
+      </button>
+    );
+  }
+  const ready = reason.trim().length > 0;
+  return (
+    <div
+      className="mt-3"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          cancel();
+        }
+      }}
+    >
+      <label htmlFor={reasonId} className="block text-[13.5px] font-semibold">
+        Reason{' '}
+        <span className="font-normal" style={{ color: 'var(--wc-muted)' }}>
+          · required to take over
+        </span>
+      </label>
+      <textarea
+        ref={fieldRef}
+        id={reasonId}
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+        placeholder="Say why, for the audit trail"
+        rows={2}
+        className="mt-1.5 w-full rounded-[9px] px-3 py-2 text-[13.5px] resize-y"
+        style={{ border: '1px solid var(--wc-line-strong)', backgroundColor: 'var(--wc-card)', color: 'var(--wc-ink)' }}
+      />
+      <div className="mt-2 flex gap-2">
+        <button
+          type="button"
+          disabled={!ready}
+          onClick={() => {
+            if (ready) onTakeOver(reason.trim());
+          }}
+          className={`flex-1 px-4 py-2 text-[14px] font-semibold ${ready ? 'wc-btn-primary cursor-pointer' : 'wc-btn-unavailable'}`}
+        >
+          {ready ? 'Confirm take-over' : 'Give a reason to continue'}
+        </button>
+        <button type="button" onClick={cancel} className="wc-btn-secondary px-4 py-2 text-[14px] font-semibold cursor-pointer">
+          Cancel
+        </button>
+      </div>
+      <p className="mt-2 text-[13px]" style={{ color: 'var(--wc-muted)' }}>
+        The take-over and your reason are recorded in Logs under your name and role.
+      </p>
+    </div>
+  );
+};
 
 function secondsLeft(pending: PendingDecision): number {
   return Math.max(0, Math.ceil((pending.writeAt - Date.now()) / 1000));
@@ -61,18 +151,34 @@ const UndoBar: React.FC<{ pending: PendingDecision; onUndo: () => void }> = ({ p
 /** The sticky "Your decision" card (iris-ui-ux.md section 4, item 4). */
 export const DecisionCard: React.FC<DecisionCardProps> = ({
   mode,
+  intro,
   choices,
   recordedAs,
   pending,
+  reasonNote,
   onSubmit,
   onUndo,
+  onTake,
+  onTakeOver,
+  prefill = null,
 }) => {
-  const [selected, setSelected] = useState<DecisionChoice | null>(null);
+  const [chosen, setSelected] = useState<DecisionChoice | null>(null);
+  // A choice that is no longer offered, or no longer available, is not chosen.
+  const selected = chosen && choices.some((c) => c.id === chosen.id && !c.unavailable) ? chosen : null;
   const [reason, setReason] = useState('');
+  // A new prefill replaces the choice and the reason once; the presenter may still change them.
+  const prefillKey = prefill ? `${prefill.choiceId}\u0000${prefill.reason}` : null;
+  const [appliedPrefill, setAppliedPrefill] = useState<string | null>(null);
+  if (prefill && prefillKey !== appliedPrefill) {
+    setAppliedPrefill(prefillKey);
+    const choice = choices.find((c) => c.id === prefill.choiceId && !c.unavailable);
+    if (choice) setSelected(choice);
+    setReason(prefill.reason);
+  }
   const groupName = useId();
   const reasonId = useId();
 
-  if (mode.kind !== 'decide' && !pending) {
+  if ((mode.kind === 'closed' || mode.kind === 'read-only') && !pending) {
     return (
       <section className="wc-card wc-card-pad" aria-labelledby={`${groupName}-h`}>
         <h2 id={`${groupName}-h`} className="wc-label">
@@ -81,6 +187,7 @@ export const DecisionCard: React.FC<DecisionCardProps> = ({
         {mode.kind === 'closed' ? (
           <>
             <p className="mt-2 text-[14.5px] font-semibold">{mode.status}</p>
+            {mode.subLine && <p className="mt-0.5 text-[13.5px]">{mode.subLine}</p>}
             {mode.line && (
               <p className="mt-1 text-[13px]" style={{ color: 'var(--wc-muted)' }}>
                 {mode.line}
@@ -88,26 +195,55 @@ export const DecisionCard: React.FC<DecisionCardProps> = ({
             )}
           </>
         ) : (
-          <p className="mt-2 text-[14.5px]">{mode.reason}</p>
+          <>
+            <p className="mt-2 text-[14.5px]">{mode.reason}</p>
+            {mode.takeOver && <TakeOver onTakeOver={onTakeOver} />}
+          </>
         )}
       </section>
     );
   }
 
-  const ready = canSubmitDecision(selected, reason);
+  const claiming = mode.kind === 'claim' && !pending;
+  const ready = !claiming && canSubmitDecision(selected, reason);
 
   return (
     <section className="wc-card-next wc-card-pad" aria-labelledby={`${groupName}-h`}>
       <h2 id={`${groupName}-h`} className="wc-label" style={{ color: 'var(--wc-primary)' }}>
         Your decision
       </h2>
-      <fieldset className="grid gap-2 mt-3 text-[13.5px]" disabled={pending !== null}>
+      {intro && <p className="mt-2 text-[14.5px]">{intro}</p>}
+      <fieldset className="grid gap-2 mt-3 text-[13.5px]" disabled={pending !== null || claiming}>
         <legend className="sr-only">Choose an outcome</legend>
         {choices.map((choice) => {
-          const checked = selected?.outcome === choice.outcome;
+          const checked = selected?.id === choice.id;
+          if (choice.unavailable) {
+            // Not available yet: dashed and grey, says what opens it, and has no radio, so it
+            // cannot be reached by mouse or keyboard (iris-ui-ux.md section 4, item 4).
+            return (
+              <div
+                key={choice.id}
+                className="rounded-[10px] px-3 py-2.5 block"
+                style={{ border: '1px dashed var(--wc-line-strong)', backgroundColor: 'var(--wc-ground)' }}
+                aria-disabled="true"
+              >
+                <span className="flex items-center justify-between gap-3">
+                  <b className="font-semibold" style={{ color: 'var(--wc-muted)' }}>
+                    {choice.label}
+                  </b>
+                  <span className="text-[12.5px] shrink-0" style={{ color: 'var(--wc-muted)' }}>
+                    {choice.unavailable.tag}
+                  </span>
+                </span>
+                <span className="block mt-0.5" style={{ color: 'var(--wc-muted)' }}>
+                  {choice.effect}
+                </span>
+              </div>
+            );
+          }
           return (
             <label
-              key={choice.outcome}
+              key={choice.id}
               className="rounded-[10px] px-3 py-2.5 cursor-pointer block"
               style={{
                 border: `1px solid ${checked ? 'var(--wc-primary)' : 'var(--wc-line-strong)'}`,
@@ -119,7 +255,7 @@ export const DecisionCard: React.FC<DecisionCardProps> = ({
                 <input
                   type="radio"
                   name={groupName}
-                  value={choice.outcome}
+                  value={choice.id}
                   checked={checked}
                   onChange={() => setSelected(choice)}
                   className="w-4 h-4 shrink-0 cursor-pointer"
@@ -134,24 +270,37 @@ export const DecisionCard: React.FC<DecisionCardProps> = ({
         })}
       </fieldset>
 
+      {reasonNote && !claiming && (
+        <p className="mt-3 text-[13px]" style={{ color: 'var(--wc-accent-ink)' }}>
+          {reasonNote}
+        </p>
+      )}
       <label htmlFor={reasonId} className="block mt-3.5 text-[13.5px] font-semibold">
         Reason{' '}
         <span className="font-normal" style={{ color: 'var(--wc-muted)' }}>
-          · {selected ? (selected.reasonRequired ? `required to ${selected.label.toLowerCase()}` : 'optional') : reasonHint(choices)}
+          · {selected ? (selected.reasonRequired ? `required to ${labelInSentence(selected.label)}` : 'optional') : reasonHint(choices)}
         </span>
       </label>
       <textarea
         id={reasonId}
         value={reason}
         onChange={(e) => setReason(e.target.value)}
-        disabled={pending !== null}
+        disabled={pending !== null || claiming}
         placeholder="Say why, for the audit trail"
         rows={2}
         className="mt-1.5 w-full rounded-[9px] px-3 py-2 text-[13.5px] resize-y"
         style={{ border: '1px solid var(--wc-line-strong)', backgroundColor: 'var(--wc-card)', color: 'var(--wc-ink)' }}
       />
 
-      {pending ? (
+      {claiming ? (
+        <button
+          type="button"
+          onClick={onTake}
+          className="mt-3 w-full px-4 py-2.5 text-[14.5px] font-semibold wc-btn-primary cursor-pointer"
+        >
+          Take this case
+        </button>
+      ) : pending ? (
         <UndoBar
           pending={pending}
           onUndo={() => {
@@ -173,7 +322,9 @@ export const DecisionCard: React.FC<DecisionCardProps> = ({
         </button>
       )}
       <p className="mt-2 text-[13px] text-center" style={{ color: 'var(--wc-muted)' }}>
-        You can undo for 10 seconds. Recorded as {recordedAs}.
+        {claiming
+          ? 'Take this case to decide it. Others in your role then see it as claimed by you.'
+          : `You can undo for 10 seconds. Recorded as ${recordedAs}.`}
       </p>
     </section>
   );

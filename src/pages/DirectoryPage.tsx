@@ -17,6 +17,7 @@ import { PEOPLE } from '../data/mockData';
 import { Department, PersonProfile } from '../types/console';
 import { pluralize } from '../utils/format';
 import { describeAccess } from '../access/describe';
+import { holdsRole } from '../access/can';
 import { personLineFor } from '../utils/personLine';
 
 interface DirectoryPageProps {
@@ -121,16 +122,8 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
       >();
 
       filteredPeople.forEach((person) => {
-        const reportingEmps = filteredEmployees.filter((emp) => {
-          const empRepName = emp.reportsTo.toLowerCase();
-          const pName = person.name.toLowerCase();
-          const pId = person.id.toLowerCase();
-          return (
-            empRepName.includes(pName) ||
-            pName.includes(empRepName) ||
-            (emp.reportsToPersonId && emp.reportsToPersonId.toLowerCase() === pId)
-          );
-        });
+        // K3: a digital employee sits under the people who hold the role it runs under.
+        const reportingEmps = filteredEmployees.filter((emp) => holdsRole(person, emp.runsUnderRoleId));
 
         personNodeMap.set(person.id, {
           person,
@@ -752,16 +745,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
               const reportingPeople = PEOPLE.filter(
                 (p) => p.reportsToPersonId === selectedPerson.id
               );
-              const reporting = SOURCE_TO_PAY_ROSTER.filter((emp) => {
-                const rep = emp.reportsTo.toLowerCase();
-                const pName = selectedPerson.name.toLowerCase();
-                const pId = selectedPerson.id.toLowerCase();
-                return (
-                  rep.includes(pName) ||
-                  pName.includes(rep) ||
-                  (emp.reportsToPersonId && emp.reportsToPersonId.toLowerCase() === pId)
-                );
-              });
+              const reporting = SOURCE_TO_PAY_ROSTER.filter((emp) => holdsRole(selectedPerson, emp.runsUnderRoleId));
 
               if (reportingPeople.length === 0 && reporting.length === 0) return null;
 

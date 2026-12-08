@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { S2P_STORY } from '../../data/s2pStory';
+import { demoNow } from '../../utils/demoClock';
 import { clockTime } from '../../utils/caseView';
+import type { RoleId } from '../../types/access';
 import type { CaseDecisionOutcome, PersonProfile } from '../../types/console';
 
 /** Seconds a decision waits before it is written, so it can be undone (UI-03). */
@@ -10,6 +11,10 @@ export const UNDO_SECONDS = 10;
 export interface PendingDecision {
   caseId: string;
   decision: CaseDecisionOutcome;
+  /** The outcome id passed to decide() (src/domain/decide.ts): the case type's own, or approve, send-back, reject. */
+  outcomeId: string;
+  /** The role the person decides in now (the case's current deciding role). */
+  roleId?: RoleId;
   /** The choice as pressed: "Send back". */
   label: string;
   reason: string;
@@ -39,8 +44,8 @@ export function usePendingDecision(write: (decision: PendingDecision) => void) {
   }, [write]);
   const commit = useCallback((decision: PendingDecision) => {
     writeRef.current(decision);
-    // The demo clock, not the real one.
-    const writtenAt = clockTime(S2P_STORY.now);
+    // The one demo clock (src/utils/demoClock.ts), not the real one.
+    const writtenAt = clockTime(demoNow());
     setWritten((prev) => [{ ...decision, writtenAt }, ...prev]);
   }, []);
 

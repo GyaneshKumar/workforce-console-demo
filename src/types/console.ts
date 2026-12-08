@@ -1,4 +1,5 @@
 import type { CaseType, RoleId, S2PStage } from './access';
+import type { CaseActivityLine } from './caseDetail';
 
 /** The demo runs one process, Source to Pay. */
 export type FlowId = 'source-to-pay';
@@ -72,6 +73,9 @@ export interface FlowStage {
   notOnboardedChips: string[];
 }
 
+/** K3: a digital employee only proposes, or acts within its own limits. */
+export type DigitalEmployeeMode = 'proposes-only' | 'acts-within-limits';
+
 export interface DigitalEmployeeRecord {
   id: string;
   name: string;
@@ -86,8 +90,14 @@ export interface DigitalEmployeeRecord {
   releasedWithoutPersonAfterCycle: number;
   sentToPeopleAfterCycle: number;
   whoWorkGoesTo: string;
-  reportsTo?: string;
   profileId?: string;
+  // K3 (access spec section 2): the role it runs under, its mode and its catalogue facts.
+  runsUnderRoleId: RoleId;
+  mode: DigitalEmployeeMode;
+  catalogueStatus: 'live' | 'designed';
+  coversSteps: string[];
+  needsSystems: string[];
+  neverDoes: string[];
   status: 'Active' | 'Paused' | 'Attention';
   autonomy: 'Acts within its limits' | 'Reports only';
   healthNote: string;
@@ -105,11 +115,13 @@ export interface DesignedEmployeeRecord {
   stageName: string;
   plannedJob: string;
   projectedNote: string;
-  reportsTo?: string;
   profileId?: string;
+  runsUnderRoleId: RoleId;
+  mode: DigitalEmployeeMode;
+  catalogueStatus: 'live' | 'designed';
 }
 
-export type CaseStatus = 'Needs a person' | 'In progress' | 'Sent back' | 'Returned' | 'Resolved';
+export type CaseStatus = 'Needs a person' | 'In progress' | 'Sent back' | 'Returned' | 'Waiting for refund' | 'Resolved';
 
 export interface OperationalCase {
   id: string;
@@ -154,11 +166,26 @@ export interface OperationalCase {
   claimedBy?: { personId: string; at?: string };
   /** ISO local time; null when no person is waited on. */
   timeLimitAt?: string | null;
+  /** K5, K6: the role the case moved to (role above), by time limit or take-over. `decidingRoleId` is kept. */
+  escalatedToRoleId?: RoleId;
+  escalatedBecause?: 'time-limit' | 'take-over';
+  /** A8, K6: the first approval on a case with a second approver; `decidingRoleId` then names the second approver's role. */
+  firstApproval?: { personId: string; roleId: RoleId; at: string };
+  /** R7: the person who prepared the case, when a person did. They may not decide it. */
+  preparedByPersonId?: string;
+  /** R6, K6: a Sent back case returns to its role queue at this ISO local time. */
+  returnsAt?: string;
   /** "Business deadline" column; null where it says none. */
   businessDeadline?: string | null;
   relatedIds?: string[];
+  /** The case whose decision raised this one: "S2P-6105" for the supplier claim S2P-6110. */
+  raisedFromId?: string;
   /** False for closed history cases, reachable only from Related and left out of every count. */
   listed?: boolean;
+  /** R6: the case type's evidence is on the case. Undefined: the seed in caseDetails.ts. */
+  evidenceComplete?: boolean;
+  /** R6: activity written after the seed by decisions and evidence, newest first. */
+  addedActivity?: CaseActivityLine[];
 }
 
 export interface InboxDecision {
@@ -274,7 +301,19 @@ export interface TourStep {
   targetLabel: string;
   /** Who is signed in for this step; omitted: the track's persona. */
   personaId?: string;
+  /** The case page this step shows (route 's2p-cases'). */
+  caseId?: string;
+  /** When no element carries `targetId`: the card around the first heading found with one of these texts. */
+  targetHeadings?: string[];
+  /** Demo controls are open during this step. */
+  demoControlsOpen?: boolean;
+  /** Next does this step's action when the presenter has not (R7: the tour cannot get stuck). */
+  action?: TourStepAction;
+  /** Pre-filled in the decision card during this step. */
+  prefill?: { choiceId: string; reason: string };
 }
+
+export type TourStepAction = 'wait-for-evidence' | 'evidence-received' | 'file-refund-claim';
 
 export type TourTrackId = 'source-to-pay' | 'admin-workflow' | 'new-organisation';
 
@@ -420,9 +459,11 @@ export interface DigitalEmployeeProfile {
   department: Department;
   process: FlowId;
   steps: string[];
-  reportsTo: string;
-  reportsToRole: string;
-  reportsToPersonId?: string;
+  /** K3 (R9): the one role it runs under; it sees what that role sees and never decides. */
+  runsUnderRoleId: RoleId;
+  mode: DigitalEmployeeMode;
+  /** The case types it may raise for a person, when live. */
+  raisesCaseTypes: CaseType[];
   state: 'Live' | 'Designed';
   brief: string;
   responsibilities: string[];

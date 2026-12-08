@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { ArrowRight } from 'lucide-react';
 import { ChipDot, SETUP_BUTTON, SetupStageHeader } from '../../components/setup/SetupStageHeader';
 import { ROLES_BY_ID } from '../../data/access/roles';
 import {
@@ -97,7 +98,7 @@ const FixInErpPanel: React.FC<{ row: DataCheckRow; onClose: () => void }> = ({ r
   );
 };
 
-export const SetupDataPage: React.FC<SetupDataPageProps> = ({ setup, personId, statusOf, onStep }) => {
+export const SetupDataPage: React.FC<SetupDataPageProps> = ({ setup, personId, statusOf, onStep, onOpenStage }) => {
   const [openRowId, setOpenRowId] = useState<string | null>(null);
   const triggerRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const openRow = SETUP_DATA_CHECKS.find((r) => r.id === openRowId) ?? null;
@@ -241,6 +242,16 @@ export const SetupDataPage: React.FC<SetupDataPageProps> = ({ setup, personId, s
                   Agree the opening snapshot
                 </button>
               ))}
+            {agreedById && nextStage && statusOf(nextStage.id) !== 'locked' && (
+              <button
+                type="button"
+                onClick={() => onOpenStage(nextStage.id)}
+                className={`mt-3.5 wc-btn-primary inline-flex items-center gap-1.5 ${SETUP_BUTTON} cursor-pointer`}
+              >
+                {nextStage.startAction}
+                <ArrowRight size={15} aria-hidden="true" />
+              </button>
+            )}
             {agreedById && nextStage && statusOf(nextStage.id) === 'locked' && (
               <p className="mt-3 text-[13px]" style={{ color: 'var(--wc-muted)' }}>
                 {nextStage.name} is next. Its screen is not in this demo yet.

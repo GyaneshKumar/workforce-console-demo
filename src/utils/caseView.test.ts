@@ -62,7 +62,31 @@ describe('routeCase', () => {
     expect(routeCase({ caseType: 'duty-correction', amount: 10_500, decidingRoleId: 'controller' }).decidingRoleId).toBe('controller');
   });
   it('hands a duty correction within the digital employee limit to no person', () => {
-    expect(routeCase({ caseType: 'duty-correction', amount: 500 }).decidingRoleId).toBeNull();
+    const facts = {
+      caseType: 'duty-correction' as const,
+      stage: 'invoice' as const,
+      entity: duty.entity,
+      raisedAt: '2026-11-17T08:00',
+      raisedBy: { kind: 'digital' as const, id: 'emp-trade-compliance-analyst', runningUnderRoleId: 'trade-compliance-lead' as const },
+    };
+    expect(routeCase({ ...facts, amount: 500 }).decidingRoleId).toBeNull();
+  });
+  it('routes through route() only: complete facts are routed, partial facts are never guessed (K4)', () => {
+    const facts = {
+      caseType: 'duty-correction' as const,
+      stage: 'invoice' as const,
+      entity: duty.entity,
+      raisedAt: '2026-11-17T08:00',
+      raisedBy: { kind: 'digital' as const, id: 'emp-trade-compliance-analyst', runningUnderRoleId: 'trade-compliance-lead' as const },
+    };
+    expect(routeCase({ ...facts, amount: 50_000 })).toEqual({
+      decidingRoleId: 'controller',
+      informedRoleIds: ['ap-lead'],
+      secondApproverRoleId: 'trade-compliance-lead',
+      timeLimitAt: '2026-11-18T08:00',
+    });
+    // Without stage, entity, raisedAt and raisedBy, the old fallback read the authority table; now nothing is guessed.
+    expect(routeCase({ caseType: 'duty-correction', amount: 10_500 }).decidingRoleId).toBeUndefined();
   });
 });
 
@@ -137,7 +161,8 @@ describe('decision choices', () => {
   it('maps outcomes to statuses: Reject is Returned, Send back is Sent back', () => {
     expect(statusAfterDecision(handlerOutcome('reject'))).toBe('Returned');
     expect(statusAfterDecision(handlerOutcome('send-back'))).toBe('Sent back');
-    expect(statusAfterDecision(handlerOutcome('approve'))).toBe('Resolved');
+    // A8: Approved reads In progress while the digital employee carries it out.
+    expect(statusAfterDecision(handlerOutcome('approve'))).toBe('In progress');
   });
 });
 

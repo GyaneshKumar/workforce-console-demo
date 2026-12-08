@@ -7,6 +7,7 @@ import {
   SUPERVISOR_RULES,
 } from '../data/mockData';
 import { Department, DigitalEmployeeRecord, ProposalDecision } from '../types/console';
+import { ROLES_BY_ID } from '../data/access/roles';
 import { formatProcessLabel, pluralize } from '../utils/format';
 
 interface SupervisorPageProps {
@@ -117,7 +118,7 @@ export const SupervisorPage: React.FC<SupervisorPageProps> = ({
           </div>
           <div className="text-[13px] font-medium wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
             {emp.department}
-            {emp.reportsTo ? ` · Reports to ${emp.reportsTo}` : ''}
+            {` · Runs under ${ROLES_BY_ID[emp.runsUnderRoleId].name}`}
           </div>
           <p className="text-[15px] leading-relaxed wc-wrap-anywhere">{emp.healthNote}</p>
         </div>
@@ -306,7 +307,7 @@ export const SupervisorPage: React.FC<SupervisorPageProps> = ({
                     </div>
                     <div className="text-[13px] font-medium wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
                       {formatProcessLabel(des.flowId)} · {des.department}
-                      {des.reportsTo ? ` · Reports to ${des.reportsTo}` : ''}
+                      {` · Runs under ${ROLES_BY_ID[des.runsUnderRoleId].name}`}
                     </div>
                     <p className="text-[15px] leading-relaxed wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
                       {des.plannedJob}

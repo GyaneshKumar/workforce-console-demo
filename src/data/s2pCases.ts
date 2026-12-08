@@ -4,17 +4,19 @@
 // every count on a screen is derived from these rows by the selectors at the end.
 
 import { can, type AccessPerson } from '../access/can';
-import { NORVIK_US, ROLE_ASSIGNMENTS } from './access/assignments';
-import { findDecidingRow } from './access/authority';
+import { NORVIK_US, PURCHASING_CATEGORIES, ROLE_ASSIGNMENTS } from './access/assignments';
 import { IN_PROGRESS_FILTER_STATUSES, TO_DECIDE_STATUS } from './access/caseNames';
 import { ROLES_BY_ID } from './access/roles';
-import { ROUTING_ROWS } from './access/routing';
+import { DEFAULT_TIME_LIMIT_HOURS } from './access/routing';
+import { route } from '../access/route';
+import { getDigitalEmployeeProfile } from './employeeRoster';
 import { money, S2P_STORY } from './s2pStory';
+import { demoNow } from '../utils/demoClock';
 import type { AccessResource, CaseStatusName, CaseType, RoleId, S2PStage } from '../types/access';
 import type { Department, OperationalCase } from '../types/console';
 
-/** Every open case has this time limit from "raised at" (section 3.4). */
-export const S2P_CASE_TIME_LIMIT_HOURS = 24;
+/** Every open case has this time limit from "raised at" (section 3.4); route() reads the routing table. */
+export const S2P_CASE_TIME_LIMIT_HOURS = DEFAULT_TIME_LIMIT_HOURS;
 
 const STORY = S2P_STORY;
 const PO = STORY.po4471;
@@ -31,15 +33,6 @@ const roleName = (id: RoleId) => ROLES_BY_ID[id].name;
 const at = (hhmm: string, day = '2026-11-17') => `${day}T${hhmm}`;
 const hhmmOf = (iso: string) => iso.slice(11, 16);
 
-function addHours(iso: string, hours: number): string {
-  const d = new Date(`${iso}:00Z`);
-  d.setUTCHours(d.getUTCHours() + hours);
-  return d.toISOString().slice(0, 16);
-}
-
-function informedFor(caseType: CaseType): RoleId[] {
-  return [...(ROUTING_ROWS.find((r) => r.caseType === caseType)?.informedRoleIds ?? [])];
-}
 
 interface SeedInput {
   id: string;
@@ -52,6 +45,8 @@ interface SeedInput {
   raisedByLabel: string;
   raisedAt: string;
   amount?: number;
+  /** Purchasing category, when the case names one (moved here from the case page details). */
+  category?: string;
   status: CaseStatusName & OperationalCase['status'];
   severity: OperationalCase['severity'];
   /** False: no person decides; `decidesText` is then the "Decides" cell. */
@@ -67,13 +62,22 @@ interface SeedInput {
 }
 
 /**
- * A case row: decider, second approver and informed roles from the authority and routing
- * tables; "Decides" text and holders' names from the roles and assignments.
+ * A case row: decider, second approver, informed roles and time limit from `route()` (K4),
+ * the one place that sets them; "Decides" text from the roles.
  */
 function seedCase(input: SeedInput): OperationalCase {
-  const row = input.needsDecision ? findDecidingRow(input.caseType, input.amount ?? 0) : null;
-  const decidingRoleId = row ? (row.decidingRoleId as RoleId) : null;
-  const secondRoleId = row?.secondApproverWhen === 'always' ? row.secondApproverRoleId : undefined;
+  const routed = route({
+    caseType: input.caseType,
+    stage: input.stage,
+    amount: input.amount,
+    category: input.category,
+    entity: NORVIK_US,
+    raisedAt: input.raisedAt,
+    raisedBy: input.raisedBy,
+    needsDecision: input.needsDecision,
+  });
+  const decidingRoleId = routed.decidingRoleId;
+  const secondRoleId = routed.secondApprover;
   const decidesText =
     input.decidesText ??
     (decidingRoleId
@@ -103,6 +107,7 @@ function seedCase(input: SeedInput): OperationalCase {
     stage: input.stage,
     stageLine: input.stageLine,
     ...(input.amount === undefined ? {} : { amount: input.amount }),
+    ...(input.category === undefined ? {} : { category: input.category }),
     entity: NORVIK_US,
     raisedAt: input.raisedAt,
     raisedBy: input.raisedBy,
@@ -110,14 +115,10 @@ function seedCase(input: SeedInput): OperationalCase {
     needsDecision: input.needsDecision,
     decidingRoleId,
     ...(secondRoleId ? { secondApproval: { roleId: secondRoleId } } : {}),
-    informedRoleIds: input.needsDecision
-      ? informedFor(input.caseType)
-      : input.raisedBy.runningUnderRoleId
-        ? [input.raisedBy.runningUnderRoleId]
-        : [],
+    informedRoleIds: routed.informedRoleIds,
     decidesText,
     ...(input.claimedBy ? { claimedBy: input.claimedBy } : {}),
-    timeLimitAt: open ? addHours(input.raisedAt, S2P_CASE_TIME_LIMIT_HOURS) : null,
+    timeLimitAt: open ? routed.timeLimitAt : null,
     businessDeadline: input.businessDeadline,
     relatedIds: input.relatedIds ?? [],
     listed: input.listed ?? true,
@@ -126,20 +127,39 @@ function seedCase(input: SeedInput): OperationalCase {
 
 /** Case type as a short label on older screens (the `type` field). */
 export function caseTypeLabel(caseType: CaseType): string {
-  const labels: Partial<Record<CaseType, string>> = {
+  // Every case type has a display name, so no slug ("supplier-claim") reaches a screen.
+  const labels: Record<CaseType, string> = {
     'duty-correction': 'Duty refund claim',
     'supplier-bank-change': 'Bank detail change',
     'supplier-activation': 'Supplier activation',
     'po-above-buyer-cap': 'Purchase order approval',
     'invoice-match-exception': 'Invoice match exception',
     'duplicate-invoice': 'Duplicate invoice',
+    'supplier-claim': 'Supplier claim',
+    'sourcing-recommendation': 'Sourcing recommendation',
+    'supplier-award': 'Supplier award',
+    'invoice-without-po': 'Invoice without a purchase order',
+    'payment-run-release': 'Payment run release',
+    'config-change': 'Configuration change',
+    'access-request': 'Access request',
+    'agent-assignment': 'Digital employee assignment',
+    'agent-move-up': 'Digital employee move-up',
+    'go-live': 'Go-live of a stage',
   };
-  return labels[caseType] ?? caseType;
+  return labels[caseType];
 }
 
-const ONBOARDING = { kind: 'digital', id: 'emp-onboarding-assistant', runningUnderRoleId: 'supplier-master-lead' } as const;
-const TRADE = { kind: 'digital', id: 'emp-trade-compliance-analyst', runningUnderRoleId: 'trade-compliance-lead' } as const;
-const EXCEPTIONS = { kind: 'digital', id: 'emp-match-assistant', runningUnderRoleId: 'ap-lead' } as const;
+/** A digital employee as a raiser: the role it runs under comes from the roster (K3). */
+function digitalRaiser(id: string): NonNullable<OperationalCase['raisedBy']> {
+  const profile = getDigitalEmployeeProfile(id);
+  if (!profile) throw new Error(`No digital employee ${id}`);
+  return { kind: 'digital', id, runningUnderRoleId: profile.runsUnderRoleId };
+}
+
+const ONBOARDING = digitalRaiser('emp-onboarding-assistant');
+const TRADE = digitalRaiser('emp-trade-compliance-analyst');
+const EXCEPTIONS = digitalRaiser('emp-match-assistant');
+const SEMICONDUCTORS = PURCHASING_CATEGORIES[0];
 
 /** The seven listed cases of section 3.4, in table order. */
 export const S2P_SEEDED_CASES: readonly OperationalCase[] = [
@@ -172,6 +192,7 @@ export const S2P_SEEDED_CASES: readonly OperationalCase[] = [
     raisedByLabel: 'Trade compliance analyst',
     raisedAt: at('08:22'),
     amount: DUTY,
+    category: SEMICONDUCTORS,
     status: 'Needs a person',
     severity: 'High',
     needsDecision: true,
@@ -195,6 +216,7 @@ export const S2P_SEEDED_CASES: readonly OperationalCase[] = [
     raisedBy: { ...ONBOARDING },
     raisedByLabel: 'Onboarding specialist',
     raisedAt: at('09:30'),
+    category: SEMICONDUCTORS,
     status: 'Needs a person',
     severity: 'Medium',
     needsDecision: true,
@@ -213,6 +235,7 @@ export const S2P_SEEDED_CASES: readonly OperationalCase[] = [
     raisedByLabel: 'Nadia Reyes (Buyer)',
     raisedAt: at('10:30'),
     amount: PO_4502.amount,
+    category: SEMICONDUCTORS,
     status: 'Needs a person',
     severity: 'Medium',
     needsDecision: true,
@@ -234,6 +257,7 @@ export const S2P_SEEDED_CASES: readonly OperationalCase[] = [
     raisedByLabel: 'Exceptions analyst',
     raisedAt: at('08:05'),
     amount: PO_4478_WAITING.amount,
+    category: SEMICONDUCTORS,
     status: 'In progress',
     severity: 'Low',
     needsDecision: false,
@@ -253,6 +277,7 @@ export const S2P_SEEDED_CASES: readonly OperationalCase[] = [
     raisedByLabel: 'Exceptions analyst',
     raisedAt: at('08:20'),
     amount: STORY.matchedInBatch0820Amount,
+    category: SEMICONDUCTORS,
     status: 'Resolved',
     severity: 'Low',
     needsDecision: false,
@@ -441,6 +466,10 @@ export function caseAccessResource(c: OperationalCase): AccessResource {
     secondApproverRoleId: c.secondApproval?.roleId,
     informedRoleIds: c.informedRoleIds,
     raisedByPersonId: c.raisedBy?.kind === 'person' ? c.raisedBy.id : undefined,
+    ...(c.escalatedToRoleId ? { escalatedToRoleId: c.escalatedToRoleId } : {}),
+    ...(c.escalatedBecause ? { escalatedBecause: c.escalatedBecause } : {}),
+    ...(c.preparedByPersonId ? { preparedByPersonId: c.preparedByPersonId } : {}),
+    ...(c.firstApproval ? { firstApproverPersonId: c.firstApproval.personId } : {}),
   };
 }
 
@@ -453,19 +482,19 @@ function waitsForAPerson(c: OperationalCase): boolean {
  * The cases in a person's Inbox (R5 step 5): state Needs a person, and `can()` lets the
  * person decide it. Badges at 11:30: Priya 1, Rafael 2, Owen 1, everyone else 0.
  */
-export function casesToDecideFor(person: AccessPerson, cases: readonly OperationalCase[]): OperationalCase[] {
+export function casesToDecideFor<T extends OperationalCase>(person: AccessPerson, cases: readonly T[]): T[] {
   return cases.filter((c) => waitsForAPerson(c) && can(person, 'case.decide', caseAccessResource(c)).allowed);
 }
 
-/** Whole hours left on the time limit at `now`, rounded; null when nothing waits on a person. */
-export function timeLeftHours(c: Pick<OperationalCase, 'timeLimitAt'>, now: string = STORY.now): number | null {
+/** Whole hours left on the time limit at `now` (the demo clock), rounded; null when nothing waits on a person. */
+export function timeLeftHours(c: Pick<OperationalCase, 'timeLimitAt'>, now: string = demoNow()): number | null {
   if (!c.timeLimitAt) return null;
   const ms = new Date(`${c.timeLimitAt}:00Z`).getTime() - new Date(`${now}:00Z`).getTime();
   return Math.round(ms / 3_600_000);
 }
 
 /** "21h", or null when the case has no time limit. */
-export function timeLeftLabel(c: Pick<OperationalCase, 'timeLimitAt'>, now: string = STORY.now): string | null {
+export function timeLeftLabel(c: Pick<OperationalCase, 'timeLimitAt'>, now: string = demoNow()): string | null {
   const h = timeLeftHours(c, now);
   return h === null ? null : `${h}h`;
 }
@@ -552,11 +581,13 @@ function deciderLine(roleId: RoleId, people: readonly NamedPerson[]): string {
  */
 export function briefAttentionItems(cases: readonly OperationalCase[], people: readonly NamedPerson[]): string[] {
   return cases.filter(waitsForAPerson).flatMap((c) => {
-    const decidingRoleId = c.decidingRoleId;
+    // K6: the role that decides now, after escalation or take-over.
+    const decidingRoleId = c.decidingRoleId ? (c.escalatedToRoleId ?? c.decidingRoleId) : null;
     if (!decidingRoleId) return [];
     const claimer = c.claimedBy ? people.find((p) => p.id === c.claimedBy?.personId)?.name : undefined;
     const decider = claimer ? `${claimer} (${roleName(decidingRoleId)})` : deciderLine(decidingRoleId, people);
-    const second = c.secondApproval ? `, then ${deciderLine(c.secondApproval.roleId, people)} as second approver` : '';
+    const second =
+      c.secondApproval && !c.firstApproval ? `, then ${deciderLine(c.secondApproval.roleId, people)} as second approver` : '';
     const amount = c.amount !== undefined && !c.title.includes(money(c.amount)) ? ` · ${money(c.amount)}` : '';
     return [`${c.id} · ${c.title}${amount} · ${decider}${second}`];
   });

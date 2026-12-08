@@ -30,7 +30,8 @@ export type CaseActor =
 
 export interface CaseActivityLine {
   at: string;
-  actor: CaseActor;
+  /** Left out for a line that records an effect, not an action: "Landed cost ... updated". */
+  actor?: CaseActor;
   text: string;
 }
 
@@ -73,6 +74,18 @@ export interface CaseDetail {
   };
   activity?: CaseActivityLine[];
   documents?: CaseDocumentRow[];
+  /**
+   * R6: the evidence the case type waits for. `complete` is the seeded state; `received`
+   * replaces every outstanding document row once the evidence is on the case.
+   */
+  evidence?: {
+    complete: boolean;
+    received: CaseDocumentRow;
+    /** The green "Now known" note, without its bold lead. */
+    nowKnown: string;
+    /** The green line at the top of the page when the case comes back with the evidence. */
+    backWithYou: string;
+  };
   related?: CaseRelatedRecord[];
   notes?: CaseNote[];
 }
