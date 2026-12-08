@@ -81,6 +81,8 @@ import { SetupInbox } from './components/setup/SetupInbox';
 import { SetupCaseOpener } from './components/setup/SetupCaseLink';
 import { SetupCasePage } from './pages/setup/SetupCasePage';
 import { DigitalEmployeeJoiningPage } from './pages/setup/DigitalEmployeeJoiningPage';
+import { WelcomePage } from './pages/WelcomePage';
+import { raiseRoleChangeRequest, welcomeAssignments } from './data/setup/welcome';
 import { applyFirstReviewOutcome, firstReviewRefusal, joiningChip, joiningRecord, raiseFirstReviews } from './data/setup/joining';
 import { OnboardingDemoContext, type OnboardingDemoControl } from './components/OnboardingDemoControls';
 import { setupInboxCount, setupInboxFor } from './domain/setupInbox';
@@ -112,7 +114,9 @@ import {
   SetupStep,
   isSetupTourAction,
   runSetupTourAction,
+  FIRST_DAY_LABEL,
 } from './data/setupData';
+import type { RoleId } from './types/access';
 import { SetupTourResetPrompt } from './components/setup/SetupTourResetPrompt';
 import { choosePath, completeIamDirectoryStage, connectForTour, syncRefusal } from './data/setup/directoryConfig';
 import { useDirectoryConnection } from './data/setup/useDirectoryConnection';
@@ -481,6 +485,7 @@ export default function App() {
     setOpenCaseId(null);
     setSetupCaseId(null);
     setJoiningEmployeeId(null);
+    setWelcomeFirst(false);
     if (targetRoute === 'setup') setSetupStageId(null);
     const nextHash = ROUTE_PATHS[targetRoute];
     if (window.location.hash !== nextHash) {
@@ -538,8 +543,16 @@ export default function App() {
     if (admin) setCurrentUser(admin);
   }, [currentRoute, setup.running]);
 
+  /** EO-02: shown once to each person with a role, the first time they sign in after go-live. */
+  const [welcomeFirst, setWelcomeFirst] = useState<boolean>(false);
   const handleSelectUser = (person: PersonProfile) => {
     setCurrentUser(person);
+    if (setup.running && setup.goLive.carriedOutById && !(setup.welcomed ?? []).includes(person.id) && welcomeAssignments(setup, person.id).length > 0) {
+      setSetup((prev) => ({ ...prev, welcomed: [...(prev.welcomed ?? []), person.id] }));
+      navigate('welcome');
+      setWelcomeFirst(true);
+      return;
+    }
     // On a set-up screen the presenter stays on it; elsewhere Switch person goes to Home.
     if (currentRoute !== 'setup') navigate('home');
   };
@@ -555,6 +568,17 @@ export default function App() {
     if (window.location.hash !== nextHash) {
       window.location.hash = nextHash;
     }
+  };
+
+  /** EO-02 "Ask <owner> to change it": an access-request case for the owner of the role; it changes nothing itself. */
+  const handleAskRoleChange = (roleId: RoleId, what: string): string | null => {
+    const raised = raiseRoleChangeRequest(setup, currentUser.id, roleId, what, cases, demoNow());
+    if (!raised.ok) return raised.reason;
+    setCases((prev) => [...prev, raised.record]);
+    appendChangeLog({ process: 'source-to-pay', department: 'Oversight', event: raised.log.event, tab: 'Activity' });
+    // On the first day live the Inbox shows only the first day's cases: say where the case waits.
+    setDemoToast(`${raised.record.id} sent to the ${raised.record.decidesText ?? 'owner of the role'}${setup.goLive.firstDayShown ? '. It is in their Inbox once the first day is left' : ''}`);
+    return null;
   };
 
   /** EO-04: the profile's link to the joining record, once the owner of a role approved it in set-up. */
@@ -1651,6 +1675,21 @@ export default function App() {
         );
       case 'setup':
         return renderSetupPage();
+      case 'welcome':
+        return (
+          <WelcomePage
+            key={currentUser.id}
+            setup={setup}
+            currentUser={currentUser}
+            waitingCount={setupInProgress(setup) && !setup.goLive.firstDayShown ? setupInboxCount(setup, currentUser.id, goLiveLogCheck) : inboxCount}
+            eyebrow={welcomeFirst ? `${FIRST_DAY_LABEL} · Your first day in the console` : 'My role'}
+            onOpenInbox={() => navigate('inbox')}
+            onGoHome={() => navigate('home')}
+            onTakeCaseTour={() => handleSelectTour('source-to-pay')}
+            onOpenDigitalEmployee={(id, joining) => (joining ? openJoiningRecord(id) : openEmployeeProfile(id))}
+            onAskChange={handleAskRoleChange}
+          />
+        );
       case 'employee-profile':
         return (
           <EmployeeProfilePage

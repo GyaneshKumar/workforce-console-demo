@@ -29,7 +29,8 @@ export type RouteId =
   | 'integrations'
   | 'logs'
   | 'employee-profile'
-  | 'setup';
+  | 'setup'
+  | 'welcome';
 
 export type LlmMode = 'Off' | 'Recorded' | 'Live';
 

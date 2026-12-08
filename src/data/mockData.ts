@@ -1485,6 +1485,7 @@ export const ROUTE_TITLES: Record<RouteId, string> = {
   logs: 'Logs',
   'employee-profile': 'Digital employee profile',
   setup: 'Set up Norvik Technologies',
+  welcome: 'My role',
 };
 
 export const ROUTE_PATHS: Record<RouteId, string> = {
@@ -1503,6 +1504,7 @@ export const ROUTE_PATHS: Record<RouteId, string> = {
   logs: '#/oversight/logs',
   'employee-profile': '#/employees',
   setup: '#/setup',
+  welcome: '#/welcome',
 };
 
 export const CONNECTORS_INITIAL: SystemConnector[] = [
