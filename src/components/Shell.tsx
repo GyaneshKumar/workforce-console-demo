@@ -204,14 +204,33 @@ export const Shell: React.FC<ShellProps> = ({
         onCloseTourMenu();
       }
     };
+    // Keyboard: focus starts on the first tour; arrows, Home and End move; Escape closes and
+    // returns focus to the Tour pill; Tab closes and moves on.
+    const items = () => [...(tourMenuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+    const focusTimer = window.setTimeout(() => items()[0]?.focus(), 0);
     const handleKeyDown = (e: KeyboardEvent) => {
+      const list = items();
+      const at = list.indexOf(document.activeElement as HTMLElement);
       if (e.key === 'Escape') {
         onCloseTourMenu();
+        tourMenuRef.current?.querySelector<HTMLElement>('[data-tour-entry]')?.focus();
+      } else if (e.key === 'Tab') {
+        onCloseTourMenu();
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+        if (list.length === 0) return;
+        e.preventDefault();
+        const next =
+          e.key === 'Home' ? 0
+          : e.key === 'End' ? list.length - 1
+          : e.key === 'ArrowDown' ? (at + 1) % list.length
+          : (at - 1 + list.length) % list.length;
+        list[next]?.focus();
       }
     };
     window.addEventListener('mousedown', handlePointerDown);
     window.addEventListener('keydown', handleKeyDown);
     return () => {
+      window.clearTimeout(focusTimer);
       window.removeEventListener('mousedown', handlePointerDown);
       window.removeEventListener('keydown', handleKeyDown);
     };
@@ -577,6 +596,7 @@ export const Shell: React.FC<ShellProps> = ({
                 onClick={onToggleTourMenu}
                 aria-expanded={tourMenuOpen}
                 aria-haspopup="menu"
+                data-tour-entry=""
                 className={`${PILL_CLASS} cursor-pointer transition-colors hover:bg-[var(--wc-ground)]`}
                 style={{
                   ...PILL_STYLE,
@@ -603,43 +623,25 @@ export const Shell: React.FC<ShellProps> = ({
                       type="button"
                       role="menuitem"
                       onClick={() => onSelectTour(track.id)}
-                      className="w-full text-left px-3 py-2.5 rounded-[8px] transition-colors hover:bg-[var(--wc-hover)] cursor-pointer space-y-0.5 block"
+                      className="w-full text-left px-3 py-2.5 rounded-[8px] transition-colors hover:bg-[var(--wc-ground)] focus-visible:bg-[var(--wc-ground)] cursor-pointer space-y-0.5 block"
                       style={{ borderColor: 'var(--wc-border)' }}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span
-                            className="text-[13.5px] font-semibold truncate"
-                            style={{ color: 'var(--wc-navy)' }}
-                          >
-                            {track.name}
-                          </span>
-                          {track.recommended && (
-                            <span
-                              className="text-[11px] font-medium px-1.5 py-0.5 rounded-full shrink-0"
-                              style={{
-                                backgroundColor: 'var(--wc-nav-active-bg)',
-                                color: 'var(--wc-navy)',
-                                border: '1px solid var(--wc-border)',
-                              }}
-                            >
-                              Recommended
-                            </span>
-                          )}
-                        </div>
-                        <span
-                          className="text-[11.5px] whitespace-nowrap shrink-0"
-                          style={{ color: 'var(--wc-navy-muted)' }}
-                        >
-                          {track.duration}
-                        </span>
-                      </div>
-                      <p
-                        className="text-[12px] leading-snug"
-                        style={{ color: 'var(--wc-navy-muted)' }}
+                      <span
+                        className="block text-[13.5px] font-semibold leading-snug"
+                        style={{ color: 'var(--wc-ink)' }}
                       >
+                        {track.name}
+                      </span>
+                      <span className="block text-[12.5px] leading-snug" style={{ color: 'var(--wc-muted)' }}>
                         {track.description}
-                      </p>
+                      </span>
+                      <span className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        {track.recommended && <span className="wc-chip wc-chip-primary">Recommended</span>}
+                        <span className="text-[12px] whitespace-nowrap" style={{ color: 'var(--wc-muted)' }}>
+                          {track.duration}
+                          {track.steps.length > 0 ? ` · ${track.steps.length} steps` : ''}
+                        </span>
+                      </span>
                     </button>
                   ))}
                 </div>
