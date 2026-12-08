@@ -169,7 +169,7 @@ export function syncDirectory(
     return ids.size;
   };
   const gaps: SyncGap[] = ROLES.flatMap((role): SyncGap[] => {
-    if (!role.directoryGroup) return [{ roleId: role.id, why: 'no-group' }];
+    if (role.directoryGroups.length === 0) return [{ roleId: role.id, why: 'no-group' }];
     return holdersAfter(role.id) === 0 ? [{ roleId: role.id, why: 'no-holder' }] : [];
   });
 

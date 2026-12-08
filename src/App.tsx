@@ -19,6 +19,7 @@ import { TourOverlay } from './components/TourOverlay';
 import {
   getDigitalEmployeeProfile,
   getDigitalEmployeeProfileByTitle,
+  getRosterActiveEmployeesForFlow,
   SOURCE_TO_PAY_ROSTER,
 } from './data/employeeRoster';
 import {
@@ -84,9 +85,10 @@ import { dayZeroLogEntries, dayZeroView, firstDayView, firstDayWaitingCount, isD
 import { SetupInbox } from './components/setup/SetupInbox';
 import { SetupCaseOpener } from './components/setup/SetupCaseLink';
 import { SetupCasePage } from './pages/setup/SetupCasePage';
-import { openSetupInboxItems, setupInboxCount, setupInboxFor, setupInformationFor, setupItemWith } from './domain/setupInbox';
+import { isSetupCaseId, openSetupInboxItems, setupCasesFor, inboxWaitingCount, setupInboxCount, setupInboxFor, setupInformationFor, setupItemWith } from './domain/setupInbox';
+import { tourAllProgressText } from './data/setupTourProgress';
 import { isSetupTourMove, runSetupTourMove, tourActionDone, TOUR_DECISION_ACTIONS } from './data/setupTourMoves';
-import { openCaseFromRow, runTourUiOps, setupInboxRow, waitFor } from './components/tourDriver';
+import { createTourWork, openCaseFromRow, runTourUiOps, saveUnsavedRows, setupInboxRow, unsavedRowSaves, waitFor, type TourWork } from './components/tourDriver';
 import { DigitalEmployeeJoiningPage } from './pages/setup/DigitalEmployeeJoiningPage';
 import { WelcomePage } from './pages/WelcomePage';
 import { PeopleChangesPage } from './pages/organisation/PeopleChangesPage';
@@ -129,8 +131,11 @@ import {
   SetupStageId,
   SetupState,
   startSetup,
+  SETUP_ORGANISATION_NAME,
+  SETUP_STAGES,
   completeDirectoryStage,
   SetupStep,
+  type SetupTourAction,
   isSetupTourAction,
   runSetupTourAction,
   SETUP_TOUR_SEND_BACK,
@@ -162,15 +167,37 @@ import {
   TourStepAction,
   TourTrackConfig,
   TourTrackId,
+  ChainedLogEntry,
 } from './types/console';
 import { countNeedsAPerson } from './utils/caseCounts';
 import { casesVisibleTo } from './utils/visibleCases';
 import { casesInView, listedCases } from './utils/casesInView';
 import { activityLogEntries, caseContext, clockTime, withEvidenceReceived } from './utils/caseView';
 import { S2P_STORY } from './data/s2pStory';
-import { demoNow, setDemoNow, setFirstDayClock } from './utils/demoClock';
-import { isLive, isSwitchedOn, SWITCH_ON_TOAST, switchOnMoreDigitalEmployees } from './domain/switchOn';
-import { appendLogs, initLedger, resetLedger, useLedger, verifyStoredLedger } from './audit/ledgerStore';
+import { demoNow, resetDemoClock, setDemoNow, setFirstDayClock } from './utils/demoClock';
+import { FirstOpenStrip, OrgStateChip } from './components/OrgStateChip';
+import { isLive, isSwitchedOn, switchedOnIds, SWITCH_ON_TOAST, switchOnMoreDigitalEmployees } from './domain/switchOn';
+import { appendLogs, initLedger, openLedgerWorkspace, resetLedger, restoreLedger, useLedger, verifyStoredLedger } from './audit/ledgerStore';
+import {
+  closeRehearsal,
+  FIRST_OPEN_STRIP_KEY,
+  newOrganisationExists,
+  openRehearsalCount,
+  rehearsalOnly,
+  otherWorkspaceLink,
+  START_NEW_ORGANISATION,
+  switchWorkspace,
+  withoutRehearsal,
+  workspaceMenuRows,
+  workspacePillLabel,
+  type WorkspaceId,
+  type WorkspaceStore,
+} from './workspace/workspace';
+import { dryRunRehearsalCases } from './workspace/rehearsal';
+import { loadWorkspaces, saveWorkspaces, type WorkspaceState } from './workspace/workspaceState';
+import { sampleJuneLogDrafts } from './workspace/replay';
+import { LiveOrganisationPage } from './pages/organisation/LiveOrganisationPage';
+import { EmptyOrganisationPrompt, LeaveSetupTourPrompt, ResetWorkspacePrompt } from './components/setup/OrgStatePrompts';
 import { isoFromDateLabel, logDayLabel } from './audit/ledger';
 import { isEmployeeStopped, isProcessStopped, NO_STOPS, requestStop, withoutStoppedWork, type Stops, type StopTarget } from './access/stops';
 import { evidenceControl } from './utils/evidenceControl';
@@ -183,8 +210,9 @@ import { describeAccess } from './access/describe';
 import { canOpenRoute, canUseControl } from './access/screens';
 import { changeAppliedLog, openConnectorProposal, proposeConfigChange } from './domain/configChange';
 
-const S2P_VERSIONS_STORAGE_KEY = 'wc_s2p_workflow_versions_v1';
-const S2P_LIMITS_CHANGED_KEY = 'wc_s2p_limits_changed_v1';
+// K19: the sample organisation's process flow policy (the new organisation's policy is in its set-up state).
+const S2P_VERSIONS_STORAGE_KEY = 'wc_sample_s2p_workflow_versions_v1';
+const S2P_LIMITS_CHANGED_KEY = 'wc_sample_s2p_limits_changed_v1';
 
 function createBaselineS2PVersions(): S2PWorkflowVersion[] {
   return [
@@ -197,6 +225,15 @@ function createBaselineS2PVersions(): S2PWorkflowVersion[] {
       workflows: createDefaultS2PStageWorkflows(),
     },
   ];
+}
+
+/** K19: browser storage, or null where it is blocked. */
+function browserStorage(): Storage | null {
+  try {
+    return typeof window === 'undefined' ? null : window.localStorage;
+  } catch {
+    return null;
+  }
 }
 
 function loadInitialS2PVersions(): S2PWorkflowVersion[] {
@@ -331,15 +368,49 @@ const demoResetEntry = (): LogDraft => ({
   department: 'Oversight',
   actor: 'Demo controls',
   actorType: 'System',
-  event: 'Demo reset: the log was cleared and the seeded entries were written again',
+  event: 'Sample organisation restored: the log was cleared and the seeded entries were written again',
   outcome: 'Completed',
 });
 
 /** The cases of the opening state: anything else in the list was raised in this demo. */
 const OPENING_CASE_IDS: ReadonlySet<string> = new Set(POST_CYCLE_CASES.map((c) => c.id));
 
+
+/** OP-01 rule 7: the sample as a restoring tour found it, with its log. */
+interface LiveSample extends WorkspaceState {
+  ledger: ChainedLogEntry[];
+}
+
+/**
+ * K19, OP-01 rule 2: the sample's log chain starts with the June entries of the set-up replayed
+ * with default choices; the November story follows in the same chain.
+ */
+const SAMPLE_LOG_SEED: readonly LogDraft[] = [...sampleJuneLogDrafts((id) => PEOPLE.find((p) => p.id === id)?.name ?? id), ...LOG_ENTRIES_BASE];
+
+/** K19: the new organisation's own first entry: its chain starts here, never from a sample entry. */
+const newOrganisationEntry = (): LogDraft => ({
+  id: `log-new-org-started-${Date.now()}`,
+  tab: 'Activity',
+  flow: 'Source to Pay',
+  process: 'source-to-pay',
+  department: 'Oversight',
+  actor: 'Workforce Console',
+  actorType: 'System',
+  event: 'New organisation started: two invitation accounts, nothing connected',
+  outcome: 'Completed',
+  at: SETUP_DAY_CLOCK,
+});
+
+/** OP-01 rule 7: the tours that run on the live sample and put it back when they end. */
+const RESTORING_TOURS: readonly TourTrackId[] = ['source-to-pay', 'more-digital-employees'];
+
 export default function App() {
   const initialLocation = useMemo(() => parseHashLocation(), []);
+  // K19 "storage keys carry the workspace": a reload opens the workspace that was open, as it was.
+  const [boot] = useState(() => loadWorkspaces(browserStorage()));
+  const saved = boot.active;
+  /** K19: the demo clock of the workspace opened (on a reload or a switch), set once its day's clock is in place. */
+  const [restoreNow, setRestoreNow] = useState<string | null>(saved?.now ?? null);
   const [currentRoute, setCurrentRoute] = useState<RouteId>(initialLocation.route);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>(
     initialLocation.employeeId ?? 'emp-trade-compliance-analyst'
@@ -348,25 +419,22 @@ export default function App() {
   const [setupStageId, setSetupStageId] = useState<SetupStageId | null>(
     initialLocation.setupStageId ?? null
   );
-  const [setup, setSetup] = useState<SetupState>(() =>
-    initialLocation.route === 'setup' ? startSetup() : SETUP_INITIAL
-  );
+  // OP-01: the app always opens on the live sample organisation; the empty one is entered by choice.
+  const [setup, setSetup] = useState<SetupState>(saved?.setup ?? SETUP_INITIAL);
   const [selectedDirectoryPersonId, setSelectedDirectoryPersonId] = useState<string | null>(null);
   // K14: stage 1's connection details, kept across a refresh; each save, test and step is logged.
   const directoryConnection = useDirectoryConnection((log) =>
     appendChangeLog({ process: 'source-to-pay', department: 'Oversight', event: log.event, tab: 'Activity', timestamp: log.timestamp, outcome: log.outcome }),
   );
-  const [currentUser, setCurrentUser] = useState<PersonProfile>(() =>
-    initialLocation.route === 'setup' ? (findSetupAdmin() ?? PEOPLE[0]) : PEOPLE[0]
-  );
-  const [businessDay, setBusinessDay] = useState<number>(1);
-  const [cycleRan, setCycleRan] = useState<boolean>(false);
+  const [currentUser, setCurrentUser] = useState<PersonProfile>(saved?.currentUser ?? PEOPLE[0]);
+  const [businessDay, setBusinessDay] = useState<number>(saved?.businessDay ?? 1);
+  const [cycleRan, setCycleRan] = useState<boolean>(saved?.cycleRan ?? false);
   const [llmMode, setLlmMode] = useState<LlmMode>('Recorded');
   const [dataSource, setDataSource] = useState<DataSource>('Seeded');
   // K8: stops at three levels (R12). Whole-workforce screens read `workforceStopped`.
-  const [stops, setStops] = useState<Stops>(NO_STOPS);
+  const [stops, setStops] = useState<Stops>(saved?.stops ?? NO_STOPS);
   const workforceStopped = isProcessStopped(stops, 'source-to-pay');
-  const [cases, setCases] = useState<OperationalCase[]>(POST_CYCLE_CASES);
+  const [cases, setCases] = useState<OperationalCase[]>(saved?.cases ?? POST_CYCLE_CASES);
   // QA: one set of cases for Home, Inbox, Cases and both badges, in the mode the console is in.
   // INT-11: an access request or first review raised during the first day (the welcome page's "Ask
   // the owner", a joiner) is in the owner's Inbox at once, beside the first day's cases.
@@ -379,7 +447,7 @@ export default function App() {
   const dayZero = orgMode === 'new-organisation';
   const firstDayOn = orgMode === 'first-day';
   const firstDayCaseIds = firstDayOn ? [...firstDayCases(setup).map((c) => c.id), ...raisedSinceOpening].join(',') : null;
-  const viewCases = useMemo(() => casesInView(cases, firstDayCaseIds === null ? null : firstDayCaseIds.split(',').filter(Boolean)), [cases, firstDayCaseIds]);
+  const viewCases = useMemo(() => casesInView(withoutRehearsal(cases), firstDayCaseIds === null ? null : firstDayCaseIds.split(',').filter(Boolean)), [cases, firstDayCaseIds]);
   // R9: on the first day after go-live the demo clock reads the set-up date (Mon 15 June).
   const firstDayShown = firstDayOn;
   const monthEndPassed = setup.goLive.monthEndPassed;
@@ -389,10 +457,12 @@ export default function App() {
     else setFirstDayClock(firstDayShown);
     // The set-up clock past the first month-end (Wed 1 Jul): the first day's labels and times follow it.
     if (firstDayShown && monthEndPassed) setDemoNow(MONTH_END_PASSED_CLOCK);
-  }, [firstDayShown, monthEndPassed, dayZero]);
-  const [inboxDecisions, setInboxDecisions] = useState<InboxDecision[]>(INBOX_DECISIONS_INITIAL);
+    // The clock only moves forward, so the workspace's own time is set last.
+    if (restoreNow) setDemoNow(restoreNow);
+  }, [firstDayShown, monthEndPassed, dayZero, restoreNow]);
+  const [inboxDecisions, setInboxDecisions] = useState<InboxDecision[]>(saved?.inboxDecisions ?? INBOX_DECISIONS_INITIAL);
   const [proposalDecisions, setProposalDecisions] = useState<ProposalDecision[]>(
-    PROPOSAL_DECISIONS_POST_CYCLE
+    saved?.proposalDecisions ?? PROPOSAL_DECISIONS_POST_CYCLE
   );
   const [openCaseId, setOpenCaseId] = useState<string | null>(initialLocation.caseId ?? null);
   const [setupCaseId, setSetupCaseId] = useState<string | null>(initialLocation.setupCaseId ?? null);
@@ -407,8 +477,10 @@ export default function App() {
   // K7: the chained log in browser storage (src/audit/ledgerStore.ts).
   const ledger = useLedger();
   useEffect(() => {
-    void initLedger(LOG_ENTRIES_BASE);
-  }, []);
+    // K19: the open workspace's own chain, as stored.
+    if (boot.store.activeWorkspaceId === 'new-org') void openLedgerWorkspace('new-org', [], newOrganisationEntry());
+    else void initLedger(SAMPLE_LOG_SEED);
+  }, [boot]);
   /** Go-live's "Log verifies" check: the chain recomputed as stored, again whenever an entry is written. */
   const [goLiveLogCheck, setGoLiveLogCheck] = useState<LogChainCheck>(null);
   useEffect(() => {
@@ -448,6 +520,7 @@ export default function App() {
       return released.released;
     },
     toast: setDemoToast,
+    initial: saved?.people ?? null,
   });
   // INT-11, IN-01 rows 13 and 14: each People and access request waiting on a role owner is a case in
   // that owner's Inbox, decided on the case page; a request decided on People and access closes it.
@@ -457,9 +530,9 @@ export default function App() {
   }, [peopleRequests]);
   const [integrationsTab, setIntegrationsTab] = useState<IntegrationsTabId>('native');
   const [s2pWorkflowVersions, setS2pWorkflowVersions] = useState<S2PWorkflowVersion[]>(
-    loadInitialS2PVersions
+    () => saved?.policy.versions ?? loadInitialS2PVersions()
   );
-  const [limitsChangedCount, setLimitsChangedCount] = useState<number>(loadInitialLimitsChangedCount);
+  const [limitsChangedCount, setLimitsChangedCount] = useState<number>(() => saved?.policy.limitsChangedCount ?? loadInitialLimitsChangedCount());
 
   const [demoDrawerOpen, setDemoDrawerOpen] = useState<boolean>(false);
   const [tourOpen, setTourOpen] = useState<boolean>(false);
@@ -468,6 +541,30 @@ export default function App() {
   const [tourStepIndex, setTourStepIndex] = useState<number>(0);
   /** UI-14: starting the onboarding tour from a used demo asks to reset first. */
   const [setupTourPromptOpen, setSetupTourPromptOpen] = useState<boolean>(false);
+  // K19: two workspaces, never mixed. The active one's state is the state above; the other is held here.
+  const [wsStore, setWsStore] = useState<WorkspaceStore<WorkspaceState>>(boot.store);
+  const activeWorkspaceId = wsStore.activeWorkspaceId;
+  /** K19: the Rehearsal filter on Cases and Logs: in the new organisation only, after go-live only. */
+  const rehearsalShown = activeWorkspaceId === 'new-org' && Boolean(setup.goLive.carriedOutById);
+  const [resetPromptOpen, setResetPromptOpen] = useState<boolean>(false);
+  const [emptyPromptFor, setEmptyPromptFor] = useState<'setup' | 'tour' | null>(null);
+  const [leaveSetupTourOpen, setLeaveSetupTourOpen] = useState<boolean>(false);
+  const [tourRestore, setTourRestore] = useState<LiveSample | null>(null);
+  const [firstOpenStrip, setFirstOpenStrip] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(FIRST_OPEN_STRIP_KEY) === null;
+    } catch {
+      return false;
+    }
+  });
+  const dismissFirstOpenStrip = () => {
+    setFirstOpenStrip(false);
+    try {
+      localStorage.setItem(FIRST_OPEN_STRIP_KEY, '1');
+    } catch {
+      // Storage blocked: the strip stays hidden for this visit.
+    }
+  };
 
   const activeTourTrack = useMemo(
     () => TOUR_TRACKS.find((t) => t.id === activeTourId) ?? TOUR_TRACKS[0],
@@ -585,18 +682,12 @@ export default function App() {
     navigate('directory');
   };
 
-  // Set-up starts by any route (first set-up address with no set-up progress) as the Admin.
-  // Later person switches inside set-up are kept.
-  useEffect(() => {
-    if (currentRoute !== 'setup' || setup.running) return;
-    setSetup(startSetup());
-    const admin = findSetupAdmin();
-    if (admin) setCurrentUser(admin);
-  }, [currentRoute, setup.running]);
 
   /** EO-02: shown once to each person with a role, the first time they sign in after go-live. */
   const [welcomeFirst, setWelcomeFirst] = useState<boolean>(false);
   const handleSelectUser = (person: PersonProfile) => {
+    // A switch of person stops what Next was carrying out; the tour holds its step (see tourPersonaAway).
+    if (tourOpen) tourWork.cancel();
     setCurrentUser(person);
     if (setup.running && setup.goLive.carriedOutById && !(setup.welcomed ?? []).includes(person.id) && welcomeAssignments(setup, person.id).length > 0) {
       setSetup((prev) => ({ ...prev, welcomed: [...(prev.welcomed ?? []), person.id] }));
@@ -622,8 +713,8 @@ export default function App() {
   };
 
   /** EO-05: rows of People changes, and the people who left at a sync. Reset demo clears them. */
-  const [peopleChangeRows, setPeopleChangeRows] = useState<PeopleChangeRow[]>([]);
-  const [leftPersonIds, setLeftPersonIds] = useState<string[]>([]);
+  const [peopleChangeRows, setPeopleChangeRows] = useState<PeopleChangeRow[]>(saved?.peopleChangeRows ?? []);
+  const [leftPersonIds, setLeftPersonIds] = useState<string[]>(saved?.leftPersonIds ?? []);
   const peopleChangeContext = (): PeopleChangeContext => ({
     assignments: peopleAccess.state.assignments,
     cases,
@@ -713,24 +804,154 @@ export default function App() {
     }
   };
 
-  /** "Start as a new organisation": fresh set-up state, signed in as the Admin, on the stage list. */
-  const handleStartSetup = () => {
+  /** K19: the active workspace's own state, read from the active workspace only. */
+  const workspaceNow = (): WorkspaceState => ({
+    cases,
+    inboxDecisions,
+    proposalDecisions,
+    businessDay,
+    cycleRan,
+    stops,
+    currentUser,
+    now: demoNow(),
+    setup,
+    people: peopleAccess.state,
+    peopleChangeRows,
+    leftPersonIds,
+    policy: { versions: s2pWorkflowVersions, limitsChangedCount },
+  });
+
+  // K19: every change to the open workspace, and every switch, is kept in the browser.
+  const peopleState = peopleAccess.state;
+  useEffect(() => {
+    const storage = browserStorage();
+    if (!storage) return;
+    try {
+      saveWorkspaces(storage, wsStore, workspaceNow());
+    } catch {
+      // Storage full or blocked: the workspaces stay in memory for this visit.
+    }
+  }, [wsStore, cases, inboxDecisions, proposalDecisions, businessDay, cycleRan, stops, currentUser, setup, peopleState, peopleChangeRows, leftPersonIds, s2pWorkflowVersions, limitsChangedCount]);
+
+  /** OP-01 rule 7: the sample as a restoring tour found it. */
+  const liveSampleNow = (): LiveSample => ({ ...workspaceNow(), ledger: [...ledger] });
+
+  /** K19: puts a held workspace back exactly as it was left. */
+  const applyWorkspace = (held: WorkspaceState) => {
+    setCases(held.cases);
+    setInboxDecisions(held.inboxDecisions);
+    setProposalDecisions(held.proposalDecisions);
+    setBusinessDay(held.businessDay);
+    setCycleRan(held.cycleRan);
+    setStops(held.stops);
+    setCurrentUser(held.currentUser);
+    setSetup(held.setup);
+    peopleAccess.restore(held.people);
+    setPeopleChangeRows(held.peopleChangeRows);
+    setLeftPersonIds(held.leftPersonIds);
+    setS2pWorkflowVersions(held.policy.versions);
+    setLimitsChangedCount(held.policy.limitsChangedCount);
+    caseDecisions.reset();
+    resetDemoClock();
+    setDemoNow(held.now);
+    setRestoreNow(held.now);
+  };
+
+  /** OP-01 rule 7: puts the sample back as the tour found it, its log included. */
+  const restoreLiveSample = (live: LiveSample) => {
+    applyWorkspace(live);
+    void restoreLedger(live.ledger);
+  };
+
+  /** K19: a new organisation at its start: two invitation accounts, no cases, its own log with one entry. */
+  const freshNewOrganisation = () => {
+    setCases([]);
+    setInboxDecisions([]);
+    setProposalDecisions([]);
+    setBusinessDay(1);
+    setCycleRan(false);
+    setStops(NO_STOPS);
+    caseDecisions.reset();
+    resetDemoClock();
+    setRestoreNow(null);
     setSetup(startSetup());
+    // K19: its own People and access and its own policy, from the start.
+    peopleAccess.reset();
+    setPeopleChangeRows([]);
+    setLeftPersonIds([]);
+    setS2pWorkflowVersions(createBaselineS2PVersions());
+    setLimitsChangedCount(2);
     directoryConnection.reset();
     const admin = findSetupAdmin();
     if (admin) setCurrentUser(admin);
+    setSetupStageId(null);
+  };
+
+  /**
+   * K19 rule 5: switching workspace is an explicit action and is not logged in either chain. The
+   * workspace left is held as it is; the one opened comes back exactly as it was left, or at its
+   * start (`fresh`) when it has none yet.
+   */
+  const switchToWorkspace = (to: WorkspaceId) => {
+    if (to === activeWorkspaceId) return;
+    const { store, open } = switchWorkspace(wsStore, workspaceNow(), to);
+    setWsStore(store);
+    void openLedgerWorkspace(to, to === 'sample' ? SAMPLE_LOG_SEED : [], to === 'new-org' ? newOrganisationEntry() : undefined);
+    setSetupStageId(null);
+    if (open) applyWorkspace(open);
+    else if (to === 'new-org') freshNewOrganisation();
+    else restoreSampleState();
+    setLeaveSetupTourOpen(false);
     setDemoDrawerOpen(false);
     setTourMenuOpen(false);
+  };
+
+  /** Back to the sample organisation, as it was left, on Home. */
+  const handleReturnToLive = () => {
+    switchToWorkspace('sample');
+    setTourOpen(false);
+    navigate('home');
+    setDemoToast('In the sample organisation');
+  };
+
+  /** To the new organisation: as it was left, or started now. Lands on Organisation. */
+  const handleStartSetup = () => {
+    switchToWorkspace('new-org');
+    setEmptyPromptFor(null);
     setTourOpen(false);
     navigate('setup');
   };
 
+  /** K19 rule 6: "Start the new organisation again": its state and log from the start. The sample is not touched. */
+  const restartNewOrganisation = () => {
+    freshNewOrganisation();
+    void resetLedger(newOrganisationEntry(), []);
+  };
+
+  /** Rule 3: from the sample, starting a new organisation asks once first; one that exists opens at once. */
+  const askStartSetup = (then: 'setup' | 'tour') => {
+    setDemoDrawerOpen(false);
+    setTourMenuOpen(false);
+    if (newOrganisationExists(wsStore)) {
+      handleStartSetup();
+      // The set-up tour offers to continue where the new organisation stands, or to start it again.
+      if (then === 'tour') setSetupTourPromptOpen(true);
+      return;
+    }
+    // The set-up tour creates the new organisation and says so on its first card.
+    if (then === 'tour') startOnboardingTour();
+    else setEmptyPromptFor(then);
+  };
+
   /** UI-14: the onboarding tour, from an empty console, as the Admin, on the stage list. */
   const startOnboardingTour = () => {
-    setSetup(startSetup());
-    directoryConnection.reset();
-    const admin = findSetupAdmin();
-    if (admin) setCurrentUser(admin);
+    // The set-up tour uses the new organisation, created if needed; the sample is left as it is.
+    if (activeWorkspaceId === 'new-org') restartNewOrganisation();
+    else {
+      switchToWorkspace('new-org');
+      if (wsStore.workspaces['new-org'] !== null) restartNewOrganisation();
+    }
+    setEmptyPromptFor(null);
     setDemoDrawerOpen(false);
     setSetupTourPromptOpen(false);
     setActiveTourId('new-organisation');
@@ -770,13 +991,6 @@ export default function App() {
     goToTourStep(index, track);
   };
 
-  /** The demo has been used: set-up started, the day moved on, a case changed or the log written to. */
-  const demoIsUsed = () => {
-    const seededIds = new Set(LOG_ENTRIES_BASE.map((e) => e.id));
-    const logUsed = ledger.some((e) => !seededIds.has(e.id) && !e.id.startsWith('log-demo-reset-'));
-    return setup.running || cycleRan || businessDay !== 1 || cases !== POST_CYCLE_CASES || stops !== NO_STOPS || logUsed;
-  };
-
   /**
    * UI-14 second track, "A new person joins": starts from a reset demo in which the joiner's
    * access is not given yet, signed in as the Admin on People and access.
@@ -807,18 +1021,25 @@ export default function App() {
     }
     if (trackId === 'new-organisation') {
       setTourMenuOpen(false);
-      if (demoIsUsed()) setSetupTourPromptOpen(true);
+      // K19: the set-up tour runs in the new organisation, created if needed.
+      if (activeWorkspaceId === 'sample') askStartSetup('tour');
+      else if (setupTourContinueIndex() !== null) setSetupTourPromptOpen(true);
       else startOnboardingTour();
       return;
     }
-    // The daily tours tell the daily story: from a new organisation they start from Reset demo.
-    if (dayZero) handleResetDemo();
+    // OP-01 rule 7, K19: the daily tours run in the sample organisation.
+    const fromNewOrg = activeWorkspaceId !== 'sample';
+    const heldSample = wsStore.workspaces.sample;
+    if (fromNewOrg) switchToWorkspace('sample');
     const track = TOUR_TRACKS.find((t) => t.id === trackId) ?? TOUR_TRACKS[0];
+    // The CFO tour and "Three more digital employees" put the sample back when they end.
+    setTourRestore(RESTORING_TOURS.includes(track.id) && !fromNewOrg ? liveSampleNow() : null);
+    if (fromNewOrg && RESTORING_TOURS.includes(track.id) && heldSample === null) restoreSampleState();
     const targetPerson =
       PEOPLE.find((p) => p.id === track.personaId) ??
       PEOPLE.find((p) => p.id === 'elena-marsh') ??
       PEOPLE[0];
-    if (targetPerson && currentUser.id !== targetPerson.id) {
+    if (targetPerson) {
       setCurrentUser(targetPerson);
     }
     setActiveTourId(track.id);
@@ -831,9 +1052,15 @@ export default function App() {
   };
 
   const handleCloseTour = () => {
-    tourDriverRef.current += 1;
-    tourBusyRef.current = false;
+    tourWork.cancel();
     setTourOpen(false);
+    // OP-01 rule 4: leaving the set-up tour midway offers to keep setting up or to go back.
+    if (activeTourId === 'new-organisation' && setup.running && tourStepIndex < activeTourTrack.steps.length - 1) setLeaveSetupTourOpen(true);
+    // OP-01 rule 7: the CFO tour and "Three more digital employees" put the live sample back.
+    if (tourRestore && RESTORING_TOURS.includes(activeTourId)) {
+      restoreLiveSample(tourRestore);
+      setTourRestore(null);
+    }
     if (activeTourTrack.steps[tourStepIndex]?.demoControlsOpen) setDemoDrawerOpen(false);
     if (activeTourId === 'admin-workflow') {
       const elena = PEOPLE.find((p) => p.id === 'elena-marsh');
@@ -951,8 +1178,10 @@ export default function App() {
   const tourLatestRef = useRef({ setup, personId: currentUser.id, log: goLiveLogCheck });
   tourLatestRef.current = { setup, personId: currentUser.id, log: goLiveLogCheck };
   /** Bumped when the tour moves or ends: visible presses still running stop. */
-  const tourDriverRef = useRef(0);
-  const tourBusyRef = useRef(false);
+  const [tourWorking, setTourWorking] = useState<string | null>(null);
+  const tourWorkRef = useRef<TourWork | null>(null);
+  if (tourWorkRef.current === null) tourWorkRef.current = createTourWork(setTourWorking);
+  const tourWork = tourWorkRef.current;
 
   /** IN-01: the set-up Inbox item a step is about, in `personId`'s Inbox, or undefined. */
   const tourInboxItem = (step: TourStepOf, personId: string, state: SetupState = setup) => {
@@ -984,14 +1213,15 @@ export default function App() {
    * has nothing to do. The tour moves on when this turns true.
    */
   const tourStepDone = (step: TourStepOf): boolean | null => {
-    const person = currentUser.id;
+    // The step's own person, so switching person by hand never makes another person's work look done.
+    const person = step.personaId ?? activeTourTrack.personaId ?? currentUser.id;
     const actionDone = (action: TourStepAction) =>
       isSetupTourAction(action) || isSetupTourMove(action) ? tourActionDone(setup, action, person, goLiveLogCheck) : joinerActionDone(action);
     if (step.inbox) {
       if (tourUsesFallback(step)) return step.action ? actionDone(step.action) : null;
       const item = tourInboxItem(step, person);
       if (step.inbox.at === 'row') return null;
-      if (step.inbox.at === 'inbox') return item ? currentRoute === 'setup' && setupCaseId === item.id : null;
+      if (step.inbox.at === 'inbox') return item ? currentUser.id === person && currentRoute === 'setup' && setupCaseId === item.id : null;
       return !item;
     }
     return step.action ? actionDone(step.action) : null;
@@ -1000,8 +1230,7 @@ export default function App() {
   /** Shows a step: its person, its screen (the Inbox or the case for an Inbox step). Runs no action. */
   const goToTourStep = (nextIndex: number, track: TourTrackConfig = activeTourTrack) => {
     // A new step stops the presses of the step before.
-    tourDriverRef.current += 1;
-    tourBusyRef.current = false;
+    tourWork.cancel();
     const steps = track.steps;
     const bounded = Math.max(0, Math.min(steps.length, nextIndex));
     // INT-11: the joiner's approval, pressed on the case page, is written at once when the tour moves on.
@@ -1058,6 +1287,22 @@ export default function App() {
     else navigate(targetRoute);
   };
 
+  /** The step's person when someone else is signed in (switched by hand), else null. */
+  const tourPersonaAway = (step: TourStepOf | undefined) => {
+    if (!step) return null;
+    const id = step.personaId ?? activeTourTrack.personaId;
+    if (!id || id === currentUser.id) return null;
+    return PEOPLE.find((p) => p.id === id) ?? null;
+  };
+  /** What the tour says it is doing while it carries out a step, under the disabled Next. */
+  const tourWorkingLine = (step: TourStepOf): string => {
+    const who = currentUser.name;
+    if (step.inbox?.at === 'inbox') return `Opening the case from ${who}'s Inbox.`;
+    if (step.inbox?.all) return `Deciding each case in ${who}'s Inbox on its case page, one after another.`;
+    if (step.inbox) return `Deciding on the case page as ${who}.`;
+    return `Pressing the page's own controls as ${who}.`;
+  };
+
   /**
    * IN-01, the one join-up between the tour and the Inbox: Next on an Inbox step does what a
    * person does. On the Inbox it presses "Open the case" on the row; on the case page it chooses
@@ -1076,10 +1321,9 @@ export default function App() {
       goToTourStep(tourStepIndex + 1);
       return;
     }
-    if (tourBusyRef.current) return;
-    tourBusyRef.current = true;
-    const token = ++tourDriverRef.current;
-    const cancelled = () => tourDriverRef.current !== token;
+    const token = tourWork.start(tourWorkingLine(step));
+    if (token === null) return;
+    const cancelled = () => !tourWork.isCurrent(token);
     const onCase = (id: string) => window.location.hash === `${ROUTE_PATHS.setup}/case/${encodeURIComponent(id)}`;
     try {
       if (inbox.at === 'inbox') {
@@ -1105,7 +1349,7 @@ export default function App() {
         if (id) await waitFor(() => setupInboxRow(id ?? ''), 1500);
       }
     } finally {
-      if (tourDriverRef.current === token) tourBusyRef.current = false;
+      tourWork.finish(token);
     }
   };
   /** INT-11: the open case of the joiner's access request ("A new person joins"), once the sync raised it. */
@@ -1124,14 +1368,14 @@ export default function App() {
 
   /** SU-07: Next presses a page's own controls (`step.uiOps`), as a person would; the tour moves on when it notices. */
   const tourPress = async (step: TourStepOf) => {
-    if (tourBusyRef.current || !step.uiOps) return;
-    tourBusyRef.current = true;
-    const token = ++tourDriverRef.current;
+    if (!step.uiOps) return;
+    const token = tourWork.start(tourWorkingLine(step));
+    if (token === null) return;
     try {
-      const why = await runTourUiOps(step.uiOps, step.uiRoot ?? 'main', () => tourDriverRef.current !== token);
-      if (why && tourDriverRef.current === token) setDemoToast(`Do this step on the page: the tour could not. ${why}`);
+      const why = await runTourUiOps(step.uiOps, step.uiRoot ?? 'main', () => !tourWork.isCurrent(token));
+      if (why && tourWork.isCurrent(token)) setDemoToast(`Do this step on the page: the tour could not. ${why}`);
     } finally {
-      if (tourDriverRef.current === token) tourBusyRef.current = false;
+      tourWork.finish(token);
     }
   };
 
@@ -1139,8 +1383,15 @@ export default function App() {
     const leaving = activeTourTrack.steps[tourStepIndex];
     const forward = nextIndex === tourStepIndex + 1 && leaving !== undefined;
     if (!forward || !leaving) {
-      tourBusyRef.current = false;
       goToTourStep(nextIndex);
+      return;
+    }
+    // A Next while the tour is still carrying out this step is refused: Next shows "Working…".
+    if (tourWork.line !== null) return;
+    // [decide] Switched to someone else mid-step: the tour holds the step, and Next first switches
+    // back to the step's person (the card says so), so no one's work is skipped.
+    if (activeTourTrack.selfGuided && tourPersonaAway(leaving) && tourStepDone(leaving) !== true) {
+      goToTourStep(tourStepIndex);
       return;
     }
     if (activeTourTrack.selfGuided) {
@@ -1158,16 +1409,42 @@ export default function App() {
         return;
       }
     }
+    // [decide] An edit on the page that is not saved yet: Next saves it with the row's own Save
+    // first and says so, then sends; if it cannot be saved, nothing is sent.
+    if (leaving.action === 'setup-load-policy' && unsavedRowSaves().length > 0) {
+      void tourSaveThenSend(leaving.action, nextIndex);
+      return;
+    }
     if (leaving.action) runTourAction(leaving.action, leaving);
     goToTourStep(nextIndex);
+  };
+  const tourSaveThenSend = async (action: SetupTourAction, nextIndex: number) => {
+    const rows = unsavedRowSaves().map((r) => r.row);
+    const token = tourWork.start(`Saving your edit to ${rows.join(', ')} first, then sending.`);
+    if (token === null) return;
+    try {
+      const { left } = await saveUnsavedRows(() => !tourWork.isCurrent(token));
+      if (!tourWork.isCurrent(token)) return;
+      if (left.length > 0) {
+        setDemoToast(`Not sent: your edit to ${left.join(', ')} could not be saved. Fix it or put it back, then press Next.`);
+        return;
+      }
+      applyTourSetupStep(runSetupTourAction(tourLatestRef.current.setup, action, goLiveLogCheck));
+    } finally {
+      tourWork.finish(token);
+    }
+    goToTourStep(nextIndex);
+    // After the step's own "Now <person>" line, so the presenter reads which edit was kept.
+    setDemoToast(`Next saved your edit to ${rows.join(', ')} before sending the policy for review.`);
   };
 
   // SU-07: the tour notices a step done by hand (or by Next's visible presses) and moves on. Only
   // a change from not done to done counts, so Back to a done step stays there.
   const tourEntryRef = useRef<{ key: string; done: boolean } | null>(null);
   const openTourStep = tourOpen ? activeTourTrack.steps[tourStepIndex] : undefined;
-  const openTourStepDone = openTourStep && activeTourTrack.selfGuided ? tourStepDone(openTourStep) : null;
   useEffect(() => {
+    // Read after the render, so a decision held for its undo (set later in render order) counts.
+    const openTourStepDone = openTourStep && activeTourTrack.selfGuided ? tourStepDone(openTourStep) : null;
     if (!openTourStep || !activeTourTrack.selfGuided) {
       tourEntryRef.current = null;
       return;
@@ -1182,6 +1459,11 @@ export default function App() {
       goToTourStep(tourStepIndex + 1);
     }
   });
+
+  const tourAwayPerson = tourOpen && activeTourTrack.selfGuided ? tourPersonaAway(openTourStep) : null;
+  const tourAwayNotice = tourAwayPerson
+    ? `You switched to ${currentUser.name}. This step is ${tourAwayPerson.name}'s: Next switches back to ${tourAwayPerson.name} and carries on from here.`
+    : null;
 
   /** The element an Inbox step highlights: the item's row on the Inbox, or the fallback screen's target. */
   const resolveTourTarget = (step: TourStepOf): HTMLElement | null => {
@@ -1238,7 +1520,8 @@ export default function App() {
     runCycleOnce();
   };
 
-  const handleResetDemo = () => {
+  /** K19: the sample organisation's own state at its start (its log is reset by the caller). */
+  const restoreSampleState = () => {
     setCurrentUser(PEOPLE[0]);
     setBusinessDay(1);
     setCycleRan(false);
@@ -1257,9 +1540,9 @@ export default function App() {
     peopleAccess.reset();
     setPeopleChangeRows([]);
     setLeftPersonIds([]);
-    void resetLedger(demoResetEntry(), LOG_ENTRIES_BASE);
     setSetup(SETUP_INITIAL);
-    directoryConnection.reset();
+    resetDemoClock();
+    setRestoreNow(null);
     setSetupStageId(null);
     setIntegrationsTab('native');
     setS2pWorkflowVersions(createBaselineS2PVersions());
@@ -1267,17 +1550,38 @@ export default function App() {
     try {
       localStorage.removeItem(S2P_VERSIONS_STORAGE_KEY);
       localStorage.removeItem(S2P_LIMITS_CHANGED_KEY);
-      localStorage.removeItem('wc_s2p_workflow_draft_v2');
-      localStorage.removeItem('wc_s2p_workflow_versions_v2');
     } catch {
       // Ignore storage removal errors
     }
+  };
+
+  /** K19 rule 6: "Restore the sample organisation". The new organisation is not touched. */
+  const handleResetDemo = () => {
+    if (activeWorkspaceId !== 'sample') switchToWorkspace('sample');
+    restoreSampleState();
+    void resetLedger(demoResetEntry(), SAMPLE_LOG_SEED);
+    setTourRestore(null);
+    setLeaveSetupTourOpen(false);
     setDemoDrawerOpen(false);
     setTourOpen(false);
     setTourMenuOpen(false);
     setActiveTourId('source-to-pay');
     navigate('home');
-    setDemoToast('Demo reset');
+    setDemoToast('Sample organisation restored');
+  };
+
+  /** K19: Demo controls, "This workspace": the reset of the active workspace, after confirmation. */
+  const handleResetActiveWorkspace = () => {
+    setResetPromptOpen(false);
+    if (activeWorkspaceId === 'sample') {
+      handleResetDemo();
+      return;
+    }
+    restartNewOrganisation();
+    setDemoDrawerOpen(false);
+    setTourOpen(false);
+    navigate('setup');
+    setDemoToast('New organisation started again');
   };
 
   const currentS2PWorkflows = useMemo(() => {
@@ -1341,12 +1645,6 @@ export default function App() {
       setS2pWorkflowVersions(nextVersions);
       const nextLimitsCount = limitsChangedCount + 1;
       setLimitsChangedCount(nextLimitsCount);
-      try {
-        localStorage.setItem(S2P_VERSIONS_STORAGE_KEY, JSON.stringify(nextVersions));
-        localStorage.setItem(S2P_LIMITS_CHANGED_KEY, String(nextLimitsCount));
-      } catch {
-        // Ignore storage quota errors
-      }
       what = `Version ${nextVersionNumber} of the Source to Pay stage ${change.stageIndex} workflow`;
     } else if (change.kind === 'connector') {
       const srv = mcpServers.find((x) => x.id === change.serverId);
@@ -1529,6 +1827,8 @@ export default function App() {
     integrationEntry?: boolean;
     /** A digital employee or a scheduled job, when the entry is not the signed-in person's own action. */
     actor?: { name: string; type: 'Digital' | 'System'; role: string };
+    /** K19: an entry about the new organisation's rehearsal (dry run, closing it at go-live). */
+    rehearsal?: boolean;
   }) => {
     const at = (params.timestamp && isoFromDateLabel(params.timestamp, demoNow())) || demoNow();
     const entry: LogDraft = {
@@ -1545,6 +1845,7 @@ export default function App() {
       event: params.event,
       outcome: params.outcome ?? 'Completed',
       ...(params.integrationEntry ? { integrationEntry: true } : {}),
+      ...(params.rehearsal ? { rehearsal: true } : {}),
     };
     void appendLogs([entry]);
   };
@@ -1669,6 +1970,9 @@ export default function App() {
   const applySetupStep = (step: SetupStep) => {
     if (!step.ok) return;
     const logs = [step.log, ...(step.more ?? [])];
+    // K19: the dry run's entry and the go-live closing entry are rehearsal entries (Rehearsal filter on Logs).
+    const rehearsalLogs = new Set<unknown>();
+    if (!setup.goLive.dryRunById && step.next.goLive.dryRunById) rehearsalLogs.add(step.log);
     // K8: a stopped digital employee raises no case and writes no row (the first cycle's finding).
     const stopped = FLOWS['source-to-pay'].activeEmployees.find(
       (e) => isEmployeeStopped(stops, e) && logs.some((l) => l.actor?.type === 'Digital' && l.actor.name === e.name),
@@ -1678,6 +1982,19 @@ export default function App() {
       return;
     }
     setSetup(step.next);
+    // K19 (Kiran 11.2): the dry run's proposals are the new organisation's rehearsal cases.
+    if (!setup.goLive.dryRunById && step.next.goLive.dryRunById) {
+      const rehearsal = dryRunRehearsalCases(step.next);
+      setCases((prev) => [...prev.filter((c) => !rehearsal.some((r) => r.id === c.id)), ...rehearsal]);
+    }
+    // K19: go-live closes the rehearsal in one step, and the log says how many. Nothing is deleted.
+    if (!setup.goLive.carriedOutById && step.next.goLive.carriedOutById) {
+      const closing = closeRehearsal({ cases }, demoNow());
+      setCases((prev) => closeRehearsal({ cases: prev }, demoNow()).state.cases);
+      const closingLog = { event: closing.log.event, timestamp: step.log.timestamp };
+      logs.push(closingLog);
+      rehearsalLogs.add(closingLog);
+    }
     // The first case after go-live becomes a case record, so it can be taken and opened on the case page.
     if (!setup.goLive.firstCycleRan && step.next.goLive.firstCycleRan) {
       const raised = firstDayCaseRecords(step.next);
@@ -1688,7 +2005,7 @@ export default function App() {
       setCases((prev) => prev.map((c) => (c.id === FIRST_DAY_CASE.id ? withFirstDayClaim(c, claimer) : c)));
     }
     for (const log of logs) {
-      appendChangeLog({ process: 'source-to-pay', department: 'Oversight', event: log.event, tab: 'Activity', timestamp: log.timestamp, actor: log.actor });
+      appendChangeLog({ process: 'source-to-pay', department: 'Oversight', event: log.event, tab: 'Activity', timestamp: log.timestamp, actor: log.actor, rehearsal: rehearsalLogs.has(log) });
       // R9: on the first day the clock follows the set-up date (the first month-end moves it to Tue 30 Jun).
       const at = log.timestamp ? isoFromDateLabel(log.timestamp, demoNow()) : undefined;
       if (at) setDemoNow(at);
@@ -1734,6 +2051,16 @@ export default function App() {
   })();
 
   const renderSetupPage = () => {
+    // OP-01: in the live sample, Organisation is a working page, never the empty set-up.
+    if (!setup.running) {
+      return (
+        <LiveOrganisationPage
+          organisationName={SETUP_ORGANISATION_NAME}
+          otherWorkspaceLabel={otherWorkspaceLink('sample')}
+          onGoToOtherWorkspace={() => askStartSetup('setup')}
+        />
+      );
+    }
     if (joiningEmployeeId) {
       return (
         <DigitalEmployeeJoiningPage
@@ -1760,19 +2087,28 @@ export default function App() {
           onUpdate={setSetup}
           onOpenStage={openSetupStage}
           onBackToInbox={() => navigate('inbox')}
+          rehearsalCount={openRehearsalCount(cases)}
         />
       );
     }
     const stage = setupStageId ? findSetupStage(setupStageId) : undefined;
     if (!stage) {
       return (
-        <SetupStartPage
-          setup={setup}
-          personId={currentUser.id}
-          statusOf={setupStatusOf}
-          onOpenStage={openSetupStage}
-          actionLabelOf={(s) => setupStageActionLabel(setup, s)}
-        />
+        <>
+          <SetupStartPage
+            setup={setup}
+            personId={currentUser.id}
+            statusOf={setupStatusOf}
+            onOpenStage={openSetupStage}
+            actionLabelOf={(s) => setupStageActionLabel(setup, s)}
+          />
+          {/* K19: Organisation's last line names the other workspace. */}
+          <p className="mt-5 text-[14px]">
+            <button type="button" onClick={handleReturnToLive} className="font-semibold hover:underline underline-offset-4 cursor-pointer" style={{ color: 'var(--wc-primary)' }}>
+              {otherWorkspaceLink('new-org')}
+            </button>
+          </p>
+        </>
       );
     }
     if (stage.id === 'directory' && setupStatusOf('directory') !== 'locked') {
@@ -1817,7 +2153,7 @@ export default function App() {
       if (stage.id === 'process-and-policy') return <SetupPolicyPage {...stageProps} />;
       if (stage.id === 'people') return <SetupPeoplePage {...stageProps} onUpdate={setSetup} tourView={setupTourView} />;
       if (stage.id === 'digital-employees') return <SetupDigitalEmployeesPage {...stageProps} tourView={setupTourView} />;
-      if (stage.id === 'go-live') return <SetupGoLivePage {...stageProps} logCheck={goLiveLogCheck} onOpenFirstDay={() => { setSetup(showFirstDay); navigate('inbox'); }} />;
+      if (stage.id === 'go-live') return <SetupGoLivePage {...stageProps} logCheck={goLiveLogCheck} rehearsalClosed={rehearsalOnly(cases).filter((c) => c.closedOutcome !== undefined).length} onOpenFirstDay={() => { setSetup(showFirstDay); navigate('inbox'); }} />;
     }
     return (
       <SetupLockedStagePage
@@ -1842,8 +2178,15 @@ export default function App() {
   const inboxCount = useMemo(() => inboxBadgeFor(currentUser, viewCases, lifecycle.now), [currentUser, viewCases, lifecycle.now]);
   // A tour caption that states a count reads it from the cases on screen (TourStep.liveText).
   // The set-up tour's closing card names what is still waiting, and for whom (each in that person's Inbox).
+  // A step that decides every item of a kind (`inbox.all`) shows where it stands, so each Next visibly moves the card on.
+  const allStep = tourOpen ? activeTourTrack.steps[tourStepIndex] : undefined;
+  const allOpen = allStep?.inbox?.all ? setupInboxFor(setup, currentUser.id, goLiveLogCheck).filter((i) => i.kind === allStep.inbox?.kind).sort((a, b) => Number(b.id === setupCaseId) - Number(a.id === setupCaseId)) : [];
+  const [allStart, setAllStart] = useState({ key: '', total: 0 });
+  const allKey = allStep?.inbox?.all ? `${activeTourTrack.id}:${tourStepIndex}` : '';
+  if (allStart.key !== allKey || allOpen.length > allStart.total) setAllStart({ key: allKey, total: allOpen.length });
+  const allProgress = allStep?.inbox?.all ? tourAllProgressText(setup, currentUser.id, allStep.inbox.kind, allOpen, allStart.total) : null;
   const tourTrackShown = useMemo(() => {
-    const steps = activeTourTrack.steps.map((st) => (st.liveText ? { ...st, ...st.liveText(viewCases) } : st));
+    const steps = activeTourTrack.steps.map((st, i) => (st.liveText ? { ...st, ...st.liveText(viewCases) } : i === tourStepIndex && allProgress ? { ...st, body: `${st.body} ${allProgress}${allProgress.endsWith("?") ? "" : "."}` } : st));
     const stillWaiting =
       activeTourTrack.id === 'new-organisation'
         ? openSetupInboxItems(setup, goLiveLogCheck).filter((i) => i.inboxKind !== 'information')
@@ -1853,7 +2196,18 @@ export default function App() {
         ? `${activeTourTrack.completionBody} Still waiting: ${stillWaiting.map((i) => `${i.id}, "${i.question}", ${i.deciderIds.length > 0 ? `in ${setupItemWith(i)}'s Inbox` : `with ${setupItemWith(i)}`}`).join('; ')}.`
         : activeTourTrack.completionBody;
     return { ...activeTourTrack, steps, completionBody };
-  }, [activeTourTrack, viewCases, lifecycle.now, setup, goLiveLogCheck]);
+  }, [activeTourTrack, viewCases, lifecycle.now, setup, goLiveLogCheck, tourStepIndex, allProgress]);
+
+  // Set-up cases on the Cases page: the same selector as the set-up Inbox, plus the decided ones.
+  const setupCaseRows = useMemo(() => setupCasesFor(setup, currentUser.id, goLiveLogCheck), [setup, currentUser.id, goLiveLogCheck]);
+  // K19 (QA D): on the first day the first-day case is listed on Cases beside the set-up cases, for
+  // those who may see it (its record is kept off the sample's lists with `listed: false`).
+  const casesPageCases = useMemo(() => {
+    if (!firstDayOn) return viewCases;
+    const firstDayIds = new Set(firstDayCaseRecords(setup).map((c) => c.id));
+    return viewCases.map((c) => (firstDayIds.has(c.id) ? { ...c, listed: true } : c));
+  }, [firstDayOn, viewCases, setup]);
+  const openCaseFromCases = (caseId: string) => (isSetupCaseId(setup, caseId, goLiveLogCheck) ? openSetupCase(caseId) : openCasePage(caseId));
 
   const needsAPersonCaseCount = useMemo(
     () => countNeedsAPerson(listedCases(casesVisibleTo(currentUser, viewCases, 'source-to-pay')), 'source-to-pay'),
@@ -1878,7 +2232,8 @@ export default function App() {
         <LogsPage
           viewer={currentUser}
           entries={dayZeroLogEntries(ledger, new Set(LOG_ENTRIES_BASE.map((e) => e.id)))}
-          cases={viewCases}
+          rehearsalFilter={rehearsalShown}
+          cases={rehearsalShown ? [...viewCases, ...rehearsalOnly(cases)] : viewCases}
           onVerifyChain={verifyLogChain}
           tourTargetId={activeTourTargetId}
         />
@@ -1888,6 +2243,18 @@ export default function App() {
       return <FirstDayPage view={firstDayView(currentRoute, setup, currentUser.id)} onOpenCase={openCasePage} onOpenInbox={() => navigate('inbox')} />;
     }
     if (!dayZero || !isDayZeroPage(currentRoute)) return null;
+    if (currentRoute === 's2p-cases' && !openCaseId && setupCaseRows.length > 0) {
+      return (
+        <CasesPage
+          flowId="source-to-pay"
+          currentUser={currentUser}
+          cases={[]}
+          setupCases={setupCaseRows}
+          tourTargetId={activeTourTargetId}
+          onOpenCase={openCaseFromCases}
+        />
+      );
+    }
     if (currentRoute === 'logs') {
       return (
         <LogsPage
@@ -1953,6 +2320,7 @@ export default function App() {
               setup={setup}
               personId={currentUser.id}
               decisionIds={decisionsForUser.map((c) => c.id)}
+              waitingCount={inboxWaitingCount(setup, currentUser.id, goLiveLogCheck, inboxCount, dayZero)}
               decidedIds={cases.filter((c) => c.status === 'Resolved').map((c) => c.id)}
               otherDecisions={decisionsForUser.filter((c) => !firstDayCases(setup).some((f) => f.id === c.id)).map((c) => ({ id: c.id, title: c.title, raised: raisedLine(c) }))}
               onTakeCase={(id) => {
@@ -2039,9 +2407,11 @@ export default function App() {
           <CasesPage
             flowId="source-to-pay"
             currentUser={currentUser}
-            cases={viewCases}
+            cases={casesPageCases}
+            setupCases={setupCaseRows}
             tourTargetId={activeTourTargetId}
-            onOpenCase={openCasePage}
+            onOpenCase={openCaseFromCases}
+            rehearsalCases={rehearsalShown ? rehearsalOnly(cases) : null}
           />
         );
       case 's2p-employees':
@@ -2146,6 +2516,7 @@ export default function App() {
           <LogsPage
             viewer={currentUser}
             entries={ledger}
+            rehearsalFilter={rehearsalShown}
             cases={cases}
             onVerifyChain={verifyLogChain}
             tourTargetId={activeTourTargetId}
@@ -2171,7 +2542,7 @@ export default function App() {
             key={currentUser.id}
             setup={setup}
             currentUser={currentUser}
-            waitingCount={firstDayOn ? firstDayWaitingCount(currentUser, viewCases) : setupInProgress(setup) && !setup.goLive.firstDayShown ? setupInboxCount(setup, currentUser.id, goLiveLogCheck) : inboxCount}
+            waitingCount={inboxWaitingCount(setup, currentUser.id, goLiveLogCheck, inboxCount, dayZero)}
             eyebrow={welcomeFirst ? `${setupDayLabel(setup)} · Your first day in the console` : 'My role'}
             onOpenInbox={() => navigate('inbox')}
             onGoHome={() => navigate('home')}
@@ -2236,8 +2607,8 @@ export default function App() {
         currentUser={currentUser}
         businessDay={businessDay}
         // IN-01: one Inbox, so one badge: set-up items and daily items, on every screen. Cases and Supervisor show real counts too.
-        inboxCount={setupInboxCount(setup, currentUser.id, goLiveLogCheck) + (dayZero ? 0 : inboxCount)}
-        caseCount={dayZero ? 0 : needsAPersonCaseCount}
+        inboxCount={inboxWaitingCount(setup, currentUser.id, goLiveLogCheck, inboxCount, dayZero)}
+        caseCount={(dayZero ? 0 : needsAPersonCaseCount) + setupCaseRows.filter((c) => c.status === 'Needs a person').length}
         supervisorCount={dayZero || firstDayOn ? 0 : supervisorIncidentCount}
         emergencyStop={workforceStopped}
         tourTracks={TOUR_TRACKS}
@@ -2248,6 +2619,37 @@ export default function App() {
         onOpenDemoControls={() => setDemoDrawerOpen(true)}
         onSwitchPerson={handleSelectUser}
         organisationChip={setupInProgress(setup) ? `Stage ${setup.stage + 1}` : null}
+        orgStateChip={
+          <OrgStateChip
+            label={workspacePillLabel(activeWorkspaceId, { stage: setup.stage, live: Boolean(setup.goLive.carriedOutById), stages: SETUP_STAGES.length })}
+            tone={activeWorkspaceId}
+            rows={workspaceMenuRows(activeWorkspaceId, newOrganisationExists(wsStore)).map((row) => ({
+              ...row,
+              onSelect: row.id === 'sample' ? handleReturnToLive : newOrganisationExists(wsStore) ? handleStartSetup : null,
+            }))}
+            extra={newOrganisationExists(wsStore) ? null : { label: START_NEW_ORGANISATION, onSelect: () => askStartSetup('setup') }}
+          />
+        }
+        dataPill={activeWorkspaceId === 'sample' ? 'Sample data' : null}
+        topStrip={
+          firstOpenStrip && activeWorkspaceId === 'sample' ? (
+            <FirstOpenStrip
+              onTakeTour={() => {
+                dismissFirstOpenStrip();
+                setTourMenuOpen(true);
+              }}
+              onSetUpFromEmpty={() => {
+                dismissFirstOpenStrip();
+                askStartSetup('setup');
+              }}
+              onSwitchPerson={() => {
+                dismissFirstOpenStrip();
+                document.querySelector<HTMLButtonElement>('[data-tour="tour-switch-person"]')?.click();
+              }}
+              onDismiss={dismissFirstOpenStrip}
+            />
+          ) : null
+        }
         switchablePeople={switchablePeople}
         setupPersonLine={(person) => setupPersonLine(setup, person.id)}
       >
@@ -2265,8 +2667,8 @@ export default function App() {
         onRunCycle={handleRunCycle}
         onSetLlmMode={setLlmMode}
         onSetDataSource={setDataSource}
-        onResetDemo={handleResetDemo}
-        onStartSetup={handleStartSetup}
+        onResetWorkspace={() => setResetPromptOpen(true)}
+        workspace={activeWorkspaceId}
         evidence={evidence}
         onEvidenceReceived={() => handleEvidenceReceived(evidence.caseId, evidence.at)}
         switchedOn={isSwitchedOn(cases)}
@@ -2280,6 +2682,8 @@ export default function App() {
         track={tourTrackShown}
         stepIndex={tourStepIndex}
         onStepChange={handleTourStepChange}
+        working={tourOpen ? tourWorking : null}
+        notice={tourAwayNotice}
         resolveTarget={resolveTourTarget}
         onPickAnotherTour={handlePickAnotherTour}
         onClose={handleCloseTour}
@@ -2291,12 +2695,24 @@ export default function App() {
         <SetupTourResetPrompt
           continueStage={setupTourContinueIndex() !== null ? setup.stage + 1 : null}
           onContinue={continueOnboardingTour}
-          onResetAndStart={() => {
-            handleResetDemo();
-            startOnboardingTour();
-          }}
+          onResetAndStart={startOnboardingTour}
           onCancel={() => setSetupTourPromptOpen(false)}
         />
+      )}
+
+      {emptyPromptFor && (
+        <EmptyOrganisationPrompt
+          onConfirm={emptyPromptFor === 'tour' ? startOnboardingTour : handleStartSetup}
+          onCancel={() => setEmptyPromptFor(null)}
+        />
+      )}
+
+      {resetPromptOpen && (
+        <ResetWorkspacePrompt workspace={activeWorkspaceId} onConfirm={handleResetActiveWorkspace} onCancel={() => setResetPromptOpen(false)} />
+      )}
+
+      {leaveSetupTourOpen && (
+        <LeaveSetupTourPrompt onKeep={() => setLeaveSetupTourOpen(false)} onReturn={handleReturnToLive} />
       )}
 
       {demoToast && (

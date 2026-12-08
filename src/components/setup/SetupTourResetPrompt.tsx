@@ -67,8 +67,8 @@ export const SetupTourResetPrompt: React.FC<SetupTourResetPromptProps> = ({ onRe
         </h2>
         <p id="setup-tour-reset-body" className="mt-2 text-[14px] leading-relaxed" style={{ color: 'var(--wc-ink)' }}>
           {canContinue && `Set-up stands at stage ${continueStage}, as it was left. Continue the tour from there, or start again. `}
-          Set up a new organisation starts from an empty console. This demo has already been used, so Reset demo clears what
-          was done and the log, then the tour starts as {personName(SETUP_BOOTSTRAP.firstAdminId)}, the first administrator.
+          Starting again empties the set-up and its log, then the tour starts as {personName(SETUP_BOOTSTRAP.firstAdminId)}, the
+          first administrator. Your live sample organisation is kept.
         </p>
         <div className="mt-4 flex flex-wrap items-center gap-2">
           {canContinue && (
@@ -88,7 +88,7 @@ export const SetupTourResetPrompt: React.FC<SetupTourResetPromptProps> = ({ onRe
             className={`inline-flex items-center gap-1.5 px-4 py-2 text-[13px] whitespace-nowrap cursor-pointer ${canContinue ? 'font-medium wc-btn-secondary' : 'font-semibold wc-btn-primary'}`}
           >
             <RotateCcw size={14} aria-hidden="true" />
-            {canContinue ? 'Start again' : 'Reset demo and start'}
+            {canContinue ? 'Start again' : 'Start set-up again'}
           </button>
           <button
             type="button"

@@ -294,7 +294,7 @@ export interface MappingResult {
 }
 
 /** Roles a directory group can give: every role the role list maps to a group. */
-export const GROUP_ROLE_IDS: readonly RoleId[] = ROLES.filter((r) => r.directoryGroup !== null || r.id === 'ap-clerk').map((r) => r.id);
+export const GROUP_ROLE_IDS: readonly RoleId[] = ROLES.filter((r) => r.directoryGroups.length > 0 || r.id === 'ap-clerk').map((r) => r.id);
 
 /** Every blocking rule the roles break, each as its two concrete roles, in rule order. */
 function conflictPairs(roleIds: readonly RoleId[]): { pair: [RoleId, RoleId]; rule: number; reason: string }[] {
@@ -418,7 +418,7 @@ export function proposeAssignments(directory: NorvikDirectory, groups: GroupChoi
 /** Roles needing a group that nothing gives, and roles with a holder whose cover role has none. */
 function gapsAndCover(proposals: readonly ProposedHolder[], given: readonly RoleId[]): Pick<MappingResult, 'gaps' | 'noCover'> {
   const heldRoles = new Set(proposals.filter((h) => !h.dropped).map((h) => h.roleId));
-  const gaps = ROLES.filter((r) => r.directoryGroup !== null && !given.includes(r.id)).map((r) => r.id);
+  const gaps = ROLES.filter((r) => r.directoryGroups.length > 0 && !given.includes(r.id)).map((r) => r.id);
   const noCover = ROLES.map((r) => r.id).filter((roleId) => {
     if (!heldRoles.has(roleId)) return false;
     const { coverRoleId } = roleOwnerAndCover(roleId);

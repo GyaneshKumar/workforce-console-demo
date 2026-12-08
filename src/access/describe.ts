@@ -1,4 +1,5 @@
 import { AUTHORITY_ROWS, ownerDecidingRoleId } from '../data/access/authority';
+import { directoryGroupOf } from '../data/access/directory';
 import { ROLES, ROLES_BY_ID } from '../data/access/roles';
 import { ROUTING_ROWS } from '../data/access/routing';
 import { FLOWS, PEOPLE } from '../data/mockData';
@@ -272,8 +273,9 @@ function sourceSentence(assignment: RoleAssignment): string {
       ? `Holds ${role.name} as an exception approved by ${approver}.`
       : `Holds ${role.name} as an exception with no approver recorded.`;
   }
-  return role.directoryGroup
-    ? `Holds ${role.name} through the directory group ${role.directoryGroup}.`
+  const group = directoryGroupOf(role.id, assignment.personId);
+  return group
+    ? `Holds ${role.name} through the directory group ${group}.`
     : `Holds ${role.name} with no directory group.`;
 }
 
@@ -368,7 +370,7 @@ export function describeAccess(person: AccessPerson & { name?: string }): Access
     scope: a.scope,
     scopeSentence: scopeSentence(a.roleId, a.scope),
     source: a.source,
-    directoryGroup: ROLES_BY_ID[a.roleId].directoryGroup,
+    directoryGroup: directoryGroupOf(a.roleId, a.personId),
     approvedBy: a.approvedBy ?? null,
     sourceSentence: sourceSentence(a),
     cover: a.cover ?? false,

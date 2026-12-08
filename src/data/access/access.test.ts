@@ -61,28 +61,28 @@ describe('roles', () => {
   });
 
   it('has owner, role above and group as in the Roles table', () => {
-    const expected: Record<RoleId, [RoleId, RoleId | null, string | null, boolean]> = {
-      cfo: ['cfo', null, 'SG-Finance-CFO', true],
-      controller: ['cfo', 'cfo', 'SG-Finance-Controllers', true],
-      'trade-compliance-lead': ['controller', 'controller', 'SG-TradeCompliance-Leads', true],
-      'ap-lead': ['controller', 'controller', 'SG-AP-Leads', true],
-      'category-manager': ['procurement-operations-lead', 'procurement-operations-lead', 'SG-Procurement-CategoryMgrs', true],
-      'supplier-master-lead': ['controller', 'controller', 'SG-SupplierMaster-Leads', true],
-      'procurement-operations-lead': ['cfo', 'controller', 'SG-Procurement-OpsLeads', true],
+    const expected: Record<RoleId, [RoleId, RoleId | null, string[], boolean]> = {
+      cfo: ['cfo', null, ['SG-Finance-CFO'], true],
+      controller: ['cfo', 'cfo', ['SG-Finance-Controllers'], true],
+      'trade-compliance-lead': ['controller', 'controller', ['SG-TradeCompliance-Leads'], true],
+      'ap-lead': ['controller', 'controller', ['SG-AP-Leads'], true],
+      'category-manager': ['procurement-operations-lead', 'procurement-operations-lead', ['SG-Procurement-CategoryMgrs'], true],
+      'supplier-master-lead': ['controller', 'controller', ['SG-SupplierMaster-Leads'], true],
+      'procurement-operations-lead': ['cfo', 'controller', ['SG-Procurement-OpsLeads'], true],
       // Access spec section 10.1: the Buyer decides the draft-po-confirmation row.
-      buyer: ['procurement-operations-lead', 'procurement-operations-lead', 'SG-Procurement-Buyers', true],
-      'receiving-clerk': ['procurement-operations-lead', 'procurement-operations-lead', 'SG-Receiving', false],
-      admin: ['cfo', 'cfo', 'SG-WFC-Admins', false],
-      auditor: ['cfo', null, 'SG-InternalAudit', false],
+      buyer: ['procurement-operations-lead', 'procurement-operations-lead', ['Procurement-Buyers-NA', 'SG-Procurement-Buyers-EU'], true],
+      'receiving-clerk': ['procurement-operations-lead', 'procurement-operations-lead', ['SG-Receiving'], false],
+      admin: ['cfo', 'cfo', ['SG-WFC-Admins'], false],
+      auditor: ['cfo', null, ['SG-InternalAudit'], false],
       // Access spec section 8, K2 (group and role above as confirmed by the architect).
-      'platform-engineer': ['cfo', 'cfo', 'SG-WFC-Engineers', false],
-      requester: ['cfo', 'controller', null, false],
-      'budget-owner': ['cfo', 'controller', null, true],
-      'ap-clerk': ['cfo', 'controller', null, false],
+      'platform-engineer': ['cfo', 'cfo', ['SG-WFC-Engineers'], false],
+      requester: ['cfo', 'controller', [], false],
+      'budget-owner': ['cfo', 'controller', [], true],
+      'ap-clerk': ['cfo', 'controller', [], false],
     };
     for (const role of ROLES) {
       const [owner, above, group, decides] = expected[role.id];
-      expect([role.ownerRoleId, role.roleAboveId, role.directoryGroup, role.decidesCases], role.id).toEqual([
+      expect([role.ownerRoleId, role.roleAboveId, role.directoryGroups, role.decidesCases], role.id).toEqual([
         owner, above, group, decides,
       ]);
     }

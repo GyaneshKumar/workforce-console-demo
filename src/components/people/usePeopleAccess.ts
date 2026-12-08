@@ -120,6 +120,8 @@ interface Options {
   /** Releases a person's claims on open cases; returns the ids released. */
   onReleaseClaims: (personId: string) => string[];
   toast: (message: string) => void;
+  /** K19: the open workspace's People and access as last saved; the seeded state when absent. */
+  initial?: PeopleAccessState | null;
 }
 
 /** One Change history entry by `actor`, at the demo clock. */
@@ -141,8 +143,15 @@ function accessEntry(actor: AccessPerson | null, event: string, outcome: LogDraf
 
 const roleName = (id: RoleId) => ROLES_BY_ID[id].name;
 
-export function usePeopleAccess({ onReleaseClaims, toast }: Options) {
-  const [state, setState] = useState<PeopleAccessState>(initialState);
+/** K19: a fresh workspace's People and access: the seeded assignments, nothing requested. */
+export const initialPeopleAccessState = initialState;
+
+export function usePeopleAccess({ onReleaseClaims, toast, initial }: Options) {
+  const [state, setState] = useState<PeopleAccessState>(() => {
+    const start = initial ?? initialState();
+    applyLiveAccess(start.assignments, start.joined);
+    return start;
+  });
 
   /** Apply the console's assignments everywhere `can()` reads them, then store the state. */
   const commit = useCallback((next: PeopleAccessState) => {
@@ -371,7 +380,13 @@ export function usePeopleAccess({ onReleaseClaims, toast }: Options) {
     setState(initialState());
   }, []);
 
-  return { state, syncNow, proposeRole, requestException, decide, removeAccessFor, setSource, reset, startJoiner, applyDirectoryChange };
+  /** K19: puts a workspace's own People and access back, where `can()` reads it. */
+  const restore = useCallback((held: PeopleAccessState) => {
+    applyLiveAccess(held.assignments, held.joined);
+    setState(held);
+  }, []);
+
+  return { state, syncNow, proposeRole, requestException, decide, removeAccessFor, setSource, reset, restore, startJoiner, applyDirectoryChange };
 }
 
 export type PeopleAccess = ReturnType<typeof usePeopleAccess>;

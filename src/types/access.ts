@@ -36,7 +36,7 @@ export interface Role {
   permissions: Permission[];
   ownerRoleId: RoleId;                // decides who holds this role
   roleAboveId: RoleId | null;         // where a case goes after the time limit
-  directoryGroup: string | null;      // 'SG-AP-Leads'; null = gap
+  directoryGroups: string[];          // ['SG-AP-Leads']; empty = gap
   decidesCases: boolean;              // false for admin, auditor, receiving-clerk (buyer: section 10.1, one row)
   readOnly?: boolean;                 // auditor
   /** Stages where the role does work that no step of the process names (AP clerk: Invoice). */

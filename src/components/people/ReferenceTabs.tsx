@@ -104,7 +104,7 @@ export const RolesTab: React.FC = () => (
                   </span>
                 </td>
                 <td className="px-4 py-3 align-top">
-                  {r.directoryGroup ? <code className="text-[12.5px]">{r.directoryGroup}</code> : <span className="wc-chip wc-chip-bad">No group</span>}
+                  {r.directoryGroups.length > 0 ? r.directoryGroups.map((g) => <code key={g} className="block text-[12.5px]">{g}</code>) : <span className="wc-chip wc-chip-bad">No group</span>}
                 </td>
                 <td className="px-4 py-3 align-top">{holders.length > 0 ? holders.join(', ') : <span className="wc-chip wc-chip-bad">No holder</span>}</td>
                 <td className="px-4 py-3 align-top">{ROLES_BY_ID[r.ownerRoleId].name}</td>

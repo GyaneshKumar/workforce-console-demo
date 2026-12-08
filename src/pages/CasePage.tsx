@@ -115,7 +115,7 @@ const CheckRow: React.FC<{ text: string; tone: CaseChipTone }> = ({ text, tone }
 const PairCard: React.FC<{ card: { kind: string; lines: string[] } }> = ({ card }) => (
   <div className="rounded-[10px] px-[13px] py-[11px] min-w-0" style={{ border: '1px solid var(--wc-line)', backgroundColor: 'var(--wc-card)' }}>
     <div className="wc-label">{card.kind}</div>
-    <div className="text-[14.5px] font-semibold mt-1 wc-wrap-anywhere">{card.lines[0]}</div>
+    <div className="text-[14.5px] font-semibold mt-1 break-words">{card.lines[0]}</div>
     {card.lines.slice(1).map((l) => (
       <div key={l} className="text-[13px]" style={{ color: 'var(--wc-muted)' }}>
         {l}
@@ -229,6 +229,7 @@ export const CasePage: React.FC<CasePageProps> = ({
     evidenceDetail: evidenceSummary(documents),
     decidingRoleId: currentRoleId,
     laterSteps: detail?.laterSteps,
+    viewerDecides: can(currentUser, 'case.decide', resource).allowed,
     ...(record.firstApproval ? { firstApprovalRoleId: record.firstApproval.roleId } : {}),
     ...(record.needsDecision === false ? { noDecisionLabel: detail?.panel?.title ?? 'No decision needed' } : {}),
   });
@@ -481,7 +482,7 @@ export const CasePage: React.FC<CasePageProps> = ({
         {/* 3. Left column */}
         <div className="grid gap-5 min-w-0">
           {detail?.compared && (
-            <section className="wc-card wc-card-pad min-w-0">
+            <section className="wc-card wc-card-pad min-w-0 @container">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h2 className="wc-card-title">What was compared</h2>
                 {detail.compared.note && (
@@ -490,7 +491,7 @@ export const CasePage: React.FC<CasePageProps> = ({
                   </span>
                 )}
               </div>
-              <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 mt-3">
+              <div className="grid grid-cols-1 @md:grid-cols-2 @3xl:grid-cols-4 gap-2.5 mt-3">
                 {detail.compared.documents.map((doc) => (
                   <DocumentCard key={doc.kind} doc={doc} />
                 ))}
@@ -499,9 +500,9 @@ export const CasePage: React.FC<CasePageProps> = ({
           )}
 
           {detail?.comparedPair && (
-            <section className="wc-card wc-card-pad min-w-0">
+            <section className="wc-card wc-card-pad min-w-0 @container">
               <h2 className="wc-card-title">What was compared</h2>
-              <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2.5 mt-3">
+              <div className="grid grid-cols-1 @2xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2.5 mt-3">
                 <PairCard card={detail.comparedPair.left} />
                 <span className="wc-chip wc-chip-amber justify-self-center text-center" style={{ whiteSpace: 'normal', maxWidth: 180 }}>
                   {detail.comparedPair.chip}

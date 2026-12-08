@@ -271,6 +271,11 @@ export function stepLine(input: {
    * instead of "Your decision".
    */
   noDecisionLabel?: string;
+  /**
+   * QA: false for a person who can see the case but not decide it (a watcher). Step 3 then reads
+   * "Decision" and names who decides, never "Your decision".
+   */
+  viewerDecides?: boolean;
 }): StepView[] {
   const decider = input.firstApprovalRoleId ?? input.decidingRoleId;
   const steps: Omit<StepView, 'state'>[] = [
@@ -279,8 +284,8 @@ export function stepLine(input: {
     input.noDecisionLabel
       ? { label: input.noDecisionLabel }
       : {
-          label: 'Your decision',
-          detail: decider ? ROLES_BY_ID[decider].name : undefined,
+          label: input.viewerDecides === false ? 'Decision' : 'Your decision',
+          detail: decider ? (input.viewerDecides === false ? `${ROLES_BY_ID[decider].name} decides` : ROLES_BY_ID[decider].name) : undefined,
         },
     ...(input.laterSteps ?? []),
   ];

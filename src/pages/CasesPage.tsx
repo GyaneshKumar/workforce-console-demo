@@ -26,8 +26,12 @@ interface CasesPageProps {
   /** The signed-in person: the list holds only cases they may open. */
   currentUser: PersonProfile;
   cases: OperationalCase[];
+  /** Set-up cases for this person (`setupCasesFor`): the same cases as their set-up Inbox, plus the decided ones. */
+  setupCases?: OperationalCase[];
   tourTargetId?: string;
   onOpenCase: (caseId: string) => void;
+  /** K19: the new organisation's rehearsal cases, after go-live only: the "Rehearsal" filter, off by default. */
+  rehearsalCases?: OperationalCase[] | null;
 }
 
 type StatusFilter = 'Needs a person' | 'In progress' | 'Sent back' | 'Returned' | 'Resolved' | 'All';
@@ -79,15 +83,20 @@ const DOT_CLASS: Record<ReturnType<typeof stateCell>['tone'], string> = {
   bad: 'wc-dot wc-dot-bad',
 };
 
-export const CasesPage: React.FC<CasesPageProps> = ({ flowId, currentUser, cases, tourTargetId, onOpenCase }) => {
+export const CasesPage: React.FC<CasesPageProps> = ({ rehearsalCases = null, flowId, currentUser, cases, setupCases, tourTargetId, onOpenCase }) => {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('All');
   const [stageFilter, setStageFilter] = useState<S2PStage | typeof ALL_STAGES>(ALL_STAGES);
   const [query, setQuery] = useState('');
   const [showAllResolved, setShowAllResolved] = useState(false);
 
+  const [rehearsalOn, setRehearsalOn] = useState(false);
   const listed = useMemo(
-    () => casesVisibleTo(currentUser, cases, flowId).filter((c) => c.listed !== false),
-    [cases, flowId, currentUser]
+    () => {
+      if (rehearsalOn && rehearsalCases) return casesVisibleTo(currentUser, rehearsalCases.map((c) => ({ ...c, listed: true })), flowId);
+      const setupIds = new Set((setupCases ?? []).map((c) => c.id));
+      return [...(setupCases ?? []), ...casesVisibleTo(currentUser, cases, flowId).filter((c) => !setupIds.has(c.id))].filter((c) => c.listed !== false);
+    },
+    [setupCases, cases, flowId, currentUser, rehearsalOn, rehearsalCases]
   );
   const stages = useMemo(() => stagesOf(listed), [listed]);
 
@@ -196,9 +205,9 @@ export const CasesPage: React.FC<CasesPageProps> = ({ flowId, currentUser, cases
           )}
         </td>
         <td className="py-4 pr-2">
-          <span className={CHIP_CLASS[state.tone]} style={{ whiteSpace: 'normal' }}>
-            {state.live && <span className={DOT_CLASS[state.tone]} aria-hidden="true" />}
-            {state.label}
+          <span className={CHIP_CLASS[c.closedOutcome ? 'neutral' : state.tone]} style={{ whiteSpace: 'normal' }}>
+            {state.live && !c.closedOutcome && <span className={DOT_CLASS[state.tone]} aria-hidden="true" />}
+            {c.closedOutcome ?? state.label}
           </span>
         </td>
         <td className="py-4 pr-4 w-6 hidden xl:table-cell" aria-hidden="true" style={{ color: 'var(--wc-muted)' }}>
@@ -259,6 +268,25 @@ export const CasesPage: React.FC<CasesPageProps> = ({ flowId, currentUser, cases
               </button>
             );
           })}
+          {rehearsalCases && (
+            <button
+              type="button"
+              aria-pressed={rehearsalOn}
+              onClick={() => setRehearsalOn((v) => !v)}
+              data-testid="cases-rehearsal-filter"
+              className="px-3.5 py-1.5 text-[13.5px] font-semibold rounded-full cursor-pointer whitespace-nowrap"
+              style={{
+                backgroundColor: rehearsalOn ? 'var(--wc-primary)' : 'var(--wc-card)',
+                color: rehearsalOn ? 'var(--wc-card)' : 'var(--wc-ink)',
+                border: `1px solid ${rehearsalOn ? 'var(--wc-primary)' : 'var(--wc-line-strong)'}`,
+              }}
+            >
+              Rehearsal
+              <span className="ml-2 tabular-nums font-medium" style={{ opacity: rehearsalOn ? 0.85 : 1, color: rehearsalOn ? undefined : 'var(--wc-muted)' }}>
+                {rehearsalCases.length}
+              </span>
+            </button>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <label className="relative inline-flex items-center rounded-full text-[13.5px] font-medium" style={PILL_STYLE}>

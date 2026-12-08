@@ -35,6 +35,13 @@
     font-family: var(--wc-font-body);
   }
 
+  /* Form fields keep a boundary of at least 3:1 (--wc-input-line) whatever line colour their inline style names; a field in error keeps its red. */
+  select:not([aria-invalid='true']),
+  textarea:not([aria-invalid='true']),
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='hidden']):not([aria-invalid='true']) {
+    border-color: var(--wc-input-line) !important;
+  }
+
   button:focus-visible,
   a:focus-visible,
   select:focus-visible,

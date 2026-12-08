@@ -32,6 +32,8 @@ import { ROLE_ASSIGNMENTS } from './access/assignments';
 import { ROLES_BY_ID } from './access/roles';
 import { briefAttentionItems, countWord, S2P_HISTORY_CASES, S2P_LISTED_CASES, S2P_SECTION10_CASES, S2P_SEEDED_CASES, SUPERVISOR_INCIDENT_CASE_ID, teamDecisionsFor, withHolderNames } from './s2pCases';
 import { money, S2P_STORY } from './s2pStory';
+import { GO_LIVE_DAY_ISO } from './firstDayCase';
+import { dayLong } from '../utils/dayLabel';
 import { RECORDED_ANSWERS } from './askAnswers';
 import { SWITCH_ON_STORY } from './switchOnCases';
 import { employeeListsFor, switchOnMoreDigitalEmployees } from '../domain/switchOn';
@@ -835,7 +837,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         route: 's2p-cases',
         caseId: TOUR_DUTY_CASE_ID,
         targetId: 'tour-case-decision',
-        targetHeadings: ['Decision', 'Your decision'],
+        targetHeadings: ['Decision', 'Who decides', 'Your decision'],
         targetLabel: `Case ${TOUR_DUTY_CASE_ID} · Decision`,
       },
       {
@@ -860,7 +862,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         caseId: TOUR_DUTY_CASE_ID,
         personaId: 'priya-raman',
         targetId: 'tour-case-decision',
-        targetHeadings: ['Your decision', 'Decision'],
+        targetHeadings: ['Your decision', 'Decision', 'Who decides'],
         targetLabel: `Case ${TOUR_DUTY_CASE_ID} · Your decision`,
       },
       {
@@ -871,7 +873,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         caseId: TOUR_DUTY_CASE_ID,
         personaId: 'priya-raman',
         targetId: 'tour-case-decision',
-        targetHeadings: ['Your decision', 'Decision'],
+        targetHeadings: ['Your decision', 'Decision', 'Who decides'],
         targetLabel: `Case ${TOUR_DUTY_CASE_ID} · Wait for evidence`,
         prefill: {
           choiceId: 'wait-for-evidence',
@@ -920,7 +922,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         caseId: TOUR_DUTY_CASE_ID,
         personaId: 'priya-raman',
         targetId: 'tour-case-decision',
-        targetHeadings: ['Your decision', 'Decision'],
+        targetHeadings: ['Your decision', 'Decision', 'Who decides'],
         targetLabel: `Case ${TOUR_DUTY_CASE_ID} · File the refund claim`,
         action: 'file-refund-claim',
       },
@@ -932,7 +934,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         caseId: TOUR_DUTY_CASE_ID,
         personaId: 'priya-raman',
         targetId: 'tour-case-decision',
-        targetHeadings: ['Decision', 'Your decision'],
+        targetHeadings: ['Decision', 'Who decides', 'Your decision'],
         targetLabel: `Case ${TOUR_DUTY_CASE_ID} · Waiting for refund`,
       },
       {
@@ -1025,7 +1027,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         caseId: SWITCH_ON_STORY.payments.caseId,
         personaId: SWITCH_ON_TOUR_CONTROLLER_ID,
         targetId: 'tour-case-decision',
-        targetHeadings: ['Your decision', 'Decision'],
+        targetHeadings: ['Your decision', 'Decision', 'Who decides'],
         targetLabel: `Case ${SWITCH_ON_STORY.payments.caseId} · Your decision`,
       },
       {
@@ -1104,12 +1106,12 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
     selfGuided: true,
     completionTitle: 'Norvik Technologies is live for Invoice',
     completionBody:
-      'You set up Norvik from an empty console: roles and owners, systems, data, policy, people and two digital employees in "proposes only", signed live by two people and recorded in one log. Reset demo returns to the daily story.',
+      'You set up Norvik from an empty console: roles and owners, systems, data, policy, people and two digital employees in "proposes only", signed live by two people and recorded in one log. The sample organisation is where you left it, from the workspace menu.',
     steps: [
       {
         stepNumber: 1,
         title: 'The console starts empty and closed',
-        body: 'Morgan Ellis, the first administrator, sees the eight stages that open it. Only Morgan and the sponsor, Elena Marsh, can sign in yet. Each stage opens when the one before it is approved. Every step of this tour can be done by hand: do it, and the tour moves on.',
+        body: 'This tour uses the new organisation. The sample organisation is left as it is. Morgan Ellis, the first administrator, sees the eight stages that open it. Only Morgan and the sponsor, Elena Marsh, can sign in yet. Each stage opens when the one before it is approved. Every step of this tour can be done by hand: do it, and the tour moves on.',
         route: 'setup',
         setupStageId: null,
         targetId: 'tour-setup-stages',
@@ -1822,7 +1824,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
       {
         stepNumber: 68,
         title: 'The first cycle runs',
-        body: 'Go-live scheduled the first cycle on Monday 15 June at 08:00, in "proposes only". Go to the first day, or press Next.',
+        body: `Go-live scheduled the first cycle on ${dayLong(GO_LIVE_DAY_ISO)} at 08:00, in "proposes only". Go to the first day, or press Next.`,
         route: 'setup',
         setupStageId: 'go-live',
         targetId: 'tour-setup-go-live-next',
@@ -2001,7 +2003,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         personaId: 'owen-carter',
         joinerCase: true,
         targetId: 'tour-case-decision',
-        targetHeadings: ['Your decision', 'Decision'],
+        targetHeadings: ['Your decision', 'Decision', 'Who decides'],
         targetLabel: 'Case · Give Leila Haddad the Category manager role?',
         action: 'joiner-approve',
         // SU-07: Next presses the case page's own controls; the approval is never written by the tour itself.

@@ -1,3 +1,5 @@
+import { GO_LIVE_DAY_ISO } from '../firstDayCase';
+import { addDays, dayShort } from '../../utils/dayLabel';
 // iris-ui-ux.md EO-04 with Kiran's ruling: a digital employee's joining record. Seven steps from
 // "proposed" to the first review after 30 days, so "assigned" is never a silent switch. The
 // owner of the role, or any holder of it, can pause it at any step. The 30-day review is an
@@ -75,9 +77,9 @@ export function joiningOf(state: Pick<SetupState, 'joining'>): JoiningState {
 /** Go-live day: the digital employee starts work. */
 export const STARTS_WORK_DAY = FIRST_DAY_LOG_DAY;
 /** 30 days after go-live (Mon 15 Jun): the first review with the owner of the role. */
-export const FIRST_REVIEW_DAY = 'Wed 15 Jul';
 export const FIRST_REVIEW_AT = '09:00';
-export const FIRST_REVIEW_ISO = `2026-07-15T${FIRST_REVIEW_AT}`;
+export const FIRST_REVIEW_ISO = `${addDays(GO_LIVE_DAY_ISO, 30)}T${FIRST_REVIEW_AT}`;
+export const FIRST_REVIEW_DAY = dayShort(FIRST_REVIEW_ISO);
 export const JOINING_STEP_COUNT = 7;
 
 const roleName = (roleId: RoleId) => ROLES_BY_ID[roleId].name;
