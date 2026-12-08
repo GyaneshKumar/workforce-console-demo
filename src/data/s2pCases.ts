@@ -68,6 +68,8 @@ export interface SeedInput {
   requests?: CaseRequest[];
   /** Activity written on the case when it was raised, newest first (cases with no case page seed). */
   activity?: CaseActivityLine[];
+  /** Payment run release: the run holds a first payment to a changed bank account (CFO as second approver). */
+  holdsFirstPaymentToChangedBankAccount?: boolean;
 }
 
 /**
@@ -85,6 +87,7 @@ export function seedCase(input: SeedInput): OperationalCase {
     raisedBy: input.raisedBy,
     needsDecision: input.needsDecision,
     ...(input.concernsRoleId ? { concernsRoleId: input.concernsRoleId } : {}),
+    ...(input.holdsFirstPaymentToChangedBankAccount ? { holdsFirstPaymentToChangedBankAccount: true } : {}),
   });
   const decidingRoleId = routed.decidingRoleId;
   const secondRoleId = routed.secondApprover;

@@ -124,6 +124,8 @@ describe('K3: digital employees run under a role', () => {
     ]);
     expect(whatWho(describeAgentLimits(byId('emp-buying-assistant')).proposes)).toEqual([
       { what: 'Purchase orders above $25,000', who: 'Procurement operations lead' },
+      // D2: the Buying assistant raises draft-po-confirmation for the Buyer, the role it runs under.
+      { what: 'Draft purchase orders up to $25,000', who: 'Buyer' },
     ]);
   });
 

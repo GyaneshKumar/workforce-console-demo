@@ -222,8 +222,7 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     steps: ['Source to Pay 3.1', 'Source to Pay 3.2'],
     runsUnderRoleId: 'buyer',
     mode: 'proposes-only',
-    // draft-po-confirmation joins this list when the case type exists (prompt D2).
-    raisesCaseTypes: ['po-above-buyer-cap'],
+    raisesCaseTypes: ['draft-po-confirmation', 'po-above-buyer-cap'],
     state: 'Designed',
     brief: 'Turns approved requisitions into draft purchase orders at agreed prices, and chases order confirmations. A Buyer confirms every draft, and the Procurement operations lead approves above the buyer limit.',
     responsibilities: [
@@ -267,7 +266,7 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     ],
     inboxItems: [
       {
-        // The case type draft-po-confirmation is added in prompt D2.
+        caseType: 'draft-po-confirmation',
         question: 'Confirm {n} draft purchase orders, ${total} together?',
         goesToRoleId: 'buyer',
         when: `Drafts up to ${BUYER_LIMIT} each are ready; batched twice a day`,

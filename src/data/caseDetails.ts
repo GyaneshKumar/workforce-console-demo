@@ -1,6 +1,8 @@
 import type { RoleId } from '../types/access';
-import type { CaseDetail } from '../types/caseDetail';
+import type { CaseCheckRow, CaseDetail } from '../types/caseDetail';
+import type { OperationalCase } from '../types/console';
 import { S2P_HISTORY_CASES } from './s2pCases';
+import { SWITCH_ON_STORY } from './switchOnCases';
 import { S2P_STORY, money } from './s2pStory';
 import { FIRST_DAY_DUPLICATE } from './firstDayCase';
 
@@ -370,6 +372,130 @@ function historyCase(caseId: string, personId: string, roleId: RoleId, did: stri
   };
 }
 
+
+// ---- The four cases the switched-on digital employees raise (rohan-digital-employees.md 4.1 to 4.3, D2) ----
+
+const SW = SWITCH_ON_STORY;
+const SOURCING_ACTOR = { kind: 'digital', employeeId: 'emp-sourcing-analyst', runningUnderRoleId: 'category-manager' } as const;
+const usd2 = (v: number) => `$${v.toFixed(2)}`;
+
+/** Section 4.1: S2P-6121. */
+const SOURCING_CASE: CaseDetail = {
+  facts: {},
+  businessDates: [`Agreement ends ${SW.sourcing.agreementEnds}`],
+  laterSteps: [
+    { label: 'Price agreement drafted', detail: `${SW.sourcing.year}, at ${money(SW.sourcing.amount)} a year` },
+    { label: 'Agreement signed', detail: `By you and ${SW.sourcing.supplier}` },
+  ],
+  checks: {
+    title: 'Three quotes compared',
+    rows: [
+      ...SW.sourcing.quotes.map((q): CaseCheckRow => ({
+        text: [q.supplier, `${money(q.amount)} a year`, ...('note' in q ? [q.note] : []), `${q.leadDays}-day lead time`, `${q.onTime}% on-time${'recommended' in q ? ' last year' : ''}`].join(' · '),
+        tone: 'recommended' in q ? 'ok' : 'neutral',
+      })),
+      { text: `${SW.sourcing.didNotQuote} did not quote`, tone: 'neutral' },
+    ],
+    line: `Today's agreement with ${SW.sourcing.supplier} ends ${SW.sourcing.agreementEnds} at ${money(SW.sourcing.todayPrice)} a year. ${SW.sourcing.supplier} is an active supplier with a verified bank account.`,
+    authorityLabel: 'sourcing award',
+  },
+  activity: [],
+};
+
+/** Section 4.2: S2P-6122. PO-4514 is held while the case is related to the open bank change. */
+function draftsCase(held: boolean): CaseDetail {
+  return {
+    facts: {},
+    laterSteps: [
+      { label: 'Purchase orders issued', detail: 'To their suppliers' },
+      { label: 'Confirmations chased', detail: 'By the Buying assistant' },
+    ],
+    checks: {
+      title: 'What the Buying assistant drafted',
+      rows: SW.drafts.orders.map((o, i): CaseCheckRow => {
+        const holds = held && i === SW.drafts.orders.length - 1;
+        const base = `${o.number} · ${o.supplier} · ${money(o.amount)} · price matches the agreement`;
+        return holds
+          ? { text: `${base} · held: a bank change for this supplier is open (${bank.caseId})`, tone: 'amber' }
+          : { text: base, tone: 'neutral' };
+      }),
+      authorityLabel: 'draft purchase orders',
+    },
+    activity: [],
+  };
+}
+
+/** Section 4.2: S2P-6123. */
+const PO_4517_CASE: CaseDetail = {
+  facts: {},
+  laterSteps: [
+    { label: 'Purchase order issued', detail: `To ${SW.aboveLimit.supplier}` },
+    { label: 'Buyer told', detail: 'Nadia Reyes' },
+  ],
+  checks: {
+    title: 'What the Buying assistant prepared',
+    rows: [
+      {
+        text: `${SW.aboveLimit.number} · ${SW.aboveLimit.supplier} · ${n(SW.aboveLimit.quantity)} × ${SW.aboveLimit.part} ${SW.aboveLimit.partName} at ${usd2(SW.aboveLimit.unitPrice)} · ${money(SW.aboveLimit.amount)}`,
+        tone: 'neutral',
+      },
+      { text: `Requisition approved by the budget owner on ${SW.aboveLimit.requisitionApprovedOn}`, tone: 'ok' },
+      { text: `Price matches the agreement with ${SW.aboveLimit.supplier}`, tone: 'ok' },
+      { text: 'Supplier is active, bank verified', tone: 'ok' },
+      { text: `Above the ${money(S2P_STORY.buyerLimit)} buyer limit, so the Procurement operations lead decides`, tone: 'amber' },
+    ],
+    authorityLabel: 'purchase order',
+  },
+  activity: [],
+};
+
+/**
+ * Section 4.3: S2P-6124. Two variants: raised while S2P-6109 is open (3 invoices held), or after
+ * it was approved (no hold, a first payment to the changed account, and the CFO second).
+ */
+function paymentRunCase(bankChangeOpen: boolean): CaseDetail {
+  const p = SW.payments;
+  const rows: CaseCheckRow[] = [
+    { text: `${p.matchedInvoices} invoices are matched and due by ${p.runDate} · ${money(p.matchedAmount)}`, tone: 'neutral' },
+    ...(bankChangeOpen
+      ? ([
+          { text: `${p.held} invoices held · ${bank.supplier} · ${money(p.heldAmount)} · bank change ${bank.caseId} is open`, tone: 'amber' },
+          { text: `${p.proposedInvoices} invoices proposed for payment · ${money(p.proposedAmount)}`, tone: 'ok' },
+          { text: 'No first payment to a changed bank account', tone: 'ok' },
+        ] satisfies CaseCheckRow[])
+      : ([
+          { text: `${p.matchedInvoices} invoices proposed for payment · ${money(p.matchedAmount)}`, tone: 'ok' },
+          { text: `1 first payment to a changed bank account · ${bank.supplier} · ${money(p.heldAmount)}`, tone: 'amber' },
+        ] satisfies CaseCheckRow[])),
+    { text: `1 first payment to a new supplier · ${money(p.newSupplierAmount)} · bank verified by call-back on ${p.newSupplierVerifiedOn}`, tone: 'amber' },
+    { text: `${p.discounts} early payment discounts taken · ${money(p.discountSaved)} saved`, tone: 'ok' },
+    { text: `Largest payment · ${money(p.largestPayment)}`, tone: 'neutral' },
+  ];
+  return {
+    facts: {},
+    businessDates: [`Payment run ${p.runDate}`],
+    laterSteps: [
+      { label: 'Payment file created', detail: 'By the system job, after release' },
+      { label: 'Payments matched', detail: 'To the bank statement' },
+    ],
+    checks: {
+      title: 'What is in the proposal',
+      rows,
+      line: `The ${money(po.dutyPayment.amount)} duty on lot ${receipt.lot} is paid separately through the customs broker and is not in this proposal.`,
+      authorityLabel: 'payment run release',
+    },
+    activity: [],
+  };
+}
+
+const SWITCH_ON_DETAILS: Readonly<Record<string, (record?: Pick<OperationalCase, 'relatedIds' | 'secondApproval'>) => CaseDetail>> = {
+  [SW.sourcing.caseId]: () => SOURCING_CASE,
+  [SW.drafts.caseId]: (record) => draftsCase((record?.relatedIds ?? [bank.caseId]).includes(bank.caseId)),
+  [SW.aboveLimit.caseId]: () => PO_4517_CASE,
+  // The changed-bank-account variant is the one route() gave a second approver (the CFO).
+  [SW.payments.caseId]: (record) => paymentRunCase(!record?.secondApproval),
+};
+
 const CASE_DETAILS: Readonly<Record<string, CaseDetail>> = {
   'S2P-5980': historyCase(
     'S2P-5980',
@@ -393,7 +519,14 @@ const CASE_DETAILS: Readonly<Record<string, CaseDetail>> = {
   'S2P-6107': CLEARED_CASE,
 };
 
-/** The case page content for a case id, or undefined when there is none. */
-export function getCaseDetail(caseId: string): CaseDetail | undefined {
-  return CASE_DETAILS[caseId];
+/**
+ * The case page content for a case id, or undefined when there is none. The cases the
+ * switched-on digital employees raise read their record (D2): S2P-6122's hold and S2P-6124's
+ * variant depend on the bank change S2P-6109 at the time they were raised.
+ */
+export function getCaseDetail(
+  caseId: string,
+  record?: Pick<OperationalCase, 'relatedIds' | 'secondApproval'>,
+): CaseDetail | undefined {
+  return CASE_DETAILS[caseId] ?? SWITCH_ON_DETAILS[caseId]?.(record);
 }

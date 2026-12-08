@@ -133,7 +133,7 @@ export interface CaseContext {
 
 /** Everything the case page and Previous / Next need to know about one case record. */
 export function caseContext(record: OperationalCase): CaseContext {
-  const detail = getCaseDetail(record.id);
+  const detail = getCaseDetail(record.id, record);
   const facts = caseFacts(record, detail);
   const routed = routeCase(facts);
   return { detail, facts, routed, resource: caseAccessResource(record.id, facts, routed, record) };
@@ -312,14 +312,19 @@ export function caseDocuments(record: Pick<OperationalCase, 'id' | 'evidenceComp
 }
 
 /** What the case type's rules need to know about a case record. */
+/** Case types whose outcomes read the case id or its related cases (D2). */
+const NEEDS_CASE_REFS = new Set(['po-above-buyer-cap', 'sourcing-recommendation', 'draft-po-confirmation', 'payment-run-release']);
+
 export function caseTypeState(record: OperationalCase): CaseState {
+  const caseType = record.caseType ?? getCaseDetail(record.id)?.facts.caseType;
   return {
-    caseType: record.caseType ?? getCaseDetail(record.id)?.facts.caseType,
+    caseType,
     status: record.status,
     evidenceComplete: isEvidenceReceived(record),
     documentCount: caseDocuments(record).filter((d) => !d.outstanding).length,
     ...(record.secondApproval ? { secondApproverRoleId: record.secondApproval.roleId } : {}),
     ...(record.firstApproval ? { firstApproval: record.firstApproval } : {}),
+    ...(caseType && NEEDS_CASE_REFS.has(caseType) ? { caseId: record.id, relatedIds: record.relatedIds ?? [] } : {}),
   };
 }
 

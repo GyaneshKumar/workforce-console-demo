@@ -8,6 +8,7 @@ import { ROLES_BY_ID } from '../data/access/roles';
 import { PEOPLE } from '../data/mockData';
 import { S2P_STORY, money } from '../data/s2pStory';
 import { FIRST_DAY_DUPLICATE } from '../data/firstDayCase';
+import { HELD_DRAFT, SWITCH_ON_STORY } from '../data/switchOnCases';
 import { addHoursIso, timeLimitHoursFor } from '../access/route';
 import { joinAnd } from '../access/wording';
 import type { CaseStatusName, CaseType, RoleId, S2PStage } from '../types/access';
@@ -30,6 +31,10 @@ export interface CaseState {
   callBack?: CallBack;
   /** The role that decides the case now: the role above after escalation or take-over. */
   actingRoleId?: RoleId;
+  /** The case id, for a case type whose words name its own records (S2P-3102 or S2P-6123). */
+  caseId?: string;
+  /** Cases this one is held by or linked to when it was raised (S2P-6122 held by S2P-6109). */
+  relatedIds?: readonly string[];
 }
 
 /** R8: a call-back to the number on the supplier record. */
@@ -416,6 +421,15 @@ export const SUPPLIER_ACTIVATION: CaseTypeDef = {
 
 const PO_4502 = S2P_STORY.po4502;
 const BUYER = named(PO_4502.buyerId, 'buyer');
+const PO_4517 = SWITCH_ON_STORY.aboveLimit;
+
+/** The purchase order a po-above-buyer-cap case is about: S2P-6123 (the Buying assistant's), else S2P-3102. */
+function poOf(s: CaseState): { number: string; supplier: string; amount: number; backTo: string } {
+  if (s.caseId === PO_4517.caseId) {
+    return { number: PO_4517.number, supplier: PO_4517.supplier, amount: PO_4517.amount, backTo: `the Buying assistant and ${personName(PO_4517.buyerId)}` };
+  }
+  return { number: PO_4502.number, supplier: PO_4502.supplier, amount: PO_4502.amount, backTo: personName(PO_4502.buyerId) };
+}
 
 const APPROVE_PO: OutcomeDef = {
   id: 'approve-purchase-order',
@@ -423,12 +437,12 @@ const APPROVE_PO: OutcomeDef = {
   buttonLabel: 'Approve the purchase order',
   kind: 'carry-out',
   reasonRequired: false,
-  sentence: () => `${PO_4502.number} is issued to ${PO_4502.supplier} for ${money(PO_4502.amount)}.`,
+  sentence: (s) => `${poOf(s).number} is issued to ${poOf(s).supplier} for ${money(poOf(s).amount)}.`,
   availableWhen: () => ({ ok: true }),
   resultState: 'Resolved',
-  activity: (actor, _reason, at) => [
-    { at, text: `${PO_4502.number} issued to ${PO_4502.supplier} for ${money(PO_4502.amount)}.` },
-    { at, actor: person(actor), text: `approved ${PO_4502.number}.` },
+  activity: (actor, _reason, at, s) => [
+    { at, text: `${poOf(s).number} issued to ${poOf(s).supplier} for ${money(poOf(s).amount)}.` },
+    { at, actor: person(actor), text: `approved ${poOf(s).number}.` },
   ],
 };
 
@@ -438,11 +452,15 @@ const SEND_BACK_TO_BUYER: OutcomeDef = {
   buttonLabel: 'Send back to the buyer',
   kind: 'send-back',
   reasonRequired: true,
-  sentence: () => `${PO_4502.number} returns to ${personName(PO_4502.buyerId)} to change. Nothing is issued.`,
+  sentence: (s) => `${poOf(s).number} returns to ${poOf(s).backTo} to change. Nothing is issued.`,
   availableWhen: () => ({ ok: true }),
   resultState: 'Sent back',
-  activity: (actor, reason, at) => [
-    { at, actor: person(actor), text: `sent ${PO_4502.number} back to ${BUYER} to change: ${clause(reason)}. Nothing is issued.` },
+  activity: (actor, reason, at, s) => [
+    {
+      at,
+      actor: person(actor),
+      text: `sent ${poOf(s).number} back to ${s.caseId === PO_4517.caseId ? poOf(s).backTo : BUYER} to change: ${clause(reason)}. Nothing is issued.`,
+    },
   ],
 };
 
@@ -454,12 +472,12 @@ const REJECT_PO: OutcomeDef = {
   buttonLabel: 'Reject the purchase order',
   kind: 'return',
   reasonRequired: true,
-  sentence: () => `${PO_4502.number} is cancelled and the requester is told.`,
+  sentence: (s) => `${poOf(s).number} is cancelled and the requester is told.`,
   availableWhen: () => ({ ok: true }),
   resultState: 'Returned',
-  activity: (actor, reason, at) => [
-    { at, text: `${PO_4502.number} cancelled. The requester is told.` },
-    { at, actor: person(actor), text: `rejected ${PO_4502.number}: ${clause(reason)}.` },
+  activity: (actor, reason, at, s) => [
+    { at, text: `${poOf(s).number} cancelled. The requester is told.` },
+    { at, actor: person(actor), text: `rejected ${poOf(s).number}: ${clause(reason)}.` },
   ],
 };
 
@@ -671,6 +689,154 @@ export const AGENT_INCIDENT: CaseTypeDef = {
   sentBackLine: `With the Platform engineer for a fix · returns by ${SENT_BACK_RETURN_DAY}`,
 };
 
+
+// ---- The cases raised when three more digital employees are switched on (rohan-digital-employees.md 4.1 to 4.3, D2) ----
+
+const SOURCING = SWITCH_ON_STORY.sourcing;
+const DRAFTS = SWITCH_ON_STORY.drafts;
+const PAYMENTS = SWITCH_ON_STORY.payments;
+const SOURCING_ANALYST = { kind: 'digital', employeeId: 'emp-sourcing-analyst', runningUnderRoleId: 'category-manager' } as const;
+const BUYING_ASSISTANT = { kind: 'digital', employeeId: 'emp-buying-assistant', runningUnderRoleId: 'buyer' } as const;
+const PAYMENTS_ANALYST = { kind: 'digital', employeeId: 'emp-payment-assistant', runningUnderRoleId: 'controller' } as const;
+
+export const SOURCING_RECOMMENDATION: CaseTypeDef = {
+  id: 'sourcing-recommendation',
+  outcomes: [
+    {
+      id: 'award',
+      label: `Award to ${SOURCING.supplier}`,
+      buttonLabel: `Award to ${SOURCING.supplier}`,
+      kind: 'carry-out',
+      reasonRequired: false,
+      sentence: () => `The Sourcing analyst drafts the ${SOURCING.year} price agreement at ${money(SOURCING.amount)} a year for you and ${SOURCING.supplier} to sign.`,
+      availableWhen: () => ({ ok: true }),
+      resultState: 'Resolved',
+      activity: (actor, _reason, at) => [
+        { at, actor: SOURCING_ANALYST, text: `is drafting the ${SOURCING.year} price agreement with ${SOURCING.supplier} at ${money(SOURCING.amount)} a year, for people to sign.` },
+        { at, actor: person(actor), text: `awarded ${SOURCING.year} ${SOURCING.itemGroup} to ${SOURCING.supplier} at ${money(SOURCING.amount)} a year.` },
+      ],
+    },
+    {
+      id: 'send-back-for-quote',
+      label: 'Send back for another quote',
+      buttonLabel: 'Send back for another quote',
+      kind: 'send-back',
+      reasonRequired: true,
+      sentence: () => 'The Sourcing analyst asks for one more quote and returns the case within five working days.',
+      availableWhen: () => ({ ok: true }),
+      resultState: 'Sent back',
+      activity: (actor, reason, at) => [{ at, actor: person(actor), text: `sent the recommendation back for another quote: ${clause(reason)}.` }],
+    },
+    {
+      id: 'reject-recommendation',
+      label: 'Reject the recommendation',
+      buttonLabel: 'Reject the recommendation',
+      kind: 'return',
+      reasonRequired: true,
+      sentence: () => `Nothing is awarded. Today's agreement runs to ${SOURCING.agreementEnds}.`,
+      availableWhen: () => ({ ok: true }),
+      resultState: 'Returned',
+      activity: (actor, reason, at) => [{ at, actor: person(actor), text: `rejected the recommendation: ${clause(reason)}. Nothing is awarded.` }],
+    },
+  ],
+  sentBackLine: `With the Sourcing analyst for another quote · returns by ${SENT_BACK_RETURN_DAY}`,
+};
+
+/** S2P-6122: PO-4514 is held while the bank change for its supplier was open when the drafts were raised. */
+const draftHeld = (s: CaseState) => (s.relatedIds ?? []).includes(S2P_STORY.bankChange.caseId);
+const issuedDrafts = (s: CaseState) => DRAFTS.orders.filter((o) => !draftHeld(s) || o.number !== HELD_DRAFT.number);
+
+export const DRAFT_PO_CONFIRMATION: CaseTypeDef = {
+  id: 'draft-po-confirmation',
+  outcomes: [
+    {
+      id: 'confirm-and-issue',
+      label: 'Confirm and issue',
+      buttonLabel: 'Confirm and issue',
+      kind: 'carry-out',
+      reasonRequired: false,
+      sentence: (s) =>
+        draftHeld(s)
+          ? `The ${issuedDrafts(s).length} purchase orders without a hold are sent to their suppliers. ${HELD_DRAFT.number} waits until the bank change is decided.`
+          : `The ${issuedDrafts(s).length} purchase orders are sent to their suppliers.`,
+      availableWhen: () => ({ ok: true }),
+      resultState: 'Resolved',
+      activity: (actor, _reason, at, s) => [
+        ...(draftHeld(s)
+          ? [{ at, text: `${HELD_DRAFT.number} stays held while ${S2P_STORY.bankChange.caseId}, the bank change for ${HELD_DRAFT.supplier}, is open. It is issued once that case is decided.` }]
+          : []),
+        { at, actor: BUYING_ASSISTANT, text: `sent ${joinAnd(issuedDrafts(s).map((o) => o.number))} to their suppliers.` },
+        { at, actor: person(actor), text: `confirmed ${DRAFTS.orders.length} draft purchase orders, ${money(DRAFTS.amount)} together.` },
+      ],
+    },
+    {
+      id: 'send-back-to-change',
+      label: 'Send back to change',
+      buttonLabel: 'Send back to change',
+      kind: 'send-back',
+      reasonRequired: true,
+      sentence: () => 'The drafts return to the Buying assistant with your note.',
+      availableWhen: () => ({ ok: true }),
+      resultState: 'Sent back',
+      activity: (actor, reason, at) => [{ at, actor: person(actor), text: `sent the drafts back to the Buying assistant: ${clause(reason)}. Nothing is issued.` }],
+    },
+    {
+      id: 'reject-drafts',
+      label: 'Reject the drafts',
+      buttonLabel: 'Reject the drafts',
+      kind: 'return',
+      reasonRequired: true,
+      sentence: () => 'Nothing is issued. The requisitions return to you to order by hand.',
+      availableWhen: () => ({ ok: true }),
+      resultState: 'Returned',
+      activity: (actor, reason, at) => [{ at, actor: person(actor), text: `rejected the drafts: ${clause(reason)}. Nothing is issued.` }],
+    },
+  ],
+  sentBackLine: `With the Buying assistant to change · returns by ${SENT_BACK_RETURN_DAY}`,
+};
+
+/** S2P-6124: the proposal as raised. With the CFO as second approver it is the variant after S2P-6109 was approved. */
+const proposal = (s: CaseState) =>
+  s.secondApproverRoleId
+    ? { invoices: PAYMENTS.matchedInvoices, amount: PAYMENTS.matchedAmount, held: 0 }
+    : { invoices: PAYMENTS.proposedInvoices, amount: PAYMENTS.proposedAmount, held: PAYMENTS.held };
+
+export const PAYMENT_RUN_RELEASE: CaseTypeDef = {
+  id: 'payment-run-release',
+  outcomes: [
+    {
+      id: 'approve-proposal',
+      label: 'Approve the proposal',
+      buttonLabel: 'Approve the proposal',
+      kind: 'carry-out',
+      reasonRequired: false,
+      sentence: (s) =>
+        proposal(s).held
+          ? `The ${proposal(s).invoices} invoices are released on ${PAYMENTS.runDate}. The ${proposal(s).held} held invoices stay held until the bank change is decided.`
+          : `The ${proposal(s).invoices} invoices are released on ${PAYMENTS.runDate}.`,
+      availableWhen: () => ({ ok: true }),
+      resultState: 'Resolved',
+      activity: (actor, _reason, at, s) => [
+        { at, actor: person(actor), text: `approved Friday's payment proposal: ${proposal(s).invoices} invoices, ${money(proposal(s).amount)}.` },
+      ],
+    },
+    {
+      id: 'reject-proposal',
+      label: 'Reject the proposal',
+      buttonLabel: 'Reject the proposal',
+      kind: 'return',
+      reasonRequired: true,
+      sentence: () => 'Nothing is released. The Payments & close analyst rebuilds the proposal with your note and returns it.',
+      availableWhen: () => ({ ok: true }),
+      resultState: 'Returned',
+      activity: (actor, reason, at) => [
+        { at, actor: PAYMENTS_ANALYST, text: 'is rebuilding the proposal with the note.' },
+        { at, actor: person(actor), text: `rejected Friday's payment proposal: ${clause(reason)}. Nothing is released.` },
+      ],
+    },
+  ],
+};
+
 // ---- Set-up approvals (access spec section 10, R14; iris-ui-ux.md IN-01) ----
 // Set-up approvals are Inbox decisions like any other. Nothing changes until the decider
 // approves; the caller carries out the approval. Raised by `setupApprovalCase()` in
@@ -727,6 +893,9 @@ const CASE_TYPES: Partial<Record<CaseType, CaseTypeDef>> = {
   'po-above-buyer-cap': PURCHASE_ORDER_APPROVAL,
   'supplier-claim': SUPPLIER_CLAIM,
   'duplicate-invoice': DUPLICATE_INVOICE,
+  'sourcing-recommendation': SOURCING_RECOMMENDATION,
+  'draft-po-confirmation': DRAFT_PO_CONFIRMATION,
+  'payment-run-release': PAYMENT_RUN_RELEASE,
 };
 
 /** Every case type with its own outcomes. */
