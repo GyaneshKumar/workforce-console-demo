@@ -209,9 +209,21 @@ describe('finding 6: routing grants view of one case whatever the stage (interim
     expect(can(owen, 'case.claim', escalated).allowed).toBe(true);
     expect(can(owen, 'case.decide', escalated).allowed).toBe(true);
     expect(can(owen, 'log.view', escalated).allowed).toBe(true);
-    // ... and cannot see other Source cases (access spec section 8, K5).
-    expect(can(owen, 'case.view', sourcing)).toEqual({ allowed: false, reason: OUT_OF_SCOPE_REASON });
     expect(can(owen, 'case.view', { ...escalated, entity: OTHER_ENTITY }).allowed).toBe(false);
+  });
+
+  it('Owen Carter cannot see other Source cases (access spec section 8, K5)', () => {
+    // Routed as route() would: a supplier award informs the Supplier master lead; an activation, the Category manager.
+    const award: AccessResource = {
+      stage: 'source', category: SEMI, entity: US, caseType: 'supplier-award', caseId: 'SA-9',
+      decidingRoleId: 'category-manager', informedRoleIds: ['supplier-master-lead'],
+    };
+    const activation: AccessResource = {
+      stage: 'source', entity: US, caseType: 'supplier-activation', caseId: 'SV-9',
+      decidingRoleId: 'supplier-master-lead', informedRoleIds: ['category-manager'],
+    };
+    expect(can(owen, 'case.view', award)).toEqual({ allowed: false, reason: OUT_OF_SCOPE_REASON });
+    expect(can(owen, 'case.view', activation)).toEqual({ allowed: false, reason: OUT_OF_SCOPE_REASON });
   });
 
   it('Hannah Brooks can view but not decide a po-above-buyer-cap case she is informed on', () => {
@@ -230,9 +242,12 @@ describe('finding 6: routing grants view of one case whatever the stage (interim
   it('the second approver role sees the case; the raiser sees it too (section 8, K5)', () => {
     const bank: AccessResource = {
       stage: 'source', entity: US, caseType: 'supplier-bank-change', caseId: 'S2P-6109',
-      decidingRoleId: 'supplier-master-lead', secondApproverRoleId: 'ap-lead',
+      decidingRoleId: 'supplier-master-lead', secondApproverRoleId: 'controller', informedRoleIds: ['ap-lead'],
     };
+    // Authority table: the Controller approves second; routing informs the AP lead.
+    expect(can({ id: 'claire-bennett' }, 'case.view', bank).allowed).toBe(true);
     expect(can({ id: 'david-patel' }, 'case.view', bank).allowed).toBe(true);
+    expect(can({ id: 'david-patel' }, 'case.view', { ...bank, informedRoleIds: [] }).allowed).toBe(false);
     expect(can({ id: 'david-patel' }, 'case.decide', bank).allowed).toBe(false);
     expect(can({ id: 'tom-gallagher' }, 'case.view', bank).allowed).toBe(false);
     expect(can({ id: 'tom-gallagher' }, 'case.view', { ...bank, raisedByPersonId: 'tom-gallagher' }).allowed).toBe(true);
