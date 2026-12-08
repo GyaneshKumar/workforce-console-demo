@@ -147,12 +147,186 @@ const DUTY_CASE: CaseDetail = {
   ],
 };
 
+// ---- The other case types (section 4.3 to 4.7, prompt R8) ----
+
+const run = S2P_STORY.paymentRun;
+const bank = S2P_STORY.bankChange;
+const kestrel = S2P_STORY.supplierActivation;
+const po4502 = S2P_STORY.po4502;
+const dup = S2P_STORY.duplicateInvoice;
+const waiting = S2P_STORY.waitingForReceipt;
+const ONBOARDING_ACTOR = { kind: 'digital', employeeId: 'emp-onboarding-assistant', runningUnderRoleId: 'supplier-master-lead' } as const;
+const EXCEPTIONS_ACTOR = { kind: 'digital', employeeId: 'emp-match-assistant', runningUnderRoleId: 'ap-lead' } as const;
+
+/** Section 4.3: S2P-6109. */
+const BANK_CHANGE_CASE: CaseDetail = {
+  facts: {},
+  businessDates: ["Before Friday's run"],
+  laterSteps: [
+    { label: 'Second approval', detail: 'Controller' },
+    { label: 'Bank details updated', detail: 'Invoices released to the next run' },
+  ],
+  checks: {
+    title: 'What the Onboarding specialist checked',
+    rows: [
+      { text: `Request received by email on ${bank.requestedOn}, four days before a payment run.`, tone: 'amber' },
+      { text: "Sender's address matches the contact on the supplier record.", tone: 'ok' },
+      { text: "New account is in the supplier's legal name, at a United States bank.", tone: 'ok' },
+      { text: 'Sanctions screening of the supplier and the bank: no hits.', tone: 'ok' },
+      {
+        text: `${run.held} invoices for ${bank.supplier}, ${money(run.heldAmount)} in total, are in Friday's payment run.`,
+        tone: 'amber',
+      },
+      {
+        text: 'Call-back to the phone number on the supplier record: not done yet. Only a person may do it.',
+        tone: 'bad',
+        callBack: true,
+      },
+    ],
+    line: `A bank change asked for by email shortly before a payment run is the most common pattern in payment fraud. The ${run.held} invoices are held from Friday's run until this is decided.`,
+    authorityLabel: 'bank detail change',
+  },
+  activity: [
+    {
+      at: '07:30',
+      actor: ONBOARDING_ACTOR,
+      text: `raised this case after ${bank.supplier} asked by email to change its bank details, and ran the checks on the request.`,
+    },
+  ],
+};
+
+/** Section 4.5: S2P-6104. */
+const ACTIVATION_CASE: CaseDetail = {
+  facts: { category: 'Semiconductors' },
+  businessDates: ['First order waiting'],
+  laterSteps: [
+    { label: 'Supplier active', detail: 'In the ERP' },
+    { label: 'Open for orders', detail: `First order of ${money(kestrel.firstOrderAmount)} can go ahead` },
+  ],
+  checks: {
+    title: 'Checks before activation · 5 of 6 passed',
+    rows: [
+      { text: `Awarded by Hannah Brooks (Category manager) on ${kestrel.awardedOn}`, tone: 'ok' },
+      { text: 'Tax ID matches the legal name', tone: 'ok' },
+      { text: 'Sanctions screening: no hits', tone: 'ok' },
+      { text: 'No duplicate of an existing supplier', tone: 'ok' },
+      { text: `Insurance certificate valid to ${kestrel.insuranceValidTo}`, tone: 'ok' },
+      { text: 'Bank account verified by call-back: not done yet. Only a person may do it.', tone: 'bad', callBack: true },
+    ],
+    line: `First order waiting: a requisition for ${money(kestrel.firstOrderAmount)} cannot become a purchase order until ${kestrel.supplier} is active.`,
+    authorityLabel: 'supplier activation',
+  },
+  activity: [
+    {
+      at: '09:30',
+      actor: ONBOARDING_ACTOR,
+      text: `raised this case after the checks before activation of ${kestrel.supplier}: 5 of 6 passed.`,
+    },
+  ],
+};
+
+/** Section 4.6: S2P-3102. */
+const PO_APPROVAL_CASE: CaseDetail = {
+  facts: { category: 'Semiconductors' },
+  laterSteps: [
+    { label: 'Purchase order issued', detail: `To ${po4502.supplier}` },
+    { label: 'Buyer told', detail: 'Nadia Reyes' },
+  ],
+  checks: {
+    title: 'What Nadia Reyes prepared',
+    rows: [
+      {
+        text: `${po4502.number} · ${po4502.supplier} · ${n(po4502.quantity)} × ${po4502.part} ${po4502.partName} at ${money(po4502.unitPrice)} · ${money(po4502.amount)}`,
+        tone: 'neutral',
+      },
+      { text: `Requisition approved by the budget owner on ${po4502.requisitionApprovedOn}`, tone: 'ok' },
+      { text: `Price matches the agreement with ${po4502.supplier}`, tone: 'ok' },
+      { text: 'Supplier is active, bank verified', tone: 'ok' },
+      {
+        text: `Above the ${money(S2P_STORY.buyerLimit)} buyer limit, so the Procurement operations lead decides`,
+        tone: 'amber',
+      },
+    ],
+    authorityLabel: 'purchase order',
+  },
+  activity: [
+    {
+      at: '10:30',
+      actor: { kind: 'person', personId: po4502.buyerId, roleId: 'buyer' },
+      text: `raised this case: ${po4502.number} for ${money(po4502.amount)} is above the ${money(S2P_STORY.buyerLimit)} buyer limit.`,
+    },
+  ],
+};
+
+/** Section 4.4: S2P-6108. */
+const DUPLICATE_CASE: CaseDetail = {
+  facts: {},
+  comparedPair: {
+    left: {
+      kind: 'Invoice received',
+      lines: [dup.supplier, `invoice number ${dup.invoice}`, money(dup.amount), dup.po, `received ${dup.receivedAt} by email`],
+    },
+    right: {
+      kind: 'Invoice already posted',
+      lines: [dup.supplier, `invoice number ${dup.invoice}`, money(dup.amount), dup.po, `posted ${dup.postedOn} · due ${dup.dueOn}`],
+    },
+    chip: 'Same supplier, number, amount and purchase order',
+    line: 'An exact duplicate is stopped without a person. If only some of the details had matched, the case would have gone to the AP lead.',
+  },
+  panel: {
+    title: 'Stopped without a person',
+    sentence: `The second invoice was not posted. ${dup.supplier} was told that ${dup.invoice} is already scheduled for ${dup.dueOn}.`,
+  },
+  activity: [
+    {
+      at: dup.receivedAt.slice(-5),
+      actor: EXCEPTIONS_ACTOR,
+      text: `stopped a duplicate of invoice ${dup.invoice} and told the supplier.`,
+    },
+  ],
+};
+
+/** Section 4.7: S2P-6106. */
+const WAITING_FOR_RECEIPT_CASE: CaseDetail = {
+  facts: { category: 'Semiconductors' },
+  panel: {
+    title: 'No decision needed yet',
+    sentence: `Two invoices for ${waiting.po}, ${money(waiting.amount)} together, match the purchase order. The ${waiting.dock} has not recorded the receipt. The Exceptions analyst asked the dock at ${waiting.askedAt} and will match the invoices when the receipt is recorded.`,
+  },
+  activity: [
+    {
+      at: waiting.askedAt,
+      actor: EXCEPTIONS_ACTOR,
+      text: `asked the ${waiting.dock} for the receipt for ${waiting.po}. It will match the two invoices when the receipt is recorded.`,
+    },
+  ],
+};
+
+/** Section 4.7: S2P-6107. */
+const CLEARED_CASE: CaseDetail = {
+  facts: { category: 'Semiconductors' },
+  panel: {
+    title: 'Cleared within limit',
+    sentence: `Seven invoices, ${money(S2P_STORY.matchedInBatch0820Amount)} together, matched their purchase orders and receipts ${S2P_STORY.tolerance}, and were scheduled for payment on their due dates. The largest is ${po.supplier.shortName}'s ${money(invoice.amount)} invoice for ${order.number}, due 16 Dec.`,
+  },
+  activity: [
+    {
+      at: '08:20',
+      actor: EXCEPTIONS_ACTOR,
+      text: `matched ${S2P_STORY.matchedInBatch0820} invoices, ${money(S2P_STORY.matchedInBatch0820Amount)} together, ${S2P_STORY.tolerance}, and scheduled them for payment on their due dates.`,
+    },
+  ],
+};
+
 const CASE_DETAILS: Readonly<Record<string, CaseDetail>> = {
   'S2P-6105': DUTY_CASE,
-  'S2P-6104': { facts: { category: 'Semiconductors' } },
-  'S2P-3102': { facts: { category: 'Semiconductors' } },
-  'S2P-6106': { facts: { category: 'Semiconductors' } },
-  'S2P-6107': { facts: { category: 'Semiconductors' } },};
+  [bank.caseId]: BANK_CHANGE_CASE,
+  [kestrel.caseId]: ACTIVATION_CASE,
+  [po4502.caseId]: PO_APPROVAL_CASE,
+  [dup.caseId]: DUPLICATE_CASE,
+  'S2P-6106': WAITING_FOR_RECEIPT_CASE,
+  'S2P-6107': CLEARED_CASE,
+};
 
 /** The case page content for a case id, or undefined when there is none. */
 export function getCaseDetail(caseId: string): CaseDetail | undefined {

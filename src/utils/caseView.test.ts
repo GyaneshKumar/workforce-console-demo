@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { can } from '../access/can';
 import { POST_CYCLE_CASES } from '../data/mockData';
 import type { OperationalCase } from '../types/console';
+import { PURCHASE_ORDER_APPROVAL } from '../domain/decide';
 import {
   NO_CHOICE_LABEL,
   addHours,
@@ -10,15 +11,12 @@ import {
   caseFacts,
   caseListOrder,
   decisionButtonLabel,
+  caseTypeChoices,
   evidenceSummary,
-  genericChoices,
-  handlerOutcome,
   hoursLeft,
   neighbours,
-  outcomesFor,
   reasonHint,
   routeCase,
-  statusAfterDecision,
   stepLine,
   stepStates,
   timeLeftText,
@@ -134,35 +132,29 @@ describe('order and neighbours', () => {
 });
 
 describe('decision choices', () => {
-  const choices = genericChoices(outcomesFor('duty-correction'), 'Trade compliance analyst', 'Do it.');
-  it('offers Approve, Send back and Reject, with a reason required for the last two', () => {
-    expect(choices.map((c) => [c.label, c.reasonRequired])).toEqual([
-      ['Approve', false],
-      ['Send back', true],
-      ['Reject', true],
+  const choices = caseTypeChoices(PURCHASE_ORDER_APPROVAL, { caseType: 'po-above-buyer-cap', status: 'Needs a person', evidenceComplete: false, documentCount: 0 });
+  it('offers the case type\'s own outcomes, with a reason required to send back or reject', () => {
+    expect(choices.map((c) => [c.label, c.reasonRequired, c.kind])).toEqual([
+      ['Approve the purchase order', false, 'carry-out'],
+      ['Send back to the buyer', true, 'send-back'],
+      ['Reject the purchase order', true, 'return'],
     ]);
-    expect(reasonHint(choices)).toBe('required to send back or reject');
-  });
-  it('drops Send back where the routing table does not allow it', () => {
-    const noSendBack = genericChoices(outcomesFor('duplicate-invoice'), 'Exceptions analyst', '');
-    expect(noSendBack.map((c) => c.label)).toEqual(['Approve', 'Reject']);
+    expect(reasonHint(choices)).toBe('required to send back to the buyer or reject the purchase order');
   });
   it('reads "Choose an outcome to continue" until a choice is made, then names the action', () => {
     expect(decisionButtonLabel(null)).toBe(NO_CHOICE_LABEL);
     expect(NO_CHOICE_LABEL).toBe('Choose an outcome to continue');
-    expect(decisionButtonLabel(choices[1])).toBe('Send back');
+    expect(decisionButtonLabel(choices[1])).toBe('Send back to the buyer');
   });
   it('needs a reason for Send back and Reject only', () => {
     expect(canSubmitDecision(null, 'x')).toBe(false);
     expect(canSubmitDecision(choices[0], '')).toBe(true);
     expect(canSubmitDecision(choices[1], '  ')).toBe(false);
-    expect(canSubmitDecision(choices[2], 'Wrong origin')).toBe(true);
+    expect(canSubmitDecision(choices[2], 'No budget')).toBe(true);
   });
-  it('maps outcomes to statuses: Reject is Returned, Send back is Sent back', () => {
-    expect(statusAfterDecision(handlerOutcome('reject'))).toBe('Returned');
-    expect(statusAfterDecision(handlerOutcome('send-back'))).toBe('Sent back');
-    // A8: Approved reads In progress while the digital employee carries it out.
-    expect(statusAfterDecision(handlerOutcome('approve'))).toBe('In progress');
+  it('offers no plain Approve or Reject', () => {
+    expect(choices.map((c) => c.label)).not.toContain('Approve');
+    expect(choices.map((c) => c.label)).not.toContain('Reject');
   });
 });
 

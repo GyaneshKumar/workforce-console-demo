@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { demoNow } from '../../utils/demoClock';
 import { clockTime } from '../../utils/caseView';
 import type { RoleId } from '../../types/access';
-import type { CaseDecisionOutcome, PersonProfile } from '../../types/console';
+import type { CallBack, OutcomeKind } from '../../domain/decide';
+import type { PersonProfile } from '../../types/console';
 
 /** Seconds a decision waits before it is written, so it can be undone (UI-03). */
 export const UNDO_SECONDS = 10;
@@ -10,7 +11,10 @@ export const UNDO_SECONDS = 10;
 /** A decision pressed on a case page and not yet written. */
 export interface PendingDecision {
   caseId: string;
-  decision: CaseDecisionOutcome;
+  /** How the chosen outcome acts: carry out, send back or return (src/domain/decide.ts). */
+  kind: OutcomeKind;
+  /** R8: the call-back fields, on an outcome that confirms a call-back. */
+  callBack?: CallBack;
   /** The outcome id passed to decide() (src/domain/decide.ts): the case type's own, or approve, send-back, reject. */
   outcomeId: string;
   /** The role the person decides in now (the case's current deciding role). */

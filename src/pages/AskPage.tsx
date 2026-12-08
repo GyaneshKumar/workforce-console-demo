@@ -460,7 +460,7 @@ export const AskPage: React.FC<AskPageProps> = ({
                 }}
               >
                 <option value="Supplier onboarding">Supplier onboarding (Source to Pay)</option>
-                <option value="Four-way match">Four-way match (Source to Pay)</option>
+                <option value="Three-way match">Three-way match (Source to Pay)</option>
               </select>
             </label>
 

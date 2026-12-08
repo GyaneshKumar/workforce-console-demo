@@ -186,6 +186,8 @@ export interface OperationalCase {
   evidenceComplete?: boolean;
   /** R6: activity written after the seed by decisions and evidence, newest first. */
   addedActivity?: CaseActivityLine[];
+  /** R8: the call-back a person confirmed on a bank change or a supplier activation. */
+  callBack?: { personId: string; roleId: RoleId; spokeTo: string; time: string };
 }
 
 export interface InboxDecision {
@@ -200,7 +202,6 @@ export interface InboxDecision {
   timestamp: string;
 }
 
-export type CaseDecisionOutcome = 'approved' | 'rejected' | 'sent-back';
 
 export interface HandledAutoItem {
   id: string;
@@ -278,8 +279,34 @@ export interface LogEntry {
   actorRole?: string;
   event: string;
   outcome: 'Completed' | 'Escalated' | 'Blocked' | 'Verified' | 'Approved' | 'Sent back' | 'Returned';
+  /** Short form of `hash`, shown in the Checksum column. Written by the ledger (K7). */
   checksum: string;
+  /** K7: demo-clock time of the entry, ISO local "YYYY-MM-DDTHH:MM". The ledger stamps it when left out. */
+  at?: string;
+  /** K7: the case the entry belongs to. Section 8 K7: the entry is visible when the case is. */
+  caseId?: string;
+  /** K7: the person who acted, when a person did. They always see their own entries. */
+  actorPersonId?: string;
+  /** K7: an entry about a connector, tool access or mapping, with no case. */
+  integrationEntry?: boolean;
+  /** K8: a stop or resume, with its level, target and reason. */
+  stop?: { action: 'stop' | 'resume'; level: 'all' | 'process' | 'employee'; target: string; reason: string };
+  /** K7: position in the ledger, from 1. */
+  seq?: number;
+  /** K7: hash of the entry before (64 zeros for the first). */
+  prevHash?: string;
+  /** K7: SHA-256 of `prevHash` and the canonical JSON of this entry. */
+  hash?: string;
 }
+
+/** K7: an entry before the ledger chains it: no checksum, sequence or hashes yet. */
+export type LogDraft = Omit<LogEntry, 'checksum' | 'timestamp' | 'seq' | 'prevHash' | 'hash'> & {
+  checksum?: string;
+  timestamp?: string;
+};
+
+/** K7: an entry as the ledger stores it. */
+export type ChainedLogEntry = LogEntry & Required<Pick<LogEntry, 'at' | 'seq' | 'prevHash' | 'hash'>>;
 
 export interface ArchitectureLayer {
   id: string;

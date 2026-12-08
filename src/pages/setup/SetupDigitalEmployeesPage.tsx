@@ -18,8 +18,15 @@ import {
   DATA_CHECKED_AT,
   decideAssignment,
   decideAssignmentRefusal,
+  declineMoveUp,
   declineRecommendation,
   declineRecommendationRefusal,
+  decideMoveUpRefusal,
+  FIRST_MONTH_END,
+  GO_LIVE_STAGE_NAME as GO_LIVE_STAGE_LABEL,
+  GO_LIVE_STARTS,
+  MOVE_UP_APPROVE_OPENS,
+  moveUpCase,
   moveUpDeciderRoleId,
   personName,
   personWithRole,
@@ -327,7 +334,8 @@ const AssignmentCaseView: React.FC<{
   statusOf: SetupDigitalEmployeesPageProps['statusOf'];
   onStep: (step: SetupStep) => void;
   onBack: () => void;
-}> = ({ setup, personId, assignment, statusOf, onStep, onBack }) => {
+  onOpenCase: (id: string) => void;
+}> = ({ setup, personId, assignment, statusOf, onStep, onBack, onOpenCase }) => {
   const recs = setupRecommendations(setup);
   const rec = recs.find((r) => r.employeeId === assignment.employeeId);
   const entry = catalogueEntry(assignment.employeeId);
@@ -553,12 +561,17 @@ const AssignmentCaseView: React.FC<{
               ]}
             />
             {assignment.moveUp ? (
-              <p className="mt-3 text-[13px]">
-                <span className="wc-chip wc-chip-amber">
+              <p className="mt-3 text-[13px] flex flex-wrap items-center gap-2">
+                <span className={`wc-chip ${assignment.moveUp.status === 'declined' ? 'wc-chip-neutral' : 'wc-chip-amber'}`}>
                   <ChipDot />
-                  {assignment.moveUp.id} · waiting for the {roleName(assignment.moveUp.decidingRoleId)}
-                </span>{' '}
-                <span style={muted}>Decided after one month-end in "proposes only".</span>
+                  {assignment.moveUp.id} ·{' '}
+                  {assignment.moveUp.status === 'declined'
+                    ? `declined by ${personName(assignment.moveUp.decidedById ?? '')}`
+                    : `waiting for the ${roleName(assignment.moveUp.decidingRoleId)}`}
+                </span>
+                <button type="button" onClick={() => assignment.moveUp && onOpenCase(assignment.moveUp.id)} className="font-semibold cursor-pointer" style={{ color: 'var(--wc-primary)' }}>
+                  Open {assignment.moveUp.id} →
+                </button>
               </p>
             ) : (
               assignment.status === 'approved' &&
@@ -602,6 +615,166 @@ const AssignmentCaseView: React.FC<{
   );
 };
 
+/** The move-up case (MUP): proposed by the role owner, decided by the owner's role above, after one month-end. */
+const MoveUpCaseView: React.FC<{
+  setup: SetupState;
+  personId: string;
+  assignment: AssignmentCase;
+  statusOf: SetupDigitalEmployeesPageProps['statusOf'];
+  onStep: (step: SetupStep) => void;
+  onBack: () => void;
+  onOpenCase: (id: string) => void;
+}> = ({ setup, personId, assignment, statusOf, onStep, onBack, onOpenCase }) => {
+  const moveUp = assignment.moveUp;
+  const entry = catalogueEntry(assignment.employeeId);
+  if (!moveUp || !entry) return null;
+  const refusal = decideMoveUpRefusal(setup, personId, moveUp.id);
+  const decider = moveUp.decidingRoleId;
+  const deciderHolder = roleHolderIds(decider)[0];
+  const youDecide = roleHolderIds(decider).includes(personId);
+  const decided = moveUp.status !== 'waiting';
+  const proposedAt = addMinutes(assignment.proposedAt, 45);
+  const activity: { time: string; who: string; what: string }[] = [
+    { time: addMinutes(assignment.proposedAt, 38), who: personWithRole(assignment.decidedById ?? ''), what: `approved the ${entry.name} in "proposes only" (${assignment.id}).` },
+    { time: proposedAt, who: personWithRole(moveUp.proposedById), what: 'proposed moving it up from "proposes only".' },
+  ];
+  if (decided && moveUp.decidedById) {
+    activity.push({ time: addMinutes(assignment.proposedAt, 52), who: personWithRole(moveUp.decidedById), what: `declined the move-up. Reason: ${moveUp.reason}` });
+  }
+  const never = roleAbilities(assignment.roleId).wont.map(lowerFirst);
+
+  return (
+    <div className="max-w-[1180px]">
+      <SetupStageHeader
+        key={moveUp.id}
+        caption={SETUP_TOUR_CAPTIONS['move-up-case']}
+        statusOf={statusOf}
+        title={`Move the ${entry.name} up from "proposes only"?`}
+      >
+        <button type="button" onClick={onBack} className={`wc-btn-secondary ${SETUP_BUTTON} cursor-pointer`}>
+          Recommended for Norvik
+        </button>
+      </SetupStageHeader>
+      <div className="mt-2.5">
+        <CaseMeta
+          kind={`Move-up · ${moveUp.id}`}
+          timer={decided ? null : requestTimerText(decider)}
+          raisedBy={`Proposed by ${personWithRole(moveUp.proposedById)}, owner of the ${roleName(assignment.roleId)} role`}
+        />
+      </div>
+
+      <div className="mt-5 grid gap-5 items-start xl:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="grid gap-5 min-w-0">
+          <section className="wc-card wc-card-pad" aria-labelledby="mup-what-title">
+            <h2 id="mup-what-title" className="wc-card-title">
+              What a move-up changes
+            </h2>
+            <Facts
+              rows={[
+                ['Today', `"Proposes only": the ${entry.name} prepares and proposes. ${/^[AEIOU]/.test(roleName(assignment.roleId)) ? 'An' : 'A'} ${roleName(assignment.roleId)} decides every case.`],
+                ['If moved up', `It acts alone within the limits the authority table gives the ${roleName(assignment.roleId)} role, and raises a case above them.`],
+                ['Never', joinAnd(['Approve a case', ...never])],
+              ]}
+            />
+          </section>
+          <section className="wc-card wc-card-pad" aria-labelledby="mup-evidence-title">
+            <h2 id="mup-evidence-title" className="wc-card-title">
+              Evidence so far
+            </h2>
+            <p className="mt-2 text-[13.5px]">
+              Nothing has run yet. {GO_LIVE_STAGE_LABEL} starts {GO_LIVE_STARTS}, and the first month-end in "proposes only" is {FIRST_MONTH_END}.
+              Until then there is no record of what the {entry.name} proposed and what people decided.
+            </p>
+          </section>
+          <section className="wc-card wc-card-pad" aria-labelledby="mup-activity-title">
+            <h2 id="mup-activity-title" className="wc-card-title">
+              Activity · {activity.length}
+            </h2>
+            <ol className="mt-3 grid gap-2.5 text-[13.5px]">
+              {[...activity].reverse().map((a, i) => (
+                <li key={i} className="grid grid-cols-[52px_1fr] gap-3">
+                  <span className="tabular-nums" style={muted}>{a.time}</span>
+                  <span>
+                    <b className="font-semibold">{a.who}</b> {a.what}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </section>
+        </div>
+
+        <div className="grid gap-5 min-w-0 order-first xl:order-none">
+          {!decided && refusal === null ? (
+            <DecisionCard
+              key={moveUp.id}
+              options={[
+                {
+                  id: 'approve',
+                  label: 'Approve the move-up',
+                  effect: `The ${entry.name} acts within the ${roleName(assignment.roleId)} role's limits.`,
+                  reasonRequired: false,
+                  unavailable: MOVE_UP_APPROVE_OPENS,
+                },
+                {
+                  id: 'decline',
+                  label: 'Decline',
+                  effect: `It stays in "proposes only". The role owner can propose again after a month-end.`,
+                  reasonRequired: true,
+                },
+              ]}
+              reasonHint="required to decline"
+              recordedAs={`Recorded as ${personWithRole(personId)}.`}
+              onDecide={(_id, reason) => {
+                const step = declineMoveUp(setup, personId, moveUp.id, reason);
+                if (!step.ok) return step.reason;
+                onStep(step);
+                return null;
+              }}
+            />
+          ) : (
+            <section className="wc-card wc-card-pad" aria-labelledby="mup-state-title">
+              <h2 id="mup-state-title" className="wc-label">Decision</h2>
+              <div className="mt-2">
+                <span className={`wc-chip ${decided ? 'wc-chip-neutral' : 'wc-chip-amber'}`}>
+                  <ChipDot />
+                  {decided ? 'Declined, stays in "proposes only"' : `Waiting for ${deciderHolder ? personName(deciderHolder) : roleName(decider)}`}
+                </span>
+              </div>
+              {moveUp.decidedById && (
+                <p className="mt-2 text-[13px]">
+                  By {personWithRole(moveUp.decidedById)}. Reason: {moveUp.reason}
+                </p>
+              )}
+              {!decided && refusal && (
+                <p className="mt-2 text-[13px]" style={muted}>
+                  {refusal}
+                </p>
+              )}
+            </section>
+          )}
+          <section className="wc-card wc-card-pad" aria-labelledby="mup-involved-title">
+            <h2 id="mup-involved-title" className="wc-card-title">
+              Who is involved
+            </h2>
+            <Facts
+              rows={[
+                ['Decides', <b className="font-semibold">{roleName(decider)} · {youDecide ? 'you' : deciderHolder ? personName(deciderHolder) : roleName(decider)}</b>],
+                ['Proposed by', `${personWithRole(moveUp.proposedById)}, who cannot decide it`],
+                [
+                  'Related',
+                  <button type="button" onClick={() => onOpenCase(assignment.id)} className="font-semibold cursor-pointer" style={{ color: 'var(--wc-primary)' }}>
+                    {assignment.id} · the approved assignment →
+                  </button>,
+                ],
+              ]}
+            />
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 /**
  * Set-up stage 7, Recommended for Norvik (Iris UI-12, o7) and the role owner's case (o7b).
  * The recommendation is worked out by recommendDigitalEmployees from the set-up's inputs.
@@ -632,11 +805,35 @@ export const SetupDigitalEmployeesPage: React.FC<SetupDigitalEmployeesPageProps>
         statusOf={statusOf}
         onStep={onStep}
         onBack={() => setOpenCaseId(null)}
+        onOpenCase={setOpenCaseId}
+      />
+    );
+  }
+  const openMoveUp = openCaseId ? moveUpCase(setup, openCaseId) : undefined;
+  if (openMoveUp?.moveUp) {
+    return (
+      <MoveUpCaseView
+        setup={setup}
+        personId={personId}
+        assignment={openMoveUp}
+        statusOf={statusOf}
+        onStep={onStep}
+        onBack={() => setOpenCaseId(null)}
+        onOpenCase={setOpenCaseId}
       />
     );
   }
 
-  const casesForYou = setup.digital.assignments.filter((a) => decideAssignmentRefusal(setup, personId, a.id) === null);
+  const casesForYou: { id: string; title: string }[] = [
+    ...setup.digital.assignments
+      .filter((a) => decideAssignmentRefusal(setup, personId, a.id) === null)
+      .map((a) => ({ id: a.id, title: `Let the ${catalogueEntry(a.employeeId)?.name} run under the ${roleName(a.roleId)} role?` })),
+    ...setup.digital.assignments.flatMap((a) =>
+      a.moveUp && decideMoveUpRefusal(setup, personId, a.moveUp.id) === null
+        ? [{ id: a.moveUp.id, title: `Move the ${catalogueEntry(a.employeeId)?.name} up from "proposes only"?` }]
+        : [],
+    ),
+  ];
 
   return (
     <div className="max-w-[1180px]">
@@ -668,7 +865,7 @@ export const SetupDigitalEmployeesPage: React.FC<SetupDigitalEmployeesPageProps>
             {casesForYou.map((a) => (
               <li key={a.id} className="flex flex-wrap items-center justify-between gap-3 text-[13.5px]">
                 <span>
-                  <span className="tabular-nums" style={muted}>{a.id}</span> Let the {catalogueEntry(a.employeeId)?.name} run under the {roleName(a.roleId)} role?
+                  <span className="tabular-nums" style={muted}>{a.id}</span> {a.title}
                 </span>
                 <button type="button" onClick={() => setOpenCaseId(a.id)} className={`wc-btn-primary ${SETUP_BUTTON} cursor-pointer`}>
                   Open<span className="sr-only"> {a.id}</span>
@@ -750,12 +947,18 @@ export const SetupDigitalEmployeesPage: React.FC<SetupDigitalEmployeesPageProps>
               Suggested next step
             </h2>
             {stageDone ? (
-              <p className="mt-2 text-[13.5px]">
-                Digital employees is approved.{' '}
-                {nextStage && statusOf(nextStage.id) === 'locked' && (
-                  <span style={muted}>{nextStage.name} is next. Its screen is not in this demo yet.</span>
+              <div className="mt-2 flex flex-wrap items-center gap-3">
+                <p className="text-[13.5px]">Digital employees is approved.</p>
+                {nextStage && statusOf(nextStage.id) !== 'locked' && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenStage(nextStage.id)}
+                    className={`wc-btn-primary ${SETUP_BUTTON} cursor-pointer inline-flex items-center gap-1.5`}
+                  >
+                    Open {nextStage.name} <ArrowRight size={14} aria-hidden="true" />
+                  </button>
                 )}
-              </p>
+              </div>
             ) : completeBlock ? (
               <p className="mt-2 text-[13.5px]" style={muted}>
                 {completeBlock}

@@ -6,7 +6,7 @@ import {
   FlowId,
   HandledAutoItem,
   InboxDecision,
-  LogEntry,
+  LogDraft,
   McpServerRecord,
   OperationalCase,
   PersonProfile,
@@ -27,6 +27,9 @@ import {
   s2pNotLiveStepsLabel,
   s2pStagesAsFlowStages,
 } from './s2pFlowData';
+import { resolveOwnerDecider } from './access/authority';
+import { ROLE_ASSIGNMENTS } from './access/assignments';
+import { ROLES_BY_ID } from './access/roles';
 import { briefAttentionItems, S2P_HISTORY_CASES, S2P_LISTED_CASES, S2P_SEEDED_CASES, withHolderNames } from './s2pCases';
 import { money, S2P_STORY } from './s2pStory';
 
@@ -507,11 +510,23 @@ export const CHANGE_REQUESTS_INITIAL: ChangeRequestItem[] = [
   },
 ];
 
-export const LOG_ENTRIES_BASE: LogEntry[] = [
+// K7: seeded Logs rows. Each carries its demo-clock time (`at`); the ledger chains them at first
+// load (src/audit/ledger.ts) and writes the date, the checksum and the hashes.
+/** The role that approves Morgan Ellis's limit change on Invoice 5.2 (the AP lead's limits): the owner of the role, from resolveOwnerDecider. */
+const MORGAN_LIMIT_CHANGE_APPROVER =
+  ROLES_BY_ID[
+    resolveOwnerDecider(
+      'ap-lead',
+      ROLE_ASSIGNMENTS.filter((a) => a.personId === 'morgan-ellis').map((a) => a.roleId),
+    ).decidingRoleId
+  ].name;
+
+export const LOG_ENTRIES_BASE: LogDraft[] = [
   {
     id: 'log-s2p-base-3',
     tab: 'Activity',
-    timestamp: '07:30:15',
+    at: '2026-11-17T07:30',
+    caseId: 'S2P-6109',
     flow: 'Source to Pay',
     process: 'source-to-pay',
     department: 'Procurement',
@@ -519,25 +534,25 @@ export const LOG_ENTRIES_BASE: LogEntry[] = [
     actorType: 'Digital',
     event: `Source and onboard 2.9: Bank detail change for Orrin Plastics received; ${S2P_STORY.paymentRun.held} invoices held until it is verified by call-back`,
     outcome: 'Escalated',
-    checksum: 'chk-2c94',
   },
   {
     id: 'log-gov-base-1',
     tab: 'Activity',
-    timestamp: '08:09:12',
+    at: '2026-11-17T08:09',
+    actorPersonId: 'morgan-ellis',
     flow: 'Source to Pay',
     process: 'source-to-pay',
     department: 'Oversight',
     actor: 'Morgan Ellis',
     actorType: 'Person',
-    event: 'Limit change approved: Invoice 5.2 auto-match tolerance maintained at $25 / 1% and dual-control cash release cap set at $25,000 (illustrative)',
-    outcome: 'Verified',
-    checksum: 'chk-e40c',
+    // An Admin proposes a limit change and never approves it (A2): the approver is the owner of the role concerned.
+    event: `Limit change proposed: Invoice 5.2 auto-match tolerance maintained at $25 / 1% and dual-control cash release cap set at $25,000 (illustrative). Approver: ${MORGAN_LIMIT_CHANGE_APPROVER}`,
+    outcome: 'Completed',
   },
   {
     id: 'log-s2p-base-2',
     tab: 'Activity',
-    timestamp: '06:06:10',
+    at: '2026-11-17T06:06',
     flow: 'Source to Pay',
     process: 'source-to-pay',
     department: 'Accounts payable',
@@ -545,12 +560,11 @@ export const LOG_ENTRIES_BASE: LogEntry[] = [
     actorType: 'Digital',
     event: 'Verified Invoice 5.2 three-way match tolerance baseline ($25 / 1% cap) for Norvik ledger',
     outcome: 'Verified',
-    checksum: 'chk-8e34',
   },
   {
     id: 'log-s2p-base-1',
     tab: 'Activity',
-    timestamp: '06:04:22',
+    at: '2026-11-17T06:04',
     flow: 'Source to Pay',
     process: 'source-to-pay',
     department: 'Procurement',
@@ -558,12 +572,11 @@ export const LOG_ENTRIES_BASE: LogEntry[] = [
     actorType: 'Digital',
     event: 'Completed sanctions, tax, and duplicate checks for Norvik supplier Tembusu Microdevices Sdn Bhd (Source and onboard 2.5)',
     outcome: 'Completed',
-    checksum: 'chk-6d12',
   },
   {
     id: 'log-2',
     tab: 'Activity',
-    timestamp: '06:01:04',
+    at: '2026-11-17T06:01',
     flow: 'Source to Pay',
     process: 'source-to-pay',
     department: 'Oversight',
@@ -571,12 +584,12 @@ export const LOG_ENTRIES_BASE: LogEntry[] = [
     actorType: 'Digital',
     event: 'Verified all governance limits and kill-switch state before business day',
     outcome: 'Verified',
-    checksum: 'chk-4b81',
   },
   {
     id: 'log-c3',
     tab: 'Change history',
-    timestamp: 'Today 07:40',
+    at: '2026-11-17T07:40',
+    actorPersonId: 'sam-okafor',
     flow: 'Source to Pay',
     process: 'source-to-pay',
     department: 'Trade compliance',
@@ -584,12 +597,12 @@ export const LOG_ENTRIES_BASE: LogEntry[] = [
     actorType: 'Person',
     event: 'CR-106 moved to In delivery: Source and onboard 2.5 automated ownership and origin screening check',
     outcome: 'Completed',
-    checksum: 'chk-5a92',
   },
   {
     id: 'log-c1',
     tab: 'Change history',
-    timestamp: 'Mon 16 Nov 16:30',
+    at: '2026-11-16T16:30',
+    actorPersonId: 'sam-okafor',
     flow: 'Source to Pay',
     process: 'source-to-pay',
     department: 'Accounts payable',
@@ -597,15 +610,16 @@ export const LOG_ENTRIES_BASE: LogEntry[] = [
     actorType: 'Person',
     event: 'CR-104 deployed and verified: Invoice 5.4 landed cost check duty rule',
     outcome: 'Verified',
-    checksum: 'chk-7c19',
   },
 ];
 
-export const LOG_ENTRIES_POST_CYCLE: LogEntry[] = [
+/** K7, K8: the rows "Run today's cycle" writes; a stopped digital employee writes none. */
+export const LOG_ENTRIES_CYCLE: LogDraft[] = [
   {
     id: 'log-p3',
     tab: 'Activity',
-    timestamp: '08:08:30',
+    at: '2026-11-17T08:08',
+    caseId: 'S2P-6104',
     flow: 'Source to Pay',
     process: 'source-to-pay',
     department: 'Procurement',
@@ -613,12 +627,12 @@ export const LOG_ENTRIES_POST_CYCLE: LogEntry[] = [
     actorType: 'Digital',
     event: 'Source and onboard 2.5: Checked Kestrel Components: tax ID, sanctions screening and duplicates, 0 hits',
     outcome: 'Completed',
-    checksum: 'chk-e17a',
   },
   {
     id: 'log-p3b',
     tab: 'Activity',
-    timestamp: '08:10:44',
+    at: '2026-11-17T08:10',
+    caseId: 'S2P-6104',
     flow: 'Source to Pay',
     process: 'source-to-pay',
     department: 'Procurement',
@@ -626,12 +640,12 @@ export const LOG_ENTRIES_POST_CYCLE: LogEntry[] = [
     actorType: 'Digital',
     event: 'Source and onboard 2.3: Collected the supplier documents for Kestrel Components',
     outcome: 'Completed',
-    checksum: 'chk-c89e',
   },
   {
     id: 'log-p4',
     tab: 'Activity',
-    timestamp: '08:12:08',
+    at: '2026-11-17T08:12',
+    caseId: 'S2P-6107',
     flow: 'Source to Pay',
     process: 'source-to-pay',
     department: 'Accounts payable',
@@ -639,12 +653,12 @@ export const LOG_ENTRIES_POST_CYCLE: LogEntry[] = [
     actorType: 'Digital',
     event: 'Invoice 5.2: Scheduled PO-4471 invoice ($42,000 illustrative) and 6 clean matches ($66,610 illustrative)',
     outcome: 'Completed',
-    checksum: 'chk-d02f',
   },
   {
     id: 'log-p4b',
     tab: 'Activity',
-    timestamp: '08:12:30',
+    at: '2026-11-17T08:12',
+    caseId: 'S2P-6105',
     flow: 'Source to Pay',
     process: 'source-to-pay',
     department: 'Trade compliance',
@@ -652,10 +666,10 @@ export const LOG_ENTRIES_POST_CYCLE: LogEntry[] = [
     actorType: 'Digital',
     event: 'Invoice 5.4: Routed $10,500 (illustrative) duty difference on lot L-2211 to Priya Raman (Trade compliance lead)',
     outcome: 'Escalated',
-    checksum: 'chk-d031',
   },
-  ...LOG_ENTRIES_BASE,
 ];
+
+export const LOG_ENTRIES_POST_CYCLE: LogDraft[] = [...LOG_ENTRIES_CYCLE, ...LOG_ENTRIES_BASE];
 
 export const ARCHITECTURE_LAYERS: ArchitectureLayer[] = [
   {
@@ -915,7 +929,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         body: 'Add a Decision from the palette to branch on a field, an operator and a threshold, with Yes and No branches edited in the properties panel.',
         route: 's2p-flow',
         targetId: 'tour-s2p-decision-props',
-        targetLabel: 'Stage 6 · Decision & Properties',
+        targetLabel: 'Stage 6 · Palette and canvas',
       },
       {
         stepNumber: 4,
@@ -923,7 +937,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         body: 'Select an Approval step, such as 6.2 Release the payment run, to set the human approver, spending limit, trigger condition and escalation path. It is validated before saving.',
         route: 's2p-flow',
         targetId: 'tour-s2p-approval-props',
-        targetLabel: 'Stage 6 · Approval & Escalation',
+        targetLabel: 'Stage 6 · Approval and escalation',
       },
       {
         stepNumber: 5,
@@ -931,7 +945,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         body: 'Save creates a numbered workflow version, updates the stage diagram and writes an audit entry. This tour exits without saving.',
         route: 's2p-flow',
         targetId: 'tour-s2p-save-version',
-        targetLabel: 'Stage 6 · Save & Version history',
+        targetLabel: 'Stage 6 · Save and version history',
       },
     ],
   },
@@ -1136,14 +1150,14 @@ export const MCP_SERVERS_INITIAL: McpServerRecord[] = [
     tools: [
       {
         id: 't-inv-m1',
-        name: 'read_four_way_match_bundle',
+        name: 'read_three_way_match_bundle',
         mode: 'read',
         description: 'Fetches PO lines, Plant North receipt logs, coded invoice PDFs, and customs duty filings.',
         riskNote: 'Read-only financial & trade comparison.',
       },
       {
         id: 't-inv-m2',
-        name: 'propose_four_way_match',
+        name: 'propose_three_way_match',
         mode: 'write',
         description: 'Clears matching supplier invoices within $25 / 1% tolerance and routes customs duty differences to Trade compliance & AP lead.',
         riskNote: 'Cannot post to payment batch or release bank funds.',
@@ -1361,7 +1375,7 @@ export const TOOL_CALLS_INITIAL: ToolCallLogEntry[] = [
     time: '08:12:08',
     employee: 'Exceptions analyst',
     server: 'invoice-match',
-    tool: 'propose_four_way_match',
+    tool: 'propose_three_way_match',
     mode: 'write',
     result: 'Blocked',
     linkedCase: 'S2P-6105',

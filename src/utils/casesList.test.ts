@@ -137,7 +137,7 @@ describe("Owen Carter's Home: waiting with others", () => {
 
 describe('QA fix round: return date and who decides now', () => {
   it('a Sent back case shows its return date from returnsAt, on any case type', () => {
-    const r = decideCase(POST_CYCLE_CASES, 'S2P-3102', owen, 'send-back', 'Need the quote.', '2026-11-17T11:30', PEOPLE);
+    const r = decideCase(POST_CYCLE_CASES, 'S2P-3102', owen, 'send-back-to-buyer', 'Need the quote.', '2026-11-17T11:30', PEOPLE);
     if (!r.ok) throw new Error(r.why);
     const c = r.cases.find((x) => x.id === 'S2P-3102')!;
     expect(c.returnsAt).toBe('2026-11-24T11:30');

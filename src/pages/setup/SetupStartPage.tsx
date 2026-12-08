@@ -1,5 +1,6 @@
 import React from 'react';
 import { ArrowRight } from 'lucide-react';
+import { SetupWaitingList } from '../../components/setup/SetupWaitingList';
 import { StageCircle } from '../../components/setup/StageRibbon';
 import { TourCaption } from '../../components/setup/TourCaption';
 import { PEOPLE } from '../../data/mockData';
@@ -17,11 +18,14 @@ import {
   SetupStage,
   SetupStageStatus,
   SetupState,
+  setupWaitingFor,
 } from '../../data/setupData';
 import { PersonProfile } from '../../types/console';
 
 interface SetupStartPageProps {
   setup: SetupState;
+  /** The signed-in person: the set-up decisions waiting for them are listed. */
+  personId: string;
   statusOf: (stageId: SetupStageId) => SetupStageStatus;
   onOpenStage: (stageId: SetupStageId) => void;
   /** Label of the button on the current stage's row ("Open Directory" once Directory has started). */
@@ -30,7 +34,7 @@ interface SetupStartPageProps {
 
 const personById = (id: string): PersonProfile | undefined => PEOPLE.find((p) => p.id === id);
 
-export const SetupStartPage: React.FC<SetupStartPageProps> = ({ setup, statusOf, onOpenStage, actionLabelOf }) => {
+export const SetupStartPage: React.FC<SetupStartPageProps> = ({ setup, personId, statusOf, onOpenStage, actionLabelOf }) => {
   const standingNow = setupStanding(setup);
   const admins = SETUP_SPONSOR.adminIds
     .map(personById)
@@ -128,6 +132,7 @@ export const SetupStartPage: React.FC<SetupStartPageProps> = ({ setup, statusOf,
         </ol>
 
         <div className="grid gap-4">
+          <SetupWaitingList items={setupWaitingFor(setup, personId)} onOpenStage={onOpenStage} />
           <section className="wc-card wc-card-pad">
             <h3 className="wc-card-title">Where Norvik stands</h3>
             <dl className="mt-3 grid gap-2.5 text-[13px]">

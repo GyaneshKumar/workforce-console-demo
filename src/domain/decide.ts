@@ -7,9 +7,8 @@
 import { ROLES_BY_ID } from '../data/access/roles';
 import { PEOPLE } from '../data/mockData';
 import { S2P_STORY, money } from '../data/s2pStory';
-import { ROUTING_ROWS } from '../data/access/routing';
 import { addHoursIso, timeLimitHoursFor } from '../access/route';
-import type { CaseOutcome, CaseStatusName, CaseType, RoleId, S2PStage } from '../types/access';
+import type { CaseStatusName, CaseType, RoleId, S2PStage } from '../types/access';
 import type { CaseActivityLine } from '../types/caseDetail';
 import type { Department } from '../types/console';
 
@@ -25,6 +24,19 @@ export interface CaseState {
   secondApproverRoleId?: RoleId;
   /** K6: set once the first approver has approved; the next approval is the second. */
   firstApproval?: { personId: string; roleId: RoleId; at: string };
+  /** R8: the call-back fields as the person filled them in ("Who you spoke to", "Time of call"). */
+  callBack?: CallBack;
+}
+
+/** R8: a call-back to the number on the supplier record. */
+export interface CallBack {
+  spokeTo: string;
+  time: string;
+}
+
+/** True when both call-back fields are filled. */
+export function callBackFilled(c: CallBack | undefined): c is CallBack {
+  return Boolean(c && c.spokeTo.trim() && c.time.trim());
 }
 
 /** The person deciding and the role they decide in. */
@@ -70,6 +82,8 @@ export interface OutcomeDef {
   /** Tag on the outcome while it is not available: "Not available yet". */
   unavailableTag?: string;
   resultState: CaseStatusName;
+  /** R8: the outcome confirms a call-back; it opens only when both call-back fields are filled. */
+  needsCallBack?: true;
   /** Activity lines, newest first. */
   activity: (actor: DecisionActor, reason: string, at: string, state: CaseState) => CaseActivityLine[];
   followOn?: FollowOnCase;
@@ -104,6 +118,8 @@ const personName = (id: string) => PEOPLE.find((p) => p.id === id)?.name ?? id;
 const roleName = (id: RoleId) => ROLES_BY_ID[id].name;
 /** "Hannah Brooks (Category manager)". */
 const named = (personId: string, roleId: RoleId) => `${personName(personId)} (${roleName(roleId)})`;
+/** "Tembusu's", "Orrin Plastics'". */
+const possessive = (name: string) => (name.endsWith('s') ? `${name}'` : `${name}'s`);
 /** A reason as it ends a sentence: no doubled full stop. */
 const clause = (reason: string) => reason.trim().replace(/[.\s]+$/, '');
 
@@ -111,7 +127,7 @@ const clause = (reason: string) => reason.trim().replace(/[.\s]+$/, '');
 export const DUTY_EVIDENCE_WHY = `Opens when ${SUPPLIER}'s origin evidence is on the case.`;
 
 /** Five working days after the case was raised (Tue 17 Nov): "Tue 24 Nov". */
-const SENT_BACK_RETURN_DAY = 'Tue 24 Nov';
+const SENT_BACK_RETURN_DAY = S2P_STORY.sentBackReturnDay;
 
 const FILE_CLAIM: OutcomeDef = {
   id: 'file-refund-claim',
@@ -197,66 +213,306 @@ export const DUTY_REFUND_CLAIM: CaseTypeDef = {
   sentBackWaiting: `Waiting for ${SUPPLIER}'s origin evidence`,
 };
 
+// ---- Shared by the R8 case types ----
+
+const ONBOARDING = {
+  kind: 'digital',
+  employeeId: 'emp-onboarding-assistant',
+  runningUnderRoleId: 'supplier-master-lead',
+} as const;
+const EXCEPTIONS = {
+  kind: 'digital',
+  employeeId: 'emp-match-assistant',
+  runningUnderRoleId: 'ap-lead',
+} as const;
+const person = (actor: DecisionActor) => ({ kind: 'person' as const, ...actor });
+
+/** Helper text under the call-back fields (R8 step 2). */
+export const CALL_BACK_HELP = 'Call the number on the supplier record, never a number from the request.';
+/** Why a call-back outcome is not open yet. */
+export const CALL_BACK_WHY = 'Opens when you fill in who you spoke to and the time of call.';
+
+/** Open when both call-back fields are filled; the sentence stays the outcome's own. */
+const callBackGate = (s: CaseState): Availability => (callBackFilled(s.callBack) ? { ok: true } : { ok: false, why: CALL_BACK_WHY });
+
+/** "confirmed a call-back with Dana Wu at 11:20." (R8 step 2). */
+const callBackLine = (actor: DecisionActor, at: string, s: CaseState): CaseActivityLine => ({
+  at,
+  actor: person(actor),
+  text: `confirmed a call-back with ${clause(s.callBack?.spokeTo ?? '')} at ${clause(s.callBack?.time ?? '')}.`,
+});
+
+// ---- Supplier bank detail change (section 4.3) ----
+
+const BANK = S2P_STORY.bankChange;
+const RUN = S2P_STORY.paymentRun;
+/** "3 invoices": the Orrin Plastics invoices in Friday's run. */
+const HELD = `${RUN.held} invoices`;
+
+const CONFIRM_CALL_BACK_AND_APPROVE: OutcomeDef = {
+  id: 'confirm-call-back-and-approve',
+  label: 'Confirm the call-back and approve',
+  buttonLabel: 'Confirm the call-back and approve',
+  kind: 'carry-out',
+  reasonRequired: false,
+  needsCallBack: true,
+  sentence: () =>
+    `You confirm you spoke to ${BANK.supplier} on the number in the supplier record. The change then goes to the Controller as second approver.`,
+  // Only the first approver confirms the call-back.
+  availableWhen: (s) => (s.firstApproval ? { ok: false, hidden: true } : callBackGate(s)),
+  unavailableTag: 'Not available yet',
+  resultState: 'Resolved',
+  activity: (actor, _reason, at, s) => [callBackLine(actor, at, s)],
+};
+
+const APPROVE_BANK_CHANGE: OutcomeDef = {
+  id: 'approve-bank-change',
+  label: 'Approve the change',
+  buttonLabel: 'Approve the change',
+  kind: 'carry-out',
+  reasonRequired: false,
+  sentence: () =>
+    `The Onboarding specialist updates the bank details in the ERP. The ${HELD} are released to the next payment run with a flag: first payment to a changed bank account.`,
+  // The second approver's outcome: offered once the first approval is on the case.
+  availableWhen: (s) => (s.firstApproval ? { ok: true } : { ok: false, hidden: true }),
+  resultState: 'Resolved',
+  activity: (actor, _reason, at) => [
+    {
+      at,
+      actor: ONBOARDING,
+      text: `updated the bank details for ${BANK.supplier} in the ERP. The ${HELD}, ${money(RUN.heldAmount)} together, are released to the next payment run with the flag "first payment to a changed bank account".`,
+    },
+    { at, actor: person(actor), text: 'approved the change as second approver.' },
+  ],
+};
+
+const ASK_FOR_BANK_LETTER: OutcomeDef = {
+  id: 'ask-for-bank-letter',
+  label: 'Ask the supplier for a bank letter',
+  buttonLabel: 'Ask the supplier for a bank letter',
+  kind: 'send-back',
+  reasonRequired: true,
+  sentence: () => `The Onboarding specialist asks ${BANK.supplier} for a letter from the bank. The ${HELD} stay held.`,
+  availableWhen: (s) => (s.firstApproval ? { ok: false, hidden: true } : { ok: true }),
+  resultState: 'Sent back',
+  activity: (actor, reason, at) => [
+    { at, actor: ONBOARDING, text: `asked ${BANK.supplier} for a letter from the bank. The ${HELD} stay held.` },
+    { at, actor: person(actor), text: `asked for a bank letter: ${clause(reason)}.` },
+  ],
+};
+
+const REJECT_BANK_CHANGE: OutcomeDef = {
+  id: 'reject-bank-change',
+  label: 'Reject the change',
+  buttonLabel: 'Reject the change',
+  kind: 'return',
+  reasonRequired: true,
+  sentence: () =>
+    `The bank details stay as they are. The ${HELD} are paid to the current account on Friday and ${BANK.supplier} is told.`,
+  availableWhen: () => ({ ok: true }),
+  resultState: 'Returned',
+  activity: (actor, reason, at) => [
+    {
+      at,
+      actor: ONBOARDING,
+      text: `told ${BANK.supplier} that its bank details stay as they are. The ${HELD} are paid to the current account on Friday.`,
+    },
+    { at, actor: person(actor), text: `rejected the change: ${clause(reason)}.` },
+  ],
+};
+
+export const BANK_DETAIL_CHANGE: CaseTypeDef = {
+  id: 'supplier-bank-change',
+  outcomes: [CONFIRM_CALL_BACK_AND_APPROVE, APPROVE_BANK_CHANGE, ASK_FOR_BANK_LETTER, REJECT_BANK_CHANGE],
+  sentBackLine: `Waiting for ${possessive(BANK.supplier)} bank letter · returns by ${SENT_BACK_RETURN_DAY}`,
+};
+
+// ---- Supplier activation (section 4.5) ----
+
+const KESTREL = S2P_STORY.supplierActivation;
+
+const CONFIRM_CALL_BACK_AND_ACTIVATE: OutcomeDef = {
+  id: 'confirm-call-back-and-activate',
+  label: 'Confirm the call-back and activate',
+  buttonLabel: 'Confirm the call-back and activate',
+  kind: 'carry-out',
+  reasonRequired: false,
+  needsCallBack: true,
+  sentence: () => `${KESTREL.supplier} becomes an active supplier in the ERP and can receive purchase orders and payments.`,
+  availableWhen: callBackGate,
+  unavailableTag: 'Not available yet',
+  resultState: 'Resolved',
+  activity: (actor, _reason, at, s) => [
+    { at, actor: ONBOARDING, text: `activated ${KESTREL.supplier} in the ERP. It can receive purchase orders and payments.` },
+    callBackLine(actor, at, s),
+  ],
+};
+
+const SEND_BACK_FOR_DOCUMENTS: OutcomeDef = {
+  id: 'send-back-for-documents',
+  label: 'Send back for documents',
+  buttonLabel: 'Send back for documents',
+  kind: 'send-back',
+  reasonRequired: true,
+  sentence: () => `The Onboarding specialist asks ${KESTREL.supplier} for what is missing. The first order keeps waiting.`,
+  availableWhen: () => ({ ok: true }),
+  resultState: 'Sent back',
+  activity: (actor, reason, at) => [
+    { at, actor: ONBOARDING, text: `asked ${KESTREL.supplier} for what is missing. The first order keeps waiting.` },
+    { at, actor: person(actor), text: `sent the case back for documents: ${clause(reason)}.` },
+  ],
+};
+
+const REJECT_SUPPLIER: OutcomeDef = {
+  id: 'reject-supplier',
+  label: 'Reject the supplier',
+  buttonLabel: 'Reject the supplier',
+  kind: 'return',
+  reasonRequired: true,
+  sentence: () => `${KESTREL.supplier} is not set up. ${personName('hannah-brooks')} is told and the award is reopened.`,
+  availableWhen: () => ({ ok: true }),
+  resultState: 'Returned',
+  activity: (actor, reason, at) => [
+    {
+      at,
+      text: `${KESTREL.supplier} not set up. ${named('hannah-brooks', 'category-manager')} informed and the award reopened.`,
+    },
+    { at, actor: person(actor), text: `rejected the supplier: ${clause(reason)}.` },
+  ],
+};
+
+export const SUPPLIER_ACTIVATION: CaseTypeDef = {
+  id: 'supplier-activation',
+  outcomes: [CONFIRM_CALL_BACK_AND_ACTIVATE, SEND_BACK_FOR_DOCUMENTS, REJECT_SUPPLIER],
+  sentBackLine: `Waiting for ${possessive(KESTREL.supplier)} documents · returns by ${SENT_BACK_RETURN_DAY}`,
+};
+
+// ---- Purchase order above the buyer limit (section 4.6) ----
+
+const PO_4502 = S2P_STORY.po4502;
+const BUYER = named(PO_4502.buyerId, 'buyer');
+
+const APPROVE_PO: OutcomeDef = {
+  id: 'approve-purchase-order',
+  label: 'Approve the purchase order',
+  buttonLabel: 'Approve the purchase order',
+  kind: 'carry-out',
+  reasonRequired: false,
+  sentence: () => `${PO_4502.number} is issued to ${PO_4502.supplier} for ${money(PO_4502.amount)}.`,
+  availableWhen: () => ({ ok: true }),
+  resultState: 'Resolved',
+  activity: (actor, _reason, at) => [
+    { at, text: `${PO_4502.number} issued to ${PO_4502.supplier} for ${money(PO_4502.amount)}.` },
+    { at, actor: person(actor), text: `approved ${PO_4502.number}.` },
+  ],
+};
+
+const SEND_BACK_TO_BUYER: OutcomeDef = {
+  id: 'send-back-to-buyer',
+  label: 'Send back to the buyer',
+  buttonLabel: 'Send back to the buyer',
+  kind: 'send-back',
+  reasonRequired: true,
+  sentence: () => `${PO_4502.number} returns to ${personName(PO_4502.buyerId)} to change. Nothing is issued.`,
+  availableWhen: () => ({ ok: true }),
+  resultState: 'Sent back',
+  activity: (actor, reason, at) => [
+    { at, actor: person(actor), text: `sent ${PO_4502.number} back to ${BUYER} to change: ${clause(reason)}. Nothing is issued.` },
+  ],
+};
+
+// [decide] Section 4.6 names this outcome "Reject"; R8's QA asks that no case offers a plain
+// "Reject", so it reads "Reject the purchase order", matching "Approve the purchase order".
+const REJECT_PO: OutcomeDef = {
+  id: 'reject-purchase-order',
+  label: 'Reject the purchase order',
+  buttonLabel: 'Reject the purchase order',
+  kind: 'return',
+  reasonRequired: true,
+  sentence: () => `${PO_4502.number} is cancelled and the requester is told.`,
+  availableWhen: () => ({ ok: true }),
+  resultState: 'Returned',
+  activity: (actor, reason, at) => [
+    { at, text: `${PO_4502.number} cancelled. The requester is told.` },
+    { at, actor: person(actor), text: `rejected ${PO_4502.number}: ${clause(reason)}.` },
+  ],
+};
+
+export const PURCHASE_ORDER_APPROVAL: CaseTypeDef = {
+  id: 'po-above-buyer-cap',
+  outcomes: [APPROVE_PO, SEND_BACK_TO_BUYER, REJECT_PO],
+  sentBackLine: `With ${personName(PO_4502.buyerId)} to change · returns by ${SENT_BACK_RETURN_DAY}`,
+};
+
+// ---- Supplier claim, the case "Accept China origin" raises (section 4.1) ----
+// [decide] The spec gives this follow-on case no outcomes. R8 retires the generic Approve,
+// Send back and Reject, so it gets three of its own, worded like the others. None of them
+// says anything about Tembusu's payments.
+
+const CLAIM_FROM_SUPPLIER: OutcomeDef = {
+  id: 'claim-from-supplier',
+  label: `Claim ${money(DUTY)} from ${SUPPLIER}`,
+  buttonLabel: `Claim ${money(DUTY)} from ${SUPPLIER}`,
+  kind: 'carry-out',
+  reasonRequired: false,
+  sentence: () => `The Exceptions analyst sends ${SUPPLIER} a claim for ${money(DUTY)} for the duty on lot ${LOT}.`,
+  availableWhen: () => ({ ok: true }),
+  resultState: 'In progress',
+  activity: (actor, _reason, at) => [
+    { at, actor: EXCEPTIONS, text: `sent ${SUPPLIER} a claim for ${money(DUTY)} for the duty on lot ${LOT}.` },
+    { at, actor: person(actor), text: `approved claiming ${money(DUTY)} from ${SUPPLIER}.` },
+  ],
+};
+
+const SEND_CLAIM_BACK: OutcomeDef = {
+  id: 'send-back-to-analyst',
+  label: 'Send back to the Trade compliance analyst',
+  buttonLabel: 'Send back to the Trade compliance analyst',
+  kind: 'send-back',
+  reasonRequired: true,
+  sentence: () => 'The case goes back to the Trade compliance analyst with your reason. It returns to you when it is ready.',
+  availableWhen: () => ({ ok: true }),
+  resultState: 'Sent back',
+  activity: (actor, reason, at) => [
+    { at, actor: person(actor), text: `sent the case back to the Trade compliance analyst: ${clause(reason)}.` },
+  ],
+};
+
+const DO_NOT_CLAIM: OutcomeDef = {
+  id: 'do-not-claim',
+  label: 'Do not claim',
+  buttonLabel: 'Do not claim',
+  kind: 'return',
+  reasonRequired: true,
+  sentence: () => `Norvik does not claim the duty from ${SUPPLIER}, and the Trade compliance analyst is told.`,
+  availableWhen: () => ({ ok: true }),
+  resultState: 'Returned',
+  activity: (actor, reason, at) => [
+    { at, actor: person(actor), text: `chose not to claim the duty from ${SUPPLIER}: ${clause(reason)}.` },
+  ],
+};
+
+export const SUPPLIER_CLAIM: CaseTypeDef = {
+  id: 'supplier-claim',
+  outcomes: [CLAIM_FROM_SUPPLIER, SEND_CLAIM_BACK, DO_NOT_CLAIM],
+  sentBackLine: `With the Trade compliance analyst · returns by ${SENT_BACK_RETURN_DAY}`,
+};
+
+// The duplicate invoice (4.4) and the two cases with no decision (4.7) have no outcomes: no
+// person decides them, and the case page shows their panel instead of a decision card.
+
 const CASE_TYPES: Partial<Record<CaseType, CaseTypeDef>> = {
   'duty-correction': DUTY_REFUND_CLAIM,
+  'supplier-bank-change': BANK_DETAIL_CHANGE,
+  'supplier-activation': SUPPLIER_ACTIVATION,
+  'po-above-buyer-cap': PURCHASE_ORDER_APPROVAL,
+  'supplier-claim': SUPPLIER_CLAIM,
 };
 
-// ---- Generic outcomes (R6), for case types without their own ----
+/** Every case type with its own outcomes. */
+export const CASE_TYPE_DEFS: readonly CaseTypeDef[] = Object.values(CASE_TYPES).filter((d): d is CaseTypeDef => Boolean(d));
 
-const GENERIC_OUTCOMES: Record<CaseOutcome, OutcomeDef> = {
-  approve: {
-    id: 'approve',
-    label: 'Approve',
-    buttonLabel: 'Approve',
-    kind: 'carry-out',
-    reasonRequired: false,
-    sentence: () => 'The digital employee carries out the proposal.',
-    availableWhen: () => ({ ok: true }),
-    resultState: 'In progress',
-    activity: (actor, reason, at) => [
-      { at, actor: { kind: 'person', ...actor }, text: reason.trim() ? `approved: ${clause(reason)}.` : 'approved.' },
-    ],
-  },
-  'send-back': {
-    id: 'send-back',
-    label: 'Send back',
-    buttonLabel: 'Send back',
-    kind: 'send-back',
-    reasonRequired: true,
-    sentence: () => 'The case goes back to whoever raised it, with five working days.',
-    availableWhen: () => ({ ok: true }),
-    resultState: 'Sent back',
-    activity: (actor, reason, at) => [
-      { at, actor: { kind: 'person', ...actor }, text: `sent the case back: ${clause(reason)}.` },
-    ],
-  },
-  reject: {
-    id: 'reject',
-    label: 'Reject',
-    buttonLabel: 'Reject',
-    kind: 'return',
-    reasonRequired: true,
-    sentence: () => 'The proposal is not carried out and the case is returned.',
-    availableWhen: () => ({ ok: true }),
-    resultState: 'Returned',
-    activity: (actor, reason, at) => [
-      { at, actor: { kind: 'person', ...actor }, text: `rejected the proposal: ${clause(reason)}.` },
-    ],
-  },
-};
-
-/**
- * R6: Approve, Send back and Reject, limited to the outcomes the routing table allows for the
- * case type (A1). Used by decide() for every case type that has no outcomes of its own.
- */
-export function genericCaseTypeDef(caseType: CaseType | undefined): CaseTypeDef | undefined {
-  if (!caseType) return undefined;
-  const row = ROUTING_ROWS.find((r) => r.caseType === caseType);
-  if (!row) return undefined;
-  return { id: caseType, outcomes: row.outcomes.map((o) => GENERIC_OUTCOMES[o]) };
-}
-
-/** The case type's own outcomes, or undefined when the type still uses the generic choices. */
+/** The case type's own outcomes, or undefined when no person chooses an outcome on it. */
 export function caseTypeDef(caseType: CaseType | undefined): CaseTypeDef | undefined {
   return caseType ? CASE_TYPES[caseType] : undefined;
 }
@@ -276,6 +532,8 @@ export type DecideResult =
        * to this role (A8); nothing is carried out yet.
        */
       secondApproverRoleId?: RoleId;
+      /** R8: the call-back this outcome confirmed, to keep on the case. */
+      callBack?: CallBack;
     }
   | { ok: false; why: string };
 
@@ -290,7 +548,7 @@ export function decide(
   reason: string,
   at: string,
 ): DecideResult {
-  const type = caseTypeDef(state.caseType) ?? genericCaseTypeDef(state.caseType);
+  const type = caseTypeDef(state.caseType);
   const outcome = type?.outcomes.find((o) => o.id === outcomeId);
   if (!type || !outcome) return { ok: false, why: 'This outcome does not belong to this case.' };
   if (state.status !== 'Needs a person') return { ok: false, why: 'This case is not waiting for a decision.' };
@@ -299,6 +557,7 @@ export function decide(
   if (outcome.reasonRequired && reason.trim().length === 0) {
     return { ok: false, why: `Give a reason to ${outcome.label.toLowerCase()}.` };
   }
+  const callBack = outcome.needsCallBack && state.callBack ? { spokeTo: clause(state.callBack.spokeTo), time: clause(state.callBack.time) } : undefined;
   // K6: the first of two approvals records the approval and hands the case to the second approver.
   const second = state.secondApproverRoleId;
   if (outcome.kind === 'carry-out' && second && !state.firstApproval) {
@@ -313,8 +572,11 @@ export function decide(
           actor: { kind: 'person', ...actor },
           text: `gave the first approval${why}. The case goes to the ${roleName(second)} as second approver.`,
         },
+        // The outcome's own lines (the call-back), older than the hand-over.
+        ...outcome.activity(actor, reason, at, state),
       ],
       secondApproverRoleId: second,
+      ...(callBack ? { callBack } : {}),
     };
   }
   return {
@@ -323,6 +585,7 @@ export function decide(
     status: outcome.resultState,
     activity: outcome.activity(actor, reason, at, state),
     ...(outcome.followOn ? { followOn: outcome.followOn } : {}),
+    ...(callBack ? { callBack } : {}),
   };
 }
 
@@ -342,7 +605,7 @@ export interface EvidenceReceived {
  * `atIso` is the demo clock, "2026-11-17T14:10".
  */
 export function receiveEvidence(state: CaseState, atIso: string): EvidenceReceived | null {
-  if (!state.caseType || !caseTypeDef(state.caseType) || state.evidenceComplete) return null;
+  if (state.caseType !== DUTY_REFUND_CLAIM.id || state.evidenceComplete) return null;
   return {
     status: 'Needs a person',
     evidenceComplete: true,
