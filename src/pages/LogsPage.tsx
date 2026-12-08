@@ -1,232 +1,249 @@
-import React, { useMemo, useState } from 'react';
-import { CheckCircle2, Download, ShieldCheck } from 'lucide-react';
-import { DepartmentFilter, DepartmentFilterRow } from '../components/DepartmentFilterRow';
-import type { ChainedLogEntry, OperationalCase } from '../types/console';
-import type { AccessPerson } from '../access/can';
+import React, { useId, useMemo, useRef, useState } from 'react';
+import { ChevronDown, Download } from 'lucide-react';
+import { describeAccess } from '../access/describe';
 import { canVerifyLog, logRowsVisibleTo } from '../access/logView';
-import { verifyStoredLedger, type LedgerVerification } from '../audit/ledgerStore';
-import { pluralize } from '../utils/format';
+import { ROUTE_TITLES } from '../data/mockData';
+import type { ChainedLogEntry, LogEntry, OperationalCase, PersonProfile } from '../types/console';
+import { clockTime } from '../utils/caseView';
+import { demoNow } from '../utils/demoClock';
+import type { LogRowType, LogRowView } from '../utils/logRows';
+
+/** What "Verify chain" reports after recomputing every entry. */
+export interface LogChainResult {
+  ok: boolean;
+  /** "Chain intact, 52 entries" or the first broken entry (K7). */
+  report: string;
+  recomputed: number;
+  /** "Tue 17 Nov": the date of the first entry the recompute started from. */
+  firstEntryOn: string;
+  /** The first entry that does not match, when the chain is broken. */
+  brokenAt?: string;
+}
 
 interface LogsPageProps {
-  /** K7: the signed-in person; rows are filtered by can(person, 'log.view', entry). */
-  currentUser: AccessPerson;
+  /** K7: the signed-in person; rows are filtered by can(person, 'log.view', entry) and named on the verify result line. */
+  viewer: PersonProfile;
   /** K7: the chained log (useLedger), oldest first. */
   entries: readonly ChainedLogEntry[];
   /** K7: the cases, so an entry about a case shows exactly when the case may be viewed. */
   cases: readonly OperationalCase[];
   tourTargetId?: string;
+  /**
+   * Recomputes the log chain as stored (K7 `verifyChain`). Left out, "Verify chain" shows as
+   * unavailable with the reason, and no result line is shown (Iris UI-13: never faked).
+   */
+  onVerifyChain?: () => Promise<LogChainResult>;
 }
 
-export const LogsPage: React.FC<LogsPageProps> = ({
-  currentUser,
-  entries,
-  cases,
-  tourTargetId,
+type TypeFilter = 'all' | LogRowType;
+type WhoFilter = 'all' | LogEntry['actorType'];
+
+const TYPE_OPTIONS: { id: TypeFilter; label: string }[] = [
+  { id: 'all', label: 'All types' },
+  { id: 'onboarding', label: 'Onboarding' },
+  { id: 'Activity', label: 'Activity' },
+  { id: 'Change history', label: 'Change history' },
+];
+
+const WHO_OPTIONS: { id: WhoFilter; label: string }[] = [
+  { id: 'all', label: 'Everyone' },
+  { id: 'Person', label: 'People' },
+  { id: 'Digital', label: 'Digital employees' },
+  { id: 'System', label: 'Scheduled jobs' },
+];
+
+const muted = { color: 'var(--wc-muted)' } as const;
+
+/** A filter pill: a native select styled as a pill, "Type: onboarding". */
+const FilterPill = <T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: { id: T; label: string }[];
+  onChange: (value: T) => void;
 }) => {
-  const [tab, setTab] = useState<'Activity' | 'Change history'>('Activity');
-  const [departmentFilter, setDepartmentFilter] = useState<DepartmentFilter>('All');
-  const [actorFilter, setActorFilter] = useState<string>('All actors');
-  const [search, setSearch] = useState<string>('');
-  const [verification, setVerification] = useState<LedgerVerification | null>(null);
-  const verifyAccess = canVerifyLog(currentUser);
+  const id = useId();
+  const current = options.find((o) => o.id === value) ?? options[0];
+  return (
+    <span className="relative inline-flex">
+      <label htmlFor={id} className="sr-only">
+        {label}
+      </label>
+      <select
+        id={id}
+        value={value}
+        onChange={(e) => onChange(options.find((o) => o.id === e.target.value)?.id ?? options[0].id)}
+        className="appearance-none rounded-full pl-4 pr-8 py-2 text-[13.5px] font-medium cursor-pointer"
+        style={{ border: '1px solid var(--wc-line-strong)', backgroundColor: 'var(--wc-card)', color: 'var(--wc-ink)' }}
+        aria-label={`${label}: ${current.label}`}
+      >
+        {options.map((o) => (
+          <option key={o.id} value={o.id}>
+            {label}: {o.label.toLowerCase() === o.label ? o.label : o.label.charAt(0).toLowerCase() + o.label.slice(1)}
+          </option>
+        ))}
+      </select>
+      <ChevronDown size={14} aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" style={muted} />
+    </span>
+  );
+};
+
+/**
+ * Logs (Iris UI-13, o9b; answer I9): filter pills, Export, Verify chain and one table, "When",
+ * "Who, as which role", "What happened", newest first with a date on every row.
+ */
+export const LogsPage: React.FC<LogsPageProps> = ({ viewer, entries, cases, tourTargetId, onVerifyChain }) => {
+  const [type, setType] = useState<TypeFilter>('all');
+  const [who, setWho] = useState<WhoFilter>('all');
+  const [verifying, setVerifying] = useState(false);
+  const [verified, setVerified] = useState<{ result: LogChainResult; at: string; by: string } | null>(null);
+  const resultRef = useRef<HTMLDivElement>(null);
 
   // K7: the rows this person may see, newest first, each with its date (I9).
-  const sourceEntries = useMemo(() => logRowsVisibleTo(currentUser, entries, cases), [currentUser, entries, cases]);
-
-  const filteredEntries = useMemo(() => {
-    return sourceEntries
-      .filter((e) => e.tab === tab)
-      .filter((e) => e.process === 'source-to-pay')
-      .filter((e) => (departmentFilter === 'All' ? true : e.department === departmentFilter))
-      .filter((e) => (actorFilter === 'All actors' ? true : e.actorType === actorFilter))
-      .filter((e) =>
-        search.trim()
-          ? `${e.actor} ${e.event} ${e.outcome} ${e.flow}`.toLowerCase().includes(search.toLowerCase())
-          : true
-      );
-  }, [sourceEntries, tab, departmentFilter, actorFilter, search]);
+  const rows: LogRowView[] = useMemo(
+    () => logRowsVisibleTo(viewer, entries, cases).filter((r) => r.entry.process === 'source-to-pay'),
+    [viewer, entries, cases],
+  );
+  const verifyAccess = canVerifyLog(viewer);
+  const verifyOpen = Boolean(onVerifyChain) && verifyAccess.allowed;
+  const verifyReason = !onVerifyChain ? 'Verify chain opens once every entry carries its checksum chain.' : verifyAccess.allowed ? null : verifyAccess.reason;
+  const shown = rows.filter((r) => (type === 'all' || r.type === type) && (who === 'all' || r.entry.actorType === who));
 
   const handleExport = () => {
     const payload = JSON.stringify(
       {
         exportedAt: new Date().toISOString(),
-        departmentFilter,
-        tab,
-        logIntact: verification ? verification.ok : null,
-        entries: filteredEntries,
+        filters: { type, who },
+        logIntact: verified ? verified.result.ok : null,
+        entries: shown.map((r) => ({ when: r.when, who: r.who, asRole: r.asRole, what: r.what, outcome: r.entry.outcome, checksum: r.checksum })),
       },
       null,
-      2
+      2,
     );
     const blob = new Blob([payload], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `workforce-console-${tab.toLowerCase().replace(/\s+/g, '-')}.json`;
+    a.download = 'workforce-console-log.json';
     a.click();
     URL.revokeObjectURL(url);
   };
 
-  const highlightStyle =
-    tourTargetId === 'logs-region'
-      ? { outline: '3px solid var(--wc-primary)', outlineOffset: '4px' }
-      : undefined;
+  const handleVerify = async () => {
+    if (!onVerifyChain || !verifyAccess.allowed) return;
+    setVerifying(true);
+    try {
+      const result = await onVerifyChain();
+      setVerified({
+        result,
+        at: clockTime(demoNow()),
+        by: `${viewer.name} (${describeAccess({ id: viewer.id }).roleNames})`,
+      });
+      window.setTimeout(() => resultRef.current?.focus(), 0);
+    } finally {
+      setVerifying(false);
+    }
+  };
+
+  const highlightStyle = tourTargetId === 'logs-region' ? { outline: '3px solid var(--wc-primary)', outlineOffset: '4px' } : undefined;
 
   return (
-    <div id="logs-region" style={highlightStyle} className="space-y-5">
-      {/* Header + Log intact check + Export */}
-      <section className="wc-card p-6 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-3">
-          {verification && (
-            <div className="wc-badge px-3.5 py-2 gap-2" role="status">
-              <span className={`wc-dot ${verification.ok ? 'wc-dot-sage' : 'wc-dot-brick'}`} aria-hidden="true" />
-              <CheckCircle2 size={16} className="shrink-0" />
-              <span className="whitespace-normal">{verification.report}</span>
-            </div>
-          )}
+    <div id="logs-region" style={highlightStyle} className="max-w-[1240px]">
+      {/* The page brings its own h1 (I7), with the filter pills and actions on the same line. */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-display text-[34px] leading-tight wc-wrap-anywhere" style={{ color: 'var(--wc-ink)' }}>
+          {ROUTE_TITLES.logs}
+        </h1>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <FilterPill label="Type" value={type} options={TYPE_OPTIONS} onChange={setType} />
+          <FilterPill label="Who" value={who} options={WHO_OPTIONS} onChange={setWho} />
           <button
             type="button"
-            onClick={() => {
-              void verifyStoredLedger().then(setVerification);
-            }}
-            disabled={!verifyAccess.allowed}
-            title={verifyAccess.allowed ? undefined : verifyAccess.reason}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-medium wc-btn-outline cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
+            onClick={handleExport}
+            className="wc-btn-secondary inline-flex items-center gap-1.5 px-4 py-2 text-[13.5px] font-semibold cursor-pointer"
           >
-            <ShieldCheck size={18} />
-            <span>Verify chain</span>
+            <Download size={15} aria-hidden="true" />
+            Export
+          </button>
+          <button
+            type="button"
+            onClick={handleVerify}
+            disabled={!verifyOpen || verifying}
+            aria-describedby={verifyReason ? 'verify-unavailable' : undefined}
+            className={`px-4 py-2 text-[13.5px] font-semibold ${verifyOpen && !verifying ? 'wc-btn-primary cursor-pointer' : 'wc-btn-unavailable'}`}
+          >
+            {verifying ? 'Verifying' : 'Verify chain'}
           </button>
         </div>
+      </div>
+      {verifyReason && (
+        <p id="verify-unavailable" className="mt-2 text-[13px] text-right" style={muted}>
+          {verifyReason}
+        </p>
+      )}
 
-        {!verifyAccess.allowed && (
-          <p className="w-full text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-            {verifyAccess.reason}
-          </p>
-        )}
-        <button
-          type="button"
-          onClick={handleExport}
-          className="inline-flex items-center gap-2 px-4 py-2 text-[13px] font-medium wc-btn-primary cursor-pointer"
+      {verified && (
+        <div
+          ref={resultRef}
+          tabIndex={-1}
+          role="status"
+          className="mt-4 px-5 py-3.5 rounded-[12px] flex flex-wrap items-center justify-between gap-3 text-[14px] focus:outline-none"
+          style={
+            verified.result.ok
+              ? { backgroundColor: 'var(--wc-ok-soft)', color: 'var(--wc-ok)' }
+              : { backgroundColor: 'var(--wc-bad-soft)', color: 'var(--wc-bad)' }
+          }
         >
-          <Download size={18} />
-          <span>Export JSON</span>
-        </button>
-      </section>
-
-      {/* Tabs, Secondary Department Filter, Actor/Search Controls, Table */}
-      <section className="wc-card p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div
-            className="inline-flex p-1 wc-control gap-1"
-            style={{ backgroundColor: 'transparent', border: '1px solid var(--wc-border)' }}
-          >
-            {(['Activity', 'Change history'] as const).map((t) => {
-              const active = tab === t;
-              return (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setTab(t)}
-                  className="px-4 py-1.5 text-[13px] font-medium wc-control cursor-pointer"
-                  style={{
-                    backgroundColor: active ? 'var(--wc-primary)' : 'transparent',
-                    color: active ? 'var(--wc-card)' : 'var(--wc-navy)',
-                  }}
-                >
-                  {t}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            <select
-              aria-label="Filter by actor type"
-              value={actorFilter}
-              onChange={(e) => setActorFilter(e.target.value)}
-              className="px-3 py-2 text-[13px] font-medium wc-control"
-              style={{
-                backgroundColor: 'var(--wc-card)',
-                border: '1px solid var(--wc-border-strong)',
-              }}
-            >
-              <option value="All actors">All actors</option>
-              <option value="Digital">Digital</option>
-              <option value="Person">Person</option>
-              <option value="System">System</option>
-            </select>
-
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search logs..."
-              className="w-full sm:w-56 min-w-0 px-3 py-2 text-[13px] wc-control"
-              style={{
-                backgroundColor: 'var(--wc-card)',
-                border: '1px solid var(--wc-border-strong)',
-              }}
-            />
-          </div>
-        </div>
-
-        {/* Secondary Department filter chip row */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <DepartmentFilterRow value={departmentFilter} onChange={setDepartmentFilter} />
-          <span className="text-[13px] font-medium tabular-nums" style={{ color: 'var(--wc-navy-muted)' }}>
-            {pluralize(filteredEntries.length, 'entry', 'entries')}
+          <span>
+            <b className="font-semibold">
+              {verified.result.ok ? `${verified.result.report}, checked at ${verified.at}.` : `Chain broken, checked at ${verified.at}.`}
+            </b>{' '}
+            {verified.result.recomputed} entries recomputed from the first entry on {verified.result.firstEntryOn}.{' '}
+            {verified.result.ok ? 'None changed, none missing.' : `First entry that does not match: ${verified.result.brokenAt ?? 'unknown'}.`}
           </span>
+          <span className="text-[13px]">Checked by {verified.by}</span>
         </div>
+      )}
 
-        <div className="wc-table-wrap">
-          <table className="wc-table">
+      <section className="wc-card mt-4 overflow-hidden" aria-label="Log entries">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-[14px]">
             <thead>
-              <tr>
-                <th className="py-2.5 pr-4 wc-sticky-col min-w-[110px]">Timestamp</th>
-                <th className="py-2.5 pr-4 min-w-[130px]">Process</th>
-                <th className="py-2.5 pr-4 min-w-[120px]">Department</th>
-                <th className="py-2.5 pr-4 min-w-[180px]">Actor</th>
-                <th className="py-2.5 pr-4 min-w-[240px]">Event</th>
-                <th className="py-2.5 pr-4 min-w-[140px]">Outcome</th>
-                <th className="py-2.5 min-w-[110px] text-right">Checksum</th>
+              <tr style={{ borderBottom: '1px solid var(--wc-line)' }}>
+                <th scope="col" className="wc-label px-6 py-3.5 w-[170px]">When</th>
+                <th scope="col" className="wc-label px-4 py-3.5 w-[30%]">Who, as which role</th>
+                <th scope="col" className="wc-label px-4 py-3.5">What happened</th>
               </tr>
             </thead>
             <tbody>
-              {filteredEntries.length === 0 ? (
+              {shown.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-6 text-center text-[15px]" style={{ color: 'var(--wc-navy-muted)' }}>
-                    No log entries match the selected process, department, and search filters.
+                  <td colSpan={3} className="px-6 py-6 text-center" style={muted}>
+                    No entries match these filters.
                   </td>
                 </tr>
               ) : (
-                filteredEntries.map((entry) => (
-                  <tr key={entry.id}>
-                    <td className="py-3 pr-4 tabular-nums wc-sticky-col min-w-[110px] whitespace-nowrap">
-                      {entry.dateLabel}
+                shown.map((r) => (
+                  <tr key={r.id} style={{ borderTop: '1px solid var(--wc-line)' }}>
+                    <td className="px-6 py-3.5 align-top whitespace-nowrap tabular-nums" style={muted}>
+                      {r.when}
                     </td>
-                    <td className="py-3 pr-4 min-w-[130px] whitespace-nowrap">{entry.flow}</td>
-                    <td className="py-3 pr-4 min-w-[120px] whitespace-nowrap">{entry.department}</td>
-                    <td className="py-3 pr-4 font-medium min-w-[180px] whitespace-nowrap">
-                      {entry.actorLabel}
-                    </td>
-                    <td className="py-3 pr-4 min-w-[240px] max-w-[360px]">
-                      <div className="line-clamp-2" title={entry.event}>
-                        {entry.event}
-                      </div>
-                    </td>
-                    <td className="py-3 pr-4 min-w-[140px] whitespace-nowrap">
-                      <span className="wc-badge">
-                        <span
-                          className={`wc-dot ${
-                            entry.outcome === 'Escalated' || entry.outcome === 'Sent back' || entry.outcome === 'Returned' ? 'wc-dot-tan' : 'wc-dot-sage'
-                          }`}
-                          aria-hidden="true"
-                        />
-                        <span>{entry.outcome}</span>
+                    <td className="px-4 py-3.5 align-top">
+                      <span className="block font-semibold">{r.who}</span>
+                      <span className="block text-[13px]" style={muted}>
+                        {r.asRole}
                       </span>
                     </td>
-                    <td className="py-3 min-w-[110px] text-right tabular-nums whitespace-nowrap" style={{ color: 'var(--wc-navy-muted)' }}>
-                      {entry.checksum}
+                    <td className="px-4 py-3.5 align-top">
+                      <span className="block">{r.what}</span>
+                      <span className="block text-[12px] tabular-nums" style={muted}>
+                        <span className="sr-only">Checksum </span>
+                        {r.checksum}
+                      </span>
                     </td>
                   </tr>
                 ))
@@ -234,6 +251,9 @@ export const LogsPage: React.FC<LogsPageProps> = ({
             </tbody>
           </table>
         </div>
+        <p className="px-6 py-3.5 text-[13px]" style={{ ...muted, borderTop: '1px solid var(--wc-line)' }}>
+          Showing {shown.length} of {rows.length}. Nobody can edit or remove an entry.
+        </p>
       </section>
     </div>
   );

@@ -38,7 +38,7 @@ describe('K7 ledger: hashes and chain', () => {
     expect(chain[0].prevHash).toBe(GENESIS_HASH);
     chain.forEach((e, i) => {
       expect(e.hash).toMatch(/^[0-9a-f]{64}$/);
-      expect(e.checksum).toBe(e.hash.slice(0, 8));
+      expect(e.checksum).toBe(e.hash.slice(0, 12));
       expect(e.seq).toBe(i + 1);
       if (i > 0) expect(e.prevHash).toBe(chain[i - 1].hash);
     });

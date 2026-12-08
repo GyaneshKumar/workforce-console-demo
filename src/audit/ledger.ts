@@ -48,6 +48,11 @@ export function logDateLabel(isoLocal: string): string {
   return `${WEEKDAYS[day.getUTCDay()]} ${d} ${MONTHS[m - 1]} · ${isoLocal.slice(11, 16)}`;
 }
 
+/** The day part of a Logs date: "Tue 17 Nov". */
+export function logDayLabel(isoLocal: string): string {
+  return logDateLabel(isoLocal).split(' · ')[0];
+}
+
 const LABEL_PATTERN = /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) · (\d{2}:\d{2})$/;
 
 /**
@@ -70,7 +75,7 @@ export async function chainEntry(prev: ChainedLogEntry | undefined, draft: LogDr
   const prevHash = prev?.hash ?? GENESIS_HASH;
   const body = { ...rest, at, timestamp: logDateLabel(at), seq: (prev?.seq ?? 0) + 1 };
   const hash = await entryHash(prevHash, body);
-  return { ...body, prevHash, hash, checksum: hash.slice(0, 8) };
+  return { ...body, prevHash, hash, checksum: hash.slice(0, 12) };
 }
 
 /** Chains drafts, in order, after the last entry of `chain`. */

@@ -113,6 +113,12 @@ export interface LedgerVerification {
   brokenAt?: number;
   /** "Chain intact, N entries" or the first broken entry. */
   report: string;
+  /** How many stored entries were recomputed. */
+  recomputed: number;
+  /** Demo-clock time of the first entry the recompute started from. */
+  firstAt?: string;
+  /** The first entry that does not match, "entry 5 of 52, Tue 17 Nov · 08:12: Case S2P-6104 claimed". */
+  brokenLabel?: string;
 }
 
 /**
@@ -123,12 +129,21 @@ export function verifyStoredLedger(): Promise<LedgerVerification> {
   return enqueue(async () => {
     const store = storage();
     const stored = store ? parseStoredLedger(store.getItem(LEDGER_STORAGE_KEY)) : { entries: chain };
-    if (!stored) return { ok: false, brokenAt: 0, report: 'Chain broken: the stored log cannot be read' };
+    if (!stored) {
+      return { ok: false, brokenAt: 0, recomputed: 0, report: 'Chain broken: the stored log cannot be read', brokenLabel: 'the stored log cannot be read' };
+    }
+    const facts = { recomputed: stored.entries.length, firstAt: stored.entries[0]?.at };
     const check = await verifyChain(stored.entries);
     if (check.ok && stored.unreadableAt !== undefined) {
       const n = stored.unreadableAt;
-      return { ok: false, brokenAt: n, report: `Chain broken at entry ${n + 1}: it is not a log entry` };
+      return { ...facts, ok: false, brokenAt: n, report: `Chain broken at entry ${n + 1}: it is not a log entry`, brokenLabel: `entry ${n + 1}, which is not a log entry` };
     }
-    return { ...check, report: chainReport(stored.entries, check) };
+    const report = chainReport(stored.entries, check);
+    return {
+      ...check,
+      ...facts,
+      report,
+      ...(check.ok ? {} : { brokenLabel: report.replace(/^Chain broken at /, '') }),
+    };
   });
 }

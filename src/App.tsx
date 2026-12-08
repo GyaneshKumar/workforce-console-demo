@@ -59,7 +59,7 @@ import { GovernancePage } from './pages/GovernancePage';
 import { HomePage } from './pages/HomePage';
 import { InboxPage } from './pages/InboxPage';
 import { IntegrationsPage, IntegrationsTabId } from './pages/IntegrationsPage';
-import { LogsPage } from './pages/LogsPage';
+import { LogsPage, type LogChainResult } from './pages/LogsPage';
 import { SourceToPayFlowPage } from './pages/SourceToPayFlowPage';
 import { SupervisorPage } from './pages/SupervisorPage';
 import { SetupDirectoryPage } from './pages/setup/SetupDirectoryPage';
@@ -71,8 +71,17 @@ import { SetupPolicyPage } from './pages/setup/SetupPolicyPage';
 import { SetupRolesPage } from './pages/setup/SetupRolesPage';
 import { SetupSystemsPage } from './pages/setup/SetupSystemsPage';
 import { SetupStartPage } from './pages/setup/SetupStartPage';
+import { SetupGoLivePage } from './pages/setup/SetupGoLivePage';
+import { FirstDayInbox } from './components/setup/FirstDayInbox';
 import {
   findSetupStage,
+  type LogChainCheck,
+  firstDayCases,
+  firstDayDecisionsFor,
+  GO_LIVE_OBSERVER_ROLE_ID,
+  leaveFirstDay,
+  roleHolderIds,
+  showFirstDay,
   runDirectorySync,
   SETUP_INITIAL,
   SETUP_SPONSOR,
@@ -109,8 +118,8 @@ import { casesVisibleTo } from './utils/visibleCases';
 import { activityLogEntries, caseContext, clockTime, withEvidenceReceived } from './utils/caseView';
 import { S2P_STORY } from './data/s2pStory';
 import { demoNow, setDemoNow } from './utils/demoClock';
-import { appendLogs, initLedger, resetLedger, useLedger } from './audit/ledgerStore';
-import { isoFromDateLabel } from './audit/ledger';
+import { appendLogs, initLedger, resetLedger, useLedger, verifyStoredLedger } from './audit/ledgerStore';
+import { isoFromDateLabel, logDayLabel } from './audit/ledger';
 import { isProcessStopped, NO_STOPS, requestStop, withoutStoppedWork, type Stops, type StopTarget } from './access/stops';
 import { evidenceControl } from './utils/evidenceControl';
 import { formatProcessLabel } from './utils/format';
@@ -298,6 +307,29 @@ export default function App() {
   useEffect(() => {
     void initLedger(LOG_ENTRIES_BASE);
   }, []);
+  /** Go-live's "Log verifies" check: the chain recomputed as stored, again whenever an entry is written. */
+  const [goLiveLogCheck, setGoLiveLogCheck] = useState<LogChainCheck>(null);
+  useEffect(() => {
+    if (currentRoute !== 'setup') return;
+    let live = true;
+    void verifyStoredLedger().then((v) => {
+      if (live) setGoLiveLogCheck({ ok: v.ok, recomputed: v.recomputed, ...(v.firstAt ? { firstEntryOn: logDayLabel(v.firstAt) } : {}) });
+    });
+    return () => {
+      live = false;
+    };
+  }, [ledger, currentRoute]);
+  /** Verify chain on Logs: recomputes the chain as stored (K7 verifyChain). */
+  const verifyLogChain = async (): Promise<LogChainResult> => {
+    const v = await verifyStoredLedger();
+    return {
+      ok: v.ok,
+      report: v.report,
+      recomputed: v.recomputed,
+      firstEntryOn: v.firstAt ? logDayLabel(v.firstAt) : 'none',
+      ...(v.brokenLabel ? { brokenAt: v.brokenLabel } : {}),
+    };
+  };
   // K5, K6: the demo clock and the case lifecycle (claim, release, take over, decide, time limit).
   const lifecycle = useCaseLifecycle({ cases, setCases, setLogs: writeLogs, toast: setDemoToast });
   const [integrationsTab, setIntegrationsTab] = useState<IntegrationsTabId>('native');
@@ -836,6 +868,8 @@ export default function App() {
     tab?: LogEntry['tab'];
     timestamp?: string;
     integrationEntry?: boolean;
+    /** A digital employee or a scheduled job, when the entry is not the signed-in person's own action. */
+    actor?: { name: string; type: 'Digital' | 'System'; role: string };
   }) => {
     const at = (params.timestamp && isoFromDateLabel(params.timestamp, demoNow())) || demoNow();
     const entry: LogDraft = {
@@ -845,9 +879,10 @@ export default function App() {
       flow: formatProcessLabel(params.process),
       process: params.process,
       department: params.department,
-      actor: currentUser.name,
-      actorType: 'Person',
-      actorPersonId: currentUser.id,
+      // A digital employee or a scheduled job is never credited to the signed-in person.
+      ...(params.actor
+        ? { actor: params.actor.name, actorType: params.actor.type, actorRole: params.actor.role }
+        : { actor: currentUser.name, actorType: 'Person' as const, actorPersonId: currentUser.id }),
       event: params.event,
       outcome: params.outcome ?? 'Completed',
       ...(params.integrationEntry ? { integrationEntry: true } : {}),
@@ -985,7 +1020,9 @@ export default function App() {
   const applySetupStep = (step: SetupStep) => {
     if (!step.ok) return;
     setSetup(step.next);
-    appendChangeLog({ process: 'source-to-pay', department: 'Oversight', event: step.log.event, tab: 'Activity', timestamp: step.log.timestamp });
+    for (const log of [step.log, ...(step.more ?? [])]) {
+      appendChangeLog({ process: 'source-to-pay', department: 'Oversight', event: log.event, tab: 'Activity', timestamp: log.timestamp, actor: log.actor });
+    }
   };
 
   const renderSetupPage = () => {
@@ -994,6 +1031,7 @@ export default function App() {
       return (
         <SetupStartPage
           setup={setup}
+          personId={currentUser.id}
           statusOf={setupStatusOf}
           onOpenStage={openSetupStage}
           actionLabelOf={(s) => setupStageActionLabel(setup, s)}
@@ -1025,6 +1063,7 @@ export default function App() {
       if (stage.id === 'process-and-policy') return <SetupPolicyPage {...stageProps} />;
       if (stage.id === 'people') return <SetupPeoplePage {...stageProps} />;
       if (stage.id === 'digital-employees') return <SetupDigitalEmployeesPage {...stageProps} />;
+      if (stage.id === 'go-live') return <SetupGoLivePage {...stageProps} logCheck={goLiveLogCheck} onOpenFirstDay={() => { setSetup(showFirstDay); navigate('inbox'); }} />;
     }
     return (
       <SetupLockedStagePage
@@ -1076,6 +1115,18 @@ export default function App() {
           />
         );
       case 'inbox':
+        if (setup.goLive.firstDayShown) {
+          const auditor = PEOPLE.find((p) => p.id === roleHolderIds(GO_LIVE_OBSERVER_ROLE_ID)[0]);
+          return (
+            <FirstDayInbox
+              setup={setup}
+              personId={currentUser.id}
+              onStep={applySetupStep}
+              onSwitchToAuditor={auditor ? () => { setCurrentUser(auditor); navigate('logs'); } : null}
+              onLeaveFirstDay={() => setSetup(leaveFirstDay)}
+            />
+          );
+        }
         return (
           <InboxPage
             currentUser={currentUser}
@@ -1227,9 +1278,10 @@ export default function App() {
       case 'logs':
         return (
           <LogsPage
-            currentUser={currentUser}
+            viewer={currentUser}
             entries={ledger}
             cases={cases}
+            onVerifyChain={verifyLogChain}
             tourTargetId={activeTourTargetId}
           />
         );
@@ -1248,7 +1300,7 @@ export default function App() {
     }
   };
 
-  /** Menu badges read 0 only while a set-up screen (#/setup or #/setup/<stage>) is open. */
+  /** Menu badges read 0 only while a set-up screen is open; on the first day live they count the first day's cases. */
   const onSetupScreen = currentRoute === 'setup';
 
   return (
@@ -1260,8 +1312,8 @@ export default function App() {
         onNavigate={navigate}
         currentUser={currentUser}
         businessDay={businessDay}
-        inboxCount={onSetupScreen ? 0 : inboxCount}
-        caseCount={onSetupScreen ? 0 : needsAPersonCaseCount}
+        inboxCount={setup.goLive.firstDayShown ? firstDayDecisionsFor(setup, currentUser.id).length : onSetupScreen ? 0 : inboxCount}
+        caseCount={setup.goLive.firstDayShown ? firstDayCases(setup).length : onSetupScreen ? 0 : needsAPersonCaseCount}
         supervisorCount={onSetupScreen ? 0 : supervisorIncidentCount}
         emergencyStop={workforceStopped}
         tourTracks={TOUR_TRACKS}

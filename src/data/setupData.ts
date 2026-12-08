@@ -1,8 +1,9 @@
 import { holdsRole } from '../access/can';
+import { route, Routed } from '../access/route';
+import { NORVIK_US, ROLE_ASSIGNMENTS } from './access/assignments';
 import { describeAccess } from '../access/describe';
 import { joinAnd, stageLabel } from '../access/wording';
 import type { AuthorityRow, CaseOutcome, CaseType, RoleId } from '../types/access';
-import { ROLE_ASSIGNMENTS } from './access/assignments';
 import { AUTHORITY_ROWS, resolveOwnerDecider } from './access/authority';
 import { DEFAULT_TIME_LIMIT_HOURS, ROUTING_ROWS } from './access/routing';
 import { DIGITAL_EMPLOYEES_ROSTER } from './employeeRoster';
@@ -130,6 +131,7 @@ export const SETUP_BUILT_STAGE_IDS: readonly SetupStageId[] = [
   'process-and-policy',
   'people',
   'digital-employees',
+  'go-live',
 ];
 
 export function findSetupStage(id: string): SetupStage | undefined {
@@ -193,7 +195,42 @@ export interface SetupState {
     declined: { employeeId: string; inputsKey: string; reason: string; byId: string }[];
     assignments: AssignmentCase[];
   };
+  /** Go-live (stage 8, o8) and the first day (tour stage 9, o9a). */
+  goLive: GoLiveState;
 }
+
+/** Go-live (stage 8) and the first day (tour stage 9). Every action is one person's, in order. */
+export interface GoLiveState {
+  /** The Admin ran the dry run on last month's invoices. */
+  dryRunById: string | null;
+  /** Gaps accepted for go-live by the owner of the role, with the reason. Shown as accepted, never as passed. */
+  acceptedGaps: { roleId: RoleId; byId: string; reason: string }[];
+  /** Stop control rehearsal: stopped by one signer, resumed by the other. */
+  stopTest: { stoppedById: string | null; resumedById: string | null };
+  controllerSignedById: string | null;
+  cfoSignedById: string | null;
+  /** The Admin carries out go-live once both have signed. This approves stage 8. */
+  carriedOutById: string | null;
+  observedById: string | null;
+  /** The first cycle ran on Mon 15 Jun at 08:00. */
+  firstCycleRan: boolean;
+  /** The Inbox shows the first day (o9a) instead of the daily story, until the presenter goes back. */
+  firstDayShown: boolean;
+  firstCaseClaimedById: string | null;
+}
+
+export const GO_LIVE_INITIAL: GoLiveState = {
+  dryRunById: null,
+  acceptedGaps: [],
+  stopTest: { stoppedById: null, resumedById: null },
+  controllerSignedById: null,
+  cfoSignedById: null,
+  carriedOutById: null,
+  observedById: null,
+  firstCycleRan: false,
+  firstDayShown: false,
+  firstCaseClaimedById: null,
+};
 
 export const SETUP_INITIAL: SetupState = {
   running: false,
@@ -209,6 +246,7 @@ export const SETUP_INITIAL: SetupState = {
   policy: { loadedById: null, reviewedById: null, approvedById: null },
   people: { sentById: null, requests: {} },
   digital: { screeningApprovedById: null, reminders: [], declined: [], assignments: [] },
+  goLive: GO_LIVE_INITIAL,
 };
 
 export function startSetup(): SetupState {
@@ -222,6 +260,7 @@ export function startSetup(): SetupState {
     policy: { ...SETUP_INITIAL.policy },
     people: { sentById: null, requests: {} },
     digital: { screeningApprovedById: null, reminders: [], declined: [], assignments: [] },
+    goLive: { ...GO_LIVE_INITIAL, stopTest: { ...GO_LIVE_INITIAL.stopTest } },
   };
 }
 
@@ -324,6 +363,22 @@ export const SETUP_TOUR_CAPTIONS = {
   'digital-employees-case': {
     stage: 7,
     text: 'Switch person to Claire Bennett. She sees the same evidence Morgan saw, and she decides.',
+  },
+  'move-up-case': {
+    stage: 7,
+    text: 'The role owner proposed a move-up. A second person decides it, and only after a month-end in "proposes only".',
+  },
+  'go-live': {
+    stage: 8,
+    text: 'Switch person to Elena Marsh. Go-live covers the Invoice stage for one legal entity, and is signed by two people who are not the Admin.',
+  },
+  'first-day': {
+    stage: 9,
+    text: 'First day. The first cycle ran on Invoice at 08:00 and one finding has reached a role queue.',
+  },
+  logs: {
+    stage: 9,
+    text: 'Switch person to Ingrid Larsen. The whole onboarding is one record, and the chain can be checked.',
   },
 } as const;
 
@@ -459,6 +514,8 @@ export function directoryRepeatSyncNote(syncNumber: number): string {
 export interface SetupLogDraft {
   event: string;
   timestamp: string;
+  /** Set when the entry is not the signed-in person's own action: a digital employee or a scheduled job. */
+  actor?: { name: string; type: 'Digital' | 'System'; role: string };
 }
 
 /** Test connection: a seeded pass. Nothing connects to a real directory. */
@@ -499,7 +556,7 @@ export function runDirectorySync(state: SetupState): {
 
 /** A set-up action that worked: the next state and one log line. Or why it cannot be done. */
 export type SetupStep =
-  | { ok: true; next: SetupState; log: SetupLogDraft }
+  | { ok: true; next: SetupState; log: SetupLogDraft; more?: SetupLogDraft[] }
   | { ok: false; reason: string };
 
 function refuse(reason: string): SetupStep {
@@ -521,7 +578,7 @@ export function roleHolderIds(roleId: RoleId): string[] {
 }
 
 /** "Where Norvik stands" on the Start screen, from the approved stages. */
-export function setupStanding(state: Pick<SetupState, 'stage'>) {
+export function setupStanding(state: Pick<SetupState, 'stage'> & Partial<Pick<SetupState, 'digital' | 'goLive'>>) {
   const rolesApproved = state.stage >= SETUP_STAGES.findIndex((s) => s.id === 'roles-and-scope') + 1;
   const systemsApproved = state.stage >= SETUP_STAGES.findIndex((s) => s.id === 'systems') + 1;
   return {
@@ -529,6 +586,11 @@ export function setupStanding(state: Pick<SetupState, 'stage'>) {
     rolesWithOwner: rolesApproved ? SETUP_STANDING_START.rolesTotal : 0,
     systemsConnected: systemsApproved ? SETUP_SYSTEMS.filter((s) => s.connectsInStage).length : 0,
     rulesApproved: state.stage >= SETUP_STAGES.findIndex((s) => s.id === 'process-and-policy') + 1 ? 'Policy version 1' : SETUP_STANDING_START.rulesApproved,
+    // After the first cycle: the approved digital employees run, in "proposes only".
+    digitalEmployeesRunning:
+      state.goLive?.firstCycleRan && state.digital
+        ? state.digital.assignments.filter((a) => a.status === 'approved').length
+        : SETUP_STANDING_START.digitalEmployeesRunning,
   };
 }
 
@@ -2076,7 +2138,7 @@ export interface AssignmentCase {
   decidedById: string | null;
   reason: string;
   /** The role owner's proposal to move it up from "proposes only"; decided by a second person. */
-  moveUp: { id: string; proposedById: string; decidingRoleId: RoleId } | null;
+  moveUp: MoveUpCase | null;
 }
 
 /** The Admin proposes; the decider comes from the owner rule (resolveOwnerDecider): the owner of the role. */
@@ -2265,7 +2327,9 @@ export function proposeMoveUp(state: SetupState, personId: string, caseId: strin
       digital: {
         ...state.digital,
         assignments: state.digital.assignments.map((a) =>
-          a.id === caseId ? { ...a, moveUp: { id: moveUpId, proposedById: personId, decidingRoleId } } : a,
+          a.id === caseId
+            ? { ...a, moveUp: { id: moveUpId, proposedById: personId, decidingRoleId, status: 'waiting' as const, decidedById: null, reason: '' } }
+            : a,
         ),
       },
     },
@@ -2345,4 +2409,662 @@ export function completeDigitalStage(state: SetupState): SetupStep {
       timestamp: `${DIGITAL_LOG_DAY} · 17:30`,
     },
   };
+}
+
+/* ---------- Move-up case (MUP), decided by the role owner's role above ---------- */
+
+export interface MoveUpCase {
+  id: string;
+  proposedById: string;
+  decidingRoleId: RoleId;
+  status: 'waiting' | 'declined';
+  decidedById: string | null;
+  reason: string;
+}
+
+/** The first month-end after go-live: before it nothing has run in "proposes only", so a move-up cannot be approved. */
+export const FIRST_MONTH_END = 'Tue 30 Jun';
+
+/** Why approving the move-up is not open yet. It always is, during set-up: no month-end has passed. */
+export const MOVE_UP_APPROVE_OPENS = `Opens after the first month-end in "proposes only", ${FIRST_MONTH_END}.`;
+
+/** The assignment that holds a move-up case, by the move-up id. */
+export function moveUpCase(state: Pick<SetupState, 'digital'>, moveUpId: string): AssignmentCase | undefined {
+  return state.digital.assignments.find((a) => a.moveUp?.id === moveUpId);
+}
+
+/** Why `personId` may not decide the move-up now, or null. The proposer never decides it. */
+export function decideMoveUpRefusal(state: SetupState, personId: string, moveUpId: string): string | null {
+  const c = moveUpCase(state, moveUpId);
+  if (!c?.moveUp) return 'No such case.';
+  if (c.moveUp.status !== 'waiting') return 'This case is decided.';
+  if (c.moveUp.proposedById === personId) return 'The person who proposed the move-up cannot decide it.';
+  if (!holdsRole({ id: personId }, c.moveUp.decidingRoleId)) {
+    const holder = roleHolderIds(c.moveUp.decidingRoleId)[0];
+    return `Only the ${roleName(c.moveUp.decidingRoleId)}${holder ? `, ${personName(holder)},` : ''} decides this move-up.`;
+  }
+  return null;
+}
+
+/** The decider declines the move-up with a reason: the digital employee stays in "proposes only". */
+export function declineMoveUp(state: SetupState, personId: string, moveUpId: string, reason: string): SetupStep {
+  const refusal = decideMoveUpRefusal(state, personId, moveUpId);
+  if (refusal) return refuse(refusal);
+  const trimmed = reason.trim();
+  if (!trimmed) return refuse('Give a reason to decline.');
+  const c = moveUpCase(state, moveUpId)!;
+  const name = catalogueEntry(c.employeeId)?.name ?? c.employeeId;
+  return {
+    ok: true,
+    next: {
+      ...state,
+      digital: {
+        ...state.digital,
+        assignments: state.digital.assignments.map((a) =>
+          a.id === c.id && a.moveUp ? { ...a, moveUp: { ...a.moveUp, status: 'declined' as const, decidedById: personId, reason: trimmed } } : a,
+        ),
+      },
+    },
+    log: {
+      event: `${moveUpId}: ${personWithRole(personId)} declined moving the ${name} up. It stays in "proposes only". Reason: ${trimmed}`,
+      timestamp: `${DIGITAL_LOG_DAY} · ${addMinutes(c.proposedAt, 52)}`,
+    },
+  };
+}
+
+/* ---------- Stage 8: Go-live (o8), and the first day (o9a) ---------- */
+
+export const GO_LIVE_PREP_DAY = 'Wed 10 Jun';
+export const GO_LIVE_SIGN_DAY = 'Thu 11 Jun';
+export const FIRST_DAY_LOG_DAY = 'Mon 15 Jun';
+/** Heading date on the first-day Inbox. */
+export const FIRST_DAY_LABEL = 'Monday 15 June';
+export const GO_LIVE_STARTS = 'Mon 15 June, 08:00';
+export const FIRST_CYCLE_AT = '08:00';
+
+export const GO_LIVE_TIMES = {
+  dryRun: '10:00',
+  gapAccepted: '11:30',
+  stopped: '15:10',
+  resumed: '15:14',
+  controllerSigned: '09:02',
+  cfoSigned: '09:30',
+  carriedOut: '09:35',
+  observed: '09:41',
+  firstCase: '08:14',
+  claimed: '08:20',
+} as const;
+
+/** The stage that goes live: Invoice. */
+export const GO_LIVE_STAGE_NAME = SETUP_FIRST_LIVE_STAGE_NAME;
+
+const GO_LIVE_ROW = AUTHORITY_ROWS.find((r) => r.caseType === 'go-live');
+
+/** The two roles that sign go-live, from the authority table: the Controller, then the CFO as second approver. */
+export const GO_LIVE_SIGNERS: { first: RoleId; second: RoleId } = {
+  first: ROLES.find((r) => r.id === GO_LIVE_ROW?.decidingRoleId)?.id ?? 'controller',
+  second: GO_LIVE_ROW?.secondApproverRoleId ?? 'cfo',
+};
+/** Carries out go-live and cannot sign. */
+export const GO_LIVE_CARRIER_ROLE_ID: RoleId = 'admin';
+/** Observes go-live. */
+export const GO_LIVE_OBSERVER_ROLE_ID: RoleId = 'auditor';
+
+/** What goes live now, next and later: Invoice first, then the stages it hands work to and from. */
+export function goLiveScope(): { name: string; when: string; live: boolean }[] {
+  const later = S2P_STAGES.filter((s) => s.name !== GO_LIVE_STAGE_NAME && s.index !== 2 && s.index !== 3).map((s) => s.name);
+  return [
+    { name: GO_LIVE_STAGE_NAME, when: GO_LIVE_STARTS, live: true },
+    ...S2P_STAGES.filter((s) => s.index === 2 || s.index === 3).map((s) => ({ name: s.name, when: 'Next', live: false })),
+    { name: joinAnd(later).replace(/ and /, ', '), when: 'Later', live: false },
+  ];
+}
+
+/**
+ * Roles whose work sits in Invoice outside the role map's steps: the AP clerk prepares invoices
+ * for matching (describe.ts). A role with no holder here is a gap the go-live check names.
+ */
+const INVOICE_SUPPORT_ROLE_IDS: readonly RoleId[] = ['ap-clerk'];
+
+/** Roles of the Invoice stage that nobody holds: each must be filled or accepted before go-live. */
+export function goLiveRoleGaps(): RoleId[] {
+  const stage = roleMapStages().find((s) => s.name === GO_LIVE_STAGE_NAME);
+  return unique([...(stage?.roleIds ?? []), ...INVOICE_SUPPORT_ROLE_IDS]).filter(isRoleGap);
+}
+
+/** A gap is accepted by the owner of the role (Kiran, set-up rules). */
+export function gapAccepterRoleId(roleId: RoleId): RoleId {
+  return ROLES_BY_ID[roleId].ownerRoleId;
+}
+
+/** Suggested reason for accepting the AP clerk gap, as in o8. */
+export const GAP_REASON_SUGGESTION = 'Capture stays in the ERP';
+
+/** The result of recomputing the log chain, or null when the chain has not been checked yet. */
+export type LogChainCheck = { ok: boolean; recomputed: number; /** "Mon 1 Jun": date of the first entry recomputed. */ firstEntryOn?: string } | null;
+
+export type GoLiveCheckStatus = 'passed' | 'gap-accepted' | 'open' | 'not-checked';
+
+export interface GoLiveCheck {
+  id: string;
+  title: string;
+  detail: string;
+  status: GoLiveCheckStatus;
+  /** What proves it, one line each, shown under "See proof". */
+  proof: string[];
+  /** The set-up stage that holds the proof. */
+  stageId?: SetupStageId;
+}
+
+const approvedAssignments = (state: Pick<SetupState, 'digital'>) => state.digital.assignments.filter((a) => a.status === 'approved');
+
+/** The ten go-live checks, in o8's order, worked out from the set-up state. */
+export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck[] {
+  const g = state.goLive;
+  const gaps = goLiveRoleGaps();
+  const openGaps = gaps.filter((id) => !g.acceptedGaps.some((a) => a.roleId === id));
+  const conflict = state.roles.conflict;
+  const conflictOutcome = conflictOutcomes().find((o) => o.id === conflict.outcome);
+  const diff = policyDifferenceCount();
+  const erp = state.systems.erpTest;
+  const approved = approvedAssignments(state);
+  const roleWord = (ids: RoleId[]) => joinAnd(ids.map(roleName));
+
+  const rolesCheck: GoLiveCheck = {
+    id: 'roles',
+    title: `Every ${GO_LIVE_STAGE_NAME} step has a role, with an owner and a cover`,
+    detail:
+      gaps.length === 0
+        ? `Every role in ${GO_LIVE_STAGE_NAME} has a holder, an owner and a cover`
+        : openGaps.length > 0
+          ? `${roleWord(openGaps)} ${openGaps.length === 1 ? 'has' : 'have'} no holder yet. The owner of the role fills it or accepts the gap`
+          : g.acceptedGaps
+              .map((a) => `${roleName(a.roleId)} has no holder yet. Gap accepted by ${personWithRole(a.byId)}: ${lowerFirst(a.reason)}`)
+              .join('. '),
+    status: openGaps.length > 0 ? 'open' : gaps.length > 0 ? 'gap-accepted' : 'passed',
+    proof: [
+      `Role map for ${GO_LIVE_STAGE_NAME}: ${roleWord(roleMapStages().find((s) => s.name === GO_LIVE_STAGE_NAME)?.roleIds ?? [])}`,
+      `Owner and cover named for each role when the mapping was approved${state.roles.mappingApprovedById ? ` by ${personWithRole(state.roles.mappingApprovedById)}` : ''}`,
+    ],
+    stageId: 'process-and-policy',
+  };
+
+  return [
+    rolesCheck,
+    {
+      id: 'conflicts',
+      title: 'No open conflicts',
+      detail: conflictOutcome
+        ? `1 found in the directory, settled on ${ROLES_LOG_DAY.replace(/^\w+ /, '')}: ${lowerFirst(conflictOutcome.label)}`
+        : '1 found in the directory, not settled',
+      status: conflictOutcome ? 'passed' : 'open',
+      proof: conflictOutcome
+        ? [
+            `${SETUP_DIRECTORY_CONFLICT.personName} was in two groups that conflict rule ${directoryConflictRule().number} keeps apart`,
+            `${personWithRole(conflict.decidedById ?? '')} chose: ${conflictOutcome.label}${conflict.reason ? `. Reason: ${conflict.reason}` : ''}`,
+          ]
+        : [],
+      stageId: 'roles-and-scope',
+    },
+    {
+      id: 'policy',
+      title: 'Approval policy matches the ERP',
+      detail: state.policy.approvedById
+        ? `Version 1 · ${diff.differs} differences approved by the ${roleName(POLICY_CHAIN.approves)}`
+        : 'Policy version 1 is not approved yet',
+      status: state.policy.approvedById ? 'passed' : 'open',
+      proof: [
+        state.policy.loadedById ? `Loaded by ${personWithRole(state.policy.loadedById)}, ${POLICY_LOADED_AT}` : 'Not loaded',
+        state.policy.reviewedById ? `Reviewed by ${personWithRole(state.policy.reviewedById)}, ${POLICY_REVIEWED_AT}` : 'Not reviewed',
+        state.policy.approvedById ? `Approved by ${personWithRole(state.policy.approvedById)}, ${POLICY_APPROVED_AT}` : 'Not approved',
+      ],
+      stageId: 'process-and-policy',
+    },
+    {
+      id: 'data',
+      title: 'Data gaps fixed or accepted',
+      detail: state.data.snapshotAgreedById
+        ? `${SETUP_DATA_CHECKS.length} kinds of gap, each with an owner who fixes it in the ERP · opening snapshot agreed`
+        : 'The opening snapshot is not agreed yet',
+      status: state.data.snapshotAgreedById ? 'passed' : 'open',
+      proof: [
+        `Data check of ${DATA_CHECKED_AT}`,
+        ...(state.data.snapshotAgreedById ? [`Opening snapshot agreed by ${personWithRole(state.data.snapshotAgreedById)} on ${SNAPSHOT_AGREED_ON}`] : []),
+      ],
+      stageId: 'data-in-step',
+    },
+    {
+      id: 'systems',
+      title: 'Systems tested',
+      detail: erp
+        ? `${SETUP_SYSTEMS[0].name} ${erp.source === 'live' ? 'live' : 'simulated'} · ${lowerFirst(SETUP_SYSTEMS[1].name)} and screening simulated`
+        : `${SETUP_SYSTEMS[0].name} not tested yet`,
+      status: erp ? 'passed' : 'open',
+      proof: erp
+        ? [`${SETUP_SYSTEMS[0].name} read only: ${erp.counts.suppliers} suppliers, ${erp.counts.purchaseOrders} purchase orders, ${erp.counts.bills} invoices${erp.source === 'live' ? '' : ' (simulated)'}`]
+        : [],
+      stageId: 'systems',
+    },
+    {
+      id: 'digital',
+      title: 'Digital employees in "proposes only"',
+      detail: approved.length
+        ? approved.map((a) => `${catalogueEntry(a.employeeId)?.name ?? a.employeeId}, under ${roleName(a.roleId)}`).join(' · ')
+        : 'No digital employee approved yet',
+      status: approved.length ? 'passed' : 'open',
+      proof: approved.map((a) => `${a.id}: approved by ${personWithRole(a.decidedById ?? '')}, in "proposes only"`),
+      stageId: 'digital-employees',
+    },
+    {
+      id: 'stop',
+      title: 'Stop control tested',
+      detail:
+        g.stopTest.stoppedById && g.stopTest.resumedById
+          ? `Stopped and resumed by two people · ${GO_LIVE_PREP_DAY.replace(/^\w+ /, '')}, ${GO_LIVE_TIMES.stopped}`
+          : g.stopTest.stoppedById
+            ? `Stopped by ${personWithRole(g.stopTest.stoppedById)}. A second person resumes`
+            : `Not tested yet. The ${roleName(GO_LIVE_SIGNERS.second)} or the ${roleName(GO_LIVE_SIGNERS.first)} stops, the other resumes`,
+      status: g.stopTest.stoppedById && g.stopTest.resumedById ? 'passed' : 'open',
+      proof: [
+        ...(g.stopTest.stoppedById ? [`Stopped by ${personWithRole(g.stopTest.stoppedById)}, ${GO_LIVE_TIMES.stopped}`] : []),
+        ...(g.stopTest.resumedById ? [`Resumed by ${personWithRole(g.stopTest.resumedById)}, ${GO_LIVE_TIMES.resumed}`] : []),
+      ],
+    },
+    {
+      id: 'dry-run',
+      title: "Dry run on last month's invoices",
+      detail: g.dryRunById ? 'May invoices · proposals compared with what people did' : `Not run yet. An ${roleName(GO_LIVE_CARRIER_ROLE_ID)} starts it`,
+      status: g.dryRunById ? 'passed' : 'open',
+      proof: g.dryRunById
+        ? [`Started by ${personWithRole(g.dryRunById)}, ${GO_LIVE_PREP_DAY} ${GO_LIVE_TIMES.dryRun}`, 'Nothing was written to the ERP']
+        : [],
+    },
+    {
+      id: 'fallback',
+      title: 'Fallback stated',
+      detail: 'People carry on in the ERP as today. Nothing depends on the console',
+      status: 'passed',
+      proof: ['Digital employees start in "proposes only": a person decides every case, in the console or in the ERP'],
+    },
+    {
+      id: 'log',
+      title: 'Log verifies',
+      detail: log
+        ? log.ok
+          ? `${log.recomputed} entries recomputed · none changed`
+          : `${log.recomputed} entries recomputed · the chain is broken`
+        : 'Not checked yet: the log chain is being recomputed',
+      status: log ? (log.ok ? 'passed' : 'open') : 'not-checked',
+      proof: log ? [`Recomputed from the first entry on ${log.firstEntryOn ?? DIRECTORY_LOG_DAY}`] : [],
+    },
+  ];
+}
+
+/** Checks still open: go-live cannot be signed while any is open. A check that cannot run here does not block. */
+export function openGoLiveChecks(checks: GoLiveCheck[]): GoLiveCheck[] {
+  return checks.filter((c) => c.status === 'open');
+}
+
+function goLiveOpenRefusal(state: SetupState): string | null {
+  if (setupStageStatus(state, 'go-live') === 'locked') return 'Go-live opens once Digital employees is approved.';
+  if (state.goLive.carriedOutById) return 'Go-live is carried out.';
+  return null;
+}
+
+const holderText = (roleId: RoleId) => {
+  const holder = roleHolderIds(roleId)[0];
+  return `the ${roleName(roleId)}${holder ? `, ${personName(holder)},` : ''}`;
+};
+
+export function dryRunRefusal(state: SetupState, personId: string): string | null {
+  const open = goLiveOpenRefusal(state);
+  if (open) return open;
+  if (state.goLive.dryRunById) return 'The dry run has run.';
+  if (!holdsRole({ id: personId }, GO_LIVE_CARRIER_ROLE_ID)) return `Only an ${roleName(GO_LIVE_CARRIER_ROLE_ID)} starts the dry run.`;
+  return null;
+}
+
+/** The Admin runs the dry run on May invoices: proposals only, compared with what people did. Nothing is written. */
+export function runDryRun(state: SetupState, personId: string): SetupStep {
+  const refusal = dryRunRefusal(state, personId);
+  if (refusal) return refuse(refusal);
+  const names = approvedAssignments(state).map((a) => catalogueEntry(a.employeeId)?.name ?? a.employeeId);
+  return {
+    ok: true,
+    next: { ...state, goLive: { ...state.goLive, dryRunById: personId } },
+    log: {
+      event: `Dry run started by ${personWithRole(personId)}: ${joinAnd(names)} ran on May invoices. Proposals compared with what people did. Nothing written to the ERP`,
+      timestamp: `${GO_LIVE_PREP_DAY} · ${GO_LIVE_TIMES.dryRun}`,
+    },
+  };
+}
+
+export function acceptGapRefusal(state: SetupState, personId: string, roleId: RoleId): string | null {
+  const open = goLiveOpenRefusal(state);
+  if (open) return open;
+  if (!goLiveRoleGaps().includes(roleId)) return 'This role is not a gap.';
+  if (state.goLive.acceptedGaps.some((a) => a.roleId === roleId)) return 'The gap is accepted.';
+  if (state.goLive.controllerSignedById) return 'Signing has started.';
+  const owner = gapAccepterRoleId(roleId);
+  if (!holdsRole({ id: personId }, owner)) return `Only the owner of the ${roleName(roleId)} role, ${holderText(owner).replace(/,$/, '')} accepts the gap.`;
+  return null;
+}
+
+/** The owner of the role accepts the gap for go-live, with a reason. It shows as accepted, never as passed. */
+export function acceptGap(state: SetupState, personId: string, roleId: RoleId, reason: string): SetupStep {
+  const refusal = acceptGapRefusal(state, personId, roleId);
+  if (refusal) return refuse(refusal);
+  const trimmed = reason.trim();
+  if (!trimmed) return refuse('Give a reason to accept the gap.');
+  return {
+    ok: true,
+    next: { ...state, goLive: { ...state.goLive, acceptedGaps: [...state.goLive.acceptedGaps, { roleId, byId: personId, reason: trimmed }] } },
+    log: {
+      event: `${personWithRole(personId)} accepted the gap for go-live: ${roleName(roleId)} has no holder. Reason: ${trimmed}`,
+      timestamp: `${GO_LIVE_PREP_DAY} · ${GO_LIVE_TIMES.gapAccepted}`,
+    },
+  };
+}
+
+const isSigner = (personId: string) =>
+  holdsRole({ id: personId }, GO_LIVE_SIGNERS.first) || holdsRole({ id: personId }, GO_LIVE_SIGNERS.second);
+
+export function stopTestRefusal(state: SetupState, personId: string): string | null {
+  const open = goLiveOpenRefusal(state);
+  if (open) return open;
+  const { stoppedById, resumedById } = state.goLive.stopTest;
+  if (stoppedById && resumedById) return 'The stop control is tested.';
+  if (!isSigner(personId)) return `Only ${holderText(GO_LIVE_SIGNERS.second)} or ${holderText(GO_LIVE_SIGNERS.first)} tests the stop control.`.replace(/,(\s|$)/g, '$1').replace(/ \.$/, '.');
+  if (stoppedById === personId) return 'A second person resumes.';
+  return null;
+}
+
+/** Stop control rehearsal: one signer stops all digital employees, a second person resumes. Nothing is running yet. */
+export function runStopTest(state: SetupState, personId: string): SetupStep {
+  const refusal = stopTestRefusal(state, personId);
+  if (refusal) return refuse(refusal);
+  const { stoppedById } = state.goLive.stopTest;
+  if (!stoppedById) {
+    return {
+      ok: true,
+      next: { ...state, goLive: { ...state.goLive, stopTest: { stoppedById: personId, resumedById: null } } },
+      log: {
+        event: `${personWithRole(personId)} stopped all digital employees. Reason: rehearsal before go-live`,
+        timestamp: `${GO_LIVE_PREP_DAY} · ${GO_LIVE_TIMES.stopped}`,
+      },
+    };
+  }
+  return {
+    ok: true,
+    next: { ...state, goLive: { ...state.goLive, stopTest: { stoppedById, resumedById: personId } } },
+    log: {
+      event: `${personWithRole(personId)} resumed after the stop control test, as second person`,
+      timestamp: `${GO_LIVE_PREP_DAY} · ${GO_LIVE_TIMES.resumed}`,
+    },
+  };
+}
+
+/** Why `personId` may not sign go-live now, or null. The Admin never signs; the Controller signs first. */
+export function signGoLiveRefusal(state: SetupState, personId: string, log: LogChainCheck): string | null {
+  const open = goLiveOpenRefusal(state);
+  if (open) return open;
+  const g = state.goLive;
+  if (holdsRole({ id: personId }, GO_LIVE_CARRIER_ROLE_ID) && !isSigner(personId)) {
+    return `An ${roleName(GO_LIVE_CARRIER_ROLE_ID)} carries out go-live and cannot sign.`;
+  }
+  if (!isSigner(personId)) return `Only the ${roleName(GO_LIVE_SIGNERS.first)} and the ${roleName(GO_LIVE_SIGNERS.second)} sign go-live.`;
+  if (g.controllerSignedById === personId || g.cfoSignedById === personId) return 'You have signed.';
+  const open2 = openGoLiveChecks(goLiveChecks(state, log));
+  if (open2.length > 0) return `Every check must pass or have its gap accepted first. Open: ${joinAnd(open2.map((c) => lowerFirst(c.title)))}.`;
+  if (holdsRole({ id: personId }, GO_LIVE_SIGNERS.first)) return g.controllerSignedById ? 'The Controller has signed.' : null;
+  if (!g.controllerSignedById) return `${holderText(GO_LIVE_SIGNERS.first).replace(/^the /, 'The ').replace(/,$/, '')} signs first.`;
+  return null;
+}
+
+/** The Controller signs, then the CFO. Each signature is its own log entry. */
+export function signGoLive(state: SetupState, personId: string, log: LogChainCheck): SetupStep {
+  const refusal = signGoLiveRefusal(state, personId, log);
+  if (refusal) return refuse(refusal);
+  const asFirst = holdsRole({ id: personId }, GO_LIVE_SIGNERS.first) && !state.goLive.controllerSignedById;
+  const g = asFirst ? { ...state.goLive, controllerSignedById: personId } : { ...state.goLive, cfoSignedById: personId };
+  const other = state.goLive.controllerSignedById;
+  return {
+    ok: true,
+    next: { ...state, goLive: g },
+    log: {
+      event: asFirst
+        ? `${personWithRole(personId)} signed go-live for ${GO_LIVE_STAGE_NAME}, first of two signatures`
+        : `${personWithRole(personId)} signed go-live for ${GO_LIVE_STAGE_NAME}. Also signed by ${personWithRole(other ?? '')}`,
+      timestamp: `${GO_LIVE_SIGN_DAY} · ${asFirst ? GO_LIVE_TIMES.controllerSigned : GO_LIVE_TIMES.cfoSigned}`,
+    },
+  };
+}
+
+export function carryOutRefusal(state: SetupState, personId: string): string | null {
+  const open = goLiveOpenRefusal(state);
+  if (open) return open;
+  if (!state.goLive.controllerSignedById || !state.goLive.cfoSignedById) return 'Go-live is carried out once both have signed.';
+  if (!holdsRole({ id: personId }, GO_LIVE_CARRIER_ROLE_ID)) return `Only an ${roleName(GO_LIVE_CARRIER_ROLE_ID)} carries out go-live.`;
+  return null;
+}
+
+/** The Admin carries out the signed go-live: stage 8 is approved and Invoice starts on Mon 15 June. */
+export function carryOutGoLive(state: SetupState, personId: string): SetupStep {
+  const refusal = carryOutRefusal(state, personId);
+  if (refusal) return refuse(refusal);
+  const approved = approveSetupStage(state, 'go-live');
+  if (!approved.ok) return approved;
+  return {
+    ok: true,
+    next: { ...approved.next, goLive: { ...approved.next.goLive, carriedOutById: personId } },
+    log: {
+      event: `${personWithRole(personId)} carried out go-live for ${GO_LIVE_STAGE_NAME}, signed by the ${roleName(GO_LIVE_SIGNERS.first)} and the ${roleName(GO_LIVE_SIGNERS.second)}. Starts ${GO_LIVE_STARTS}`,
+      timestamp: `${GO_LIVE_SIGN_DAY} · ${GO_LIVE_TIMES.carriedOut}`,
+    },
+  };
+}
+
+export function observeRefusal(state: SetupState, personId: string): string | null {
+  if (!state.goLive.carriedOutById) return 'Go-live is observed once it is carried out.';
+  if (state.goLive.observedById) return 'The observation is recorded.';
+  if (!holdsRole({ id: personId }, GO_LIVE_OBSERVER_ROLE_ID)) return `Only the ${roleName(GO_LIVE_OBSERVER_ROLE_ID)} records the observation.`;
+  return null;
+}
+
+export function observeGoLive(state: SetupState, personId: string): SetupStep {
+  const refusal = observeRefusal(state, personId);
+  if (refusal) return refuse(refusal);
+  return {
+    ok: true,
+    next: { ...state, goLive: { ...state.goLive, observedById: personId } },
+    log: { event: `${personWithRole(personId)} observed the go-live and recorded no exceptions`, timestamp: `${GO_LIVE_SIGN_DAY} · ${GO_LIVE_TIMES.observed}` },
+  };
+}
+
+/* ---------- First day (o9a) ---------- */
+
+function digitalEmployeeRoleIdById(employeeId: string): RoleId | undefined {
+  return DIGITAL_EMPLOYEES_ROSTER.find((e) => e.id === employeeId)?.runsUnderRoleId;
+}
+
+/** The first case with who decides it from route(), like every other case. */
+function firstDayCase(routed: Routed) {
+  if (!routed.decidingRoleId) throw new Error('The first case must be decided by a person');
+  return {
+    id: 'S2P-0001',
+    question: 'Is invoice 77318 a duplicate of one already paid?',
+    kind: 'Duplicate invoice',
+    employeeId: 'emp-match-assistant',
+    decidingRoleId: routed.decidingRoleId,
+    raisedAt: GO_LIVE_TIMES.firstCase,
+    amount: 8900,
+    facts: 'same supplier, number and amount as a bill paid on 28 May · stopped before the payment proposal',
+    policy: 'Policy v1 · duplicate invoice',
+    hoursLeft: DEFAULT_TIME_LIMIT_HOURS,
+  };
+}
+
+/** The first finding of the first cycle: a duplicate invoice stopped before the payment proposal. Placeholder figures (D5). */
+export const FIRST_DAY_CASE = firstDayCase(
+  route({
+    caseType: 'duplicate-invoice',
+    stage: 'invoice',
+    amount: 8900,
+    entity: NORVIK_US,
+    raisedAt: '2026-06-15T08:14',
+    raisedBy: { kind: 'digital', id: 'emp-match-assistant', runningUnderRoleId: digitalEmployeeRoleIdById('emp-match-assistant') },
+  }),
+);
+
+/** What the first cycle did, as on the "First cycle" card. Placeholder figures (D5). */
+export function firstCycleFigures(state: SetupState): { label: string; value: number }[] {
+  return [
+    { label: 'Invoices read', value: 41 },
+    { label: 'Matched, proposed to clear', value: 33 },
+    { label: 'Cases raised for a person', value: firstDayCases(state).length },
+    { label: 'Written to any system', value: 0 },
+  ];
+}
+
+/** The first day's cases: raised only when the digital employee that finds them was approved. */
+export function firstDayCases(state: SetupState): (typeof FIRST_DAY_CASE)[] {
+  if (!state.goLive.firstCycleRan) return [];
+  return approvedAssignments(state).some((a) => a.employeeId === FIRST_DAY_CASE.employeeId) ? [FIRST_DAY_CASE] : [];
+}
+
+/** Cases on the first day that `personId` decides: the holders of the deciding role. */
+export function firstDayDecisionsFor(state: SetupState, personId: string): (typeof FIRST_DAY_CASE)[] {
+  return firstDayCases(state).filter((c) => holdsRole({ id: personId }, c.decidingRoleId));
+}
+
+export function firstCycleRefusal(state: SetupState): string | null {
+  if (!state.goLive.carriedOutById) return 'The first cycle runs once go-live is carried out.';
+  if (state.goLive.firstCycleRan) return 'The first cycle has run.';
+  return null;
+}
+
+/**
+ * The first cycle on Mon 15 June at 08:00, scheduled by go-live: the approved digital employees
+ * start in "proposes only" and the first finding reaches a role queue. The Inbox then shows the first day.
+ */
+export function runFirstCycle(state: SetupState): SetupStep {
+  const refusal = firstCycleRefusal(state);
+  if (refusal) return refuse(refusal);
+  const next = { ...state, goLive: { ...state.goLive, firstCycleRan: true, firstDayShown: true } };
+  const names = approvedAssignments(state).map((a) => catalogueEntry(a.employeeId)?.name ?? a.employeeId);
+  const more: SetupLogDraft[] = firstDayCases(next).map((c) => {
+    const entry = catalogueEntry(c.employeeId);
+    return {
+      event: `Raised case ${c.id} for the ${roleName(c.decidingRoleId)} queue: ${lowerFirst(c.kind)} stopped`,
+      timestamp: `${FIRST_DAY_LOG_DAY} · ${c.raisedAt}`,
+      actor: { name: entry?.name ?? c.employeeId, type: 'Digital' as const, role: `running under ${roleName(entry?.runsUnderRoleId ?? c.decidingRoleId)}` },
+    };
+  });
+  return {
+    ok: true,
+    next,
+    log: {
+      event: `Started the ${joinAnd(names)} on ${GO_LIVE_STAGE_NAME}, in "proposes only"`,
+      timestamp: `${FIRST_DAY_LOG_DAY} · ${FIRST_CYCLE_AT}`,
+      actor: { name: 'First cycle', type: 'System', role: 'scheduled' },
+    },
+    more,
+  };
+}
+
+/** The Inbox shows the first day again, once the first cycle has run. */
+export function showFirstDay(state: SetupState): SetupState {
+  return state.goLive.firstCycleRan ? { ...state, goLive: { ...state.goLive, firstDayShown: true } } : state;
+}
+
+/** Back to the daily story (17 November) in the Inbox. The first day stays recorded. */
+export function leaveFirstDay(state: SetupState): SetupState {
+  return { ...state, goLive: { ...state.goLive, firstDayShown: false } };
+}
+
+export function claimFirstCaseRefusal(state: SetupState, personId: string): string | null {
+  const c = firstDayCases(state)[0];
+  if (!c) return 'No case is waiting.';
+  if (state.goLive.firstCaseClaimedById) return `Taken by ${personName(state.goLive.firstCaseClaimedById)}.`;
+  if (!holdsRole({ id: personId }, c.decidingRoleId)) return `Only ${/^[AEIOU]/.test(roleName(c.decidingRoleId)) ? 'an' : 'a'} ${roleName(c.decidingRoleId)} takes this case.`;
+  return null;
+}
+
+/** "Take this case" on the first day: claims it for the AP lead. */
+export function claimFirstCase(state: SetupState, personId: string): SetupStep {
+  const refusal = claimFirstCaseRefusal(state, personId);
+  if (refusal) return refuse(refusal);
+  return {
+    ok: true,
+    next: { ...state, goLive: { ...state.goLive, firstCaseClaimedById: personId } },
+    log: { event: `${personWithRole(personId)} took case ${FIRST_DAY_CASE.id}`, timestamp: `${FIRST_DAY_LOG_DAY} · ${GO_LIVE_TIMES.claimed}` },
+  };
+}
+
+/* ---------- Set-up cases waiting for a person ---------- */
+
+export interface SetupWaitingItem {
+  id: string;
+  /** The decision, as a question. */
+  title: string;
+  stageId: SetupStageId;
+}
+
+/**
+ * Everything in set-up that waits for `personId` to decide now: the conflict choice, approvals,
+ * access requests, the role owner's case (ASG), the move-up (MUP) and the go-live steps. Set-up
+ * cases are listed on the set-up screens, never in the business Inbox.
+ */
+export function setupWaitingFor(state: SetupState, personId: string, log: LogChainCheck = null): SetupWaitingItem[] {
+  if (!state.running) return [];
+  const items: SetupWaitingItem[] = [];
+  const open = (id: SetupStageId) => canOpenSetupStage(state, id);
+  if (open('roles-and-scope')) {
+    if (state.roles.conflict.sentToDecider && conflictChoiceRefusal(state, personId) === null) {
+      items.push({ id: 'Conflict', title: `Which role does ${SETUP_DIRECTORY_CONFLICT.personName} keep?`, stageId: 'roles-and-scope' });
+    }
+    if (approveMappingRefusal(state, personId) === null) {
+      items.push({ id: 'Mapping', title: 'Approve the role mapping and the owners it names?', stageId: 'roles-and-scope' });
+    }
+  }
+  if (open('data-in-step') && agreeSnapshotRefusal(state, personId) === null) {
+    items.push({ id: 'Snapshot', title: 'Agree the opening snapshot?', stageId: 'data-in-step' });
+  }
+  if (open('process-and-policy')) {
+    if (reviewPolicyRefusal(state, personId) === null) items.push({ id: SETUP_POLICY_REQUEST.id, title: 'Review approval policy version 1?', stageId: 'process-and-policy' });
+    if (approvePolicyRefusal(state, personId) === null) items.push({ id: SETUP_POLICY_REQUEST.id, title: 'Approve approval policy version 1?', stageId: 'process-and-policy' });
+  }
+  if (open('people')) {
+    for (const roleId of accessRequestRoleIds()) {
+      if (accessRequestRefusal(state, personId, roleId) === null) {
+        items.push({ id: accessRequestId(roleId), title: `Confirm who holds the ${roleName(roleId)} role?`, stageId: 'people' });
+      }
+    }
+  }
+  if (open('digital-employees')) {
+    for (const a of state.digital.assignments) {
+      const name = catalogueEntry(a.employeeId)?.name ?? a.employeeId;
+      if (decideAssignmentRefusal(state, personId, a.id) === null) {
+        items.push({ id: a.id, title: `Let the ${name} run under the ${roleName(a.roleId)} role?`, stageId: 'digital-employees' });
+      }
+      if (a.moveUp && decideMoveUpRefusal(state, personId, a.moveUp.id) === null) {
+        items.push({ id: a.moveUp.id, title: `Move the ${name} up from "proposes only"?`, stageId: 'digital-employees' });
+      }
+    }
+  }
+  if (open('go-live')) {
+    for (const roleId of goLiveRoleGaps()) {
+      if (acceptGapRefusal(state, personId, roleId) === null) {
+        items.push({ id: 'Go-live', title: `Accept the ${roleName(roleId)} gap for go-live?`, stageId: 'go-live' });
+      }
+    }
+    if (dryRunRefusal(state, personId) === null) items.push({ id: 'Go-live', title: "Run the dry run on last month's invoices?", stageId: 'go-live' });
+    if (stopTestRefusal(state, personId) === null) {
+      items.push({ id: 'Go-live', title: state.goLive.stopTest.stoppedById ? 'Resume after the stop control test?' : 'Test the stop control?', stageId: 'go-live' });
+    }
+    if (signGoLiveRefusal(state, personId, log) === null) items.push({ id: 'Go-live', title: `Sign go-live for ${GO_LIVE_STAGE_NAME}?`, stageId: 'go-live' });
+    if (carryOutRefusal(state, personId) === null) items.push({ id: 'Go-live', title: `Carry out go-live for ${GO_LIVE_STAGE_NAME}?`, stageId: 'go-live' });
+    if (observeRefusal(state, personId) === null) items.push({ id: 'Go-live', title: 'Record your observation of the go-live?', stageId: 'go-live' });
+  }
+  return items;
 }
