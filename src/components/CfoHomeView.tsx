@@ -1,16 +1,15 @@
 import React from 'react';
 import {
   ALL_S2P_STEPS,
-  S2P_MATCHED_TODAY,
   S2P_STAGE_NAMES,
   S2P_STAGES,
   s2pLiveStepCodes,
 } from '../data/s2pFlowData';
-import { S2PStageName } from '../data/s2pStory';
+import { money, S2P_STORY, S2PStageName } from '../data/s2pStory';
+import { homeDecisionsHeadline, teamDecisionsFor, timeLeftLabel } from '../data/s2pCases';
 import { ArrowRight } from 'lucide-react';
 import {
   CFO_END_TO_END_STORY,
-  CFO_NEEDS_DECISION,
   CFO_VALUE_TILES,
 } from '../data/cfoData';
 import { DIGITAL_EMPLOYEES_ROSTER } from '../data/employeeRoster';
@@ -23,7 +22,6 @@ import {
   RouteId,
 } from '../types/console';
 import { pluralize } from '../utils/format';
-import { getDecisionsForUser } from '../utils/inboxDecisions';
 
 export interface S2PMoveSummary {
   stageNumber: number;
@@ -46,19 +44,14 @@ export function selectTopSixEmployees(employees: DigitalEmployeeRecord[]): Digit
   return [...employees].sort((a, b) => rank(a.id) - rank(b.id)).slice(0, 6);
 }
 
-const CASE_DECISION_META: Record<string, { amount: string; stepLabel: string }> = {
-  'S2P-6104': { amount: '$42,000 · illustrative', stepLabel: 'Source and onboard 2.7' },
-  'S2P-6105': { amount: '$10,500 · illustrative', stepLabel: 'Invoice 5.4' },
-  'S2P-3102': { amount: '$42,000 · illustrative', stepLabel: 'Order 3.1' },
-};
-
 /** What each stage card says once today's run is done, credited to a live step (build spec section 2). */
 function afterRunNote(stageIndex: number): string | null {
   if (stageIndex === 2) {
     const checks = ALL_S2P_STEPS.find((st) => st.code === '2.5');
     return checks ? `${checks.doneHeadline} at ${checks.code}` : null;
   }
-  if (stageIndex === 5) return `${S2P_MATCHED_TODAY} matched at 5.2`;
+  // Section 13.2: no "matched today" figure; the weekly figure is the one shown.
+  if (stageIndex === 5) return `${S2P_STORY.weeklyInvoices.touchless} matched this week`;
   return null;
 }
 
@@ -193,24 +186,18 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
   onOpenCaseModal,
   onOpenEmployeeProfile,
 }) => {
-  const decisionCases = getDecisionsForUser({
-    currentUser,
-    cycleRan,
-    cases,
-  });
-
-  const visibleDecisions = decisionCases.map((c, idx) => {
-    const meta = CASE_DECISION_META[c.id];
-    const fallback = CFO_NEEDS_DECISION[idx];
-    return {
-      id: c.id,
-      question: c.title,
-      amount: meta?.amount ?? fallback?.amount ?? 'illustrative',
-      proposedBy: c.digitalEmployee,
-      stepLabel: meta?.stepLabel ?? c.scope,
-      targetRoute: 's2p-cases' satisfies RouteId,
-    };
-  });
+  // R5: the CFO decides none of the open cases; the four are with her team, in time-left order.
+  const headline = homeDecisionsHeadline(currentUser, cases);
+  const teamDecisions = teamDecisionsFor(currentUser, cases).map((c) => ({
+    id: c.id,
+    question: c.title,
+    amount: c.amount === undefined ? null : money(c.amount),
+    raisedBy: c.raisedByLabel ?? c.digitalEmployee,
+    raisedByDigital: c.raisedBy?.kind !== 'person',
+    stepLabel: [c.stageLine ?? c.scope, c.decidesText, timeLeftLabel(c) && `${timeLeftLabel(c)} left`]
+      .filter(Boolean)
+      .join(' · '),
+  }));
 
   const recentDecisionsToday = decisions
     .filter((d) => d.period === 'Today')
@@ -262,7 +249,7 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
           <p className="text-[13px] leading-snug" style={{ color: 'var(--wc-navy-muted)' }}>
             {emergencyStop
               ? 'Digital employees are paused under Governance emergency stop.'
-              : `This week your digital employees handled the routine work across Source to Pay. ${visibleDecisions.length} ${visibleDecisions.length === 1 ? 'decision needs' : 'decisions need'} you.`}
+              : headline}
           </p>
         </div>
       </section>
@@ -322,9 +309,9 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="font-display text-[17px] font-medium">Needs your decision</h3>
+                <h3 className="font-display text-[17px] font-medium">Decisions with your team</h3>
                 <p className="text-[12px]" style={{ color: 'var(--wc-navy-muted)' }}>
-                  {pluralize(visibleDecisions.length, 'decision')} waiting · illustrative
+                  {pluralize(teamDecisions.length, 'decision')} waiting
                 </p>
               </div>
               <button
@@ -337,7 +324,7 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
               </button>
             </div>
 
-            {visibleDecisions.length === 0 ? (
+            {teamDecisions.length === 0 ? (
               <div
                 className="p-2.5 text-[13px] wc-control"
                 style={{
@@ -346,11 +333,11 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
                   color: 'var(--wc-navy-muted)',
                 }}
               >
-                All pending decisions have been resolved.
+                No decisions are waiting.
               </div>
             ) : (
               <div className="divide-y" style={{ borderColor: 'var(--wc-border)' }}>
-                {visibleDecisions.map((item) => (
+                {teamDecisions.map((item) => (
                   <div
                     key={item.id}
                     className="py-2 first:pt-0 last:pb-0 flex flex-wrap items-center justify-between gap-2"
@@ -363,20 +350,30 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
                         className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px]"
                         style={{ color: 'var(--wc-navy-muted)' }}
                       >
-                        <span className="font-medium tabular-nums" style={{ color: 'var(--wc-navy)' }}>
-                          {item.amount}
-                        </span>
-                        <span aria-hidden="true">·</span>
+                        {item.amount && (
+                          <>
+                            <span className="font-medium tabular-nums" style={{ color: 'var(--wc-navy)' }}>
+                              {item.amount}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                          </>
+                        )}
                         <span>
-                          Proposed by{' '}
-                          <button
-                            type="button"
-                            onClick={() => onOpenEmployeeProfile(item.proposedBy)}
-                            className="font-medium underline underline-offset-2 cursor-pointer"
-                            style={{ color: 'var(--wc-navy)' }}
-                          >
-                            {item.proposedBy}
-                          </button>
+                          Raised by{' '}
+                          {item.raisedByDigital ? (
+                            <button
+                              type="button"
+                              onClick={() => onOpenEmployeeProfile(item.raisedBy)}
+                              className="font-medium underline underline-offset-2 cursor-pointer"
+                              style={{ color: 'var(--wc-navy)' }}
+                            >
+                              {item.raisedBy}
+                            </button>
+                          ) : (
+                            <span className="font-medium" style={{ color: 'var(--wc-navy)' }}>
+                              {item.raisedBy}
+                            </span>
+                          )}
                         </span>
                         <span aria-hidden="true">·</span>
                         <span>{item.stepLabel}</span>
@@ -461,9 +458,11 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
             </div>
             <div className="space-y-1">
               <div className="flex items-baseline justify-between gap-2 text-[12.5px] py-0.5">
-                <span className="font-medium whitespace-nowrap">148 invoices</span>
+                <span className="font-medium whitespace-nowrap">
+                  {pluralize(S2P_STORY.weeklyInvoices.touchless, 'invoice')}
+                </span>
                 <span className="text-[11.5px] truncate text-right" style={{ color: 'var(--wc-navy-muted)' }}>
-                  Source to Pay · within $25 / 1% tolerance
+                  Source to Pay · {S2P_STORY.tolerance}
                 </span>
               </div>
             </div>
@@ -478,15 +477,19 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
               Controls
             </div>
             <div className="space-y-1">
-              <div className="flex items-center justify-between gap-2 text-[12.5px] py-0.5">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="wc-dot wc-dot-sage shrink-0" />
-                  <span className="truncate">0 segregation-of-duties breaks</span>
-                </div>
-                <span className="text-[11.5px] shrink-0" style={{ color: 'var(--wc-navy-muted)' }}>
-                  Enforced
-                </span>
-              </div>
+              {/* Section 3.5: controls held this week, from the story. */}
+              {S2P_STORY.controlsHeld
+                .filter((control) => control.label !== 'supervisor incident open')
+                .map((control) => (
+                  <div key={control.label} className="flex items-center justify-between gap-2 text-[12.5px] py-0.5">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className={`wc-dot ${control.tone === 'amber' ? 'wc-dot-amber' : 'wc-dot-ok'} shrink-0`} />
+                      <span className="leading-snug">
+                        {control.label} {control.count}
+                      </span>
+                    </div>
+                  </div>
+                ))}
               <div className="flex items-center justify-between gap-2 text-[12.5px] py-0.5">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <span className="wc-dot wc-dot-navy shrink-0" />
