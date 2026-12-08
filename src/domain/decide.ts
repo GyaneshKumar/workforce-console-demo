@@ -10,6 +10,7 @@ import { S2P_STORY, money } from '../data/s2pStory';
 import { FIRST_DAY_DUPLICATE } from '../data/firstDayCase';
 import { HELD_DRAFT, SWITCH_ON_STORY } from '../data/switchOnCases';
 import { addHoursIso, timeLimitHoursFor } from '../access/route';
+import { moveUpRefusal } from '../access/peopleOnly';
 import { joinAnd } from '../access/wording';
 import type { CaseStatusName, CaseType, RoleId, S2PStage } from '../types/access';
 import type { CaseActivityLine } from '../types/caseDetail';
@@ -35,6 +36,8 @@ export interface CaseState {
   caseId?: string;
   /** Cases this one is held by or linked to when it was raised (S2P-6122 held by S2P-6109). */
   relatedIds?: readonly string[];
+  /** EO-04: the digital employee whose 30-day first review this `agent-assignment` case is. */
+  firstReviewOf?: string;
 }
 
 /** R8: a call-back to the number on the supplier record. */
@@ -881,6 +884,61 @@ export const ACCESS_REQUEST = approvalType('access-request', 'access change');
 export const AGENT_ASSIGNMENT = approvalType('agent-assignment', 'digital employee assignment');
 export const GO_LIVE = approvalType('go-live', 'go-live');
 
+/**
+ * EO-04 with Kiran's ruling: the 30-day first review is an `agent-assignment` case with its own
+ * three outcomes. "Propose a move up" raises the move-up case and does not perform it; it is
+ * refused for a digital employee whose work ends in a people-only action (section 10.2).
+ */
+export const FIRST_REVIEW: CaseTypeDef = {
+  id: 'agent-assignment',
+  intro: 'After 30 days in "proposes only", the owner of the role decides what happens next. Any holder of the role can still stop it at once.',
+  outcomes: [
+    {
+      id: 'review-keep',
+      label: 'Keep as it is',
+      buttonLabel: 'Keep as it is',
+      kind: 'carry-out',
+      reasonRequired: false,
+      sentence: () => 'It keeps working in "proposes only", within the same scope. Written to the log.',
+      availableWhen: () => ({ ok: true }),
+      resultState: 'Resolved',
+      activity: (actor, reason, at) => [
+        { at, actor: { kind: 'person', ...actor }, text: `kept it as it is after the first review${reason.trim() ? `: ${clause(reason)}` : ''}.` },
+      ],
+    },
+    {
+      id: 'review-pause',
+      label: 'Pause',
+      buttonLabel: 'Pause it',
+      kind: 'carry-out',
+      reasonRequired: true,
+      sentence: () => 'It stops preparing work at once. Its open cases stay with the holders of the role.',
+      availableWhen: () => ({ ok: true }),
+      resultState: 'Resolved',
+      activity: (actor, reason, at) => [
+        { at, actor: { kind: 'person', ...actor }, text: `paused it after the first review: ${clause(reason)}.` },
+      ],
+    },
+    {
+      id: 'review-move-up',
+      label: 'Propose a move up',
+      buttonLabel: 'Propose a move up',
+      kind: 'carry-out',
+      reasonRequired: false,
+      sentence: () => 'Raises a move-up case for the role above to decide. Nothing changes until it is approved.',
+      availableWhen: (s) => {
+        const why = s.firstReviewOf ? moveUpRefusal(s.firstReviewOf) : null;
+        return why ? { ok: false, why } : { ok: true };
+      },
+      unavailableTag: 'Stays with people',
+      resultState: 'Resolved',
+      activity: (actor, reason, at) => [
+        { at, actor: { kind: 'person', ...actor }, text: `proposed a move up after the first review${reason.trim() ? `: ${clause(reason)}` : ''}. A move-up case is raised; nothing changes until it is decided.` },
+      ],
+    },
+  ],
+};
+
 const CASE_TYPES: Partial<Record<CaseType, CaseTypeDef>> = {
   'config-change': CONFIG_CHANGE,
   'agent-incident': AGENT_INCIDENT,
@@ -902,7 +960,8 @@ const CASE_TYPES: Partial<Record<CaseType, CaseTypeDef>> = {
 export const CASE_TYPE_DEFS: readonly CaseTypeDef[] = Object.values(CASE_TYPES).filter((d): d is CaseTypeDef => Boolean(d));
 
 /** The case type's own outcomes, or undefined when no person chooses an outcome on it. */
-export function caseTypeDef(caseType: CaseType | undefined): CaseTypeDef | undefined {
+export function caseTypeDef(caseType: CaseType | undefined, opts: { firstReview?: boolean } = {}): CaseTypeDef | undefined {
+  if (caseType === 'agent-assignment' && opts.firstReview) return FIRST_REVIEW;
   return caseType ? CASE_TYPES[caseType] : undefined;
 }
 
@@ -939,7 +998,7 @@ export function decide(
   reason: string,
   at: string,
 ): DecideResult {
-  const type = caseTypeDef(state.caseType);
+  const type = caseTypeDef(state.caseType, { firstReview: Boolean(state.firstReviewOf) });
   const outcome = type?.outcomes.find((o) => o.id === outcomeId);
   if (!type || !outcome) return { ok: false, why: 'This outcome does not belong to this case.' };
   if (state.status !== 'Needs a person') return { ok: false, why: 'This case is not waiting for a decision.' };

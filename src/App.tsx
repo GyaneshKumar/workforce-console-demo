@@ -80,6 +80,9 @@ import { FirstDayInbox } from './components/setup/FirstDayInbox';
 import { SetupInbox } from './components/setup/SetupInbox';
 import { SetupCaseOpener } from './components/setup/SetupCaseLink';
 import { SetupCasePage } from './pages/setup/SetupCasePage';
+import { DigitalEmployeeJoiningPage } from './pages/setup/DigitalEmployeeJoiningPage';
+import { applyFirstReviewOutcome, firstReviewRefusal, joiningChip, joiningRecord, raiseFirstReviews } from './data/setup/joining';
+import { OnboardingDemoContext, type OnboardingDemoControl } from './components/OnboardingDemoControls';
 import { setupInboxCount, setupInboxFor } from './domain/setupInbox';
 import {
   findSetupStage,
@@ -208,6 +211,8 @@ interface HashLocation {
   caseId?: string | null;
   /** IN-01: a set-up case at #/setup/case/<case id>, opened from the Inbox or a "With <name>" chip. */
   setupCaseId?: string | null;
+  /** EO-04: a digital employee's joining record at #/setup/digital-employees/<id>. */
+  joiningEmployeeId?: string | null;
 }
 
 function parseHashLocation(): HashLocation {
@@ -230,6 +235,12 @@ function parseHashLocation(): HashLocation {
     const setupCaseId = decodeURIComponent(cleanHash.slice('#/setup/case/'.length)).trim();
     return setupCaseId
       ? { route: 'setup', employeeId: null, setupStageId: null, setupCaseId, redirectHome: false }
+      : { route: 'home', employeeId: null, redirectHome: true };
+  }
+  if (cleanHash.startsWith('#/setup/digital-employees/')) {
+    const joiningEmployeeId = decodeURIComponent(cleanHash.slice('#/setup/digital-employees/'.length)).trim();
+    return joiningEmployeeId
+      ? { route: 'setup', employeeId: null, setupStageId: null, joiningEmployeeId, redirectHome: false }
       : { route: 'home', employeeId: null, redirectHome: true };
   }
   if (cleanHash.startsWith('#/setup/')) {
@@ -336,6 +347,7 @@ export default function App() {
   );
   const [openCaseId, setOpenCaseId] = useState<string | null>(initialLocation.caseId ?? null);
   const [setupCaseId, setSetupCaseId] = useState<string | null>(initialLocation.setupCaseId ?? null);
+  const [joiningEmployeeId, setJoiningEmployeeId] = useState<string | null>(initialLocation.joiningEmployeeId ?? null);
   const [demoToast, setDemoToast] = useState<string | null>(null);
   const [connectors, setConnectors] = useState<SystemConnector[]>(CONNECTORS_INITIAL);
   const [mcpServers, setMcpServers] = useState<McpServerRecord[]>(MCP_SERVERS_INITIAL);
@@ -430,6 +442,7 @@ export default function App() {
         setSetupStageId(parsed.setupStageId ?? null);
       }
       setSetupCaseId(parsed.setupCaseId ?? null);
+      setJoiningEmployeeId(parsed.joiningEmployeeId ?? null);
       if (parsed.employeeId) {
         setSelectedEmployeeId(parsed.employeeId);
       }
@@ -467,6 +480,7 @@ export default function App() {
     setCurrentRoute(targetRoute);
     setOpenCaseId(null);
     setSetupCaseId(null);
+    setJoiningEmployeeId(null);
     if (targetRoute === 'setup') setSetupStageId(null);
     const nextHash = ROUTE_PATHS[targetRoute];
     if (window.location.hash !== nextHash) {
@@ -534,6 +548,7 @@ export default function App() {
   const openSetupCase = (caseId: string) => {
     setPreviousRoute(currentRoute);
     setSetupStageId(null);
+    setJoiningEmployeeId(null);
     setSetupCaseId(caseId);
     setCurrentRoute('setup');
     const nextHash = `${ROUTE_PATHS.setup}/case/${encodeURIComponent(caseId)}`;
@@ -542,9 +557,31 @@ export default function App() {
     }
   };
 
+  /** EO-04: the profile's link to the joining record, once the owner of a role approved it in set-up. */
+  const profileJoining = (employeeId: string) => {
+    const rec = setup.running ? joiningRecord(setup, employeeId) : undefined;
+    if (!rec) return null;
+    const chip = joiningChip(rec);
+    return { roleName: rec.roleName, chipText: chip.text, tone: chip.tone, onOpen: () => openJoiningRecord(employeeId) };
+  };
+
+  /** EO-04: opens a digital employee's joining record at #/setup/digital-employees/<id>. */
+  const openJoiningRecord = (employeeId: string) => {
+    setPreviousRoute(currentRoute);
+    setSetupCaseId(null);
+    setSetupStageId(null);
+    setJoiningEmployeeId(employeeId);
+    setCurrentRoute('setup');
+    const nextHash = `${ROUTE_PATHS.setup}/digital-employees/${encodeURIComponent(employeeId)}`;
+    if (window.location.hash !== nextHash) {
+      window.location.hash = nextHash;
+    }
+  };
+
   const openSetupStage = (stageId: SetupStageId) => {
     setPreviousRoute(currentRoute);
     setSetupCaseId(null);
+    setJoiningEmployeeId(null);
     setSetupStageId(stageId);
     setCurrentRoute('setup');
     const nextHash = `${ROUTE_PATHS.setup}/${stageId}`;
@@ -967,6 +1004,8 @@ export default function App() {
     if (!result || !result.ok) return;
     // K9: only an approval applies a configuration change; a rejection leaves the version in use.
     if (pending.kind === 'carry-out' && target.configChange) applyApprovedConfigChange(target, pending.person, pending.roleId);
+    // EO-04: the owner's first review decision changes the joining record (keep, pause, or raise the move-up).
+    if (target.firstReview) applySetupStep(applyFirstReviewOutcome(setup, target.firstReview, target.id, pending.outcomeId, pending.person.id, pending.reason));
     const raised = result.cases.find((c) => c.id === result.followOnId);
     if (raised) setDemoToast(`${raised.id} raised for the ${raised.decidesText ?? raised.assignedTo}`);
 
@@ -1230,6 +1269,26 @@ export default function App() {
     }
   };
 
+  /**
+   * EO-04 Demo control "Jump to the first review": 30 days after go-live, each working digital
+   * employee's first review is raised as an agent-assignment case in the role owner's Inbox.
+   */
+  const handleJumpToFirstReview = () => {
+    // The review lands in the console's own Inbox, on its own clock: leave the first day first.
+    setFirstDayClock(false);
+    const raised = raiseFirstReviews(setup, cases, demoNow());
+    if ('ok' in raised) {
+      setDemoToast(raised.reason);
+      return;
+    }
+    setSetup({ ...raised.next, goLive: { ...raised.next.goLive, firstDayShown: false } });
+    setCases((prev) => [...prev, ...raised.records]);
+    for (const log of raised.logs) {
+      appendChangeLog({ process: 'source-to-pay', department: 'Oversight', event: log.event, tab: 'Activity', timestamp: log.timestamp, actor: log.actor });
+    }
+    setDemoToast(`First review raised: ${raised.records.map((r) => r.id).join(', ')}`);
+  };
+
   /** "Take this case" on S2P-0001, from the first-day Inbox or the case page: one claim, written once, at the first day's time. */
   const takeFirstDayCase = () => {
     const step = claimFirstCase(setup, currentUser.id);
@@ -1245,6 +1304,19 @@ export default function App() {
     tourOpen && activeTourId === 'new-organisation' ? (activeTourTrack.steps[tourStepIndex]?.setupView ?? null) : null;
 
   const renderSetupPage = () => {
+    if (joiningEmployeeId) {
+      return (
+        <DigitalEmployeeJoiningPage
+          setup={setup}
+          personId={currentUser.id}
+          employeeId={joiningEmployeeId}
+          statusOf={setupStatusOf}
+          onStep={applySetupStep}
+          onOpenStage={openSetupStage}
+          onOpenCase={openCasePage}
+        />
+      );
+    }
     if (setupCaseId) {
       return (
         <SetupCasePage
@@ -1585,6 +1657,7 @@ export default function App() {
             employeeId={selectedEmployeeId}
             onBack={() => navigate(previousRoute)}
             onOpenPerson={openDirectoryPerson}
+            joining={profileJoining(selectedEmployeeId)}
           />
         );
     }
@@ -1596,8 +1669,19 @@ export default function App() {
   const signInIds = setupSignInIds(setup);
   const switchablePeople = signInIds ? PEOPLE.filter((p) => signInIds.includes(p.id)).sort((a, b) => signInIds.indexOf(a.id) - signInIds.indexOf(b.id)) : null;
 
+  // EO-04, EO-05: the onboarding Demo controls (mounted in Demo controls as <OnboardingDemoControls />).
+  const onboardingDemoControls: OnboardingDemoControl[] = [
+    {
+      id: 'first-review',
+      label: 'Jump to the first review',
+      help: "30 days after go-live: each working digital employee's first review arrives in the Inbox of the owner of its role.",
+      why: firstReviewRefusal(setup),
+      run: handleJumpToFirstReview,
+    },
+  ];
+
   return (
-    <>
+    <OnboardingDemoContext.Provider value={onboardingDemoControls}>
       <Shell
         currentRoute={currentRoute}
         setupStageId={setupStageId}
@@ -1679,6 +1763,6 @@ export default function App() {
           <span>{demoToast}</span>
         </div>
       )}
-    </>
+    </OnboardingDemoContext.Provider>
   );
 }

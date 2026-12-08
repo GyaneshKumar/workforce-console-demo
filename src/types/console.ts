@@ -201,6 +201,8 @@ export interface OperationalCase {
   concernsRoleId?: RoleId;
   /** K9 (R11): what a configuration change case carries out once it is approved. */
   configChange?: ConfigChangePayload;
+  /** EO-04: the 30-day first review of a digital employee's joining (an `agent-assignment` case). */
+  firstReview?: { employeeId: string; assignmentId: string };
 }
 
 /** K9: the proposed change a `config-change` case holds. Nothing takes effect until approval. */

@@ -393,7 +393,7 @@ function callBackLogEvents(
 
 /** The outcome ids a person may choose on a case: its case type's own. */
 export function outcomeIdsFor(c: OperationalCase): string[] {
-  return caseTypeDef(c.caseType)?.outcomes.map((o) => o.id) ?? [];
+  return caseTypeDef(c.caseType, { firstReview: Boolean(c.firstReview) })?.outcomes.map((o) => o.id) ?? [];
 }
 
 // ---- The demo clock moves (K6) ----

@@ -205,7 +205,7 @@ export const CasePage: React.FC<CasePageProps> = ({
   // K5, K6: the role that decides now (the role above after escalation or take-over).
   const currentRoleId = decidingRoleId ? (actingRoleOf(record) ?? decidingRoleId) : decidingRoleId;
   // R6, R8: the case type's own outcomes. A case type without them has no decision card choices.
-  const typeDef = caseTypeDef(facts.caseType);
+  const typeDef = caseTypeDef(facts.caseType, { firstReview: Boolean(record.firstReview) });
   const typeState = caseTypeState(record);
   const evidenceReceived = isEvidenceReceived(record);
   const documents = caseDocuments(record);
