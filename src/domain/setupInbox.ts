@@ -11,13 +11,11 @@
 import { ROLES_BY_ID } from '../data/access/roles';
 import { joinAnd } from '../access/wording';
 import {
-  accessRequestDeciderRoleId,
   accessRequestRefusal,
   accessRequestRoleIds,
   acceptGapRefusal,
   agreeSnapshotRefusal,
   approveScreeningRefusal,
-  assignmentDeciderRoleId,
   carryOutRefusal,
   catalogueEntry,
   decideAssignmentRefusal,
@@ -30,6 +28,7 @@ import {
   observeRefusal,
   SCREENING_APPROVER_ROLE_ID,
   setupRoleHolderIds,
+  setupRequestDecider,
   stopTestRefusal,
   workingAssignments,
   approveErpAccessRefusal,
@@ -220,14 +219,14 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
         id: request.id, kind: 'people', question, concernsRoleId: roleId, raisedBy: { kind: 'person', id: request.sentById },
         raisedByLabel: setupPersonWithLabel(state, request.sentById), raiserRoleIds: ['admin'], raisedAt: isoAt(day, time), stageLine: 'Set-up stage 6 · People',
       });
-      const decider = accessRequestDeciderRoleId(roleId);
+      const decider = setupRequestDecider(state, roleId).roleId;
       items.push({
         id: request.id, kind: 'people', inboxKind: 'decision', stageId: 'people', question,
-        sentLine: `${setupPersonWithLabel(state, request.sentById)} · ${request.askedAt}${request.round > 1 ? ` · round ${request.round}` : ''}`,
+        sentLine: `${setupPersonWithLabel(state, request.sentById)} · ${request.askedAt}${request.round > 1 ? ` · round ${request.round}` : ''}${request.reopenedReason ? ` · reopened: ${request.reopenedReason}` : ''}`,
         timer: requestTimerText(decider), record, roleId, deciderIds: whoMay(state, (p) => accessRequestRefusal(state, p, roleId) === null), waitsOnRoleId: decider,
       });
     } else if (request.status === 'sent-back') {
-      const owner = request.decidedById ? personName(request.decidedById) : roleName(accessRequestDeciderRoleId(roleId));
+      const owner = request.decidedById ? personName(request.decidedById) : roleName(setupRequestDecider(state, roleId).roleId);
       items.push({
         id: request.id, kind: 'sent-back', inboxKind: 'request', stageId: 'people',
         question: `${owner} sent ${roleName(roleId)} back: change and propose again?`,
@@ -239,16 +238,17 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
   }
 
   // Stage 7: the sanctions screening connection, then each digital employee proposed for a role.
-  if (state.stage === 6 && !state.digital.screeningApprovedById) {
+  if (state.stage === 6 && state.digital.screeningSentAt && !state.digital.screeningApprovedById) {
+    const sentAt = state.digital.screeningSentAt.split(', ')[1] ?? '14:00';
     const screening = SETUP_SYSTEMS[2];
     const id = 'SYS-0002';
     const question = `Approve read access to ${screening.name}?`;
     const record = setupApprovalCase({
       id, kind: 'system-access', question, concernsRoleId: 'ap-lead', raisedBy: adminRaiser, raisedByLabel: adminLabel, raiserRoleIds: ['admin'],
-      raisedAt: isoAt('Tue 9 Jun', '14:00'), stage: 'invoice', stageLine: 'Set-up stage 7 · Digital employees',
+      raisedAt: isoAt('Tue 9 Jun', sentAt), stage: 'invoice', stageLine: 'Set-up stage 7 · Digital employees',
       summary: `${screening.name} reads ${screening.reads.toLowerCase()}. Read only. Once approved, every recommendation that needs it is worked out again.`,
     });
-    items.push({ id, kind: 'screening', inboxKind: 'decision', stageId: 'digital-employees', question, sentLine: `${adminLabel} · Tue 9 Jun, 14:00`, timer: requestTimerText(SCREENING_APPROVER_ROLE_ID), record, deciderIds: whoMay(state, (p) => approveScreeningRefusal(state, p) === null), waitsOnRoleId: SCREENING_APPROVER_ROLE_ID });
+    items.push({ id, kind: 'screening', inboxKind: 'decision', stageId: 'digital-employees', question, sentLine: `${adminLabel} · Tue 9 Jun, ${sentAt}`, timer: requestTimerText(SCREENING_APPROVER_ROLE_ID), record, deciderIds: whoMay(state, (p) => approveScreeningRefusal(state, p) === null), waitsOnRoleId: SCREENING_APPROVER_ROLE_ID });
   }
   for (const a of state.digital.assignments) {
     const name = catalogueEntry(a.employeeId)?.name ?? a.employeeId;
@@ -259,14 +259,14 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
         raisedByLabel: setupPersonWithLabel(state, a.proposedById), raiserRoleIds: ['admin'], raisedAt: isoAt('Tue 9 Jun', a.proposedAt),
         stage: 'invoice', stageLine: 'Set-up stage 7 · Digital employees',
       });
-      const decider = assignmentDeciderRoleId(a.roleId);
+      const decider = setupRequestDecider(state, a.roleId).roleId;
       items.push({ id: a.id, kind: 'agent-assignment', inboxKind: 'decision', stageId: 'digital-employees', question, sentLine: `${setupPersonWithLabel(state, a.proposedById)} · Tue 9 Jun, ${a.proposedAt}`, timer: requestTimerText(decider), record, roleId: a.roleId, assignmentId: a.id, deciderIds: whoMay(state, (p) => decideAssignmentRefusal(state, p, a.id) === null), waitsOnRoleId: decider });
     }
     // First review after one month-end in "proposes only": the owner of the role keeps it or proposes a move up.
     const reviewers = whoMay(state, (p) => firstReviewRefusal(state, p, a.id) === null);
     if (reviewers.length > 0) {
       const id = `REV-${a.id.replace(/^\D+/, '')}`;
-      const owner = ROLES_BY_ID[a.roleId].ownerRoleId;
+      const owner = setupRequestDecider(state, a.roleId).roleId;
       items.push({ id, kind: 'first-review', inboxKind: 'decision', stageId: 'digital-employees', question: `Keep the ${name} in "proposes only", or propose a move up?`, sentLine: 'Month-end close · Tue 30 Jun, 18:00', timer: null, record: null, roleId: a.roleId, assignmentId: a.id, deciderIds: reviewers, waitsOnRoleId: owner });
     }
     if (a.moveUp?.status === 'waiting') {
@@ -313,7 +313,7 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
         raisedAt: isoAt('Wed 10 Jun', '10:00'), stage: 'invoice', stageLine: 'Set-up stage 8 · Go-live',
         summary: `Nobody holds ${roleName(roleId)}. Its owner can accept the gap with a reason; it is then shown as accepted on the go-live record, never as passed.`,
       });
-      const owner = ROLES_BY_ID[roleId].ownerRoleId;
+      const owner = setupRequestDecider(state, roleId).roleId;
       items.push({ id, kind: 'gap', inboxKind: 'decision', stageId: 'go-live', question, sentLine: `${adminLabel} · Wed 10 Jun, 10:00`, timer: requestTimerText(owner), record, roleId, deciderIds: whoMay(state, (p) => acceptGapRefusal(state, p, roleId) === null), waitsOnRoleId: owner });
     }
     const signers = whoMay(state, (p) => signGoLiveRefusal(state, p, log) === null);

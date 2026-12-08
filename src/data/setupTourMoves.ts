@@ -10,6 +10,7 @@
 import type { RoleId } from '../types/access';
 import {
   acceptGap,
+  SETUP_BOOTSTRAP,
   acceptGapRefusal,
   accessRequestId,
   accessRequestRefusal,
@@ -17,6 +18,7 @@ import {
   accessRequestRows,
   approveErpAccess,
   approveScreening,
+  sendScreeningRequest,
   carryOutGoLive,
   firstReviewRefusal,
   observeGoLive,
@@ -59,6 +61,7 @@ export type SetupTourMove =
   | 'setup-resume-stop'
   | 'setup-sign-go-live'
   // INT-11: the rest of IN-01's Inbox items, each decided on its case page.
+  | 'setup-send-screening'
   | 'setup-approve-screening'
   | 'setup-carry-out-go-live'
   | 'setup-run-first-cycle'
@@ -77,6 +80,7 @@ export const SETUP_TOUR_MOVES: readonly SetupTourMove[] = [
   'setup-accept-own-gaps',
   'setup-resume-stop',
   'setup-sign-go-live',
+  'setup-send-screening',
   'setup-approve-screening',
   'setup-carry-out-go-live',
   'setup-run-first-cycle',
@@ -198,8 +202,14 @@ export function runSetupTourMove(state: SetupState, move: SetupTourMove, personI
       return !state.goLive.stopTest.stoppedById || state.goLive.stopTest.resumedById ? refuse('Not stopped.') : runStopTest(state, personId);
     case 'setup-sign-go-live':
       return signGoLive(state, personId, log);
-    case 'setup-approve-screening':
-      return approveScreening(state, personId);
+    case 'setup-send-screening':
+      return sendScreeningRequest(state, personId);
+    case 'setup-approve-screening': {
+      // The Admin chose to connect it first (SYS-0002 exists only once sent).
+      if (state.digital.screeningSentAt) return approveScreening(state, personId);
+      const sent = sendScreeningRequest(state, SETUP_BOOTSTRAP.firstAdminId);
+      return sent.ok ? approveScreening(sent.next, personId) : sent;
+    }
     case 'setup-carry-out-go-live':
       return carryOutGoLive(state, personId);
     case 'setup-run-first-cycle':

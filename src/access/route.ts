@@ -42,6 +42,12 @@ export interface CaseFacts {
    * so a set-up approval goes to the sponsor (`SPONSOR_ROLE_ID`) and no holder check applies.
    */
   sponsorDecides?: boolean;
+  /**
+   * The approval policy the organisation approved in set-up stage 5, for this case type: the
+   * amount from which a person decides (null: not by amount) and the hours allowed. Left out:
+   * the authority and routing tables apply as seeded.
+   */
+  policy?: { limit: number | null; hoursAllowed: number };
 }
 
 /** The sponsor's role: the one role that owns itself (the CFO). */
@@ -156,7 +162,17 @@ export function route(facts: CaseFacts): Routed {
     };
   }
   const amount = facts.amount ?? 0;
-  const authority = findDecidingRow(facts.caseType, amount);
+  const policyLimit = facts.policy?.limit ?? null;
+  if (policyLimit !== null && policyLimit > 0 && amount < policyLimit) {
+    // Below the approved policy's limit no person decides: the one it ran under is informed.
+    const ranUnder = facts.raisedBy.kind === 'digital' ? facts.raisedBy.runningUnderRoleId : undefined;
+    return { decidingRoleId: null, informedRoleIds: ranUnder ? [ranUnder] : [], timeLimitAt: null, roleAboveId: null, authorityRow: null };
+  }
+  let authority = findDecidingRow(facts.caseType, amount);
+  // At or above the approved limit a person decides, even inside the seeded digital employee band.
+  if (policyLimit !== null && authority.decidingRoleId === 'digital-employee' && authority.max !== null) {
+    authority = findDecidingRow(facts.caseType, authority.max + 1);
+  }
   let decidingRoleId: RoleId;
   if (authority.decidingRoleId === 'digital-employee') throw new WithinDigitalEmployeeLimitError(facts.caseType, amount);
   if (facts.sponsorDecides) {
@@ -185,7 +201,7 @@ export function route(facts: CaseFacts): Routed {
     decidingRoleId,
     ...(secondApprover ? { secondApprover } : {}),
     informedRoleIds,
-    timeLimitAt: addHoursIso(facts.raisedAt, row.timeLimitHours),
+    timeLimitAt: addHoursIso(facts.raisedAt, facts.policy?.hoursAllowed ?? row.timeLimitHours),
     roleAboveId: ROLES_BY_ID[decidingRoleId].roleAboveId,
     ...(noHolder ? { noHolder } : {}),
     ...(noHolder && escalatedToRoleId

@@ -4,6 +4,7 @@ import {
   accessRequestId,
   accessRequestRoleIds,
   approveScreening,
+  sendScreeningRequest,
   completePeopleStage,
   decideAccessRequest,
   decideAssignment,
@@ -36,6 +37,12 @@ import {
 import { DIGITAL_EMPLOYEES_ROSTER } from './employeeRoster';
 import type { RoleId } from '../types/access';
 import { withStoryMapping } from './setup/setupStory.testkit';
+
+/** The Admin chooses to connect sanctions screening (SYS-0002 exists only once sent). */
+const sentScreening = (st: SetupState): SetupState => {
+  const r = sendScreeningRequest(st, 'morgan-ellis');
+  return r.ok ? r.next : st;
+};
 
 /** K17 and EO-03: digital employees are recommended from real state, proposed by a person and approved by the role owner. */
 
@@ -215,7 +222,7 @@ describe('K17: the Admin proposes, the role owner decides', () => {
     let s = atDigital();
     s = ok(declineRecommendation(s, ADMIN, recOf(s, ONBOARDING), 'After the first month-end'));
     expect(digitalRowState(s, recOf(s, ONBOARDING))).toMatchObject({ kind: 'not-now', reason: 'After the first month-end' });
-    s = ok(approveScreening(s, CONTROLLER));
+    s = ok(approveScreening(sentScreening(s), CONTROLLER));
     expect(digitalRowState(s, recOf(s, ONBOARDING)).kind).toBe('not-proposed');
 
     s = ok(proposeAssignment(s, ADMIN, { employeeId: EXCEPTIONS, roleId: 'ap-lead' }));

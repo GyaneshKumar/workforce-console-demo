@@ -250,6 +250,11 @@ export interface SetupState {
   digital: {
     /** The Controller approved the sanctions screening connection. */
     screeningApprovedById: string | null;
+    /**
+     * QA: the Admin chose to connect sanctions screening and sent it for approval (SYS-0002).
+     * Left out (or null) until then: nothing is asked in the Admin's name before the Admin acts.
+     */
+    screeningSentAt?: string | null;
     /** Digital employees whose "Remind me when ready" is on. */
     reminders: string[];
     /** Declined recommendations, with the inputs they were declined on. */
@@ -719,6 +724,27 @@ export const SETUP_TOUR_CAPTIONS = {
 
 export const SETUP_ORGANISATION_NAME = 'Norvik Technologies';
 export const SETUP_DATE_LABEL = 'Monday 1 June';
+
+/**
+ * QA: the one set-up clock. Each stage has its day, the same day its log lines and cases carry,
+ * and the clock moves forward as stages are approved: "Tuesday 9 June" during Digital employees.
+ */
+const SETUP_STAGE_DAYS: readonly string[] = [
+  'Monday 1 June',
+  'Tuesday 2 June',
+  'Wednesday 3 June',
+  'Thursday 4 June',
+  'Friday 5 June',
+  'Monday 8 June',
+  'Tuesday 9 June',
+  'Wednesday 10 June',
+];
+export function setupClockLabel(state: Pick<SetupState, 'running' | 'stage' | 'goLive'>): string {
+  if (!state.running) return SETUP_DATE_LABEL;
+  if (state.goLive.carriedOutById) return 'Monday 15 June';
+  if (state.stage >= 7 && state.goLive.controllerSignedById) return 'Thursday 11 June';
+  return SETUP_STAGE_DAYS[Math.min(state.stage, SETUP_STAGE_DAYS.length - 1)];
+}
 /** The Start page's sentence once a stage is approved: the "nothing is connected" opening is no longer true. */
 export const SETUP_START_INTRO_UNDER_WAY = 'Each stage opens when the one before it is approved.';
 export const SETUP_START_INTRO =
@@ -2984,6 +3010,8 @@ export interface AccessRequestState {
   reminders: number;
   /** Path B: assignments the owner reported as wrong to the IAM tool. */
   wrongAssignments: { key: string; reason: string; byId: string }[];
+  /** QA: why an approved request was reopened to its owner ("Johanna Berg moved back to Buyer"). */
+  reopenedReason?: string | null;
 }
 
 export interface SetupPeopleState {
@@ -2993,6 +3021,8 @@ export interface SetupPeopleState {
   byHand: Partial<Record<RoleId, string[]>>;
   /** Scope source changed by the Admin for a role, after the mapping. */
   scopeFrom: Partial<Record<RoleId, ScopeFrom>>;
+  /** QA: people the Admin took out of a role's open request, by role. Left out until the first. */
+  removed?: Partial<Record<RoleId, string[]>>;
   /** Logged actions so far: spaces the log times of the stage. */
   seq: number;
 }
@@ -3097,7 +3127,8 @@ export function proposedPeople(state: SetupState, roleId: RoleId): ProposedPerso
     extra(m.key, 'move', { movedFromRoleId: m.fromRoleId, addedById: m.byId });
   }
   for (const key of state.people.byHand[roleId] ?? []) extra(key, 'by-hand', {});
-  return rows;
+  const removed = new Set(state.people.removed?.[roleId] ?? []);
+  return removed.size ? rows.filter((r) => !removed.has(r.key)) : rows;
 }
 
 /** Roles that have, or would have, an access request: a request already raised, or people proposed. */
@@ -3477,19 +3508,25 @@ export interface PeopleFigures {
   noRole: number;
 }
 
+/**
+ * QA: the one answer to "how many people can sign in now", for the Organisation page and People:
+ * the set-up accounts and everyone a role owner approved, each counted once.
+ */
+export function setupSignInCount(state: SetupState): number {
+  const keys = new Set(state.accounts.map((a) => a.personId));
+  for (const id of peopleBoardRoleIds()) for (const h of confirmedMembers(state, id)) keys.add(h.personId ?? h.key);
+  return keys.size;
+}
+
 /** The five figures of the board, all computed. */
 export function peopleFigures(state: SetupState): PeopleFigures {
   const ids = peopleBoardRoleIds();
   const read = peopleRead(state);
-  const readKeys = new Set(read.map((p) => p.key));
-  const signIn = new Set<string>();
-  for (const id of ids) for (const h of confirmedMembers(state, id)) signIn.add(h.key);
-  for (const a of state.accounts) if (readKeys.has(a.personId)) signIn.add(a.personId);
   const count = (s: PeopleRowState) => ids.filter((id) => peopleRowState(state, id) === s).length;
   return {
     rolesApproved: count('approved'),
     roles: ids.length,
-    canSignIn: signIn.size,
+    canSignIn: setupSignInCount(state),
     read: read.length,
     waiting: count('waiting'),
     sentBack: count('sent-back'),
@@ -3576,6 +3613,78 @@ export function proposeMove(state: SetupState, personId: string, key: string, fr
   // Moving a person back where the groups put them undoes the move.
   const next = back ? moves : [...moves, { key, fromRoleId, toRoleId, byId: personId }];
   return { ok: true, next: { ...state, people: { ...state.people, moves: next, byHand } } };
+}
+
+/**
+ * QA: the Admin adds any person read from the kept groups to a role's open (or sent-back) request.
+ * When the person sits in another role's proposal they move here; if that role's request was
+ * already decided or is with its owner, it is reopened to its owner with the reason shown.
+ */
+export function addPersonToRequest(state: SetupState, personId: string, roleId: RoleId, key: string): SetupStep {
+  const refusal = proposalEditRefusal(state, personId, roleId);
+  if (refusal) return refuse(refusal);
+  const person = peopleRead(state).find((p) => p.key === key);
+  if (!person) return refuse('Only people read from a kept group can be added.');
+  if (proposedPeople(state, roleId).some((p) => p.key === key)) return refuse(`${person.name} is already in the ${roleName(roleId)} request.`);
+  const removed = { ...(state.people.removed ?? {}) };
+  if (removed[roleId]?.includes(key)) removed[roleId] = removed[roleId]?.filter((k) => k !== key);
+  let people: SetupPeopleState = { ...state.people, removed };
+  const from = peopleBoardRoleIds().find((id) => id !== roleId && proposedPeople(state, id).some((p) => p.key === key)) ?? null;
+  const inGroups = proposedHolders(setupMapping(state), roleId).some((h) => h.personKey === key);
+  let movedBack = false;
+  if (from) {
+    // Take them out of the other role: undo a move into it, or move them from it.
+    const intoFrom = people.moves.find((m) => m.key === key && m.toRoleId === from);
+    movedBack = Boolean(intoFrom && intoFrom.fromRoleId === roleId);
+    let moves = people.moves.filter((m) => !(m.key === key && m.toRoleId === from));
+    const byHand = { ...people.byHand };
+    if (byHand[from]?.includes(key)) byHand[from] = byHand[from]?.filter((k) => k !== key);
+    if (!movedBack && !inGroups) moves = [...moves, { key, fromRoleId: from, toRoleId: roleId, byId: personId }];
+    else if (!movedBack && proposedPeople({ ...state, people: { ...people, moves, byHand } }, from).some((p) => p.key === key)) {
+      moves = [...moves, { key, fromRoleId: from, toRoleId: roleId, byId: personId }];
+    }
+    people = { ...people, moves, byHand };
+  } else if (!inGroups) {
+    people = { ...people, byHand: { ...people.byHand, [roleId]: [...(people.byHand[roleId] ?? []), key] } };
+  }
+  const reason = `${person.name} moved ${movedBack ? 'back ' : ''}to ${roleName(roleId)}`;
+  const other = from ? state.people.requests[from] : undefined;
+  const log: SetupLogDraft[] = [];
+  if (from && other && other.status !== 'sent-back') {
+    people = {
+      ...people,
+      requests: {
+        ...people.requests,
+        [from]: { ...other, status: 'waiting', round: other.round + 1, decidedById: null, decidedAt: null, holders: [], changes: [], reopenedReason: reason, askedAt: askedAtText(state) },
+      },
+    };
+    log.push({ event: `${other.id}: reopened to its owner. Reason: ${reason}`, timestamp: peopleTime(state) });
+  }
+  const next: SetupState = { ...state, people: { ...people, seq: state.people.seq + 1 } };
+  const id = state.people.requests[roleId]?.id;
+  return {
+    ok: true,
+    next,
+    log: { event: `${id ? `${id}: ` : ''}${personWithRole(personId)} added ${person.name} to the ${roleName(roleId)} request${from ? `, from ${roleName(from)}` : ''}`, timestamp: peopleTime(state) },
+    more: log,
+  };
+}
+
+/** QA: the Admin takes a person out of a role's open (or sent-back) request. */
+export function removePersonFromRequest(state: SetupState, personId: string, roleId: RoleId, key: string): SetupStep {
+  const refusal = proposalEditRefusal(state, personId, roleId);
+  if (refusal) return refuse(refusal);
+  const row = proposedPeople(state, roleId).find((p) => p.key === key);
+  if (!row) return refuse(`This person is not in the ${roleName(roleId)} request.`);
+  const byHand = { ...state.people.byHand };
+  if (byHand[roleId]?.includes(key)) byHand[roleId] = byHand[roleId]?.filter((k) => k !== key);
+  const removed = { ...(state.people.removed ?? {}), [roleId]: [...new Set([...(state.people.removed?.[roleId] ?? []), key])] };
+  const id = state.people.requests[roleId]?.id;
+  return {
+    ok: true,
+    next: { ...state, people: { ...state.people, byHand, removed, seq: state.people.seq + 1 } },
+    log: { event: `${id ? `${id}: ` : ''}${personWithRole(personId)} took ${row.name} out of the ${roleName(roleId)} request`, timestamp: peopleTime(state) },
+  };
 }
 
 /** "Propose people by hand": the Admin picks people read in stage 2 for a role. A normal request follows. */
@@ -3865,7 +3974,7 @@ export function decideAccessRequest(
   const rows = accessRequestRows(state, roleId).filter((r) => r.included);
   const changes = accessRequestDifferences(state, roleId);
   const holders: ApprovedHolder[] = rows.map((r) => ({ key: r.key, personId: r.personId, name: r.name, jobTitle: r.jobTitle, scope: r.scope, cover: r.cover, origin: r.origin }));
-  const approved: AccessRequestState = { ...request, status: 'approved', reason: trimmed, decidedById: personId, decidedAt: peopleTime(state), holders, changes };
+  const approved: AccessRequestState = { ...request, reopenedReason: null, status: 'approved', reason: trimmed, decidedById: personId, decidedAt: peopleTime(state), holders, changes };
   const accounts = [...state.accounts];
   for (const h of holders) {
     if (h.personId && !accounts.some((a) => a.personId === h.personId) && PEOPLE.some((p) => p.id === h.personId)) {
@@ -4243,6 +4352,16 @@ export function entityShortName(entity: string): string {
 
 /** The legal entities and categories of a role's holders now: its full scope. */
 function roleScopeParts(state: SetupState, roleId: RoleId): { entities: string[]; categories: string[]; allCategories: boolean } {
+  // QA: the role's approved scope, as its owner approved it in stage 6, when there is one.
+  const approved = confirmedMembers(state, roleId).filter((h) => !h.cover);
+  if (approved.length > 0) {
+    const ents = approved.map((h) => h.scope.entities);
+    const cats = approved.map((h) => h.scope.categories);
+    const entities = ents.some((e) => e === 'all') ? [NORVIK_US] : unique(ents.flatMap((e) => (e === 'all' ? [] : e))).sort();
+    const allCategories = cats.some((c) => c === 'all');
+    const categories = allCategories ? [...PURCHASING_CATEGORIES] : unique(cats.flatMap((c) => (c === 'all' ? [] : c))).sort();
+    return { entities, categories, allCategories };
+  }
   const holders = setupRoleHolders(state, roleId);
   const keys = new Set(holders.map((h) => h.key));
   const entities = unique(holders.map((h) => NORVIK_DIRECTORY.person(h.key)?.entity ?? NORVIK_US)).sort();
@@ -4313,7 +4432,8 @@ export interface AssignmentProposal {
 
 /** The Admin proposes; the decider comes from the owner rule (resolveOwnerDecider): the owner of the role. */
 export function assignmentDeciderRoleId(roleId: RoleId): RoleId {
-  return resolveOwnerDecider(roleId, ['admin']).decidingRoleId;
+  // The same rule as every set-up request about a role (setupRequestDecider).
+  return accessRequestDeciderRoleId(roleId);
 }
 
 /** Who decides a move-up the role owner proposes: the owner's role above (K8, resolveOwnerDecider). */
@@ -4485,10 +4605,11 @@ export function decideAssignmentRefusal(state: SetupState, personId: string, cas
   if (!c) return 'No such case.';
   if (c.status === 'withdrawn') return 'The Admin withdrew this proposal.';
   if (c.status !== 'waiting') return 'This case is decided.';
-  const decider = assignmentDeciderRoleId(c.roleId);
-  if (!setupHolds(state, personId, decider)) {
-    const holder = setupRoleHolderIds(state, decider)[0];
-    return `Only the owner of the ${roleName(c.roleId)} role, the ${roleName(decider)}${holder ? ` ${personName(holder)}` : ''}, decides.`;
+  // One function answers who decides a request about a role (stages 2, 6 and 7, the Inbox).
+  const decider = setupRequestDecider(state, c.roleId);
+  if (!decider.personIds.includes(personId)) {
+    const holder = decider.personIds[0];
+    return `Only the owner of the ${roleName(c.roleId)} role, the ${roleName(decider.roleId)}${holder ? ` ${personName(holder)}` : ''}, decides.`;
   }
   return null;
 }
@@ -4700,8 +4821,32 @@ export function proposeMoveUp(state: SetupState, personId: string, caseId: strin
 /** The role that approves the sanctions screening connection (Systems). */
 export const SCREENING_APPROVER_ROLE_ID: RoleId = SETUP_SYSTEMS[2].approverRoleId ?? 'controller';
 
+/** QA: the Admin chooses to connect sanctions screening, read only, which sends SYS-0002 to its approver. */
+export function sendScreeningRefusal(state: SetupState, personId: string): string | null {
+  if (state.digital.screeningApprovedById) return 'Sanctions screening is approved.';
+  if (state.digital.screeningSentAt) return 'Sanctions screening is already sent for approval.';
+  if (state.stage !== 6) return 'Sanctions screening is connected during Digital employees.';
+  if (!setupHolds(state, personId, 'admin')) return 'Only the administrator connects a system.';
+  return null;
+}
+
+export function sendScreeningRequest(state: SetupState, personId: string): SetupStep {
+  const refusal = sendScreeningRefusal(state, personId);
+  if (refusal) return refuse(refusal);
+  const at = `${DIGITAL_LOG_DAY.replace(/^\w+ /, '')}, 14:00`;
+  return {
+    ok: true,
+    next: { ...state, digital: { ...state.digital, screeningSentAt: at } },
+    log: {
+      event: `${personWithRole(personId)} sent the ${SETUP_SYSTEMS[2].name} connection, read only, to the ${roleName(SCREENING_APPROVER_ROLE_ID)} for approval (SYS-0002)`,
+      timestamp: `${DIGITAL_LOG_DAY} · 14:00`,
+    },
+  };
+}
+
 export function approveScreeningRefusal(state: SetupState, personId: string): string | null {
   if (state.digital.screeningApprovedById) return 'Sanctions screening is approved.';
+  if (!state.digital.screeningSentAt) return 'Sanctions screening is not sent for approval yet.';
   if (!setupHolds(state, personId, SCREENING_APPROVER_ROLE_ID)) {
     const holder = setupRoleHolderIds(state, SCREENING_APPROVER_ROLE_ID)[0];
     return `Only the ${roleName(SCREENING_APPROVER_ROLE_ID)}${holder ? `, ${personName(holder)},` : ''} approves the sanctions screening connection.`;
@@ -5422,7 +5567,12 @@ export const FIRST_DAY_CASE = firstDayCase(
  * daily story's cases.
  */
 export function firstDayCaseRecords(state: SetupState): OperationalCase[] {
-  return firstDayCases(state).map((c) => ({
+  return firstDayRecordsAll(state).filter((r) => r.decidingRoleId);
+}
+
+/** Every finding of the first cycle as a record routed by the policy approved in stage 5, whether or not a person decides it. */
+function firstDayRecordsAll(state: SetupState): OperationalCase[] {
+  return firstDayFindings(state).map((c) => ({
     ...seedCase({
       id: c.id,
       title: c.question,
@@ -5437,6 +5587,8 @@ export function firstDayCaseRecords(state: SetupState): OperationalCase[] {
       status: TO_DECIDE_STATUS,
       severity: 'Medium',
       needsDecision: true,
+      // The policy the Admin edited and the sponsor approved in stage 5: its limit and hours.
+      policy: policyRowValues(state, 'duplicate-invoice'),
       businessDeadline: null,
       summary: `${c.kind} ${money(c.amount)}: ${c.facts}. ${c.policy}.`,
       proposedAction: 'Stopped before the payment proposal. A person decides whether it is a duplicate.',
@@ -5466,14 +5618,32 @@ export function firstCycleFigures(state: SetupState): { label: string; value: nu
 }
 
 /** The first day's cases: raised only when the digital employee that finds them was approved. */
-export function firstDayCases(state: SetupState): (typeof FIRST_DAY_CASE)[] {
+function firstDayFindings(state: SetupState): (typeof FIRST_DAY_CASE)[] {
   if (!state.goLive.firstCycleRan) return [];
   return workingAssignments(state).some((a) => a.employeeId === FIRST_DAY_CASE.employeeId) ? [FIRST_DAY_CASE] : [];
 }
 
-/** Cases on the first day that `personId` decides: the holders of the deciding role. */
+/** The first day's cases for a person: the findings the approved policy sends to a person (route() decides). */
+export function firstDayCases(state: SetupState): (typeof FIRST_DAY_CASE)[] {
+  const routed = firstDayRecordsAll(state);
+  const hoursLeft = policyRowValues(state, 'duplicate-invoice').hoursAllowed;
+  return firstDayFindings(state).flatMap((c) => {
+    const record = routed.find((x) => x.id === c.id);
+    return record?.decidingRoleId ? [{ ...c, decidingRoleId: record.decidingRoleId, hoursLeft }] : [];
+  });
+}
+
+/** The role route() gives a first-day case under the approved policy, or null when no person decides. */
+export function firstDayDecidingRoleId(state: SetupState, caseId: string): RoleId | null {
+  return firstDayRecordsAll(state).find((r) => r.id === caseId)?.decidingRoleId ?? null;
+}
+
+/** Cases on the first day that `personId` decides: the holders of the deciding role route() gives. */
 export function firstDayDecisionsFor(state: SetupState, personId: string): (typeof FIRST_DAY_CASE)[] {
-  return firstDayCases(state).filter((c) => setupHolds(state, personId, c.decidingRoleId));
+  return firstDayCases(state).filter((c) => {
+    const roleId = firstDayDecidingRoleId(state, c.id);
+    return roleId !== null && setupHolds(state, personId, roleId);
+  });
 }
 
 export function firstCycleRefusal(state: SetupState): string | null {

@@ -3,6 +3,7 @@ import {
   decideAccessRequest,
   accessRequestId,
   approveScreening,
+  sendScreeningRequest,
   firstReviewRefusal,
   keepAfterFirstReview,
   proposeMoveUp,
@@ -16,6 +17,12 @@ import {
   type SetupTourAction,
 } from '../data/setupData';
 import { openSetupInboxItems, setupInboxCount, setupInboxFor, setupInformationFor, setupWhyLine } from './setupInbox';
+
+/** The Admin chooses to connect sanctions screening (SYS-0002 exists only once sent). */
+const sentScreening = (st: SetupState): SetupState => {
+  const r = sendScreeningRequest(st, 'morgan-ellis');
+  return r.ok ? r.next : st;
+};
 
 const ELENA = SETUP_BOOTSTRAP.sponsorId;
 const MORGAN = SETUP_BOOTSTRAP.firstAdminId;
@@ -110,7 +117,9 @@ describe('IN-01: set-up approvals are Inbox items', () => {
       'setup-send-data-report', 'setup-agree-snapshot', 'setup-load-policy', 'setup-review-policy', 'setup-approve-policy', 'setup-send-requests',
       'setup-confirm-tour-request', 'setup-confirm-other-requests',
     );
-    // Sanctions screening: the Controller's decision.
+    // Sanctions screening: nothing until the Admin sends it, then the Controller's decision.
+    expect(openSetupInboxItems(s).some((i) => i.kind === 'screening')).toBe(false);
+    s = sentScreening(s);
     const screening = openSetupInboxItems(s).find((i) => i.kind === 'screening');
     expect(screening?.question).toMatch(/^Approve read access to /);
     const controller = screening?.deciderIds[0] ?? '';
@@ -174,5 +183,28 @@ describe('IN-01: set-up approvals are Inbox items', () => {
     expect(mup?.deciderIds).toEqual([ELENA]);
     s = run(s, 'setup-approve-move-up');
     expect(openSetupInboxItems(s).some((i) => i.kind === 'move-up')).toBe(false);
+  });
+});
+
+describe('QA: nothing waits in anyone\'s Inbox for a stage before the user acts on it', () => {
+  // Each stage as it opens: the actions that close the stage before it, and nothing of its own.
+  const STAGE_ENTRIES: { stageId: string; actions: SetupTourAction[] }[] = [
+    { stageId: 'roles-and-scope', actions: ['setup-sync-directory', 'setup-complete-directory'] },
+    { stageId: 'systems', actions: ['setup-choose-groups', 'setup-read-people', 'setup-leave-out-person', 'setup-translate-roles', 'setup-send-conflict', 'setup-decide-conflict', 'setup-send-mapping', 'setup-approve-mapping'] },
+    { stageId: 'data-in-step', actions: ['setup-test-erp', 'setup-complete-systems'] },
+    { stageId: 'process-and-policy', actions: ['setup-send-data-report', 'setup-agree-snapshot'] },
+    { stageId: 'people', actions: ['setup-load-policy', 'setup-review-policy', 'setup-approve-policy'] },
+    { stageId: 'digital-employees', actions: ['setup-send-requests', 'setup-confirm-tour-request', 'setup-confirm-other-requests'] },
+  ];
+  it('at every stage, setupInboxFor is empty for everyone for that stage until the Admin acts', () => {
+    let s = startSetup();
+    const everyone = () => [...new Set([MORGAN, ELENA, CLAIRE, ...s.accounts.map((a) => a.personId)])];
+    for (const entry of STAGE_ENTRIES) {
+      s = run(s, ...entry.actions);
+      for (const p of everyone()) {
+        const mine = setupInboxFor(s, p).filter((i) => i.stageId === entry.stageId);
+        expect(mine.map((i) => i.id), `${entry.stageId}: ${p}`).toEqual([]);
+      }
+    }
   });
 });

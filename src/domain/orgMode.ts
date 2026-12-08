@@ -1,5 +1,5 @@
 import {
-  SETUP_DATE_LABEL,
+  setupClockLabel,
   SETUP_ORGANISATION_NAME,
   SETUP_STAGES,
   setupInProgress,
@@ -72,7 +72,8 @@ export interface DayZeroView {
 
 const stageRef = (id: SetupStageId) => {
   const s = SETUP_STAGES.find((x) => x.id === id);
-  return { stageId: id, label: s ? `Stage ${s.number} · ${s.name}` : id };
+  if (!s) return { stageId: id, label: id };
+  return { stageId: id, label: id === 'go-live' ? `Fills in after go-live (stage ${s.number})` : `Fills in at stage ${s.number}, ${s.name.toLowerCase()}` };
 };
 
 const PAGE_COPY: Record<DayZeroPageId, { title: string; empty: string; stage: SetupStageId }> = {
@@ -161,7 +162,7 @@ export function dayZeroView(page: DayZeroPageId, setup: SetupState, viewerId: st
   const firstName = viewer?.name.split(' ')[0];
   return {
     page,
-    dateLabel: SETUP_DATE_LABEL,
+    dateLabel: setupClockLabel(setup),
     title: page === 'home' ? (firstName ? `Good morning, ${firstName}` : SETUP_ORGANISATION_NAME) : copy.title,
     status: `${SETUP_ORGANISATION_NAME} is in set-up: ${setup.stage} of ${SETUP_STAGES.length} stages approved. Next: stage ${current.number}, ${current.name}.`,
     empty: copy.empty,

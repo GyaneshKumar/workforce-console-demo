@@ -5,6 +5,7 @@ import {
   accessRequestRoleIds,
   acceptGap,
   approveScreening,
+  sendScreeningRequest,
   carryOutGoLive,
   claimFirstCase,
   completeDirectoryStage,
@@ -47,6 +48,12 @@ import { JUN_CONFLICT, mapAsStory, withStoryMapping } from './setup/setupStory.t
 import { countNeedsAPerson } from '../utils/caseCounts';
 import { getDecisionsForUser } from '../utils/inboxDecisions';
 
+/** The Admin chooses to connect sanctions screening (SYS-0002 exists only once sent). */
+const sentScreening = (st: SetupState): SetupState => {
+  const r = sendScreeningRequest(st, 'morgan-ellis');
+  return r.ok ? r.next : st;
+};
+
 const ADMIN = 'morgan-ellis';
 const CONTROLLER = 'claire-bennett';
 const CFO = 'elena-marsh';
@@ -74,7 +81,7 @@ function atGoLive(): SetupState {
   s = ok(sendAccessRequests(s, ADMIN));
   for (const roleId of accessRequestRoleIds(s)) s = ok(decideAccessRequest(s, accessRequestId(s, roleId), holders[accessRequestDeciderRoleId(roleId)], 'approve', ''));
   s = ok(completePeopleStage(s));
-  s = ok(approveScreening(s, CONTROLLER));
+  s = ok(approveScreening(sentScreening(s), CONTROLLER));
   const rec = setupRecommendations(s).find((r) => r.employeeId === 'emp-match-assistant');
   if (!rec) throw new Error('no recommendation');
   s = ok(proposeAssignment(s, ADMIN, rec));
@@ -253,5 +260,28 @@ describe('The first day and the daily story read one set of cases (QA)', () => {
     expect(v.list).not.toContain('S2P-0001');
     expect(v.inbox).not.toContain('S2P-0001');
     expect(v.home).toBe(v.badge);
+  });
+});
+
+describe('QA: the first day routes by the policy approved in stage 5', () => {
+  it('reads the edited limit and time limit', () => {
+    const live = (policyDraft: SetupState['policy']['draft']) => {
+      let s = readyToSign();
+      s = { ...s, policy: { ...s.policy, draft: policyDraft } };
+      s = ok(signGoLive(s, CONTROLLER, null));
+      s = ok(signGoLive(s, CFO, null));
+      s = ok(carryOutGoLive(s, ADMIN));
+      return ok(runFirstCycle(s));
+    };
+    const asSuggested = live(null);
+    expect(firstDayCases(asSuggested)).toHaveLength(1);
+    expect(firstDayCases(asSuggested)[0].hoursLeft).toBe(24);
+    const longer = live({ 'duplicate-invoice': { limit: 0, hoursAllowed: 48, status: 'edited' } });
+    expect(firstDayCases(longer)[0].hoursLeft).toBe(48);
+    expect(firstDayDecisionsFor(longer, AP_LEAD)).toHaveLength(1);
+    // A limit above the amount: no person decides it, so nothing reaches an Inbox.
+    const higher = live({ 'duplicate-invoice': { limit: 10_000, hoursAllowed: 24, status: 'edited' } });
+    expect(firstDayCases(higher)).toHaveLength(0);
+    expect(firstDayCaseRecords(higher)).toHaveLength(0);
   });
 });

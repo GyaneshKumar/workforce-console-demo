@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   accessRequestChecks,
+  addPersonToRequest,
+  removePersonFromRequest,
   accessRequestDeciderRoleId,
   accessRequestDifferences,
   accessRequestId,
@@ -267,5 +269,29 @@ describe('People (K16): the onboarding tour performs the edits on Next', () => {
     expect(s.stage).toBe(6);
     expect(s.people.requests[SETUP_TOUR_SEND_BACK.roleId]).toMatchObject({ status: 'approved', round: 2 });
     expect(confirmedMembers(s, 'buyer').find((h) => h.key === 'buyer-na-2')?.scope.categories).not.toBe('all');
+  });
+});
+
+describe('QA: a sent-back request can take back a person another role holds', () => {
+  it('adds Johanna back to Buyer, which reopens the approved Receiving clerk request with the reason', () => {
+    let s = done(proposeMove(atPeople(), MORGAN, 'buyer-eu-6', 'buyer', 'receiving-clerk'));
+    s = ok(sendAccessRequests(s, MORGAN));
+    const rc = accessRequestDeciderRoleId('receiving-clerk');
+    const rcDecider = setupRoleHolderIds(s, rc)[0];
+    s = ok(decideAccessRequest(s, accessRequestId(s, 'receiving-clerk'), rcDecider, 'approve', ''));
+    const bd = setupRoleHolderIds(s, accessRequestDeciderRoleId('buyer'))[0];
+    s = ok(decideAccessRequest(s, accessRequestId(s, 'buyer'), bd, 'send-back', 'keep her as Buyer'));
+    expect(keys(s, 'buyer')).not.toContain('buyer-eu-6');
+    s = ok(addPersonToRequest(s, MORGAN, 'buyer', 'buyer-eu-6'));
+    expect(keys(s, 'buyer')).toContain('buyer-eu-6');
+    expect(keys(s, 'receiving-clerk')).not.toContain('buyer-eu-6');
+    const reopened = s.people.requests['receiving-clerk'];
+    expect(reopened?.status).toBe('waiting');
+    expect(reopened?.reopenedReason).toBe('Johanna Berg moved back to Buyer');
+    // And the Admin can take a person out of the sent-back request again.
+    s = ok(removePersonFromRequest(s, MORGAN, 'buyer', 'buyer-eu-6'));
+    expect(keys(s, 'buyer')).not.toContain('buyer-eu-6');
+    s = ok(addPersonToRequest(s, MORGAN, 'buyer', 'buyer-eu-6'));
+    expect(keys(s, 'buyer')).toContain('buyer-eu-6');
   });
 });

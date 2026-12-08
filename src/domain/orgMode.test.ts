@@ -31,7 +31,8 @@ describe('org mode: a new organisation reads only the set-up state', () => {
           expect(text).not.toMatch(/S2P-\d+/);
           expect(text).not.toMatch(/Nov(ember)?\b/);
           expect(text).not.toMatch(/\d+ live digital employees?/);
-          expect(text).toContain('Monday 1 June');
+          // QA: one set-up clock, which moves forward as stages are approved.
+          expect(text).toContain(state.stage === 0 ? 'Monday 1 June' : 'Tuesday 2 June');
         });
       }
     }

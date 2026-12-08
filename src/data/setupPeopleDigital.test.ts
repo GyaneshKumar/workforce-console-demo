@@ -5,6 +5,7 @@ import {
   accessRequestId,
   accessRequestRoleIds,
   approveScreening,
+  sendScreeningRequest,
   assignmentDeciderRoleId,
   completeDigitalRefusal,
   completeDigitalStage,
@@ -30,6 +31,12 @@ import {
 } from './setupData';
 import { recommendDigitalEmployees } from '../utils/recommendDigitalEmployees';
 import { withStoryMapping } from './setup/setupStory.testkit';
+
+/** The Admin chooses to connect sanctions screening (SYS-0002 exists only once sent). */
+const sentScreening = (st: SetupState): SetupState => {
+  const r = sendScreeningRequest(st, 'morgan-ellis');
+  return r.ok ? r.next : st;
+};
 
 function ok(step: SetupStep): SetupState {
   if (!step.ok) throw new Error(step.reason);
@@ -142,8 +149,8 @@ describe('Recommended for Norvik (stage 7)', () => {
 
   it('moves the Onboarding specialist to "Ready now" once sanctions screening is approved', () => {
     const s = atDigital();
-    expect(approveScreening(s, 'morgan-ellis').ok).toBe(false);
-    const after = ok(approveScreening(s, 'claire-bennett'));
+    expect(approveScreening(sentScreening(s), 'morgan-ellis').ok).toBe(false);
+    const after = ok(approveScreening(sentScreening(s), 'claire-bennett'));
     expect(groupOf(after, 'Onboarding specialist')).toBe('ready');
   });
 
@@ -173,7 +180,7 @@ describe('Recommended for Norvik (stage 7)', () => {
     const declined = ok(declineRecommendation(s, 'morgan-ellis', rec, 'Not this quarter'));
     expect(setupRecommendations(declined).find((r) => r.name === 'Onboarding specialist')!.declined).toBe(true);
     // An input changes: sanctions screening is approved. It returns.
-    const changed = ok(approveScreening(declined, 'claire-bennett'));
+    const changed = ok(approveScreening(sentScreening(declined), 'claire-bennett'));
     const back = setupRecommendations(changed).find((r) => r.name === 'Onboarding specialist')!;
     expect(back.declined).toBe(false);
     expect(back.group).toBe('ready');

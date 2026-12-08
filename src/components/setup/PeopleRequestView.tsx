@@ -49,6 +49,10 @@ import {
   type SetupStageStatus,
   type SetupState,
   type SetupStep,
+  addPersonToRequest,
+  removePersonFromRequest,
+  peopleBoardRoleIds,
+  proposedPeople,
 } from '../../data/setupData';
 import type { RoleId, Scope } from '../../types/access';
 
@@ -299,7 +303,8 @@ export const PeopleRequestView: React.FC<PeopleRequestViewProps> = ({ setup, per
   const [exceptionKey, setExceptionKey] = useState('');
   const [byHandKey, setByHandKey] = useState('');
   const [scopeFrom, setScopeFrom] = useState<ScopeFrom>(roleScopeFrom(setup, roleId));
-  const ids = { exception: useId(), byHand: useId(), move: useId(), scopeFrom: useId() };
+  const ids = { exception: useId(), byHand: useId(), move: useId(), scopeFrom: useId(), add: useId() };
+  const [addKey, setAddKey] = useState('');
 
   const apply = (change: SetupChange): string | null => {
     if (!change.ok) {
@@ -337,6 +342,8 @@ export const PeopleRequestView: React.FC<PeopleRequestViewProps> = ({ setup, per
   const byHandKeys = setup.people.byHand[roleId] ?? [];
   const byHandCandidates = peopleRead(setup).filter((p) => !rows.some((r) => r.key === p.key));
   const noRoleKeys = new Set(peopleWithNoRole(setup).map((p) => p.key));
+  const heldElsewhere = (key: string): RoleId | null =>
+    peopleBoardRoleIds().find((id) => id !== roleId && (setup.people.requests[id]?.status === 'approved' ? setup.people.requests[id]?.holders.some((h) => h.key === key) : proposedPeople(setup, id).some((p) => p.key === key))) ?? null;
   const moveTargets = movableRoleIds(setup, personId).filter((id) => id !== roleId);
   const role = roleName(roleId);
   const approved = request?.status === 'approved';
@@ -398,6 +405,12 @@ export const PeopleRequestView: React.FC<PeopleRequestViewProps> = ({ setup, per
         {intro}
       </p>
 
+      {request?.status === 'waiting' && request.reopenedReason && (
+        <p className="mt-4 p-4 rounded-[10px] text-[13.5px]" style={{ backgroundColor: 'var(--wc-accent-soft)', border: '1px solid var(--wc-line)' }} role="note">
+          <b className="font-semibold">Reopened:</b> {request.reopenedReason}. Decide it again.
+        </p>
+      )}
+
       {request?.status === 'sent-back' && (
         <div className="mt-4 p-4 rounded-[10px] text-[13.5px]" style={{ backgroundColor: 'var(--wc-bad-soft)', border: '1px solid var(--wc-bad)' }} role="note">
           <p>
@@ -424,6 +437,30 @@ export const PeopleRequestView: React.FC<PeopleRequestViewProps> = ({ setup, per
                 className={`${scopeFrom === roleScopeFrom(setup, roleId) ? 'wc-btn-unavailable' : 'wc-btn-secondary cursor-pointer'} ${SETUP_BUTTON}`}
               >
                 Apply the scope source
+              </button>
+              <div className="grid gap-1">
+                <label htmlFor={ids.add} className="text-[13px] font-semibold">
+                  Add a person from the kept groups
+                </label>
+                <select id={ids.add} value={addKey} onChange={(e) => setAddKey(e.target.value)} className={`${CONTROL} max-w-[300px]`} style={controlStyle}>
+                  <option value="">Choose a person</option>
+                  {byHandCandidates.map((p) => (
+                    <option key={p.key} value={p.key}>
+                      {p.name}
+                      {heldElsewhere(p.key) ? ` · now ${roleName(heldElsewhere(p.key) as RoleId)}` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button
+                type="button"
+                disabled={!addKey}
+                onClick={() => {
+                  if (step(addPersonToRequest(setup, personId, roleId, addKey)) === null) setAddKey('');
+                }}
+                className={`${addKey ? 'wc-btn-secondary cursor-pointer' : 'wc-btn-unavailable'} ${SETUP_BUTTON}`}
+              >
+                Add to this request
               </button>
               <button type="button" onClick={() => step(resendAccessRequest(setup, personId, roleId))} className={`wc-btn-primary ${SETUP_BUTTON} cursor-pointer`}>
                 {proposalChanges(setup, roleId).length ? 'Propose again with these changes' : 'Propose again as it is'}
@@ -617,6 +654,11 @@ export const PeopleRequestView: React.FC<PeopleRequestViewProps> = ({ setup, per
                                   style={{ color: 'var(--wc-primary)' }}
                                 >
                                   Remove<span className="sr-only"> {r.name}</span>
+                                </button>
+                              )}
+                              {adminEdit && request?.status === 'sent-back' && row && row.origin !== 'by-hand' && (
+                                <button type="button" onClick={() => step(removePersonFromRequest(setup, personId, roleId, r.key))} className="text-[13px] font-semibold cursor-pointer" style={{ color: 'var(--wc-primary)' }}>
+                                  Take out<span className="sr-only"> {r.name}</span>
                                 </button>
                               )}
                               {adminEdit && row && row.origin !== 'by-hand' && moveTargets.length > 0 && (

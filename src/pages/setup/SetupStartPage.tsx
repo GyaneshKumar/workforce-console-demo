@@ -10,7 +10,8 @@ import {
   PEOPLE_CONFIRMED_IN_STAGE,
   personName,
   SETUP_ACCOUNT_DUTIES,
-  SETUP_DATE_LABEL,
+  setupClockLabel,
+  setupSignInCount,
   SETUP_ORGANISATION_NAME,
   SETUP_SIGN_IN_INTRO,
   SETUP_SIGN_IN_NOTE_BEFORE_OWNERS,
@@ -66,7 +67,7 @@ const WhoCanSignIn: React.FC<{ setup: SetupState }> = ({ setup }) => {
       <p className="mt-1.5 text-[13px]" style={{ color: 'var(--wc-muted)' }}>
         {beforeOwners
           ? SETUP_SIGN_IN_INTRO
-          : `${setup.accounts.length} people: the two invitation accounts and the role owners named in stage ${OWNERS_NAMED_IN_STAGE}${members.length ? `, and the people confirmed in stage ${PEOPLE_CONFIRMED_IN_STAGE}` : ''}.`}
+          : `${setupSignInCount(setup)} people: the two invitation accounts and the role owners named in stage ${OWNERS_NAMED_IN_STAGE}${members.length ? `, and the people confirmed in stage ${PEOPLE_CONFIRMED_IN_STAGE}` : ''}.`}
       </p>
       <dl className="mt-3 grid grid-cols-[118px_1fr] gap-x-2.5 gap-y-2.5 text-[13px]">
         {rows.map((account) => (
@@ -119,7 +120,7 @@ export const SetupStartPage: React.FC<SetupStartPageProps> = ({ setup, personId,
 
   return (
     <div className="max-w-[1180px]">
-      <div className="wc-label">{SETUP_DATE_LABEL} · Source to Pay</div>
+      <div className="wc-label">{setupClockLabel(setup)} · Source to Pay</div>
       <h1 className="font-display text-[34px] leading-tight mt-1.5" style={{ color: 'var(--wc-ink)' }}>
         {live ? 'Organisation set-up' : `Set up ${SETUP_ORGANISATION_NAME}`}
       </h1>

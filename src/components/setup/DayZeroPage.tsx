@@ -40,7 +40,7 @@ export function DayZeroPage({
             Open Organisation
           </button>
           <span className="text-[13.5px]" style={{ color: 'var(--wc-muted)' }}>
-            Created in {view.createdIn.label}
+            {view.createdIn.label}
           </span>
         </div>
         {view.page === 'directory' || view.page === 'welcome' ? (

@@ -1570,11 +1570,12 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
       {
         stepNumber: 45,
         title: 'Recommended, not assigned',
-        body: 'The console matches what each role does with what each digital employee can do, from the role map, the people approved and the connected systems. Nothing is assigned: 0 assigned until a role owner approves.',
+        body: 'The console matches what each role does with what each digital employee can do, from the role map, the people approved and the connected systems. Nothing is assigned: 0 assigned until a role owner approves. One needs sanctions screening: Next connects it and sends it to its approver.',
         route: 'setup',
         setupStageId: 'digital-employees',
         setupView: 'list',
         targetId: 'tour-setup-recommendations',
+        action: 'setup-send-screening',
         targetLabel: 'Digital employees · By role',
       },
       {

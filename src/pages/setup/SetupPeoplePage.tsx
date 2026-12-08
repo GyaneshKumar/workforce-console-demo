@@ -288,7 +288,7 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
 
       <div className="mt-5 grid gap-3 grid-cols-2 md:grid-cols-5">
         <Figure value={`${figures.rolesApproved} of ${figures.roles}`} label="roles approved" />
-        <Figure value={`${figures.canSignIn} of ${figures.read}`} label="people can sign in" />
+        <Figure value={`${figures.canSignIn}`} label={`people can sign in (${figures.read} read)`} />
         <Figure value={figures.waiting} label="requests waiting on an owner" tone={figures.waiting ? 'amber' : undefined} />
         <Figure value={figures.sentBack} label={isAdmin ? 'sent back to you' : 'sent back'} tone={figures.sentBack ? 'bad' : undefined} />
         <Figure value={figures.noRole} label="people in kept groups with no role" />

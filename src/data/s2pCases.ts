@@ -70,6 +70,8 @@ export interface SeedInput {
   activity?: CaseActivityLine[];
   /** Payment run release: the run holds a first payment to a changed bank account (CFO as second approver). */
   holdsFirstPaymentToChangedBankAccount?: boolean;
+  /** The approval policy approved in set-up (route() reads its limit and hours). */
+  policy?: { limit: number | null; hoursAllowed: number };
 }
 
 /**
@@ -88,6 +90,7 @@ export function seedCase(input: SeedInput): OperationalCase {
     needsDecision: input.needsDecision,
     ...(input.concernsRoleId ? { concernsRoleId: input.concernsRoleId } : {}),
     ...(input.holdsFirstPaymentToChangedBankAccount ? { holdsFirstPaymentToChangedBankAccount: true } : {}),
+    ...(input.policy ? { policy: input.policy } : {}),
   });
   const decidingRoleId = routed.decidingRoleId;
   const secondRoleId = routed.secondApprover;

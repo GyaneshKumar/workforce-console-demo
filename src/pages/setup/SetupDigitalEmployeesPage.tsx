@@ -9,8 +9,11 @@ import {
   addMinutes,
   approveMoveUp,
   approveScreeningRefusal,
+  sendScreeningRefusal,
+  sendScreeningRequest,
   AssignmentCase,
   assignmentDeciderRoleId,
+  setupRequestDecider,
   assignmentFor,
   catalogueEntry,
   completeDigitalRefusal,
@@ -92,7 +95,7 @@ const LINK_STYLE = { color: 'var(--wc-primary)' } as const;
 const FIELD_STYLE = { border: '1px solid var(--wc-line-strong)', backgroundColor: 'var(--wc-card)' } as const;
 
 /** The person who decides for a role's digital employee: the first holder of the role that owns it. */
-const deciderPerson = (setup: SetupState, roleId: RoleId) => setupRoleHolderIds(setup, assignmentDeciderRoleId(roleId))[0];
+const deciderPerson = (setup: SetupState, roleId: RoleId) => setupRequestDecider(setup, roleId).personIds[0];
 /** "Claire Bennett", or "the Controller" when the owner's role has no holder yet. */
 const deciderName = (setup: SetupState, roleId: RoleId) => {
   const holder = deciderPerson(setup, roleId);
@@ -114,6 +117,18 @@ const StepsSentence: React.FC<{ rec: Recommendation }> = ({ rec }) => {
 };
 
 const signalText = (rec: Recommendation) => `${rec.signal.source}, read ${rec.signal.date}: ${lowerFirst(rec.signal.text)}`;
+
+/** QA: what the user did that makes this a recommendation, before any volume figure. */
+const becauseText = (setup: SetupState, rec: Recommendation): string => {
+  const holders = setupRoleHolders(setup, rec.roleId).map((h) => (h.personId ? personName(h.personId) : h.name));
+  const connected = rec.systems.filter((x) => x.connected).map((x) => x.name);
+  const parts = [
+    holders.length ? `${holders.length > 2 ? `${holders.slice(0, 2).join(', ')} and ${holders.length - 2} more` : joinAnd(holders)} ${holders.length === 1 ? 'holds' : 'hold'} ${rec.roleName}` : null,
+    connected.length ? `${joinAnd(connected)} connected` : null,
+    setup.policy.approvedById ? `policy approved by ${personName(setup.policy.approvedById)}` : null,
+  ].filter((x): x is string => x !== null);
+  return parts.length ? `Because ${parts.join('; ')}. ` : '';
+};
 
 /** Role chip, arrow, digital employee. */
 const RoleToEmployee: React.FC<{ rec: Recommendation; large?: boolean }> = ({ rec, large }) => (
@@ -348,7 +363,7 @@ const RecommendationRow: React.FC<{
         <RoleToEmployee rec={rec} large />
         <StepsSentence rec={rec} />
         <p className="mt-1.5 text-[13px]" style={muted}>
-          {rec.group === 'not-yet' && rec.reason ? rec.reason : signalText(rec)}
+          {rec.group === 'not-yet' && rec.reason ? rec.reason : `${becauseText(setup, rec)}${signalText(rec)}`}
         </p>
         {row.kind === 'sent-back' && (
           <p className="mt-2 px-3 py-2 rounded-[8px] text-[13px]" style={{ backgroundColor: 'var(--wc-bad-soft)', color: 'var(--wc-bad)' }}>
@@ -1477,19 +1492,28 @@ export const SetupDigitalEmployeesPage: React.FC<SetupDigitalEmployeesPageProps>
           {!setup.digital.screeningApprovedById && (
             <section className="wc-card wc-card-pad" aria-labelledby="screening-title">
               <h2 id="screening-title" className="wc-card-title">
-                {SETUP_SYSTEMS[2].name} waits for approval
+                {setup.digital.screeningSentAt ? `${SETUP_SYSTEMS[2].name} waits for approval` : `${SETUP_SYSTEMS[2].name} is not connected`}
               </h2>
               <p className="mt-2 text-[13.5px]">
-                The connection is proposed, read only. Once the {roleName(SETUP_SYSTEMS[2].approverRoleId ?? 'controller')} approves it, every
-                recommendation that needs it is worked out again.
+                {setup.digital.screeningSentAt
+                  ? `The connection is sent, read only. Once the ${roleName(SETUP_SYSTEMS[2].approverRoleId ?? 'controller')} approves it, every recommendation that needs it is worked out again.`
+                  : `Connect it only if a digital employee you want needs it. The connection is read only and goes to the ${roleName(SETUP_SYSTEMS[2].approverRoleId ?? 'controller')} to approve.`}
               </p>
               {screeningCase ? (
                 <div className="mt-3">
                   <SetupCaseChip item={screeningCase} personId={personId} />
                 </div>
+              ) : sendScreeningRefusal(setup, personId) === null ? (
+                <button
+                  type="button"
+                  onClick={() => onStep(sendScreeningRequest(setup, personId))}
+                  className={`wc-btn-secondary ${SETUP_BUTTON} mt-3 cursor-pointer`}
+                >
+                  Connect {SETUP_SYSTEMS[2].name} and send for approval
+                </button>
               ) : (
                 <p className="mt-2 text-[13px]" style={muted}>
-                  {approveScreeningRefusal(setup, personId)}
+                  {setup.digital.screeningSentAt ? approveScreeningRefusal(setup, personId) : sendScreeningRefusal(setup, personId)}
                 </p>
               )}
             </section>
