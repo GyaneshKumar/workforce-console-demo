@@ -3,7 +3,8 @@ import { ArrowUpRight, Bot, ShieldAlert } from 'lucide-react';
 import { FLOWS } from '../data/mockData';
 import { ROLES_BY_ID } from '../data/access/roles';
 import { DESIGNED_NOT_LIVE } from '../access/agentAccess';
-import { FlowId } from '../types/console';
+import { employeeListsFor } from '../domain/switchOn';
+import { FlowId, OperationalCase } from '../types/console';
 
 interface DigitalEmployeesPageProps {
   flowId: FlowId;
@@ -12,6 +13,8 @@ interface DigitalEmployeesPageProps {
   /** K8: digital employees stopped one by one on Governance. */
   stoppedEmployeeIds?: string[];
   tourTargetId?: string;
+  /** D3: the three switched on in Demo controls are listed as live while their cases are in this list. */
+  cases: readonly OperationalCase[];
   onOpenEmployeeProfile: (employeeIdOrTitle: string) => void;
 }
 
@@ -21,9 +24,11 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
   emergencyStop,
   stoppedEmployeeIds = [],
   tourTargetId,
+  cases,
   onOpenEmployeeProfile,
 }) => {
-  const flow = FLOWS[flowId];
+  const lists = employeeListsFor(cases);
+  const flow = { ...FLOWS[flowId], activeEmployees: lists.live, designedEmployees: lists.designed };
 
   const isStopped = (id: string) => emergencyStop || stoppedEmployeeIds.includes(id);
   const workingTodayCount = flow.activeEmployees.filter((e) => !isStopped(e.id)).length;

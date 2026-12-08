@@ -19,6 +19,7 @@ import { TourOverlay } from './components/TourOverlay';
 import {
   getDigitalEmployeeProfile,
   getDigitalEmployeeProfileByTitle,
+  setDemoSwitchedOnIds,
   SOURCE_TO_PAY_ROSTER,
 } from './data/employeeRoster';
 import {
@@ -143,6 +144,7 @@ import { casesInView, listedCases } from './utils/casesInView';
 import { activityLogEntries, caseContext, clockTime, withEvidenceReceived } from './utils/caseView';
 import { S2P_STORY } from './data/s2pStory';
 import { demoNow, setDemoNow, setFirstDayClock } from './utils/demoClock';
+import { isSwitchedOn, SWITCH_ON_TOAST, switchedOnIds, switchOnMoreDigitalEmployees } from './domain/switchOn';
 import { appendLogs, initLedger, resetLedger, useLedger, verifyStoredLedger } from './audit/ledgerStore';
 import { isoFromDateLabel, logDayLabel } from './audit/ledger';
 import { isEmployeeStopped, isProcessStopped, NO_STOPS, requestStop, withoutStoppedWork, type Stops, type StopTarget } from './access/stops';
@@ -335,6 +337,8 @@ export default function App() {
   // R9: on the first day after go-live the demo clock reads the set-up date (Mon 15 June).
   const firstDayShown = setup.goLive.firstDayShown;
   useLayoutEffect(() => setFirstDayClock(firstDayShown), [firstDayShown]);
+  // D3: a job card read by id (the profile page) reads the three switched-on digital employees as live.
+  setDemoSwitchedOnIds(switchedOnIds(cases));
   const [inboxDecisions, setInboxDecisions] = useState<InboxDecision[]>(INBOX_DECISIONS_INITIAL);
   const [proposalDecisions, setProposalDecisions] = useState<ProposalDecision[]>(
     PROPOSAL_DECISIONS_POST_CYCLE
@@ -743,6 +747,11 @@ export default function App() {
         const why = peopleAccess.decide(currentUser, req.id, 'approve', '');
         if (why) setDemoToast(why);
       }
+      return;
+    }
+    // D3: "Three more digital employees" presses the Demo controls action when the presenter has not.
+    if (action === 'switch-on') {
+      if (!isSwitchedOn(cases)) handleSwitchOn();
       return;
     }
     const caseId = step.caseId ?? S2P_STORY.evidenceArrival.caseId;
@@ -1292,6 +1301,26 @@ export default function App() {
   };
 
   /**
+   * D3 (rohan-digital-employees.md section 5): "Switch on three more digital employees". One state
+   * update raises S2P-6121 to S2P-6124 through route() at the demo clock's time; the three read
+   * as live everywhere because their cases are in the list (`isLive`), so Reset demo undoes it.
+   */
+  const handleSwitchOn = () => {
+    const result = switchOnMoreDigitalEmployees({ cases, now: demoNow() });
+    if (!result.ok) {
+      setDemoToast(result.why);
+      return;
+    }
+    setCases(result.cases);
+    const raised = result.cases.filter((c) => result.raisedIds.includes(c.id));
+    const rows = raised.flatMap((c) =>
+      activityLogEntries(c, c.addedActivity ?? [], `${clockTime(demoNow())}:00`, PEOPLE).map((row) => ({ ...row, at: demoNow(), caseId: c.id })),
+    );
+    void appendLogs(rows);
+    setDemoToast(SWITCH_ON_TOAST);
+  };
+
+  /**
    * K7: one entry by the signed-in person. `timestamp` is a set-up step's own day ("Mon 1 Jun ·
    * 09:00"); otherwise the demo clock. `integrationEntry` marks connector, tool-access and
    * mapping entries (section 8 K7: the Platform engineer sees those).
@@ -1728,6 +1757,7 @@ export default function App() {
             emergencyStop={workforceStopped}
             stoppedEmployeeIds={stops.employees}
             tourTargetId={activeTourTargetId}
+            cases={cases}
             onOpenEmployeeProfile={openEmployeeProfile}
           />
         );
@@ -1884,6 +1914,8 @@ export default function App() {
         onStartSetup={handleStartSetup}
         evidence={evidence}
         onEvidenceReceived={() => handleEvidenceReceived(evidence.caseId, evidence.at)}
+        switchedOn={isSwitchedOn(cases)}
+        onSwitchOn={handleSwitchOn}
         clockLabel={dayAndTime(lifecycle.now)}
         onMoveTimeForward={() => lifecycle.moveTimeForward(24)}
       />

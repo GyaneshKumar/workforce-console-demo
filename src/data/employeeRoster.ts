@@ -12,6 +12,13 @@ const RUN = S2P_STORY.paymentRun;
 const role = (id: keyof typeof ROLES_BY_ID) => ROLES_BY_ID[id].name;
 /** Health note of the three designed digital employees that the demo can switch on (rohan-digital-employees D1). */
 const SWITCH_ON_NOTE = 'Designed. Switch it on in Demo controls.';
+/** D3: the health note of one of those three once Demo controls has switched it on. */
+export const SWITCHED_ON_HEALTH_NOTE = "Switched on in proposes only. Each item it prepares goes to a person's Inbox.";
+
+/** D3: a designed job card as it reads once Demo controls has switched it on: Live, in proposes only. */
+export function asSwitchedOn(p: DigitalEmployeeProfile): DigitalEmployeeProfile {
+  return p.state === 'Live' ? p : { ...p, state: 'Live', mode: 'proposes-only', healthNote: SWITCHED_ON_HEALTH_NOTE };
+}
 
 export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
   // 1. Trade compliance: Trade compliance analyst
@@ -694,10 +701,11 @@ function isFlowWorker(profile: DigitalEmployeeProfile): boolean {
   return profile.department !== 'Oversight';
 }
 
-export function getRosterActiveEmployeesForFlow(flowId: FlowId): DigitalEmployeeRecord[] {
+/** `switchedOnIds`: designed digital employees switched on in the demo (D3), listed as live. */
+export function getRosterActiveEmployeesForFlow(flowId: FlowId, switchedOnIds: readonly string[] = []): DigitalEmployeeRecord[] {
   return DIGITAL_EMPLOYEES_ROSTER.filter(
-    (p) => p.state === 'Live' && isFlowWorker(p)
-  ).map((p) => {
+    (p) => (p.state === 'Live' || switchedOnIds.includes(p.id)) && isFlowWorker(p)
+  ).map(asSwitchedOn).map((p) => {
     const meta = OPERATIONAL_META[p.id] ?? {};
     return {
       id: p.id,
@@ -725,9 +733,9 @@ export function getRosterActiveEmployeesForFlow(flowId: FlowId): DigitalEmployee
   });
 }
 
-export function getRosterDesignedEmployeesForFlow(flowId: FlowId): DesignedEmployeeRecord[] {
+export function getRosterDesignedEmployeesForFlow(flowId: FlowId, switchedOnIds: readonly string[] = []): DesignedEmployeeRecord[] {
   return DIGITAL_EMPLOYEES_ROSTER.filter(
-    (p) => p.state === 'Designed' && isFlowWorker(p)
+    (p) => p.state === 'Designed' && !switchedOnIds.includes(p.id) && isFlowWorker(p)
   ).map((p) => {
     const meta = OPERATIONAL_META[p.id] ?? {};
     return {
@@ -749,8 +757,19 @@ export function getRosterDesignedEmployeesForFlow(flowId: FlowId): DesignedEmplo
   });
 }
 
+/**
+ * D3: the digital employees switched on in the demo right now. App sets it from its cases on every
+ * render (`isSwitchedOn` in `src/domain/switchOn.ts`), so a page that reads a job card by id, such
+ * as the profile page, reads it as live. Pages that hold the cases call `isLive(id, cases)` instead.
+ */
+let demoSwitchedOnIds: readonly string[] = [];
+export function setDemoSwitchedOnIds(ids: readonly string[]): void {
+  demoSwitchedOnIds = ids;
+}
+
 export function getDigitalEmployeeProfile(id: string): DigitalEmployeeProfile | undefined {
-  return DIGITAL_EMPLOYEES_ROSTER.find((e) => e.id === id);
+  const p = DIGITAL_EMPLOYEES_ROSTER.find((e) => e.id === id);
+  return p && demoSwitchedOnIds.includes(p.id) ? asSwitchedOn(p) : p;
 }
 
 export function getDigitalEmployeeProfileByTitle(title: string): DigitalEmployeeProfile | undefined {

@@ -410,9 +410,10 @@ export interface TourInboxStep {
 /** "A new person joins" (UI-14 second track): sync, the blocked second role, the owner's approval. */
 export type JoinerTourAction = 'joiner-sync' | 'joiner-try-conflict' | 'joiner-approve';
 
-export type TourStepAction = 'wait-for-evidence' | 'evidence-received' | 'file-refund-claim' | SetupTourAction | SetupTourMove | JoinerTourAction;
+/** 'switch-on' (D3): Demo controls' "Switch on three more digital employees", when the presenter has not. */
+export type TourStepAction = 'wait-for-evidence' | 'evidence-received' | 'file-refund-claim' | 'switch-on' | SetupTourAction | SetupTourMove | JoinerTourAction;
 
-export type TourTrackId = 'source-to-pay' | 'admin-workflow' | 'new-organisation' | 'new-person-joins';
+export type TourTrackId = 'source-to-pay' | 'admin-workflow' | 'new-organisation' | 'new-person-joins' | 'more-digital-employees';
 
 export interface TourTrackConfig {
   id: TourTrackId;

@@ -1,5 +1,6 @@
 import { heldForBankChange } from '../data/cfoData';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { switchedOnNames, withSwitchedOnStep } from '../domain/switchOn';
 import {
   AlertCircle,
   History,
@@ -208,13 +209,16 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
 
   // QA: the held-invoice texts follow the bank change case, not the seeded morning.
   const held = heldForBankChange(cases);
+  // D3: steps of the digital employees switched on in Demo controls are credited as live, proposes only.
+  const switchedOn = switchedOnNames(cases);
   const { stages, allSteps } = useMemo(() => {
     const built = workflowsToS2PStages(workflows);
+    const view = (step: S2PStep) => withSwitchedOnStep(withHeldInvoices(step, held), switchedOn);
     return {
-      stages: built.stages.map((st) => ({ ...st, steps: st.steps.map((step) => withHeldInvoices(step, held)) })),
-      allSteps: built.allSteps.map((step) => withHeldInvoices(step, held)),
+      stages: built.stages.map((st) => ({ ...st, steps: st.steps.map(view) })),
+      allSteps: built.allSteps.map(view),
     };
-  }, [workflows, held]);
+  }, [workflows, held, switchedOn]);
 
   const [showWorkings, setShowWorkings] = useState<boolean>(false);
   const [viewMode, setViewMode] = useState<'By stage' | 'Whole map'>('By stage');

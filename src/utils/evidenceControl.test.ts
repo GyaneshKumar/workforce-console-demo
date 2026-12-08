@@ -105,7 +105,7 @@ describe('demo clock', () => {
 describe('CFO tour (section 5)', () => {
   const track = TOUR_TRACKS.find((t) => t.id === 'source-to-pay')!;
 
-  it('has the name, the ten titles and the completion text', () => {
+  it('has the name, the fourteen titles and the completion text', () => {
     expect([track.name, track.description, track.duration]).toEqual([
       'One part, from purchase order to refund claim',
       'Follow NVK-IC-2207 to a duty refund claim',
@@ -116,37 +116,43 @@ describe('CFO tour (section 5)', () => {
       // Access spec section 10.3 a: five open decisions with the Supervisor incident S2P-6103.
       'Five decisions, none of them yours',
       'The CFO can see the case and cannot decide it',
+      // rohan-digital-employees.md section 6, 3a: the switch to Priya happens on her Inbox.
+      'It is in her Inbox',
       'The duty is paid either way',
       'She waits for the evidence',
+      'Her Inbox is empty',
       'The evidence arrives',
+      'Back in her Inbox',
       'Now she can file the claim',
       'Open until the money is back',
+      // Mridul's rule: after a decision the tour returns to the Inbox.
+      'Her Inbox is empty again',
       'Back to the CFO',
       'Who did what, under which role',
     ]);
-    expect(track.steps.map((s) => s.stepNumber)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(track.steps.map((s) => s.stepNumber)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
     expect(track.completionTitle).toBe('From purchase order to refund claim');
     expect(track.completionBody).toBe(
       'You followed NVK-IC-2207 from its purchase order to a duty refund claim, with a person deciding at each control point.',
     );
   });
 
-  it('switches to Priya at step 4 and back to Elena at step 9, and ends on Logs', () => {
+  it('switches to Priya at step 4 and back to Elena at step 13, and ends on Logs', () => {
     const who = track.steps.map((s) => s.personaId ?? track.personaId);
     expect(who.slice(0, 3)).toEqual(['elena-marsh', 'elena-marsh', 'elena-marsh']);
-    expect(who.slice(3, 8)).toEqual(Array(5).fill('priya-raman'));
-    expect(who.slice(8)).toEqual(['elena-marsh', 'elena-marsh']);
+    expect(who.slice(3, 12)).toEqual(Array(9).fill('priya-raman'));
+    expect(who.slice(12)).toEqual(['elena-marsh', 'elena-marsh']);
     expect(track.steps.at(-1)?.route).toBe('logs');
   });
 
-  it('pre-fills the reason at step 5, opens Demo controls at step 6, and Next does each action', () => {
-    expect(track.steps[4].prefill).toEqual({
+  it('pre-fills the reason at step 6, opens Demo controls at step 8, and Next does each action', () => {
+    expect(track.steps[5].prefill).toEqual({
       choiceId: 'wait-for-evidence',
       reason: 'Origin evidence requested from Tembusu this morning.',
     });
-    expect(track.steps.map((s) => s.demoControlsOpen ?? false).indexOf(true)).toBe(5);
+    expect(track.steps.map((s) => s.demoControlsOpen ?? false).indexOf(true)).toBe(7);
     expect(track.steps.map((s) => s.action ?? null)).toEqual([
-      null, null, null, null, 'wait-for-evidence', 'evidence-received', 'file-refund-claim', null, null, null,
+      null, null, null, null, null, 'wait-for-evidence', null, 'evidence-received', null, 'file-refund-claim', null, null, null, null,
     ]);
   });
 
@@ -154,7 +160,7 @@ describe('CFO tour (section 5)', () => {
     expect(track.steps.filter((s) => s.route === 'home').map((s) => [s.stepNumber, s.targetId])).toEqual([
       [1, 'tour-home-stages'],
       [2, 'tour-home-decisions'],
-      [9, 'tour-home-next-step'],
+      [13, 'tour-home-next-step'],
     ]);
   });
 
