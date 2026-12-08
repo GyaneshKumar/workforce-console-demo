@@ -9,7 +9,7 @@ import {
   approveMapping,
   approveMappingRefusal,
   conflictChoiceRefusal,
-  conflictDeciderRoleId,
+  conflictDeciderId,
   conflictOutcomes,
   ConflictOutcomeId,
   conflictSettled,
@@ -18,8 +18,7 @@ import {
   mappingApproverId,
   ownerAndCoverText,
   personName,
-  personWithRole,
-  roleHolderIds,
+  setupPersonWithLabel,
   roleScopeSource,
   sendConflictToDecider,
   sendMappingForApproval,
@@ -51,9 +50,9 @@ export const SetupRolesPage: React.FC<SetupRolesPageProps> = ({ setup, personId,
   const settled = conflictSettled(setup);
   const rule = directoryConflictRule();
   const outcomes = conflictOutcomes();
-  const deciderRoleId = conflictDeciderRoleId();
-  const deciderId = roleHolderIds(deciderRoleId)[0];
-  const deciderName = deciderId ? personName(deciderId) : ROLES_BY_ID[deciderRoleId].name;
+  // K13: nobody holds a role before the mapping is approved, so the sponsor decides and approves.
+  const deciderId = conflictDeciderId();
+  const deciderName = personName(deciderId);
   const choiceRefusal = conflictChoiceRefusal(setup, personId);
   const sendRefusal = sendMappingRefusal(setup, personId);
   const approveRefusal = approveMappingRefusal(setup, personId);
@@ -162,7 +161,7 @@ export const SetupRolesPage: React.FC<SetupRolesPageProps> = ({ setup, personId,
             </table>
           </div>
           <p className="px-4 py-3 text-[13px]" style={{ color: 'var(--wc-muted)', borderTop: '1px solid var(--wc-line)' }}>
-            Suggested from group names and job titles. The CFO approves the mapping and the role owners it names.
+            Suggested from group names and job titles. The sponsor approves the mapping and the role owners it names.
             Owner and cover are always two different people.
           </p>
           {SETUP_ROLES_WITHOUT_GROUP.length > 0 && (
@@ -214,7 +213,7 @@ export const SetupRolesPage: React.FC<SetupRolesPageProps> = ({ setup, personId,
                 style={{ backgroundColor: 'var(--wc-ok-soft)', color: 'var(--wc-ok)' }}
               >
                 <b className="font-semibold">
-                  Settled by {conflict.decidedById ? personWithRole(conflict.decidedById) : deciderName}:{' '}
+                  Settled by {conflict.decidedById ? setupPersonWithLabel(setup, conflict.decidedById) : deciderName}:{' '}
                   {decided.label}.
                 </b>{' '}
                 {decided.effect}
@@ -287,7 +286,7 @@ export const SetupRolesPage: React.FC<SetupRolesPageProps> = ({ setup, personId,
                 {conflict.sentToDecider ? (
                   <span className="wc-chip wc-chip-amber">
                     <ChipDot />
-                    Waiting on {deciderId ? personWithRole(deciderId) : deciderName}
+                    Waiting on {setupPersonWithLabel(setup, deciderId)}
                   </span>
                 ) : (
                   canSendChoice && (
@@ -307,8 +306,8 @@ export const SetupRolesPage: React.FC<SetupRolesPageProps> = ({ setup, personId,
               className="mt-3 pt-3 text-[13px]"
               style={{ color: 'var(--wc-muted)', borderTop: '1px solid var(--wc-line)' }}
             >
-              Decided by the owner of both roles, the {ROLES_BY_ID[deciderRoleId].name}, {deciderName}. An Admin sends the choice and
-              cannot make it. The mapping cannot be sent for approval until this is settled.
+              Decided by the sponsor, {deciderName}, because nobody holds a role until the mapping is approved. The first
+              administrator sends the choice and cannot make it. The mapping cannot be sent for approval until this is settled.
               {!decided && choiceRefusal && conflict.sentToDecider && ` ${choiceRefusal}`}
             </p>
           </section>
@@ -330,14 +329,14 @@ export const SetupRolesPage: React.FC<SetupRolesPageProps> = ({ setup, personId,
                 ) : (
                   <span className="wc-chip wc-chip-amber">
                     <ChipDot />
-                    Waiting on {approverId ? personWithRole(approverId) : ROLES_BY_ID.cfo.name}
+                    Waiting on {setupPersonWithLabel(setup, approverId)}
                   </span>
                 )}
               </div>
               {mapping === 'sent' ? (
                 <>
                   <p className="mt-2 text-[13px]">
-                    A case for the CFO: approve {SETUP_MATCHED_GROUPS.length} groups matched to console roles, and the
+                    A case for the sponsor: approve {SETUP_MATCHED_GROUPS.length} groups matched to console roles, and the
                     owner and cover of {SETUP_ROLES_NEEDING_OWNER.length} roles. Role owners can approve from then on.
                   </p>
                   {approveRefusal ? (

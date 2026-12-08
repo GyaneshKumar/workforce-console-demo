@@ -13,6 +13,8 @@ import {
   runSetupTourAction,
   SETUP_STAGES,
   SETUP_TOUR_ACTION_ROLES,
+  setupSignInIds,
+  setupTourActorId,
   SetupLogDraft,
   SetupState,
   setupStageStatus,
@@ -45,10 +47,12 @@ function walk(): { states: SetupState[]; logs: SetupLogDraft[] } {
 }
 
 describe('Onboarding tour track (UI-14, K12)', () => {
-  it('starts as the Admin and switches to the six people of the script', () => {
+  // K13: the Platform engineer no longer acts in stage 3, where only the invitation accounts and
+  // the role owners exist, so the script has five people.
+  it('starts as the first administrator and switches to the five people of the script', () => {
     expect(track.personaId).toBe('morgan-ellis');
     const who = new Set(steps.map((_, i) => personaOf(i)));
-    for (const id of ['morgan-ellis', 'sam-okafor', 'claire-bennett', 'elena-marsh', 'david-patel', 'ingrid-larsen']) {
+    for (const id of ['morgan-ellis', 'claire-bennett', 'elena-marsh', 'david-patel', 'ingrid-larsen']) {
       expect(who.has(id), id).toBe(true);
     }
     for (const id of who) expect(PEOPLE.some((p) => p.id === id), id).toBe(true);
@@ -60,7 +64,9 @@ describe('Onboarding tour track (UI-14, K12)', () => {
       expect(isSetupTourAction(step.action), `${step.stepNumber}`).toBe(true);
       if (!isSetupTourAction(step.action)) return;
       const role = SETUP_TOUR_ACTION_ROLES[step.action];
-      if (role) expect(holdsRole({ id: personaOf(i) }, role), `step ${step.stepNumber} ${step.action}`).toBe(true);
+      if (!role) return;
+      if (role === 'first-admin' || role === 'sponsor') expect(personaOf(i), `step ${step.stepNumber} ${step.action}`).toBe(setupTourActorId(role));
+      else expect(holdsRole({ id: personaOf(i) }, role), `step ${step.stepNumber} ${step.action}`).toBe(true);
     });
   });
 
@@ -68,6 +74,14 @@ describe('Onboarding tour track (UI-14, K12)', () => {
     steps.forEach((step, i) => {
       const changed = i > 0 && personaOf(i) !== personaOf(i - 1);
       expect(/^(Switch person to|Back to) /.test(step.body), `step ${step.stepNumber}`).toBe(changed);
+    });
+  });
+
+  it('signs in only people who can sign in at that point of set-up (K13)', () => {
+    const { states } = walk();
+    steps.forEach((step, i) => {
+      const allowed = setupSignInIds(states[i]);
+      if (allowed) expect(allowed, `step ${step.stepNumber}`).toContain(personaOf(i));
     });
   });
 

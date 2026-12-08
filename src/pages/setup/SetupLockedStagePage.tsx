@@ -1,9 +1,11 @@
 import React, { useEffect, useRef } from 'react';
 import { StageRibbon } from '../../components/setup/StageRibbon';
-import { SETUP_STAGES, SetupStage, SetupStageId, SetupStageStatus } from '../../data/setupData';
+import { StageWhoActs } from '../../components/setup/StageWhoActs';
+import { SETUP_STAGES, SetupStage, SetupStageId, SetupStageStatus, SetupState } from '../../data/setupData';
 
 interface SetupLockedStagePageProps {
   stage: SetupStage;
+  setup: SetupState;
   statusOf: (stageId: SetupStageId) => SetupStageStatus;
   onBackToStart: () => void;
 }
@@ -11,6 +13,7 @@ interface SetupLockedStagePageProps {
 /** Shown at #/setup/<stage> while that stage is locked: the stage, why it is locked, and the way back. */
 export const SetupLockedStagePage: React.FC<SetupLockedStagePageProps> = ({
   stage,
+  setup,
   statusOf,
   onBackToStart,
 }) => {
@@ -40,9 +43,9 @@ export const SetupLockedStagePage: React.FC<SetupLockedStagePageProps> = ({
         <p className="mt-2 text-[14.5px]" style={{ color: 'var(--wc-ink)' }}>
           {stage.what}.
         </p>
-        <p className="mt-1 text-[13px]" style={{ color: 'var(--wc-muted)' }}>
-          Done by: {stage.doneBy}
-        </p>
+        <div className="mt-1">
+          <StageWhoActs setup={setup} stageId={stage.id} />
+        </div>
         {previous && (
           <p className="mt-3 text-[13px]" style={{ color: 'var(--wc-muted)' }}>
             This stage opens when {previous.name} is approved. Stages open one at a time, in order.

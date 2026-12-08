@@ -51,7 +51,6 @@ export interface SetupStage {
   name: string;
   /** What the stage does, as on the Start screen. */
   what: string;
-  doneBy: string;
   /** Label of the button on the Start screen when this stage is current. */
   startAction: string;
 }
@@ -62,7 +61,6 @@ export const SETUP_STAGES: readonly SetupStage[] = [
     number: 1,
     name: 'Directory',
     what: "Read people and roles from Norvik's own directory or IAM tool",
-    doneBy: 'Admin',
     startAction: 'Connect the directory',
   },
   {
@@ -70,7 +68,6 @@ export const SETUP_STAGES: readonly SetupStage[] = [
     number: 2,
     name: 'Roles and scope',
     what: 'Match directory groups to console roles, name an owner and a cover for each role, check for conflicts',
-    doneBy: 'Admin',
     startAction: 'Map roles and scope',
   },
   {
@@ -78,7 +75,6 @@ export const SETUP_STAGES: readonly SetupStage[] = [
     number: 3,
     name: 'Systems',
     what: 'Connect the ERP first, read-only, then invoice intake and screening',
-    doneBy: 'Platform engineer',
     startAction: 'Connect the systems',
   },
   {
@@ -86,7 +82,6 @@ export const SETUP_STAGES: readonly SetupStage[] = [
     number: 4,
     name: 'Data in step',
     what: 'See what the console found in the ERP data and agree an opening snapshot',
-    doneBy: 'Admin, fixes made in the ERP',
     startAction: 'Open Data in step',
   },
   {
@@ -94,7 +89,6 @@ export const SETUP_STAGES: readonly SetupStage[] = [
     number: 5,
     name: 'Process and policy',
     what: 'Map every process step to a role and load the approval policy',
-    doneBy: 'Admin, Controller, then CFO',
     startAction: 'Open Process and policy',
   },
   {
@@ -102,7 +96,6 @@ export const SETUP_STAGES: readonly SetupStage[] = [
     number: 6,
     name: 'People',
     what: 'Each role owner confirms the people who hold the role',
-    doneBy: 'Role owners',
     startAction: 'Open People',
   },
   {
@@ -110,7 +103,6 @@ export const SETUP_STAGES: readonly SetupStage[] = [
     number: 7,
     name: 'Digital employees',
     what: 'Choose from the catalogue, set the role each runs under, its access and limits',
-    doneBy: 'Admin, then role owners',
     startAction: 'Open Digital employees',
   },
   {
@@ -118,7 +110,6 @@ export const SETUP_STAGES: readonly SetupStage[] = [
     number: 8,
     name: 'Go-live',
     what: 'Checklist, stop control test, go-live one stage at a time',
-    doneBy: 'Controller and CFO sign',
     startAction: 'Open Go-live',
   },
 ];
@@ -201,6 +192,215 @@ export interface SetupState {
   };
   /** Go-live (stage 8, o8) and the first day (tour stage 9, o9a). */
   goLive: GoLiveState;
+  /**
+   * K13: who can sign in at this point of set-up. Two invitation accounts at stage 0; the role
+   * owners named in stage 2 join when it is approved, the people confirmed in stage 6 when that
+   * is approved. Never typed: added by approveSetupStage().
+   */
+  accounts: SetupAccount[];
+}
+
+/* ---------- K13: accounts before the directory is read ---------- */
+
+export type SetupAccountKind = 'first-admin' | 'sponsor' | 'role-owner' | 'member';
+
+export interface SetupAccount {
+  personId: string;
+  kind: SetupAccountKind;
+  /** Number of approved stages when the account was created (0: by invitation, before stage 1). */
+  since: number;
+}
+
+/**
+ * The two accounts created by invitation when the agreement with Norvik was signed (Kiran 9.2):
+ * the first administrator configures and approves nothing; the sponsor approves set-up steps and
+ * holds no console role until stage 2 maps her to one.
+ */
+export const SETUP_BOOTSTRAP = {
+  firstAdminId: 'morgan-ellis',
+  sponsorId: 'elena-marsh',
+} as const;
+
+export const SETUP_BOOTSTRAP_ACCOUNTS: readonly SetupAccount[] = [
+  { personId: SETUP_BOOTSTRAP.firstAdminId, kind: 'first-admin', since: 0 },
+  { personId: SETUP_BOOTSTRAP.sponsorId, kind: 'sponsor', since: 0 },
+];
+
+/** Stage whose approval names the role owners (Roles and scope), and the one that confirms everyone else (People). */
+export const OWNERS_NAMED_IN_STAGE = 2;
+export const PEOPLE_CONFIRMED_IN_STAGE = 6;
+
+/** Roles that own at least one role, from the role list: their holders are named in stage 2. */
+export function setupOwnerRoleIds(): RoleId[] {
+  return ROLES.filter((r) => ROLES.some((x) => x.ownerRoleId === r.id)).map((r) => r.id);
+}
+
+/** Accounts once `approvedStages` stages are approved, from the state the approval was made on. */
+function accountsOnApproval(state: SetupState, approvedStages: number): SetupAccount[] {
+  const accounts = [...state.accounts];
+  const add = (ids: (string | null)[], kind: SetupAccountKind) => {
+    for (const id of ids) {
+      if (!id || accounts.some((a) => a.personId === id) || !PEOPLE.some((p) => p.id === id)) continue;
+      accounts.push({ personId: id, kind, since: approvedStages });
+    }
+  };
+  if (approvedStages === OWNERS_NAMED_IN_STAGE) add(setupOwnerRoleIds().flatMap(roleHolderIds), 'role-owner');
+  if (approvedStages === PEOPLE_CONFIRMED_IN_STAGE) {
+    add(accessRequestRoleIds().flatMap((roleId) => confirmedMembers(state, roleId).map((m) => m.personId)), 'member');
+  }
+  return accounts;
+}
+
+/** The account of `personId` at this point of set-up, if any. */
+export function setupAccount(state: Pick<SetupState, 'accounts'>, personId: string): SetupAccount | undefined {
+  return state.accounts.find((a) => a.personId === personId);
+}
+
+/** True while set-up is under way: started and not yet live. */
+export function setupInProgress(state: Pick<SetupState, 'running' | 'stage'>): boolean {
+  return state.running && state.stage < SETUP_STAGES.length;
+}
+
+/**
+ * The people the person switcher offers: during set-up only those with an account, in the order
+ * they got it; null when the console is not in set-up (every seeded person).
+ */
+export function setupSignInIds(state: Pick<SetupState, 'running' | 'stage' | 'accounts'>): string[] | null {
+  return setupInProgress(state) ? state.accounts.map((a) => a.personId) : null;
+}
+
+const rolesHeldBy = (personId: string) => ROLE_ASSIGNMENTS.filter((a) => a.personId === personId).map((a) => a.roleId);
+
+/** "first administrator", "sponsor" (before stage 2), or the console roles the person holds. */
+export function setupPersonLabel(state: Pick<SetupState, 'stage' | 'accounts'>, personId: string): string {
+  const account = setupAccount(state, personId);
+  if (account?.kind === 'first-admin') return 'first administrator';
+  if (account?.kind === 'sponsor' && state.stage < OWNERS_NAMED_IN_STAGE) return 'sponsor';
+  return joinAnd([...new Set(rolesHeldBy(personId))].map((id) => ROLES_BY_ID[id].name));
+}
+
+/** "Elena Marsh · sponsor", "Claire Bennett · Controller". */
+export function setupPersonWithLabel(state: Pick<SetupState, 'stage' | 'accounts'>, personId: string): string {
+  return `${personName(personId)} · ${setupPersonLabel(state, personId)}`;
+}
+
+/** What each invitation account may do, said beside it on the Start page and under the name in the pane. */
+export const SETUP_ACCOUNT_DUTIES: Readonly<Record<'first-admin' | 'sponsor', string>> = {
+  'first-admin': 'Configures. Approves nothing.',
+  sponsor: 'Approves set-up steps. Holds no role yet.',
+};
+
+/**
+ * The role-and-scope line under a person's name during set-up, or null to use the usual line:
+ * the invitation accounts say what they may do until a role is mapped to them.
+ */
+export function setupPersonLine(state: Pick<SetupState, 'running' | 'stage' | 'accounts'>, personId: string): string | null {
+  if (!setupInProgress(state)) return null;
+  const account = setupAccount(state, personId);
+  if (account?.kind === 'first-admin') return 'First administrator · configures, approves nothing';
+  if (account?.kind === 'sponsor' && state.stage < OWNERS_NAMED_IN_STAGE) return 'Sponsor · approves set-up steps, holds no role yet';
+  return null;
+}
+
+/** One "Done by" or "Approved by" line of a stage row: who, as they exist now. */
+export interface WhoActsPart {
+  text: string;
+  /** False when the person is not named yet: the text says when they will be. */
+  named: boolean;
+  /** A role that should have a holder by now and has none (shown in amber). */
+  noHolder?: boolean;
+}
+
+export interface WhoActsLine {
+  label: 'Done by' | 'Reviewed by' | 'Approved by' | 'Signed by';
+  parts: WhoActsPart[];
+}
+
+type Actor = { kind: 'first-admin' } | { kind: 'sponsor' } | { kind: 'holder'; roleId: RoleId } | { kind: 'owners'; roleIds: RoleId[]; phrase: string };
+
+/**
+ * Who acts in each stage, from the data the stage already reads (Kiran 9.2). As in mockup s0,
+ * "Done by" is shown for stages 1 and 2 only; the first administrator prepares every later stage.
+ */
+function stageActors(stageId: SetupStageId): { label: WhoActsLine['label']; actors: Actor[] }[] {
+  const firstAdmin: Actor = { kind: 'first-admin' };
+  switch (stageId) {
+    case 'directory':
+      return [{ label: 'Done by', actors: [firstAdmin] }];
+    case 'roles-and-scope':
+      return [
+        { label: 'Done by', actors: [firstAdmin] },
+        { label: 'Approved by', actors: [{ kind: 'sponsor' }] },
+      ];
+    case 'systems': {
+      const roleIds = [...new Set(SETUP_SYSTEMS.flatMap((s) => (s.approverRoleId ? [s.approverRoleId] : [])))];
+      return [{ label: 'Approved by', actors: [{ kind: 'owners', roleIds, phrase: "the owner of each system's role" }] }];
+    }
+    case 'data-in-step':
+      return [{ label: 'Approved by', actors: [{ kind: 'holder', roleId: SNAPSHOT_AGREER_ROLE_ID }] }];
+    case 'process-and-policy':
+      return [
+        { label: 'Reviewed by', actors: [{ kind: 'holder', roleId: POLICY_CHAIN.reviews }] },
+        { label: 'Approved by', actors: [{ kind: 'holder', roleId: POLICY_CHAIN.approves }] },
+      ];
+    case 'people': {
+      const roleIds = [...new Set(accessRequestRoleIds().map(accessRequestDeciderRoleId))];
+      return [{ label: 'Approved by', actors: [{ kind: 'owners', roleIds, phrase: 'the owner of each role' }] }];
+    }
+    case 'digital-employees': {
+      const roleIds = [...new Set(accessRequestRoleIds().map(assignmentDeciderRoleId))];
+      return [{ label: 'Approved by', actors: [{ kind: 'owners', roleIds, phrase: 'the owner of each role' }] }];
+    }
+    case 'go-live':
+      return [
+        { label: 'Signed by', actors: [{ kind: 'holder', roleId: GO_LIVE_SIGNERS.first }, { kind: 'holder', roleId: GO_LIVE_SIGNERS.second }] },
+      ];
+  }
+}
+
+function actorParts(state: Pick<SetupState, 'stage' | 'accounts'>, actor: Actor): WhoActsPart[] {
+  const named = (id: string): WhoActsPart => ({ text: setupPersonWithLabel(state, id), named: true });
+  if (actor.kind === 'first-admin') return [named(SETUP_BOOTSTRAP.firstAdminId)];
+  if (actor.kind === 'sponsor') return [named(SETUP_BOOTSTRAP.sponsorId)];
+  const roleIds = actor.kind === 'holder' ? [actor.roleId] : actor.roleIds;
+  const holders = roleIds.flatMap(roleHolderIds).filter((id, i, all) => all.indexOf(id) === i);
+  const withAccount = holders.filter((id) => setupAccount(state, id));
+  // Before stage 2 nobody holds a role: the sponsor is named because she exists already.
+  if (state.stage < OWNERS_NAMED_IN_STAGE) {
+    if (actor.kind === 'holder' && withAccount.length > 0) return withAccount.map(named);
+    const owners = setupOwnerRoleIds();
+    const when = roleIds.every((id) => owners.includes(id)) ? OWNERS_NAMED_IN_STAGE : PEOPLE_CONFIRMED_IN_STAGE;
+    const text = actor.kind === 'holder' ? `the holder of the ${ROLES_BY_ID[actor.roleId].name} role` : actor.phrase;
+    return [{ text: `${text} (named in stage ${when})`, named: false }];
+  }
+  if (withAccount.length > 0) return withAccount.map(named);
+  if (state.stage < PEOPLE_CONFIRMED_IN_STAGE) {
+    const text = actor.kind === 'holder' ? `the holder of the ${ROLES_BY_ID[actor.roleId].name} role` : actor.phrase;
+    return [{ text: `${text} (named in stage ${PEOPLE_CONFIRMED_IN_STAGE})`, named: false }];
+  }
+  return roleIds.map((id) => ({ text: `${ROLES_BY_ID[id].name} · no holder yet`, named: false, noHolder: true }));
+}
+
+/**
+ * K13: who does and approves a stage, computed from the accounts and the role data, never typed.
+ * `exists` is false while any of them has not been named yet.
+ */
+export function whoActs(
+  state: Pick<SetupState, 'stage' | 'accounts'>,
+  stageId: SetupStageId
+): { doneBy: string; approvedBy: string; exists: boolean; lines: WhoActsLine[] } {
+  const lines = stageActors(stageId).map(({ label, actors }) => ({ label, parts: actors.flatMap((a) => actorParts(state, a)) }));
+  const text = (labels: WhoActsLine['label'][]) =>
+    lines
+      .filter((l) => labels.includes(l.label))
+      .map((l) => joinAnd(l.parts.map((p) => p.text)))
+      .join('; ');
+  return {
+    doneBy: text(['Done by']),
+    approvedBy: text(['Reviewed by', 'Approved by', 'Signed by']),
+    exists: lines.every((l) => l.parts.every((p) => p.named)),
+    lines,
+  };
 }
 
 /** Go-live (stage 8) and the first day (tour stage 9). Every action is one person's, in order. */
@@ -257,6 +457,7 @@ export const SETUP_INITIAL: SetupState = {
   people: { sentById: null, requests: {} },
   digital: { screeningApprovedById: null, reminders: [], declined: [], assignments: [] },
   goLive: GO_LIVE_INITIAL,
+  accounts: [...SETUP_BOOTSTRAP_ACCOUNTS],
 };
 
 export function startSetup(): SetupState {
@@ -271,6 +472,7 @@ export function startSetup(): SetupState {
     people: { sentById: null, requests: {} },
     digital: { screeningApprovedById: null, reminders: [], declined: [], assignments: [] },
     goLive: { ...GO_LIVE_INITIAL, stopTest: { ...GO_LIVE_INITIAL.stopTest } },
+    accounts: [...SETUP_BOOTSTRAP_ACCOUNTS],
   };
 }
 
@@ -321,7 +523,8 @@ export function approveSetupStage(
         : 'This stage is not open.',
     };
   }
-  return { ok: true, next: { ...state, stage: state.stage + 1 } };
+  const stage = state.stage + 1;
+  return { ok: true, next: { ...state, stage, accounts: accountsOnApproval(state, stage) } };
 }
 
 /**
@@ -352,7 +555,7 @@ export const SETUP_TOUR_CAPTIONS = {
   },
   systems: {
     stage: 3,
-    text: 'Switch person to Sam Okafor. The ERP is connected first, read-only, and the test returns live counts.',
+    text: 'Morgan connects the ERP first, read-only, and the test returns live counts.',
   },
   'data-in-step': {
     stage: 4,
@@ -400,32 +603,18 @@ export const SETUP_TOUR_CAPTIONS = {
 
 export const SETUP_ORGANISATION_NAME = 'Norvik Technologies';
 export const SETUP_DATE_LABEL = 'Monday 1 June';
+/** The Start page's sentence once a stage is approved: the "nothing is connected" opening is no longer true. */
+export const SETUP_START_INTRO_UNDER_WAY = 'Each stage opens when the one before it is approved.';
 export const SETUP_START_INTRO =
-  'Nothing is connected, nobody has access and no digital employee runs. Each stage opens when the one before it is approved.';
+  'Nothing is connected, nobody holds a role and no digital employee runs. Each stage opens when the one before it is approved.';
 
-/**
- * Holders of the Admin role, read from the role assignments in seed order (so the second Admin
- * appears as soon as the assignments name one). Only people in PEOPLE are listed.
- */
-export function setupAdminIds(): string[] {
-  const ids = ROLE_ASSIGNMENTS.filter((a) => a.roleId === 'admin').map((a) => a.personId);
-  return [...new Set(ids)].filter((id) => PEOPLE.some((p) => p.id === id));
-}
-
-/** Admins named by the CFO sponsor, by person id in PEOPLE. The first runs set-up. */
-export const SETUP_SPONSOR = {
-  sponsorId: 'elena-marsh',
-  /** Every holder of the Admin role, first the Admin who runs set-up, then the second Admin. */
-  adminIds: setupAdminIds() as readonly string[],
-};
-
-export const SETUP_ADMIN_NOTE_TWO = 'Two Admins, so nobody is the single holder.';
-export const SETUP_ADMIN_NOTE = 'An Admin configures and never decides a business case.';
-
-/** The note under "Admins named by the sponsor": the two-Admins line only when two or more are found. */
-export function setupAdminNote(adminCount: number): string {
-  return adminCount > 1 ? `${SETUP_ADMIN_NOTE_TWO} ${SETUP_ADMIN_NOTE}` : SETUP_ADMIN_NOTE;
-}
+/** "Who can sign in today" on the Start page before stage 2 (mockup s0). */
+export const SETUP_SIGN_IN_INTRO =
+  'Two accounts, created by invitation when the agreement was signed. Nobody else exists in the console yet.';
+export const SETUP_SIGN_IN_NOTE_BEFORE_OWNERS =
+  'Everyone else appears only after stage 2, when the sponsor names an owner for each role from the people read from the directory.';
+export const SETUP_SIGN_IN_NOTE_BEFORE_PEOPLE =
+  'Everyone else appears after stage 6, when each role owner confirms who holds the role.';
 
 /**
  * Roles Norvik will hold, so each needs an owner named in Roles and scope: every console role
@@ -435,7 +624,7 @@ export function setupAdminNote(adminCount: number): string {
  */
 export const SETUP_ROLES_NEEDING_OWNER = ROLES.filter((role) => role.directoryGroup !== null);
 
-/** "Where Norvik stands" before any stage is approved (o0). People with access is the Admins. */
+/** "Where Norvik stands" before any stage is approved (o0). People with access is counted from the accounts. */
 export const SETUP_STANDING_START = {
   rolesWithOwner: 0,
   rolesTotal: SETUP_ROLES_NEEDING_OWNER.length,
@@ -729,11 +918,13 @@ export function directoryConflictRule(): { number: number; reason: string } {
   return { number: index + 1, reason: CONFLICT_PAIRS[index].reason };
 }
 
-/** The role that decides the conflict: the owner of both roles. */
-export function conflictDeciderRoleId(): RoleId {
-  const owners = [...new Set(SETUP_DIRECTORY_CONFLICT.roleIds.map((id) => ROLES_BY_ID[id].ownerRoleId))];
-  if (owners.length !== 1) throw new Error('The two roles in conflict have different owners');
-  return owners[0];
+/**
+ * K13: who decides the conflict found in stage 2. Nobody holds a role until the sponsor approves
+ * the mapping at the end of stage 2, so the owner of both roles does not exist yet: the sponsor,
+ * who approves set-up steps, decides.
+ */
+export function conflictDeciderId(): string {
+  return SETUP_BOOTSTRAP.sponsorId;
 }
 
 export type ConflictOutcomeId = 'keep-ap-lead' | 'keep-supplier-master-lead' | 'exception';
@@ -753,7 +944,6 @@ function groupOf(roleId: RoleId): string {
 export function conflictOutcomes(): ConflictOutcome[] {
   const [apLead, supplierMaster] = SETUP_DIRECTORY_CONFLICT.roleIds;
   const first = SETUP_DIRECTORY_CONFLICT.personName.split(' ')[0];
-  const decider = ROLES_BY_ID[conflictDeciderRoleId()].name;
   return [
     {
       id: 'keep-ap-lead',
@@ -770,7 +960,7 @@ export function conflictOutcomes(): ConflictOutcome[] {
     {
       id: 'exception',
       label: `Record a ${SETUP_DIRECTORY_CONFLICT.exceptionDays}-day exception`,
-      effect: `Both roles stay for ${SETUP_DIRECTORY_CONFLICT.exceptionDays} days. Needs the ${decider}'s approval and a reason.`,
+      effect: `Both roles stay for ${SETUP_DIRECTORY_CONFLICT.exceptionDays} days. Needs the sponsor's approval and a reason.`,
       reasonRequired: true,
     },
   ];
@@ -782,10 +972,9 @@ export function conflictSettled(state: SetupState): boolean {
 
 /** "Send the choice to Claire Bennett": the Admin raises a case for the owner of both roles. The Admin cannot choose. */
 export function sendConflictToDecider(state: SetupState, personId: string): SetupStep {
-  if (state.roles.conflict.sentToDecider) return refuse('The choice is already with the Controller.');
-  if (!holdsRole({ id: personId }, 'admin')) return refuse('Only an Admin sends the choice.');
-  const deciderRoleId = conflictDeciderRoleId();
-  const decider = roleHolderIds(deciderRoleId)[0];
+  if (state.roles.conflict.sentToDecider) return refuse('The choice is already with the sponsor.');
+  if (!holdsRole({ id: personId }, 'admin')) return refuse('Only the first administrator sends the choice.');
+  const decider = conflictDeciderId();
   const [x, y] = SETUP_DIRECTORY_CONFLICT.roleIds;
   return {
     ok: true,
@@ -794,7 +983,7 @@ export function sendConflictToDecider(state: SetupState, personId: string): Setu
       roles: { ...state.roles, conflict: { ...state.roles.conflict, sentToDecider: true } },
     },
     log: {
-      event: `Conflict sent to ${decider ? personWithRole(decider) : ROLES_BY_ID[deciderRoleId].name} to decide: ${SETUP_DIRECTORY_CONFLICT.personName} is in ${groupOf(x)} and ${groupOf(y)}`,
+      event: `Conflict sent to ${setupPersonWithLabel(state, decider)} to decide: ${SETUP_DIRECTORY_CONFLICT.personName} is in ${groupOf(x)} and ${groupOf(y)}`,
       timestamp: `${ROLES_LOG_DAY} · 09:40`,
     },
   };
@@ -802,20 +991,16 @@ export function sendConflictToDecider(state: SetupState, personId: string): Setu
 
 /** Why `personId` may not choose the conflict outcome, or null when they may. */
 export function conflictChoiceRefusal(state: SetupState, personId: string): string | null {
-  const deciderRoleId = conflictDeciderRoleId();
-  const decider = roleHolderIds(deciderRoleId)[0];
-  const deciderText = decider
-    ? `the ${ROLES_BY_ID[deciderRoleId].name}, ${personName(decider)}`
-    : `the ${ROLES_BY_ID[deciderRoleId].name}`;
+  const decider = conflictDeciderId();
   if (conflictSettled(state)) return 'The conflict is settled.';
-  if (!holdsRole({ id: personId }, deciderRoleId)) {
-    return `Only ${deciderText} can choose. An Admin sends the choice and cannot make it.`;
+  if (personId !== decider) {
+    return `Only the sponsor, ${personName(decider)}, can choose. The first administrator sends the choice and cannot make it.`;
   }
-  if (!state.roles.conflict.sentToDecider) return 'The Admin has not sent this choice yet.';
+  if (!state.roles.conflict.sentToDecider) return 'The first administrator has not sent this choice yet.';
   return null;
 }
 
-/** The Controller settles the conflict. A reason is required for the exception. */
+/** The sponsor settles the conflict. A reason is required for the exception. */
 export function decideConflict(
   state: SetupState,
   personId: string,
@@ -848,16 +1033,16 @@ export function decideConflict(
 export function sendMappingRefusal(state: SetupState, personId: string): string | null {
   if (state.roles.mapping !== 'draft') return 'The mapping is already sent.';
   if (!conflictSettled(state)) return 'Settle the conflict to send the mapping.';
-  if (!holdsRole({ id: personId }, 'admin')) return 'Only an Admin sends the mapping.';
+  if (!holdsRole({ id: personId }, 'admin')) return 'Only the first administrator sends the mapping.';
   return null;
 }
 
-/** The sponsor who approves the mapping: the holder of the CFO role. */
-export function mappingApproverId(): string | undefined {
-  return roleHolderIds('cfo')[0];
+/** K13: the mapping is approved by the sponsor, who exists before any role has a holder. */
+export function mappingApproverId(): string {
+  return SETUP_BOOTSTRAP.sponsorId;
 }
 
-/** "Send mapping for approval": a case for the CFO. */
+/** "Send mapping for approval": a case for the sponsor. */
 export function sendMappingForApproval(state: SetupState, personId: string): SetupStep {
   const refusal = sendMappingRefusal(state, personId);
   if (refusal) return refuse(refusal);
@@ -866,7 +1051,7 @@ export function sendMappingForApproval(state: SetupState, personId: string): Set
     ok: true,
     next: { ...state, roles: { ...state.roles, mapping: 'sent' } },
     log: {
-      event: `Mapping sent to ${approver ? personWithRole(approver) : ROLES_BY_ID.cfo.name} for approval: ${SETUP_MATCHED_GROUPS.length} groups matched to console roles, owner and cover named for ${SETUP_ROLES_NEEDING_OWNER.length} roles`,
+      event: `Mapping sent to ${setupPersonWithLabel(state, approver)} for approval: ${SETUP_MATCHED_GROUPS.length} groups matched to console roles, owner and cover named for ${SETUP_ROLES_NEEDING_OWNER.length} roles`,
       timestamp: `${ROLES_LOG_DAY} · 11:20`,
     },
   };
@@ -876,14 +1061,13 @@ export function sendMappingForApproval(state: SetupState, personId: string): Set
 export function approveMappingRefusal(state: SetupState, personId: string): string | null {
   if (state.roles.mapping === 'approved') return 'The mapping is approved.';
   if (state.roles.mapping !== 'sent') return 'The mapping has not been sent for approval yet.';
-  if (!holdsRole({ id: personId }, 'cfo')) {
-    const approver = mappingApproverId();
-    return `Only the CFO${approver ? `, ${personName(approver)},` : ''} approves the mapping and the role owners it names.`;
+  if (personId !== mappingApproverId()) {
+    return `Only the sponsor, ${personName(mappingApproverId())}, approves the mapping and the role owners it names.`;
   }
   return null;
 }
 
-/** The CFO approves the mapping and the owners it names: Roles and scope is approved. */
+/** The sponsor approves the mapping and the owners it names: Roles and scope is approved, and the owners can sign in. */
 export function approveMapping(state: SetupState, personId: string): SetupStep {
   const refusal = approveMappingRefusal(state, personId);
   if (refusal) return refuse(refusal);
@@ -1006,7 +1190,8 @@ export const SETUP_ERP_CONNECTION = {
   gatewayConnectorId: 'odoo',
   keys: 'Held in the gateway, never in the browser',
   callsAllowed: 'Read only, to listed hosts',
-  proposedById: 'sam-okafor',
+  // K13: in stage 3 only the invitation accounts and the role owners exist.
+  proposedById: SETUP_BOOTSTRAP.firstAdminId,
   proposedAt: '3 Jun, 11:32',
   approvedById: 'claire-bennett',
   approvedAt: '3 Jun, 14:05',
@@ -3261,28 +3446,34 @@ export type SetupTourAction =
   | 'setup-pass-month-end'
   | 'setup-approve-move-up';
 
-/** The role whose holder performs each tour action; null where several people act in turn, or the schedule does. */
-export const SETUP_TOUR_ACTION_ROLES: Readonly<Record<SetupTourAction, RoleId | null>> = {
-  'setup-sync-directory': 'admin',
-  'setup-complete-directory': 'admin',
-  'setup-send-conflict': 'admin',
-  'setup-decide-conflict': conflictDeciderRoleId(),
-  'setup-send-mapping': 'admin',
-  'setup-approve-mapping': 'cfo',
-  'setup-test-erp': 'platform-engineer',
-  'setup-complete-systems': 'platform-engineer',
+/**
+ * Who performs each tour action: an invitation account (K13), or the holder of a role; null where
+ * several people act in turn, or the schedule does.
+ */
+export type SetupActorRef = RoleId | 'first-admin' | 'sponsor';
+
+export const SETUP_TOUR_ACTION_ROLES: Readonly<Record<SetupTourAction, SetupActorRef | null>> = {
+  'setup-sync-directory': 'first-admin',
+  'setup-complete-directory': 'first-admin',
+  'setup-send-conflict': 'first-admin',
+  'setup-decide-conflict': 'sponsor',
+  'setup-send-mapping': 'first-admin',
+  'setup-approve-mapping': 'sponsor',
+  // K13: no Platform engineer exists in stage 3; the first administrator connects the ERP.
+  'setup-test-erp': 'first-admin',
+  'setup-complete-systems': 'first-admin',
   'setup-agree-snapshot': SNAPSHOT_AGREER_ROLE_ID,
   'setup-load-policy': POLICY_CHAIN.loads,
   'setup-review-policy': POLICY_CHAIN.reviews,
   'setup-approve-policy': POLICY_CHAIN.approves,
-  'setup-send-requests': 'admin',
+  'setup-send-requests': 'first-admin',
   'setup-confirm-tour-request': 'controller',
   // Each remaining request is confirmed by the owner of its role, in that person's name.
   'setup-confirm-other-requests': null,
-  'setup-propose-tour-employee': 'admin',
+  'setup-propose-tour-employee': 'first-admin',
   'setup-approve-tour-assignment': 'controller',
   'setup-propose-move-up': 'controller',
-  'setup-complete-digital': 'admin',
+  'setup-complete-digital': 'first-admin',
   'setup-dry-run': GO_LIVE_CARRIER_ROLE_ID,
   'setup-stop-and-accept-gaps': GO_LIVE_SIGNERS.second,
   'setup-resume-and-sign': GO_LIVE_SIGNERS.first,
@@ -3304,7 +3495,7 @@ export const SETUP_TOUR_EMPLOYEE_ID = FIRST_DAY_CASE.employeeId;
  * "proposes only". The tour proposes and approves the second alongside the first.
  */
 export const SETUP_TOUR_ALSO_EMPLOYEE_IDS: readonly string[] = ['emp-trade-compliance-analyst'];
-/** The conflict outcome the Controller chooses in the tour. */
+/** The conflict outcome the sponsor chooses in the tour. */
 export const SETUP_TOUR_CONFLICT_OUTCOME: ConflictOutcomeId = 'keep-ap-lead';
 
 /** What a set-up screen opens on during a tour step: a request, a case or a list. */
@@ -3323,12 +3514,15 @@ export function setupTourCaseId(state: Pick<SetupState, 'digital'>, view: SetupT
   return null;
 }
 
-/** The first holder of the role that performs a tour action. */
-function tourActor(roleId: RoleId): string {
-  const id = roleId === 'admin' ? SETUP_SPONSOR.adminIds[0] : roleHolderIds(roleId)[0];
-  if (!id) throw new Error(`No one holds ${roleId} for the tour`);
+/** The person who performs a tour action: an invitation account, or the first holder of the role (the Admin is the first administrator). */
+export function setupTourActorId(ref: SetupActorRef): string {
+  if (ref === 'first-admin' || ref === 'admin') return SETUP_BOOTSTRAP.firstAdminId;
+  if (ref === 'sponsor') return SETUP_BOOTSTRAP.sponsorId;
+  const id = roleHolderIds(ref)[0];
+  if (!id) throw new Error(`No one holds ${ref} for the tour`);
   return id;
 }
+const tourActor = setupTourActorId;
 
 /** The ERP test the tour records: Norvik's seeded counts, marked simulated, with the reason. */
 export const SETUP_TOUR_ERP_TEST: ErpTestResult = {

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity,
   Bot,
+  Building2,
   Check,
   ChevronDown,
   FileText,
@@ -47,6 +48,12 @@ interface ShellProps {
   onSelectTour: (trackId: TourTrackId) => void;
   onOpenDemoControls: () => void;
   onSwitchPerson: (person: PersonProfile) => void;
+  /** SU-01: chip on "Organisation" while set-up is under way ("Stage 2"); null after go-live or outside set-up. */
+  organisationChip?: string | null;
+  /** K13: the people Switch person offers during set-up (only those with an account); null offers everyone. */
+  switchablePeople?: PersonProfile[] | null;
+  /** K13: the line under a person's name during set-up ("First administrator · ..."), or null for the usual line. */
+  setupPersonLine?: (person: PersonProfile) => string | null;
   children: React.ReactNode;
 }
 
@@ -72,6 +79,8 @@ const S2P_ITEMS: SubNavItem[] = [
 ];
 
 const OVERSIGHT_ITEMS: SubNavItem[] = [
+  // SU-01, K18: set-up is a page of the console, first under Oversight, before and after go-live.
+  { id: 'setup', label: 'Organisation', icon: <Building2 size={ICON_SIZE} /> },
   { id: 'supervisor', label: 'Supervisor', icon: <Activity size={ICON_SIZE} /> },
   { id: 'directory', label: 'People and access', icon: <Users size={ICON_SIZE} /> },
   { id: 'governance', label: 'Governance', icon: <ShieldCheck size={ICON_SIZE} /> },
@@ -80,13 +89,14 @@ const OVERSIGHT_ITEMS: SubNavItem[] = [
 ];
 
 const S2P_CRUMB = 'Source to Pay';
+const SETUP_CRUMB = 'Organisation';
 
 /** Breadcrumb segments for the top bar; the last one is the current page. */
 function breadcrumbFor(route: RouteId, setupStageId?: SetupStageId | null): string[] {
   switch (route) {
     case 'setup': {
       const stage = setupStageId ? findSetupStage(setupStageId) : undefined;
-      return stage ? [ROUTE_TITLES.setup, stage.name] : [ROUTE_TITLES.setup];
+      return stage ? [SETUP_CRUMB, stage.name] : [SETUP_CRUMB];
     }
     case 's2p-flow':
       return [S2P_CRUMB, 'Flow'];
@@ -166,8 +176,13 @@ export const Shell: React.FC<ShellProps> = ({
   onSelectTour,
   onOpenDemoControls,
   onSwitchPerson,
+  organisationChip = null,
+  switchablePeople = null,
+  setupPersonLine,
   children,
 }) => {
+  const people = switchablePeople ?? PEOPLE;
+  const lineOf = (person: PersonProfile) => setupPersonLine?.(person) ?? roleAndScope(person);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [personMenuOpen, setPersonMenuOpen] = useState(false);
   const tourMenuRef = useRef<HTMLDivElement | null>(null);
@@ -239,7 +254,7 @@ export const Shell: React.FC<ShellProps> = ({
   // Switch person list: focus the signed-in person on open, close on a click outside.
   useEffect(() => {
     if (!personMenuOpen) return;
-    const currentIndex = PEOPLE.findIndex((p) => p.id === currentUser.id);
+    const currentIndex = people.findIndex((p) => p.id === currentUser.id);
     personItemRefs.current[Math.max(0, currentIndex)]?.focus();
     const handlePointerDown = (e: MouseEvent) => {
       if (personMenuRef.current && !personMenuRef.current.contains(e.target as Node)) {
@@ -323,9 +338,8 @@ export const Shell: React.FC<ShellProps> = ({
     badge?: React.ReactNode,
     nested?: boolean
   ) => {
-    // Set-up is not a page in the pane, so nothing there is highlighted on a set-up screen.
-    const exact = currentRoute !== 'setup' && currentRoute === route;
-    const active = exact || (currentRoute !== 'setup' && NAV_PARENT[currentRoute] === route);
+    const exact = currentRoute === route;
+    const active = exact || NAV_PARENT[currentRoute] === route;
     return (
       <a
         key={route}
@@ -456,7 +470,11 @@ export const Shell: React.FC<ShellProps> = ({
                   item.id,
                   item.label,
                   item.icon,
-                  item.id === 'supervisor' ? renderBadge(supervisorCount, false, 'open incident') : undefined
+                  item.id === 'supervisor'
+                    ? renderBadge(supervisorCount, false, 'open incident')
+                    : item.id === 'setup' && organisationChip
+                      ? <span className="ml-auto wc-chip wc-chip-primary shrink-0">{organisationChip}</span>
+                      : undefined
                 )
               )}
             </div>
@@ -477,7 +495,7 @@ export const Shell: React.FC<ShellProps> = ({
             {currentUser.name}
           </div>
           <div className="text-[12px] leading-snug" style={{ color: 'var(--wc-muted)' }}>
-            {roleAndScope(currentUser)}
+            {lineOf(currentUser)}
           </div>
         </div>
       </div>
@@ -700,7 +718,7 @@ export const Shell: React.FC<ShellProps> = ({
                     boxShadow: 'var(--wc-shadow-hover)',
                   }}
                 >
-                  {PEOPLE.map((person, i) => {
+                  {people.map((person, i) => {
                     const isCurrent = person.id === currentUser.id;
                     return (
                       <button
@@ -726,7 +744,7 @@ export const Shell: React.FC<ShellProps> = ({
                             {person.name}
                           </span>
                           <span className="block text-[12px] leading-snug" style={{ color: 'var(--wc-muted)' }}>
-                            {roleAndScope(person)}
+                            {lineOf(person)}
                           </span>
                         </span>
                         {isCurrent && (

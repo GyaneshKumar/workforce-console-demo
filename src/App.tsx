@@ -93,7 +93,11 @@ import {
   showFirstDay,
   runDirectorySync,
   SETUP_INITIAL,
-  SETUP_SPONSOR,
+  SETUP_BOOTSTRAP,
+  setupInProgress,
+  setupPersonLabel,
+  setupPersonLine,
+  setupSignInIds,
   setupStageActionLabel,
   setupStageStatus,
   SetupStageId,
@@ -256,7 +260,7 @@ function replaceHashWithHome() {
 }
 
 /** The Admin who runs set-up (Morgan Ellis): set-up always starts signed in as this person. */
-const findSetupAdmin = () => PEOPLE.find((p) => p.id === SETUP_SPONSOR.adminIds[0]);
+const findSetupAdmin = () => PEOPLE.find((p) => p.id === SETUP_BOOTSTRAP.firstAdminId);
 
 /**
  * K7: the case lifecycle writes its Logs rows as a state update (newest first); they go to the
@@ -701,7 +705,7 @@ export default function App() {
       const stepPerson = PEOPLE.find((p) => p.id === (steps[bounded].personaId ?? activeTourTrack.personaId));
       if (stepPerson && stepPerson.id !== currentUser.id) {
         setCurrentUser(stepPerson);
-        setDemoToast(`Now signed in as ${stepPerson.name} (${stepPerson.role})`);
+        setDemoToast(`Now signed in as ${stepPerson.name} (${setupInProgress(setup) ? setupPersonLabel(setup, stepPerson.id) : stepPerson.role})`);
       }
       const targetRoute = steps[bounded].route;
       if (targetRoute === 'integrations') {
@@ -1230,6 +1234,7 @@ export default function App() {
     return (
       <SetupLockedStagePage
         stage={stage}
+        setup={setup}
         statusOf={setupStatusOf}
         onBackToStart={() => navigate('setup')}
       />
@@ -1492,6 +1497,9 @@ export default function App() {
 
   /** Menu badges read 0 only while a set-up screen is open; on the first day live they count the first day's cases. */
   const onSetupScreen = currentRoute === 'setup';
+  // K13, SU-01: during set-up Switch person offers only the people with an account, and the pane shows the stage.
+  const signInIds = setupSignInIds(setup);
+  const switchablePeople = signInIds ? PEOPLE.filter((p) => signInIds.includes(p.id)).sort((a, b) => signInIds.indexOf(a.id) - signInIds.indexOf(b.id)) : null;
 
   return (
     <>
@@ -1513,6 +1521,9 @@ export default function App() {
         onSelectTour={handleSelectTour}
         onOpenDemoControls={() => setDemoDrawerOpen(true)}
         onSwitchPerson={handleSelectUser}
+        organisationChip={setupInProgress(setup) ? `Stage ${setup.stage + 1}` : null}
+        switchablePeople={switchablePeople}
+        setupPersonLine={(person) => setupPersonLine(setup, person.id)}
       >
         {renderPage()}
       </Shell>

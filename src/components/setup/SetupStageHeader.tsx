@@ -1,25 +1,27 @@
 import React, { useEffect, useRef } from 'react';
-import { SETUP_TOUR_STAGE_COUNT, SetupStageId, SetupStageStatus } from '../../data/setupData';
+import { SetupStageId, SetupStageStatus } from '../../data/setupData';
 import { StageRibbon } from './StageRibbon';
-import { TourCaption } from './TourCaption';
 
 interface SetupStageHeaderProps {
-  caption: { stage: number; text: string };
+  /**
+   * The stage's tour caption. SU-01: it is no longer shown on the page; the tour overlay carries
+   * the tour's words (SU-07 moves these captions there). Kept so the stage pages need no change now.
+   */
+  caption?: { stage: number; text: string };
   statusOf: (stageId: SetupStageId) => SetupStageStatus;
   title: string;
   /** Chips and buttons on the right of the title. */
   children?: React.ReactNode;
 }
 
-/** Caption bar, stage ribbon and page title of a set-up stage. Opening the stage moves focus to its title. */
-export const SetupStageHeader: React.FC<SetupStageHeaderProps> = ({ caption, statusOf, title, children }) => {
+/** Stage ribbon and page title of a set-up stage. Opening the stage moves focus to its title. */
+export const SetupStageHeader: React.FC<SetupStageHeaderProps> = ({ statusOf, title, children }) => {
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     headingRef.current?.focus({ preventScroll: true });
   }, []);
   return (
     <>
-      <TourCaption stage={caption.stage} of={SETUP_TOUR_STAGE_COUNT} text={caption.text} />
       <StageRibbon statusOf={statusOf} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1

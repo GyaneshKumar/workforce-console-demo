@@ -32,7 +32,7 @@ import {
   runDryRun,
   runFirstCycle,
   runStopTest,
-  SETUP_SPONSOR,
+  SETUP_BOOTSTRAP,
   SETUP_TOUR_CAPTIONS,
   signGoLive,
   signGoLiveRefusal,
@@ -284,7 +284,7 @@ export const SetupGoLivePage: React.FC<SetupGoLivePageProps> = ({ setup, personI
   }, [sign.pending]);
 
   const holder = (roleId: RoleId) => roleHolderIds(roleId)[0];
-  const carrierId = SETUP_SPONSOR.adminIds[0] ?? holder(GO_LIVE_CARRIER_ROLE_ID);
+  const carrierId = SETUP_BOOTSTRAP.firstAdminId;
   const observerId = holder(GO_LIVE_OBSERVER_ROLE_ID);
   const signerRow = (roleId: RoleId, signedById: string | null, at: string) => {
     const h = holder(roleId);
