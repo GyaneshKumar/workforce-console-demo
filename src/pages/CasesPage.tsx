@@ -1,14 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, FolderKanban, ShieldCheck } from 'lucide-react';
+import { ArrowRight, FolderKanban, ShieldCheck } from 'lucide-react';
 import { FLOWS } from '../data/mockData';
 import { CaseStatus, FlowId, OperationalCase } from '../types/console';
+import { caseListOrder } from '../utils/caseView';
 
 interface CasesPageProps {
   flowId: FlowId;
   cycleRan: boolean;
   cases: OperationalCase[];
   tourTargetId?: string;
-  onResolveCase: (caseId: string) => void;
+  onOpenCase: (caseId: string) => void;
   onOpenEmployeeProfile: (employeeIdOrTitle: string) => void;
 }
 
@@ -24,7 +25,7 @@ export const CasesPage: React.FC<CasesPageProps> = ({
   cycleRan,
   cases,
   tourTargetId,
-  onResolveCase,
+  onOpenCase,
   onOpenEmployeeProfile,
 }) => {
   const flow = FLOWS[flowId];
@@ -46,14 +47,12 @@ export const CasesPage: React.FC<CasesPageProps> = ({
     }
   }, [tourTargetId, flow.scopes, flow.caseTypes]);
 
+  // Same order as Previous and Next on the case page.
   const flowCases = useMemo(() => {
-    const severityOrder = { High: 0, Medium: 1, Low: 2 };
-    return cases
-      .filter((c) => c.flowId === flowId)
+    return caseListOrder(cases, flowId)
       .filter((c) => (statusFilter === 'All' ? true : c.status === statusFilter))
       .filter((c) => (scopeFilter === flow.scopes[0] ? true : c.scope === scopeFilter))
-      .filter((c) => (typeFilter === flow.caseTypes[0] ? true : c.type === typeFilter))
-      .sort((a, b) => severityOrder[a.severity] - severityOrder[b.severity]);
+      .filter((c) => (typeFilter === flow.caseTypes[0] ? true : c.type === typeFilter));
   }, [cases, flowId, statusFilter, scopeFilter, typeFilter, flow.scopes, flow.caseTypes]);
 
   const highlightStyle =
@@ -220,21 +219,14 @@ export const CasesPage: React.FC<CasesPageProps> = ({
                         </button>{' '}
                         · Assigned to <span className="font-medium">{c.assignedTo}</span>
                       </div>
-                      {!resolved ? (
-                        <button
-                          type="button"
-                          onClick={() => onResolveCase(c.id)}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-medium wc-btn-primary cursor-pointer shrink-0"
-                        >
-                          <CheckCircle2 size={18} />
-                          <span>Approve &amp; resolve</span>
-                        </button>
-                      ) : (
-                        <span className="wc-badge shrink-0">
-                          <span className="wc-dot wc-dot-sage" />
-                          <span>Resolved</span>
-                        </span>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => onOpenCase(c.id)}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-medium wc-btn-secondary cursor-pointer shrink-0"
+                      >
+                        <span>Open case</span>
+                        <ArrowRight size={16} aria-hidden="true" />
+                      </button>
                     </div>
                   </article>
                 );

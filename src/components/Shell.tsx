@@ -29,6 +29,8 @@ interface ShellProps {
   currentRoute: RouteId;
   /** Set-up stage open at #/setup/<stage>; null or absent on the stage list. */
   setupStageId?: SetupStageId | null;
+  /** Case page (#/cases/<id>): the case id is the last crumb. */
+  caseCrumb?: string | null;
   onNavigate: (route: RouteId) => void;
   currentUser: PersonProfile;
   businessDay: number;
@@ -134,6 +136,7 @@ const Initials: React.FC<{ person: PersonProfile; size: number }> = ({ person, s
 export const Shell: React.FC<ShellProps> = ({
   currentRoute,
   setupStageId,
+  caseCrumb,
   onNavigate,
   currentUser,
   inboxCount,
@@ -430,7 +433,9 @@ export const Shell: React.FC<ShellProps> = ({
     </div>
   );
 
-  const crumbs = breadcrumbFor(currentRoute, setupStageId);
+  const crumbs = caseCrumb
+    ? [...breadcrumbFor(currentRoute, setupStageId), caseCrumb]
+    : breadcrumbFor(currentRoute, setupStageId);
   const crumbText = crumbs.join(' / ');
 
   return (
