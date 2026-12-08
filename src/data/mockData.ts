@@ -1104,12 +1104,12 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
     selfGuided: true,
     completionTitle: 'Norvik Technologies is live for Invoice',
     completionBody:
-      'You set up Norvik from an empty console: roles and owners, systems, data, policy, people and two digital employees in "proposes only", signed live by two people and recorded in one log. Reset demo returns to the daily story.',
+      'You set up Norvik from an empty console: roles and owners, systems, data, policy, people and two digital employees in "proposes only", signed live by two people and recorded in one log. The sample organisation is where you left it, from the workspace menu.',
     steps: [
       {
         stepNumber: 1,
         title: 'The console starts empty and closed',
-        body: 'Morgan Ellis, the first administrator, sees the eight stages that open it. Only Morgan and the sponsor, Elena Marsh, can sign in yet. Each stage opens when the one before it is approved. Every step of this tour can be done by hand: do it, and the tour moves on.',
+        body: 'This tour uses the new organisation. The sample organisation is left as it is. Morgan Ellis, the first administrator, sees the eight stages that open it. Only Morgan and the sponsor, Elena Marsh, can sign in yet. Each stage opens when the one before it is approved. Every step of this tour can be done by hand: do it, and the tour moves on.',
         route: 'setup',
         setupStageId: null,
         targetId: 'tour-setup-stages',

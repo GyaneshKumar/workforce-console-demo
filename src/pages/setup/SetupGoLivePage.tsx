@@ -1,3 +1,4 @@
+import { GoLiveClosesCard } from '../../components/setup/GoLiveClosesCard';
 import { SetupCaseChip } from '../../components/setup/SetupCaseLink';
 import { setupItemFor } from '../../domain/setupInbox';
 import React, { useId, useState } from 'react';
@@ -49,6 +50,8 @@ interface SetupGoLivePageProps {
   logCheck?: LogChainCheck;
   /** Shows the first day in the Inbox (o9a). */
   onOpenFirstDay: () => void;
+  /** K19: rehearsal cases go-live closed, kept on the go-live record in the past tense. */
+  rehearsalClosed?: number;
 }
 
 const roleName = (roleId: RoleId) => ROLES_BY_ID[roleId].name;
@@ -155,7 +158,7 @@ const CheckItem: React.FC<{
 };
 
 /** Set-up stage 8, Readiness and go-live (Iris UI-13, o8). */
-export const SetupGoLivePage: React.FC<SetupGoLivePageProps> = ({ setup, personId, statusOf, onStep, onOpenStage, logCheck = null, onOpenFirstDay }) => {
+export const SetupGoLivePage: React.FC<SetupGoLivePageProps> = ({ setup, personId, statusOf, onStep, onOpenStage, logCheck = null, onOpenFirstDay, rehearsalClosed = 0 }) => {
   const checks = goLiveChecks(setup, logCheck);
   const g = setup.goLive;
   const passed = checks.filter((c) => c.status === 'passed').length;
@@ -309,6 +312,8 @@ export const SetupGoLivePage: React.FC<SetupGoLivePageProps> = ({ setup, personI
               </div>
             )}
           </section>
+
+          {g.carriedOutById && <GoLiveClosesCard count={rehearsalClosed} signed />}
 
           {g.carriedOutById && (
             <section data-tour="tour-setup-go-live-next" className="wc-card-next wc-card-pad" aria-labelledby="golive-next-title">

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { EMPTY_ORG_CONFIRM, LEAVE_SETUP_TOUR } from '../../domain/orgState';
+import { LEAVE_SETUP_TOUR, NEW_ORG_CONFIRM, WORKSPACE_RESET, type WorkspaceId } from '../../workspace/workspace';
 
 interface ChoiceDialogProps {
   id: string;
@@ -78,13 +78,13 @@ const ChoiceDialog: React.FC<ChoiceDialogProps> = ({ id, title, body, primary, s
   );
 };
 
-/** OP-01 rule 3: the one confirmation before the empty organisation opens. */
+/** K19, rule 3: the one confirmation before a new organisation is started from the sample. */
 export const EmptyOrganisationPrompt: React.FC<{ onConfirm: () => void; onCancel: () => void }> = ({ onConfirm, onCancel }) => (
   <ChoiceDialog
     id="empty-org-confirm"
-    title={EMPTY_ORG_CONFIRM.title}
-    body={EMPTY_ORG_CONFIRM.body}
-    primary={{ label: EMPTY_ORG_CONFIRM.confirm, onClick: onConfirm }}
+    title={NEW_ORG_CONFIRM.title}
+    body={NEW_ORG_CONFIRM.body}
+    primary={{ label: NEW_ORG_CONFIRM.confirm, onClick: onConfirm }}
     secondary={{ label: 'Cancel', onClick: onCancel }}
     onCancel={onCancel}
   />
@@ -98,5 +98,17 @@ export const LeaveSetupTourPrompt: React.FC<{ onKeep: () => void; onReturn: () =
     primary={{ label: LEAVE_SETUP_TOUR.keep, onClick: onKeep }}
     secondary={{ label: LEAVE_SETUP_TOUR.back, onClick: onReturn }}
     onCancel={onKeep}
+  />
+);
+
+/** K19: the reset of one workspace asks first, naming it. Escape cancels. */
+export const ResetWorkspacePrompt: React.FC<{ workspace: WorkspaceId; onConfirm: () => void; onCancel: () => void }> = ({ workspace, onConfirm, onCancel }) => (
+  <ChoiceDialog
+    id="reset-workspace-confirm"
+    title={WORKSPACE_RESET[workspace].confirmTitle}
+    body={WORKSPACE_RESET[workspace].body}
+    primary={{ label: WORKSPACE_RESET[workspace].action, onClick: onConfirm }}
+    secondary={{ label: 'Cancel', onClick: onCancel }}
+    onCancel={onCancel}
   />
 );

@@ -38,6 +38,8 @@ interface LogsPageProps {
    * unavailable with the reason, and no result line is shown (Iris UI-13: never faked).
    */
   onVerifyChain?: () => Promise<LogChainResult>;
+  /** K19: the "Rehearsal" filter, offered in the new organisation after go-live only. */
+  rehearsalFilter?: boolean;
 }
 
 type TabId = LogEntry['tab'];
@@ -103,10 +105,11 @@ const FilterPill = <T extends string>({
  * with a date on every row. Inside Activity the Type filter sits beside the actor filter (Iris,
  * 8 December, tours and Logs); Change history has the actor filter.
  */
-export const LogsPage: React.FC<LogsPageProps> = ({ viewer, entries, cases, tourTargetId, onVerifyChain }) => {
+export const LogsPage: React.FC<LogsPageProps> = ({ rehearsalFilter = false, viewer, entries, cases, tourTargetId, onVerifyChain }) => {
   const [tab, setTab] = useState<TabId>('Activity');
   const [type, setType] = useState<TypeFilter>('all');
   const [who, setWho] = useState<WhoFilter>('all');
+  const [rehearsalOn, setRehearsalOn] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [verified, setVerified] = useState<{ result: LogChainResult; at: string; by: string } | null>(null);
   const resultRef = useRef<HTMLDivElement>(null);
@@ -129,7 +132,10 @@ export const LogsPage: React.FC<LogsPageProps> = ({ viewer, entries, cases, tour
       .map((k) => ({ id: k, label: ACTIVITY_KIND_LABELS[k] })),
   ];
   const shown = inTab.filter(
-    (r) => (tab !== 'Activity' || type === 'all' || activityKindOf(r) === type) && (who === 'all' || r.entry.actorType === who),
+    (r) =>
+      (tab !== 'Activity' || type === 'all' || activityKindOf(r) === type) &&
+      (who === 'all' || r.entry.actorType === who) &&
+      (!rehearsalOn || r.entry.rehearsal === true),
   );
   const tabCount = (id: TabId) => rows.filter((r) => r.entry.tab === id).length;
 
@@ -255,6 +261,22 @@ export const LogsPage: React.FC<LogsPageProps> = ({ viewer, entries, cases, tour
         <div className="flex flex-wrap items-center gap-2.5 pb-2">
           {tab === 'Activity' && <FilterPill label="Type" value={type} options={typeOptions} onChange={setType} />}
           <FilterPill label="Who" value={who} options={WHO_OPTIONS} onChange={setWho} />
+          {rehearsalFilter && (
+            <button
+              type="button"
+              aria-pressed={rehearsalOn}
+              onClick={() => setRehearsalOn((v) => !v)}
+              data-testid="logs-rehearsal-filter"
+              className="px-3.5 py-1.5 text-[13.5px] font-semibold rounded-full cursor-pointer whitespace-nowrap"
+              style={{
+                backgroundColor: rehearsalOn ? 'var(--wc-primary)' : 'var(--wc-card)',
+                color: rehearsalOn ? 'var(--wc-card)' : 'var(--wc-ink)',
+                border: `1px solid ${rehearsalOn ? 'var(--wc-primary)' : 'var(--wc-line-strong)'}`,
+              }}
+            >
+              Rehearsal
+            </button>
+          )}
         </div>
       </div>
 

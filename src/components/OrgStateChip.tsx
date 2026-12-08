@@ -1,18 +1,33 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, X } from 'lucide-react';
-import { FIRST_OPEN_STRIP } from '../domain/orgState';
+import { Check, ChevronDown, X } from 'lucide-react';
+import { FIRST_OPEN_STRIP } from '../workspace/workspace';
 
 const PILL_CLASS = 'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12.5px] whitespace-nowrap shrink-0';
-const PILL_STYLE: React.CSSProperties = { backgroundColor: 'var(--wc-card)', border: '1px solid var(--wc-line-strong)', color: 'var(--wc-ink)' };
+/** Neutral in the sample, amber-soft in the new organisation, so the two are told apart without reading. */
+const pillStyle = (tone: 'sample' | 'new-org', open: boolean): React.CSSProperties =>
+  tone === 'sample'
+    ? { backgroundColor: 'var(--wc-card)', border: `1px solid ${open ? 'var(--wc-primary)' : 'var(--wc-line-strong)'}`, color: 'var(--wc-ink)' }
+    : { backgroundColor: 'var(--wc-accent-soft)', border: `1px solid ${open ? 'var(--wc-primary)' : 'var(--wc-accent)'}`, color: 'var(--wc-accent-ink)' };
 
-interface OrgStateChipProps {
-  label: string;
-  /** Empty: a plain chip with no menu (the live sample). */
-  menu: { label: string; onSelect: () => void }[];
+export interface WorkspacePillRow {
+  id: string;
+  name: string;
+  line: string;
+  active: boolean;
+  /** Null: shown, not chosen (a workspace not started yet). */
+  onSelect: (() => void) | null;
 }
 
-/** OP-01 rule 4 and 5: the top bar chip naming the organisation state; its menu outside the live sample. */
-export const OrgStateChip: React.FC<OrgStateChipProps> = ({ label, menu }) => {
+interface WorkspacePillProps {
+  label: string;
+  tone: 'sample' | 'new-org';
+  rows: WorkspacePillRow[];
+  /** "Start a new organisation", when none exists. */
+  extra: { label: string; onSelect: () => void } | null;
+}
+
+/** K19 and Iris's ruling, item 1: the workspace pill at the left of the top bar, with its menu. */
+export const OrgStateChip: React.FC<WorkspacePillProps> = ({ label, tone, rows, extra }) => {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement | null>(null);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
@@ -20,7 +35,7 @@ export const OrgStateChip: React.FC<OrgStateChipProps> = ({ label, menu }) => {
 
   useEffect(() => {
     if (!open) return;
-    itemRefs.current[0]?.focus();
+    itemRefs.current.find((el) => el && !el.disabled)?.focus();
     const onDown = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
@@ -28,16 +43,8 @@ export const OrgStateChip: React.FC<OrgStateChipProps> = ({ label, menu }) => {
     return () => window.removeEventListener('mousedown', onDown);
   }, [open]);
 
-  if (menu.length === 0) {
-    return (
-      <span className={PILL_CLASS} style={{ ...PILL_STYLE, color: 'var(--wc-muted)' }} data-testid="org-state-chip">
-        {label}
-      </span>
-    );
-  }
-
   const onMenuKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    const items = itemRefs.current.filter((el): el is HTMLButtonElement => el !== null);
+    const items = itemRefs.current.filter((el): el is HTMLButtonElement => el !== null && !el.disabled);
     const i = items.findIndex((el) => el === document.activeElement);
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -55,8 +62,13 @@ export const OrgStateChip: React.FC<OrgStateChipProps> = ({ label, menu }) => {
     }
   };
 
+  const choose = (onSelect: () => void) => {
+    setOpen(false);
+    onSelect();
+  };
+
   return (
-    <div ref={ref} className="relative shrink-0">
+    <div ref={ref} className="relative shrink-0 min-w-0">
       <button
         ref={buttonRef}
         type="button"
@@ -64,38 +76,61 @@ export const OrgStateChip: React.FC<OrgStateChipProps> = ({ label, menu }) => {
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className={`${PILL_CLASS} cursor-pointer transition-colors hover:bg-[var(--wc-ground)]`}
-        style={{ ...PILL_STYLE, borderColor: open ? 'var(--wc-primary)' : 'var(--wc-line-strong)' }}
+        className={`${PILL_CLASS} cursor-pointer transition-colors max-w-full`}
+        style={pillStyle(tone, open)}
       >
-        {label}
-        <ChevronDown size={14} aria-hidden="true" />
+        <span className="truncate">{label}</span>
+        <ChevronDown size={14} aria-hidden="true" className="shrink-0" />
       </button>
       {open && (
         <div
           role="menu"
-          aria-label="Organisation state"
+          aria-label="Workspace"
           onKeyDown={onMenuKeyDown}
-          className="absolute right-0 top-full mt-2 w-[300px] max-w-[calc(100vw-2rem)] z-50 wc-card p-1.5"
+          className="absolute left-0 top-full mt-2 w-[320px] max-w-[calc(100vw-2rem)] z-50 wc-card p-1.5"
           style={{ backgroundColor: 'var(--wc-card)', borderColor: 'var(--wc-border-strong)', boxShadow: 'var(--wc-shadow-hover)' }}
         >
-          {menu.map((item, i) => (
+          {rows.map((row, i) => (
             <button
-              key={item.label}
+              key={row.id}
               ref={(el) => {
                 itemRefs.current[i] = el;
               }}
               type="button"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false);
-                item.onSelect();
-              }}
-              className="w-full text-left px-3 py-2 rounded-[8px] text-[13.5px] font-medium transition-colors hover:bg-[var(--wc-ground)] focus-visible:bg-[var(--wc-ground)] cursor-pointer block"
+              role="menuitemradio"
+              aria-checked={row.active}
+              disabled={row.onSelect === null && !row.active}
+              data-testid={`workspace-row-${row.id}`}
+              onClick={() => (row.active ? setOpen(false) : row.onSelect && choose(row.onSelect))}
+              className="w-full text-left px-3 py-2 rounded-[8px] transition-colors hover:bg-[var(--wc-ground)] focus-visible:bg-[var(--wc-ground)] cursor-pointer disabled:cursor-default disabled:hover:bg-transparent flex items-start gap-2"
               style={{ color: 'var(--wc-ink)' }}
             >
-              {item.label}
+              <span className="w-4 shrink-0 pt-0.5" aria-hidden="true">
+                {row.active ? <Check size={14} /> : null}
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[13.5px] font-medium">{row.name}</span>
+                <span className="block text-[12.5px]" style={{ color: 'var(--wc-muted)' }}>
+                  {row.line}
+                </span>
+              </span>
             </button>
           ))}
+          {extra && (
+            <button
+              ref={(el) => {
+                itemRefs.current[rows.length] = el;
+              }}
+              type="button"
+              role="menuitem"
+              data-testid="workspace-start-new"
+              onClick={() => choose(extra.onSelect)}
+              className="w-full text-left px-3 py-2 mt-1 rounded-[8px] text-[13.5px] font-semibold transition-colors hover:bg-[var(--wc-ground)] focus-visible:bg-[var(--wc-ground)] cursor-pointer block"
+              style={{ color: 'var(--wc-primary)', borderTop: '1px solid var(--wc-border)' }}
+            >
+              {extra.label}
+            </button>
+          )}
         </div>
       )}
     </div>

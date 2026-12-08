@@ -569,7 +569,8 @@ export function entraReadSummary(cfg: EntraConfig): string {
 
 /* ---------- Kept across a refresh ---------- */
 
-export const DIRECTORY_CONNECTION_STORAGE_KEY = 'wc_setup_directory_connection_v1';
+/** K19: set-up's directory connection belongs to the new organisation. */
+export const DIRECTORY_CONNECTION_STORAGE_KEY = 'wc_new-org_directory_connection_v1';
 
 type Stored = Omit<DirectoryConnectionState, 'draft'>;
 

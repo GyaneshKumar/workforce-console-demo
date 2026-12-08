@@ -1,11 +1,14 @@
 import type { ChainedLogEntry, LogDraft } from '../types/console';
+import { workspaceStorageKey, type WorkspaceId } from '../workspace/workspace';
 
 // K7 (R13): the log is append-only and chained. Each entry carries the hash of the one before;
 // its own hash is SHA-256(prevHash + canonical JSON of the entry). Pure functions here; the
 // browser store that persists the chain is src/audit/ledgerStore.ts.
 
-/** The browser-storage key of the chain. */
-export const LEDGER_STORAGE_KEY = 'wc_ledger_v1';
+/** K19: the browser-storage key of one workspace's chain: `wc_sample_ledger_v1`, `wc_new-org_ledger_v1`. */
+export function ledgerStorageKey(workspace: WorkspaceId): string {
+  return workspaceStorageKey(workspace, 'ledger');
+}
 
 /** `prevHash` of the first entry. */
 export const GENESIS_HASH = '0'.repeat(64);

@@ -214,6 +214,10 @@ export interface OperationalCase {
    * removed, a scope narrowed at a sync). It is in their "For your information" and never counts.
    */
   forInformationOf?: RoleId;
+  /** K19 (Kiran 11.2): made in the new organisation before go-live (dry run, proposes-only trial). Never in an Inbox, badge or figure. */
+  rehearsal?: boolean;
+  /** K19: "Closed at go-live, rehearsal" once go-live closed it. Read only. */
+  closedOutcome?: string;
 }
 
 /** K9: the proposed change a `config-change` case holds. Nothing takes effect until approval. */
@@ -325,6 +329,8 @@ export interface LogEntry {
   integrationEntry?: boolean;
   /** K8: a stop or resume, with its level, target and reason. */
   stop?: { action: 'stop' | 'resume'; level: 'all' | 'process' | 'employee'; target: string; reason: string };
+  /** K19: an entry about a rehearsal item (dry run, proposes-only trial), shown under the Rehearsal filter. */
+  rehearsal?: boolean;
   /** K7: position in the ledger, from 1. */
   seq?: number;
   /** K7: hash of the entry before (64 zeros for the first). */

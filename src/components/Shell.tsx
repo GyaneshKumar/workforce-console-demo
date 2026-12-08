@@ -50,8 +50,10 @@ interface ShellProps {
   onSwitchPerson: (person: PersonProfile) => void;
   /** SU-01: chip on "Organisation" while set-up is under way ("Stage 2"); null after go-live or outside set-up. */
   organisationChip?: string | null;
-  /** OP-01: the top bar chip naming the organisation state (live sample, being set up), with its menu. */
+  /** K19: the workspace pill at the left of the top bar, before the breadcrumb, with its menu. */
   orgStateChip?: React.ReactNode;
+  /** K19: the right-hand data pill: "Sample data" in the sample organisation, none in the new one. */
+  dataPill?: string | null;
   /** OP-01: the one-line first-open strip under the top bar, or null once dismissed. */
   topStrip?: React.ReactNode;
   /** K13: the people Switch person offers during set-up (only those with an account); null offers everyone. */
@@ -182,6 +184,7 @@ export const Shell: React.FC<ShellProps> = ({
   onSwitchPerson,
   organisationChip = null,
   orgStateChip = null,
+  dataPill = 'Demo · fictional company, illustrative figures',
   topStrip = null,
   switchablePeople = null,
   setupPersonLine,
@@ -609,6 +612,7 @@ export const Shell: React.FC<ShellProps> = ({
             {/* Breadcrumb only, never a heading (I7). The last crumb stays whole; parent crumbs
                 shorten first with an ellipsis and keep their full text in a title. Below xl, a
                 long trail shows only the immediate parent and the last crumb (Iris, 8 Dec). */}
+            {orgStateChip}
             <nav aria-label="Breadcrumb" className="min-w-0">
               <ol className="flex items-center gap-x-2 min-w-0 text-[13.5px]" style={{ color: 'var(--wc-muted)' }}>
                 {crumbs.map((crumb, i) => {
@@ -642,9 +646,12 @@ export const Shell: React.FC<ShellProps> = ({
           </div>
 
           <div className="flex flex-wrap lg:flex-nowrap items-center justify-end gap-1.5 min-w-0 lg:shrink-0">
-            {orgStateChip ?? (
-              <span className={PILL_CLASS} style={{ ...PILL_STYLE, color: 'var(--wc-muted)' }}>
-                Demo · fictional company, illustrative figures
+            {dataPill && (
+              // Below xl the breadcrumb needs the room; the workspace pill already names the sample.
+              <span className="hidden xl:contents">
+                <span className={PILL_CLASS} style={{ ...PILL_STYLE, color: 'var(--wc-muted)' }}>
+                  {dataPill}
+                </span>
               </span>
             )}
 
