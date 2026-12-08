@@ -20,7 +20,7 @@ import {
   requestTimerText,
   resendAccessRequest,
   roleAbilities,
-  roleHolderIds,
+  setupRoleHolderIds,
   roleScopeSource,
   sendAccessRequests,
   sendAccessRequestsRefusal,
@@ -51,22 +51,22 @@ const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 /** Plural of a role name for a question: "AP leads", "Supplier master leads". */
 const rolePlural = (roleId: RoleId) => `${roleName(roleId)}s`;
 
-const deciderName = (roleId: RoleId) => {
+const deciderName = (setup: SetupState, roleId: RoleId) => {
   const decider = accessRequestDeciderRoleId(roleId);
-  const holder = roleHolderIds(decider)[0];
+  const holder = setupRoleHolderIds(setup, decider)[0];
   return holder ? personName(holder) : `the ${roleName(decider)}`;
 };
 
-const deciderText = (roleId: RoleId) => {
+const deciderText = (setup: SetupState, roleId: RoleId) => {
   const decider = accessRequestDeciderRoleId(roleId);
-  const holder = roleHolderIds(decider)[0];
+  const holder = setupRoleHolderIds(setup, decider)[0];
   return holder ? `${personName(holder)} (${roleName(decider)})` : roleName(decider);
 };
 
-const StateChip: React.FC<{ request: AccessRequestState | undefined; forYou: boolean; roleId: RoleId }> = ({ request, forYou, roleId }) => {
+const StateChip: React.FC<{ setup: SetupState; request: AccessRequestState | undefined; forYou: boolean; roleId: RoleId }> = ({ setup, request, forYou, roleId }) => {
   if (!request) return <span className="wc-chip wc-chip-neutral">Not sent</span>;
   const map: Record<AccessRequestState['status'], { tone: string; text: string }> = {
-    waiting: { tone: 'wc-chip-amber', text: forYou ? 'Waiting for you' : `Waiting for ${deciderName(roleId)}` },
+    waiting: { tone: 'wc-chip-amber', text: forYou ? 'Waiting for you' : `Waiting for ${deciderName(setup, roleId)}` },
     confirmed: { tone: 'wc-chip-ok', text: 'Confirmed' },
     'sent-back': { tone: 'wc-chip-amber', text: 'Sent back to Admin' },
     rejected: { tone: 'wc-chip-bad', text: 'Rejected' },
@@ -96,8 +96,8 @@ const AccessRequestView: React.FC<{
   const canDecide = refusal === null;
   const decider = accessRequestDeciderRoleId(roleId);
   const kept = members.filter((m) => !leftOut.includes(m.key));
-  const abilities = roleAbilities(roleId);
-  const ids = accessRequestRoleIds();
+  const abilities = roleAbilities(setup, roleId);
+  const ids = accessRequestRoleIds(setup);
   const index = ids.indexOf(roleId);
   const raisedBy = setup.people.sentById ? `Raised by ${personWithRole(setup.people.sentById)}` : '';
   const group = ROLES_BY_ID[roleId].directoryGroup;
@@ -134,7 +134,7 @@ const AccessRequestView: React.FC<{
         </button>
       </SetupStageHeader>
       <div className="mt-2.5">
-        <CaseMeta kind={`Access request · ${accessRequestId(roleId)}`} timer={request?.status === 'waiting' ? requestTimerText(decider) : null} raisedBy={raisedBy} />
+        <CaseMeta kind={`Access request · ${accessRequestId(setup, roleId)}`} timer={request?.status === 'waiting' ? requestTimerText(decider) : null} raisedBy={raisedBy} />
       </div>
 
       <div className="mt-5 grid gap-5 items-start xl:grid-cols-[minmax(0,1fr)_360px]">
@@ -178,7 +178,7 @@ const AccessRequestView: React.FC<{
                           <div style={muted}>{m.jobTitle}</div>
                         </th>
                         <td className="px-3 py-3 align-top">
-                          <span className="wc-chip wc-chip-neutral whitespace-nowrap">{roleScopeSource(roleId).split(' · ')[0]}</span>
+                          <span className="wc-chip wc-chip-neutral whitespace-nowrap">{roleScopeSource(setup, roleId).split(' · ')[0]}</span>
                         </td>
                         <td className="px-3 py-3 align-top">
                           <span className={`wc-chip ${check.tone === 'ok' ? 'wc-chip-ok' : 'wc-chip-amber'}`}>
@@ -256,7 +256,7 @@ const AccessRequestView: React.FC<{
             <section className="wc-card wc-card-pad" aria-labelledby="decision-state-title">
               <h2 id="decision-state-title" className="wc-label">Decision</h2>
               <div className="mt-2">
-                <StateChip request={request} forYou={false} roleId={roleId} />
+                <StateChip setup={setup} request={request} forYou={false} roleId={roleId} />
               </div>
               {done && request?.decidedById && (
                 <p className="mt-2 text-[13px]">
@@ -290,7 +290,7 @@ const AccessRequestView: React.FC<{
                         {count} {plural(count, 'person', 'people')}
                       </span>
                     </button>
-                    <StateChip request={setup.people.requests[id]} forYou={canDecide} roleId={id} />
+                    <StateChip setup={setup} request={setup.people.requests[id]} forYou={canDecide} roleId={id} />
                   </li>
                 );
               })}
@@ -316,7 +316,7 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
   useEffect(() => {
     if (tourView) setOpenRoleId(setupTourRequestRoleId(tourView));
   }, [tourView]);
-  const ids = accessRequestRoleIds();
+  const ids = accessRequestRoleIds(setup);
   const sent = !!setup.people.sentById;
   const sendRefusal = sendAccessRequestsRefusal(setup, personId);
   const completeRefusal = completePeopleRefusal(setup);
@@ -388,13 +388,13 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
                 const count = groupMembers(setup, id).length;
                 return (
                   <tr key={id} style={{ borderTop: '1px solid var(--wc-line)' }}>
-                    <td className="px-5 py-3 tabular-nums whitespace-nowrap" style={muted}>{accessRequestId(id)}</td>
+                    <td className="px-5 py-3 tabular-nums whitespace-nowrap" style={muted}>{accessRequestId(setup, id)}</td>
                     <th scope="row" className="px-3 py-3 text-left text-[14px] font-semibold">{roleName(id)}</th>
                     <td className="px-3 py-3">{ROLES_BY_ID[id].directoryGroup}</td>
                     <td className="px-3 py-3 tabular-nums">{count}</td>
-                    <td className="px-3 py-3">{deciderText(id)}</td>
+                    <td className="px-3 py-3">{deciderText(setup, id)}</td>
                     <td className="px-3 py-3">
-                      <StateChip request={request} forYou={forYou} roleId={id} />
+                      <StateChip setup={setup} request={request} forYou={forYou} roleId={id} />
                     </td>
                     <td className="px-5 py-3 text-right whitespace-nowrap">
                       {request?.status === 'sent-back' && resendAccessRequest(setup, personId, id).ok && (
@@ -412,7 +412,7 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
                           onClick={() => setOpenRoleId(id)}
                           className={`${forYou ? 'wc-btn-primary' : 'wc-btn-secondary'} ${SETUP_BUTTON} cursor-pointer`}
                         >
-                          Open<span className="sr-only"> {accessRequestId(id)}</span>
+                          Open<span className="sr-only"> {accessRequestId(setup, id)}</span>
                         </button>
                       )}
                     </td>

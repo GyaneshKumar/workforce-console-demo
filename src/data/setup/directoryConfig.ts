@@ -9,6 +9,7 @@ import { PEOPLE } from '../mockData';
 import { blockingConflict } from '../../access/directorySync';
 import { joinAnd, stageLabel } from '../../access/wording';
 import type { RoleId, Scope } from '../../types/access';
+import { NORVIK_DIRECTORY } from './norvikDirectory';
 import {
   configFingerprint,
   directoryName,
@@ -66,17 +67,8 @@ export const CREDENTIAL_KINDS: readonly { id: EntraConfig['credentialKind']; lab
   { id: 'client-secret', label: 'Client secret' },
 ];
 
-/**
- * Security groups in Norvik's simulated directory: the groups the console roles read, and a few
- * that have nothing to do with it. K15 replaces this with the full directory.
- */
-export const SIMULATED_GROUP_NAMES: readonly string[] = [
-  ...ROLES.flatMap((r) => (r.directoryGroup ? [r.directoryGroup] : [])),
-  'SG-IT-Helpdesk',
-  'SG-Door-HQ-Floor3',
-  'SG-Licence-DesignSuite',
-  'SG-Project-ERPUpgrade',
-];
+/** K15: every group in Norvik's simulated directory, so the group search tests against the real list. */
+export const SIMULATED_GROUP_NAMES: readonly string[] = NORVIK_DIRECTORY.groups.map((g) => g.name);
 
 export const EMPTY_ENTRA: EntraConfig = {
   path: 'entra',
@@ -107,7 +99,9 @@ export const ENTRA_EXAMPLE: EntraConfig = {
   credentialKind: 'certificate',
   credentialRef: 'vault://norvik/entra-sync',
   consent: true,
-  groupPrefix: 'SG-',
+  // K15 [decide]: the example reads every group, so the groups outside "SG-" (mail lists, the North
+  // America buyers) can be found and chosen in stage 2.
+  groupPrefix: '',
   categoryAttribute: 'extensionAttribute3',
   entityAttribute: 'companyName',
   schedule: 'hourly',
@@ -381,6 +375,8 @@ export function downloadRolesLog(state: DirectoryConnectionState, roleIds: reado
 /** One person as the IAM tool sends them: roles and scope already approved there. */
 export interface ReceivedAssignment {
   id: string;
+  /** The console persona, when the person is one. */
+  personId: string | null;
   personName: string;
   roleIds: RoleId[];
   scopeText: string;
@@ -427,6 +423,7 @@ export function receivedAssignments(publishedRoleIds: readonly RoleId[]): Receiv
     const hit = blockingConflict(row.roleIds);
     return {
       id: `iam-${personId}`,
+      personId,
       personName: nameOf(personId),
       roleIds: row.roleIds,
       scopeText: scopeText(row.scope),
@@ -440,6 +437,7 @@ export function receivedAssignments(publishedRoleIds: readonly RoleId[]): Receiv
     const hit = blockingConflict(conflictRoles);
     rows.push({
       id: 'iam-conflict-person',
+      personId: null,
       personName: SETUP_DIRECTORY_CONFLICT.personName,
       roleIds: [...conflictRoles],
       scopeText: joinAnd((['source', 'invoice', 'pay'] as const).map(stageLabel)),
@@ -516,14 +514,20 @@ export function iamCompleteRefusal(state: DirectoryConnectionState): string | nu
 export function completeIamDirectoryStage(setup: SetupState, state: DirectoryConnectionState): SetupStep {
   const why = iamCompleteRefusal(state);
   if (why) return { ok: false, reason: why };
-  const received = setup.directory.syncCount > 0 ? setup : {
+  const rows = currentReceipt(state);
+  const accepted = rows.filter((r) => state.acceptedRowIds.includes(r.id));
+  // K15: what was accepted drives every later stage on this path (no groups, no mapping).
+  const received: SetupState = {
     ...setup,
-    directory: { ...setup.directory, source: 'iam-roles' as const, connectionTest: 'passed' as const, syncCount: 1 },
+    directory: { ...setup.directory, source: 'iam-roles', connectionTest: 'passed', syncCount: Math.max(1, setup.directory.syncCount) },
+    iam: {
+      tool: directoryName(state.saved.iam),
+      publishedRoleIds: [...(state.published?.roleIds ?? [])],
+      people: accepted.map((r) => ({ key: r.personId ?? r.id, personId: r.personId, name: r.personName, roleIds: [...r.roleIds], scopeText: r.scopeText })),
+    },
   };
   const approved = approveSetupStage(received, 'directory');
   if (!approved.ok) return approved;
-  const rows = currentReceipt(state);
-  const accepted = rows.filter((r) => state.acceptedRowIds.includes(r.id));
   const refused = rows.filter((r) => r.refused).length;
   const left = rows.length - accepted.length - refused;
   const tool = directoryName(state.saved.iam);

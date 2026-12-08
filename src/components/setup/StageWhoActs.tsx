@@ -2,7 +2,7 @@ import React from 'react';
 import { SetupStageId, SetupState, whoActs } from '../../data/setupData';
 
 interface StageWhoActsProps {
-  setup: Pick<SetupState, 'stage' | 'accounts'>;
+  setup: SetupState;
   stageId: SetupStageId;
 }
 

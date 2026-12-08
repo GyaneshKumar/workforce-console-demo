@@ -3,11 +3,9 @@ import { ArrowRight, Check } from 'lucide-react';
 import { StageRibbon } from '../../components/setup/StageRibbon';
 import { ROLES_BY_ID } from '../../data/access/roles';
 import {
-  DIRECTORY_SYNC_RESULT,
+  directorySyncResult,
   directoryRepeatSyncNote,
   directorySyncTime,
-  SETUP_TOUR_CAPTIONS,
-  SETUP_TOUR_STAGE_COUNT,
   SetupStageId,
   SetupStageStatus,
   SetupState,
@@ -732,10 +730,10 @@ export const SetupDirectoryPage: React.FC<SetupDirectoryPageProps> = ({
 
   /* ---------- Entra: first sync ---------- */
   const syncWhy = syncRefusal(conn);
-  const result = DIRECTORY_SYNC_RESULT;
+  const result = directorySyncResult(setup);
   const figures = [
-    { value: result.peopleFound, label: 'people found' },
     { value: result.groupsFound, label: 'groups found' },
+    { value: result.membersRead, label: 'members read' },
     { value: result.peopleWithAccess, label: 'people with access' },
     { value: result.passwordsStored, label: 'passwords stored' },
   ];
@@ -793,8 +791,8 @@ export const SetupDirectoryPage: React.FC<SetupDirectoryPageProps> = ({
             className="mt-3.5 px-3 py-2.5 rounded-[9px] text-[13px]"
             style={{ backgroundColor: 'var(--wc-accent-soft)', color: 'var(--wc-accent-ink)' }}
           >
-            <b className="font-semibold">A sync gives nobody access.</b> The next stage matches groups to roles. Role
-            owners then confirm the people.
+            <b className="font-semibold">A sync gives nobody access.</b> Only group names and member counts are read. In
+            Roles and scope you choose which groups the console reads, see their people, then translate them to roles.
           </p>
         </>
       )}
@@ -1031,7 +1029,7 @@ export const SetupDirectoryPage: React.FC<SetupDirectoryPageProps> = ({
   const nextTitle =
     path === 'entra'
       ? synced
-        ? `Match the ${result.groupsFound} groups to console roles`
+        ? `Choose which of the ${result.groupsFound} groups the console reads`
         : passed
         ? 'Run the first sync'
         : 'Fill in the connection details and test them'

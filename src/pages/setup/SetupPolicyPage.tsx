@@ -20,7 +20,7 @@ import {
   PolicyLine,
   reviewPolicy,
   reviewPolicyRefusal,
-  roleHolderIds,
+  setupRoleHolderIds,
   roleMapStages,
   routingTableRows,
   SETUP_POLICY_REQUEST,
@@ -188,7 +188,7 @@ const PolicyRequestDialog: React.FC<{ setup: SetupState; onClose: () => void }> 
     closeRef.current?.focus();
   }, []);
   const { loadedById, reviewedById, approvedById } = setup.policy;
-  const approverId = roleHolderIds(POLICY_CHAIN.approves)[0];
+  const approverId = setupRoleHolderIds(setup, POLICY_CHAIN.approves)[0];
   const steps: { label: string; done: string | null; waiting: string }[] = [
     { label: 'Loaded', done: loadedById ? `${personWithRole(loadedById)} · ${POLICY_LOADED_AT}` : null, waiting: `Waiting for the ${roleName(POLICY_CHAIN.loads)}` },
     { label: 'Reviewed', done: reviewedById ? `${personWithRole(reviewedById)} · ${POLICY_REVIEWED_AT}` : null, waiting: `Waiting for the ${roleName(POLICY_CHAIN.reviews)}` },
@@ -257,7 +257,7 @@ export const SetupPolicyPage: React.FC<SetupPolicyPageProps> = ({ setup, personI
   const tabRefs = useRef<Record<TabId, HTMLButtonElement | null>>({ 'role-map': null, policy: null, routing: null });
   const { loadedById, reviewedById, approvedById } = setup.policy;
   const { differs, total } = policyDifferenceCount();
-  const approverId = roleHolderIds(POLICY_CHAIN.approves)[0];
+  const approverId = setupRoleHolderIds(setup, POLICY_CHAIN.approves)[0];
   const nextStage = SETUP_STAGES[SETUP_STAGES.findIndex((s) => s.id === 'process-and-policy') + 1];
 
   const tabs: { id: TabId; label: string }[] = [

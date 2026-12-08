@@ -87,7 +87,7 @@ import {
   firstDayCases,
   GO_LIVE_OBSERVER_ROLE_ID,
   leaveFirstDay,
-  roleHolderIds,
+  setupRoleHolderIds,
   showFirstDay,
   runDirectorySync,
   SETUP_INITIAL,
@@ -641,7 +641,12 @@ export default function App() {
     if (isSetupTourAction(action)) {
       // K14: Next on the connection step fills the example values, saves and tests them, then syncs.
       if (action === 'setup-sync-directory' && setup.directory.syncCount === 0) {
-        directoryConnection.apply(connectForTour(directoryConnection.state));
+        const connected = connectForTour(directoryConnection.state);
+        directoryConnection.apply(connected);
+        // K15: the sync finds the groups the saved group search names.
+        const prefix = connected.next.saved.entra.groupPrefix;
+        applySetupStep(runSetupTourAction({ ...setup, directory: { ...setup.directory, groupPrefix: prefix } }, action, goLiveLogCheck));
+        return;
       }
       applySetupStep(runSetupTourAction(setup, action, goLiveLogCheck));
       return;
@@ -1153,7 +1158,8 @@ export default function App() {
       setDemoToast(why);
       return;
     }
-    const { next, log } = runDirectorySync(setup);
+    // K15: the sync finds the groups the saved group search names.
+    const { next, log } = runDirectorySync(setup, directoryConnection.state.saved.entra.groupPrefix);
     setSetup(next);
     appendChangeLog({
       process: 'source-to-pay',
@@ -1234,7 +1240,8 @@ export default function App() {
             // Switching path clears what the stage received: the sync starts again.
             setSetup((prev) => ({
               ...prev,
-              directory: { source: path === 'entra' ? 'directory-groups' : 'iam-roles', connectionTest: 'not-run', syncCount: 0 },
+              directory: { source: path === 'entra' ? 'directory-groups' : 'iam-roles', connectionTest: 'not-run', syncCount: 0, groupPrefix: '' },
+              iam: null,
             }));
           }}
           onCompleteIam={() => {
@@ -1258,7 +1265,7 @@ export default function App() {
     }
     if (setupStatusOf(stage.id) !== 'locked') {
       const stageProps = { setup, personId: currentUser.id, statusOf: setupStatusOf, onStep: applySetupStep, onOpenStage: openSetupStage };
-      if (stage.id === 'roles-and-scope') return <SetupRolesPage {...stageProps} />;
+      if (stage.id === 'roles-and-scope') return <SetupRolesPage {...stageProps} onUpdate={setSetup} />;
       if (stage.id === 'systems') return <SetupSystemsPage {...stageProps} />;
       if (stage.id === 'data-in-step') return <SetupDataPage {...stageProps} />;
       if (stage.id === 'process-and-policy') return <SetupPolicyPage {...stageProps} />;
@@ -1319,7 +1326,7 @@ export default function App() {
         );
       case 'inbox':
         if (setup.goLive.firstDayShown) {
-          const auditor = PEOPLE.find((p) => p.id === roleHolderIds(GO_LIVE_OBSERVER_ROLE_ID)[0]);
+          const auditor = PEOPLE.find((p) => p.id === setupRoleHolderIds(setup, GO_LIVE_OBSERVER_ROLE_ID)[0]);
           return (
             <FirstDayInbox
               setup={setup}

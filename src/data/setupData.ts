@@ -1,4 +1,24 @@
 import { holdsRole } from '../access/can';
+import {
+  choiceOf,
+  type ConflictDecision,
+  type ConflictOutcomeId,
+  conflictKey,
+  type GroupChoice,
+  type GroupChoices,
+  type GroupRoleChoice,
+  type MappingConflict,
+  type MappingResult,
+  mappingFromAssignments,
+  proposeAssignments,
+  proposedHolders,
+  roleOwnerAndCover,
+  type ScopeFrom,
+  scopeFromLabel,
+  suggestedScopeFrom,
+  suggestGroups,
+} from '../access/groupMapping';
+import { NORVIK_DIRECTORY, NORVIK_STORY_GROUPS, type DirectoryGroup } from './setup/norvikDirectory';
 import { route, Routed } from '../access/route';
 import { NORVIK_US, ROLE_ASSIGNMENTS } from './access/assignments';
 import { describeAccess } from '../access/describe';
@@ -11,6 +31,7 @@ import { isS2POngoingStep, S2P_BRANCH_STAGE_INDEX, S2P_STAGES, S2P_STAGE_STRIP_N
 import { money, S2P_STORY } from './s2pStory';
 import { FIRST_DAY_DUPLICATE } from './firstDayCase';
 import { CONFLICT_PAIRS } from './access/conflicts';
+import { blockingConflict } from '../access/directorySync';
 import { ROLES, ROLES_BY_ID } from './access/roles';
 import { PEOPLE } from './mockData';
 import { digitalRaiser, seedCase } from './s2pCases';
@@ -149,20 +170,33 @@ export interface SetupState {
     connectionTest: 'not-run' | 'passed';
     /** How many times "Sync now" has run. */
     syncCount: number;
+    /** K15: the group search of the saved connection when the sync ran ("" reads every group). */
+    groupPrefix: string;
   };
+  /**
+   * K15 (Kiran 9.4): the Admin's choice per directory group, by group id. A group not listed is
+   * left out and untranslated. Only ids and choices: the members of a group are never held here.
+   */
+  groups: GroupChoices;
   /** Roles and scope (stage 2). */
   roles: {
-    conflict: {
-      /** True once the Admin has sent the choice to the owner of both roles (a case for the Controller). */
-      sentToDecider: boolean;
-      outcome: ConflictOutcomeId | null;
-      reason: string;
-      decidedById: string | null;
-    };
-    /** draft: being prepared; sent: a case with the CFO; approved: the CFO approved it. */
+    /** K15: the step of stage 2 on screen. */
+    step: RolesStep;
+    /** Groups whose members were read ("Read the people"); null before the first read. */
+    readGroupIds: string[] | null;
+    /** People left out of the console in step 2, by directory key, with the reason. */
+    leftOut: Record<string, string>;
+    /** Conflict decisions, by `conflictKey(person, roles)`. */
+    conflicts: Record<string, ConflictDecision>;
+    /** draft: being prepared; sent: a case with the sponsor; approved: the sponsor approved it. */
     mapping: 'draft' | 'sent' | 'approved';
     mappingApprovedById: string | null;
   };
+  /**
+   * K15, path B (Kiran 9.3): the assignments accepted from the IAM tool in stage 1. Stage 2 then
+   * shows the role catalogue matched, with no group steps. Null on the directory groups path.
+   */
+  iam: SetupIamAssignments | null;
   /** Systems (stage 3). */
   systems: { erpTest: ErpTestResult | null };
   /** Data in step (stage 4). */
@@ -202,6 +236,24 @@ export interface SetupState {
 
 /* ---------- K13: accounts before the directory is read ---------- */
 
+/** The three steps of stage 2 (Kiran 9.4). */
+export type RolesStep = 'choose' | 'people' | 'translate';
+
+/** One person as the IAM tool sent them, accepted in stage 1. */
+export interface SetupIamPerson {
+  key: string;
+  personId: string | null;
+  name: string;
+  roleIds: RoleId[];
+  scopeText: string;
+}
+
+export interface SetupIamAssignments {
+  tool: string;
+  publishedRoleIds: RoleId[];
+  people: SetupIamPerson[];
+}
+
 export type SetupAccountKind = 'first-admin' | 'sponsor' | 'role-owner' | 'member';
 
 export interface SetupAccount {
@@ -220,6 +272,9 @@ export const SETUP_BOOTSTRAP = {
   firstAdminId: 'morgan-ellis',
   sponsorId: 'elena-marsh',
 } as const;
+
+/** The role the sponsor will hold once stage 2 is approved (Kiran section 9: the CFO sponsors set-up). */
+export const SETUP_SPONSOR_ROLE_ID: RoleId = 'cfo';
 
 export const SETUP_BOOTSTRAP_ACCOUNTS: readonly SetupAccount[] = [
   { personId: SETUP_BOOTSTRAP.firstAdminId, kind: 'first-admin', since: 0 },
@@ -244,9 +299,14 @@ function accountsOnApproval(state: SetupState, approvedStages: number): SetupAcc
       accounts.push({ personId: id, kind, since: approvedStages });
     }
   };
-  if (approvedStages === OWNERS_NAMED_IN_STAGE) add(setupOwnerRoleIds().flatMap(roleHolderIds), 'role-owner');
+  if (approvedStages === OWNERS_NAMED_IN_STAGE) {
+    // K15: the owners are the people the mapping gives the owning roles (Kiran 9.2, point 3).
+    const named = { ...state, stage: approvedStages };
+    add(setupOwnerRoleIds().flatMap((r) => setupRoleHolderIds(named, r)), 'role-owner');
+  }
   if (approvedStages === PEOPLE_CONFIRMED_IN_STAGE) {
-    add(accessRequestRoleIds().flatMap((roleId) => confirmedMembers(state, roleId).map((m) => m.personId)), 'member');
+    const confirmed = { ...state, stage: approvedStages };
+    add(accessRequestRoleIds(state).flatMap((roleId) => confirmedMembers(confirmed, roleId).map((m) => m.personId)), 'member');
   }
   return accounts;
 }
@@ -269,18 +329,24 @@ export function setupSignInIds(state: Pick<SetupState, 'running' | 'stage' | 'ac
   return setupInProgress(state) ? state.accounts.map((a) => a.personId) : null;
 }
 
-const rolesHeldBy = (personId: string) => ROLE_ASSIGNMENTS.filter((a) => a.personId === personId).map((a) => a.roleId);
+/** The console roles a person holds: during set-up, from the mapping and People; otherwise the seeded assignments. */
+const rolesHeldBy = (state: SetupState, personId: string): RoleId[] =>
+  state.running
+    ? ROLES.filter((r) => setupRoleHolderIds(state, r.id).includes(personId)).map((r) => r.id)
+    : ROLE_ASSIGNMENTS.filter((a) => a.personId === personId).map((a) => a.roleId);
 
 /** "first administrator", "sponsor" (before stage 2), or the console roles the person holds. */
-export function setupPersonLabel(state: Pick<SetupState, 'stage' | 'accounts'>, personId: string): string {
+export function setupPersonLabel(state: SetupState, personId: string): string {
   const account = setupAccount(state, personId);
   if (account?.kind === 'first-admin') return 'first administrator';
   if (account?.kind === 'sponsor' && state.stage < OWNERS_NAMED_IN_STAGE) return 'sponsor';
-  return joinAnd([...new Set(rolesHeldBy(personId))].map((id) => ROLES_BY_ID[id].name));
+  const roles = [...new Set(rolesHeldBy(state, personId))].map((id) => ROLES_BY_ID[id].name);
+  if (roles.length === 0) return account?.kind === 'sponsor' ? 'sponsor' : 'no role yet';
+  return joinAnd(roles);
 }
 
 /** "Elena Marsh · sponsor", "Claire Bennett · Controller". */
-export function setupPersonWithLabel(state: Pick<SetupState, 'stage' | 'accounts'>, personId: string): string {
+export function setupPersonWithLabel(state: SetupState, personId: string): string {
   return `${personName(personId)} · ${setupPersonLabel(state, personId)}`;
 }
 
@@ -322,7 +388,7 @@ type Actor = { kind: 'first-admin' } | { kind: 'sponsor' } | { kind: 'holder'; r
  * Who acts in each stage, from the data the stage already reads (Kiran 9.2). As in mockup s0,
  * "Done by" is shown for stages 1 and 2 only; the first administrator prepares every later stage.
  */
-function stageActors(stageId: SetupStageId): { label: WhoActsLine['label']; actors: Actor[] }[] {
+function stageActors(state: SetupState, stageId: SetupStageId): { label: WhoActsLine['label']; actors: Actor[] }[] {
   const firstAdmin: Actor = { kind: 'first-admin' };
   switch (stageId) {
     case 'directory':
@@ -344,11 +410,11 @@ function stageActors(stageId: SetupStageId): { label: WhoActsLine['label']; acto
         { label: 'Approved by', actors: [{ kind: 'holder', roleId: POLICY_CHAIN.approves }] },
       ];
     case 'people': {
-      const roleIds = [...new Set(accessRequestRoleIds().map(accessRequestDeciderRoleId))];
+      const roleIds = [...new Set(accessRequestRoleIds(state).map(accessRequestDeciderRoleId))];
       return [{ label: 'Approved by', actors: [{ kind: 'owners', roleIds, phrase: 'the owner of each role' }] }];
     }
     case 'digital-employees': {
-      const roleIds = [...new Set(accessRequestRoleIds().map(assignmentDeciderRoleId))];
+      const roleIds = [...new Set(accessRequestRoleIds(state).map(assignmentDeciderRoleId))];
       return [{ label: 'Approved by', actors: [{ kind: 'owners', roleIds, phrase: 'the owner of each role' }] }];
     }
     case 'go-live':
@@ -358,16 +424,18 @@ function stageActors(stageId: SetupStageId): { label: WhoActsLine['label']; acto
   }
 }
 
-function actorParts(state: Pick<SetupState, 'stage' | 'accounts'>, actor: Actor): WhoActsPart[] {
+function actorParts(state: SetupState, actor: Actor): WhoActsPart[] {
   const named = (id: string): WhoActsPart => ({ text: setupPersonWithLabel(state, id), named: true });
   if (actor.kind === 'first-admin') return [named(SETUP_BOOTSTRAP.firstAdminId)];
   if (actor.kind === 'sponsor') return [named(SETUP_BOOTSTRAP.sponsorId)];
   const roleIds = actor.kind === 'holder' ? [actor.roleId] : actor.roleIds;
-  const holders = roleIds.flatMap(roleHolderIds).filter((id, i, all) => all.indexOf(id) === i);
+  const holders = roleIds.flatMap((r) => setupRoleHolderIds(state, r)).filter((id, i, all) => all.indexOf(id) === i);
   const withAccount = holders.filter((id) => setupAccount(state, id));
   // Before stage 2 nobody holds a role: the sponsor is named because she exists already.
   if (state.stage < OWNERS_NAMED_IN_STAGE) {
     if (actor.kind === 'holder' && withAccount.length > 0) return withAccount.map(named);
+    // The sponsor is the CFO-to-be: her role is named by her account before any group is read.
+    if (actor.kind === 'holder' && actor.roleId === SETUP_SPONSOR_ROLE_ID) return [named(SETUP_BOOTSTRAP.sponsorId)];
     const owners = setupOwnerRoleIds();
     const when = roleIds.every((id) => owners.includes(id)) ? OWNERS_NAMED_IN_STAGE : PEOPLE_CONFIRMED_IN_STAGE;
     const text = actor.kind === 'holder' ? `the holder of the ${ROLES_BY_ID[actor.roleId].name} role` : actor.phrase;
@@ -386,10 +454,10 @@ function actorParts(state: Pick<SetupState, 'stage' | 'accounts'>, actor: Actor)
  * `exists` is false while any of them has not been named yet.
  */
 export function whoActs(
-  state: Pick<SetupState, 'stage' | 'accounts'>,
+  state: SetupState,
   stageId: SetupStageId
 ): { doneBy: string; approvedBy: string; exists: boolean; lines: WhoActsLine[] } {
-  const lines = stageActors(stageId).map(({ label, actors }) => ({ label, parts: actors.flatMap((a) => actorParts(state, a)) }));
+  const lines = stageActors(state, stageId).map(({ label, actors }) => ({ label, parts: actors.flatMap((a) => actorParts(state, a)) }));
   const text = (labels: WhoActsLine['label'][]) =>
     lines
       .filter((l) => labels.includes(l.label))
@@ -445,12 +513,17 @@ export const GO_LIVE_INITIAL: GoLiveState = {
 export const SETUP_INITIAL: SetupState = {
   running: false,
   stage: 0,
-  directory: { source: 'directory-groups', connectionTest: 'not-run', syncCount: 0 },
+  directory: { source: 'directory-groups', connectionTest: 'not-run', syncCount: 0, groupPrefix: '' },
+  groups: {},
   roles: {
-    conflict: { sentToDecider: false, outcome: null, reason: '', decidedById: null },
+    step: 'choose',
+    readGroupIds: null,
+    leftOut: {},
+    conflicts: {},
     mapping: 'draft',
     mappingApprovedById: null,
   },
+  iam: null,
   systems: { erpTest: null },
   data: { snapshotAgreedById: null },
   policy: { loadedById: null, reviewedById: null, approvedById: null },
@@ -465,7 +538,9 @@ export function startSetup(): SetupState {
     ...SETUP_INITIAL,
     running: true,
     directory: { ...SETUP_INITIAL.directory },
-    roles: { ...SETUP_INITIAL.roles, conflict: { ...SETUP_INITIAL.roles.conflict } },
+    groups: {},
+    roles: { ...SETUP_INITIAL.roles, leftOut: {}, conflicts: {} },
+    iam: null,
     systems: { ...SETUP_INITIAL.systems },
     data: { ...SETUP_INITIAL.data },
     policy: { ...SETUP_INITIAL.policy },
@@ -677,19 +752,27 @@ export const DIRECTORY_CONNECTION = {
 
 export interface DirectorySyncResult {
   finishedAt: string;
-  peopleFound: number;
+  /** K15: the first sync reads group names and member counts only (Kiran 9.4). */
   groupsFound: number;
+  /** Members read: none until stage 2 reads the kept groups. */
+  membersRead: number;
   peopleWithAccess: number;
   passwordsStored: number;
 }
 
-export const DIRECTORY_SYNC_RESULT: DirectorySyncResult = {
-  finishedAt: '10:12',
-  peopleFound: 14,
-  groupsFound: 8,
-  peopleWithAccess: 0,
-  passwordsStored: 0,
-};
+/** When the seeded first sync finishes. */
+export const DIRECTORY_FIRST_SYNC_AT = '10:12';
+
+/** What the sync found: the groups of Norvik's directory the group search names, and nothing else. */
+export function directorySyncResult(state: Pick<SetupState, 'directory'>): DirectorySyncResult {
+  return {
+    finishedAt: DIRECTORY_FIRST_SYNC_AT,
+    groupsFound: foundGroups(state).length,
+    membersRead: 0,
+    peopleWithAccess: 0,
+    passwordsStored: 0,
+  };
+}
 
 /** Minutes between one seeded sync and the next. */
 export const DIRECTORY_REPEAT_SYNC_MINUTES = 3;
@@ -704,7 +787,7 @@ export function addMinutes(time: string, minutes: number): string {
 /** Seeded finish time of sync number `syncNumber` (1 is the first sync): 3 minutes after the one before. */
 export function directorySyncTime(syncNumber: number): string {
   const repeats = Math.max(0, syncNumber - 1);
-  return addMinutes(DIRECTORY_SYNC_RESULT.finishedAt, repeats * DIRECTORY_REPEAT_SYNC_MINUTES);
+  return addMinutes(DIRECTORY_FIRST_SYNC_AT, repeats * DIRECTORY_REPEAT_SYNC_MINUTES);
 }
 
 export const DIRECTORY_LOG_DAY = 'Mon 1 Jun';
@@ -730,26 +813,26 @@ export function testDirectoryConnection(state: SetupState): SetupState {
  * Sync now: the seeded first-sync result. The sync tests the connection first. A sync gives
  * nobody access. A repeat sync finds no changes. Returns the next state and a log line.
  */
-export function runDirectorySync(state: SetupState): {
+export function runDirectorySync(
+  state: SetupState,
+  groupPrefix: string = state.directory.groupPrefix,
+): {
   next: SetupState;
   result: DirectorySyncResult;
   log: SetupLogDraft;
 } {
-  const r = DIRECTORY_SYNC_RESULT;
   const syncNumber = state.directory.syncCount + 1;
+  const next: SetupState = {
+    ...state,
+    directory: { ...state.directory, connectionTest: 'passed', syncCount: syncNumber, groupPrefix: groupPrefix.trim() },
+  };
+  const r = directorySyncResult(next);
   const event =
     syncNumber === 1
-      ? `Directory synced from ${DIRECTORY_CONNECTION.name}: ${r.peopleFound} people and ${r.groupsFound} groups found, ${r.peopleWithAccess} people given access`
+      ? `Directory synced from ${DIRECTORY_CONNECTION.name}: ${r.groupsFound} groups found, names and member counts only. No member read, ${r.peopleWithAccess} people given access`
       : `Directory synced again from ${DIRECTORY_CONNECTION.name}: ${directoryRepeatSyncNote(syncNumber)}`;
   return {
-    next: {
-      ...state,
-      directory: {
-        ...state.directory,
-        connectionTest: 'passed',
-        syncCount: syncNumber,
-      },
-    },
+    next,
     result: r,
     log: { event, timestamp: `${DIRECTORY_LOG_DAY} · ${directorySyncTime(syncNumber)}` },
   };
@@ -781,12 +864,13 @@ export function roleHolderIds(roleId: RoleId): string[] {
 }
 
 /** "Where Norvik stands" on the Start screen, from the approved stages. */
-export function setupStanding(state: Pick<SetupState, 'stage'> & Partial<Pick<SetupState, 'digital' | 'goLive'>>) {
+export function setupStanding(state: SetupState) {
   const rolesApproved = state.stage >= SETUP_STAGES.findIndex((s) => s.id === 'roles-and-scope') + 1;
   const systemsApproved = state.stage >= SETUP_STAGES.findIndex((s) => s.id === 'systems') + 1;
   return {
     ...SETUP_STANDING_START,
-    rolesWithOwner: rolesApproved ? SETUP_STANDING_START.rolesTotal : 0,
+    // K15: the roles the approved mapping gives to someone, of the roles Norvik needs an owner for.
+    rolesWithOwner: rolesApproved ? SETUP_ROLES_NEEDING_OWNER.filter((r) => setupHolderCount(state, r.id) > 0).length : 0,
     systemsConnected: systemsApproved ? SETUP_SYSTEMS.filter((s) => s.connectsInStage).length : 0,
     rulesApproved: state.stage >= SETUP_STAGES.findIndex((s) => s.id === 'process-and-policy') + 1 ? 'Policy version 1' : SETUP_STANDING_START.rulesApproved,
     // After the first cycle: the approved digital employees run, in "proposes only".
@@ -807,63 +891,259 @@ export function completeDirectoryStage(state: SetupState): SetupStep {
   if (state.directory.syncCount === 0) return refuse('Run the first sync to continue.');
   const approved = approveSetupStage(state, 'directory');
   if (!approved.ok) return approved;
-  const r = DIRECTORY_SYNC_RESULT;
+  const r = directorySyncResult(state);
   return {
     ok: true,
     next: approved.next,
     log: {
-      event: `Directory stage approved: ${r.peopleFound} people and ${r.groupsFound} groups read from ${DIRECTORY_CONNECTION.name}, ${r.peopleWithAccess} people given access`,
+      event: `Directory stage approved: ${r.groupsFound} groups found in ${DIRECTORY_CONNECTION.name}, ${r.peopleWithAccess} people given access. Groups are chosen in Roles and scope`,
       timestamp: `${DIRECTORY_LOG_DAY} · ${addMinutes(directorySyncTime(state.directory.syncCount), DIRECTORY_REPEAT_SYNC_MINUTES)}`,
     },
   };
 }
 
-/* ---------- Stage 2: Roles and scope (o2) ---------- */
+/* ---------- Stage 2: Roles and scope (K15: choose groups, see the people, translate to roles) ---------- */
 
 export const ROLES_LOG_DAY = 'Tue 2 Jun';
 
 /** Label for the owner or cover above every console role: the sponsor on Norvik's board. */
 export const BOARD_SPONSOR_LABEL = 'Board sponsor';
 
-/**
- * Groups the first sync found in Norvik's directory in June, by the console role each matches
- * (group names come from the role list), with the people in each group. Their number is the
- * sync's "groups found".
- */
-export const SETUP_MATCHED_GROUPS: readonly { roleId: RoleId; people: number }[] = [
-  { roleId: 'cfo', people: 1 },
-  { roleId: 'controller', people: 1 },
-  { roleId: 'ap-lead', people: 3 },
-  { roleId: 'trade-compliance-lead', people: 1 },
-  { roleId: 'category-manager', people: 1 },
-  { roleId: 'buyer', people: 1 },
-  { roleId: 'supplier-master-lead', people: 2 },
-  { roleId: 'auditor', people: 1 },
-];
+export { roleOwnerAndCover };
+export type { ConflictOutcomeId, GroupChoice, GroupRoleChoice, MappingConflict, ScopeFrom };
 
-/** Roles Norvik will hold whose group the directory does not have yet: every role needing an owner that no group matched. */
-export const SETUP_ROLES_WITHOUT_GROUP = SETUP_ROLES_NEEDING_OWNER.filter(
-  (role) => !SETUP_MATCHED_GROUPS.some((g) => g.roleId === role.id)
-);
+/** The console's suggestions for Norvik's directory, from group names and job titles (offered, never applied by themselves). */
+export const SETUP_GROUP_SUGGESTIONS = suggestGroups(NORVIK_DIRECTORY);
 
-export interface OwnerAndCover {
-  ownerRoleId: RoleId;
-  /** Null: nobody in the console stands above the owner, so the board sponsor covers. */
-  coverRoleId: RoleId | null;
+/** True on path B: roles come from the IAM tool, and stage 2 has no group steps. */
+export function onIamPath(state: Pick<SetupState, 'directory'>): boolean {
+  return state.directory.source === 'iam-roles';
+}
+
+/** The groups the first sync found: every group in Norvik's directory, or those the group search names. */
+export function foundGroups(state: Pick<SetupState, 'directory'>): readonly DirectoryGroup[] {
+  if (state.directory.syncCount === 0 || onIamPath(state)) return [];
+  const prefix = state.directory.groupPrefix.trim().toLowerCase();
+  return prefix ? NORVIK_DIRECTORY.groups.filter((g) => g.name.toLowerCase().startsWith(prefix)) : NORVIK_DIRECTORY.groups;
+}
+
+/** Suggested groups among those found. */
+export function suggestedGroupIds(state: Pick<SetupState, 'directory'>): string[] {
+  return foundGroups(state)
+    .filter((g) => SETUP_GROUP_SUGGESTIONS[g.id])
+    .map((g) => g.id);
+}
+
+let mappingCache: { keys: readonly unknown[]; result: MappingResult } | null = null;
+
+function iamMapping(iam: SetupIamAssignments | null): MappingResult {
+  return mappingFromAssignments(
+    (iam?.people ?? []).map((p) => {
+      const seeded = p.personId ? ROLE_ASSIGNMENTS.find((a) => a.personId === p.personId) : undefined;
+      return {
+        key: p.key,
+        personId: p.personId,
+        name: p.name,
+        jobTitle: (p.personId && NORVIK_DIRECTORY.person(p.personId)?.jobTitle) || p.scopeText,
+        roleIds: p.roleIds,
+        scope: seeded?.scope ?? { stages: 'all', categories: 'all', entities: 'all' },
+      };
+    }),
+  );
 }
 
 /**
- * Owner and cover of a role. The owner is the role's `ownerRoleId`. The cover is the first of the
- * owner's role above, the Controller, then the CFO, that is neither the owner nor the role
- * itself (the order of access spec section 8, K4), so owner and cover are always two roles held
- * by two different people.
+ * The proposal of stage 2 as the Admin has made it so far: who would hold which role, with the
+ * live checks. Every later stage reads its people from here. Computed, never stored.
  */
-export function roleOwnerAndCover(roleId: RoleId): OwnerAndCover {
-  const ownerRoleId = ROLES_BY_ID[roleId].ownerRoleId;
-  const candidates: (RoleId | null)[] = [ROLES_BY_ID[ownerRoleId].roleAboveId, 'controller', 'cfo'];
-  const coverRoleId =
-    candidates.find((c): c is RoleId => c !== null && c !== ownerRoleId && c !== roleId) ?? null;
-  return { ownerRoleId, coverRoleId };
+export function setupMapping(state: Pick<SetupState, 'directory' | 'groups' | 'roles' | 'iam'>): MappingResult {
+  const keys = [state.directory.source, state.groups, state.roles.readGroupIds, state.roles.leftOut, state.roles.conflicts, state.iam];
+  if (mappingCache && mappingCache.keys.every((k, i) => k === keys[i])) return mappingCache.result;
+  const result = onIamPath(state)
+    ? iamMapping(state.iam)
+    : proposeAssignments(NORVIK_DIRECTORY, state.groups, {
+        readGroupIds: foundReadGroupIds(state),
+        leftOut: state.roles.leftOut,
+        decisions: state.roles.conflicts,
+      });
+  mappingCache = { keys, result };
+  return result;
+}
+
+function foundReadGroupIds(state: Pick<SetupState, 'roles'>): string[] | null {
+  return state.roles.readGroupIds;
+}
+
+/** A person as a role's holder: the directory key, the console persona when there is one. */
+export interface SetupHolder {
+  key: string;
+  personId: string | null;
+  name: string;
+  jobTitle: string;
+}
+
+/**
+ * Who holds a role at this point of set-up. Nobody before the sponsor approves the mapping (stage
+ * 2); the mapping's proposal until People is approved (stage 6); then the people the role owners
+ * confirmed. Outside set-up, the seeded role assignments.
+ */
+export function setupRoleHolders(state: SetupState, roleId: RoleId): SetupHolder[] {
+  if (state.stage < OWNERS_NAMED_IN_STAGE) return [];
+  if (state.stage >= PEOPLE_CONFIRMED_IN_STAGE) return confirmedMembers(state, roleId);
+  return groupMembers(state, roleId);
+}
+
+/** The console personas among a role's holders, as `setupRoleHolders`; the seeded holders outside set-up. */
+export function setupRoleHolderIds(state: SetupState, roleId: RoleId): string[] {
+  if (!state.running) return roleHolderIds(roleId);
+  return [...new Set(setupRoleHolders(state, roleId).flatMap((h) => (h.personId ? [h.personId] : [])))];
+}
+
+/**
+ * Whether a person acts in a role during set-up: the first administrator configures from day
+ * zero; everyone else holds what the mapping (and later the role owners) gave them.
+ */
+export function setupHolds(state: SetupState, personId: string, roleId: RoleId): boolean {
+  if (!state.running) return holdsRole({ id: personId }, roleId);
+  if (roleId === 'admin' && personId === SETUP_BOOTSTRAP.firstAdminId) return true;
+  return setupRoleHolderIds(state, roleId).includes(personId);
+}
+
+/** Kept groups that give a role (read and translated), with the number of people each gives it to. */
+export function setupMatchedGroups(state: SetupState): { groupId: string; roleId: RoleId; people: number }[] {
+  const mapping = setupMapping(state);
+  return mapping.groupIds.flatMap((groupId) => {
+    const roleId = choiceOf(state.groups, groupId).roleId;
+    if (!roleId || roleId === 'people-only') return [];
+    const people = mapping.proposals.filter((h) => h.groupIds.includes(groupId) && h.roleId === roleId && !h.dropped).length;
+    return [{ groupId, roleId, people }];
+  });
+}
+
+/** Roles needing a group that no kept group gives: the gaps of stage 2. */
+export function setupRolesWithoutGroup(state: SetupState): RoleId[] {
+  return setupMapping(state).gaps;
+}
+
+/** Roles the mapping gives to at least one person. */
+export function setupMappedRoleIds(state: SetupState): RoleId[] {
+  const mapping = setupMapping(state);
+  return ROLES.map((r) => r.id).filter((id) => proposedHolders(mapping, id).length > 0);
+}
+
+/** Why `personId` may not change stage 2's groups, people or mapping now, or null. */
+export function mappingEditRefusal(state: SetupState, personId: string): string | null {
+  if (state.roles.mapping === 'sent') return 'The mapping is with the sponsor. It changes only if she sends it back.';
+  if (state.roles.mapping === 'approved') return 'The mapping is approved. A change now is a configuration change for the sponsor.';
+  if (setupStageStatus(state, 'roles-and-scope') !== 'current') return 'Roles and scope opens once Directory is approved.';
+  if (!setupHolds(state, personId, 'admin')) return 'Only the first administrator chooses groups and translates them. The sponsor approves the result.';
+  return null;
+}
+
+/** "Keep" or "Leave out" one group. Dropping a group drops its members from every later stage. */
+export function setGroupKeep(state: SetupState, groupId: string, keep: boolean): SetupState {
+  const current = choiceOf(state.groups, groupId);
+  return { ...state, groups: { ...state.groups, [groupId]: { ...current, keep } } };
+}
+
+/** "Keep the suggested groups": applies every suggestion of step 1 to the groups found. */
+export function keepSuggestedGroups(state: SetupState): SetupState {
+  let next = state;
+  for (const id of suggestedGroupIds(state)) next = setGroupKeep(next, id, true);
+  return next;
+}
+
+export function setRolesStep(state: SetupState, step: RolesStep): SetupState {
+  return { ...state, roles: { ...state.roles, step } };
+}
+
+/** Kept groups among those found. */
+export function keptGroups(state: SetupState): DirectoryGroup[] {
+  return foundGroups(state).filter((g) => choiceOf(state.groups, g.id).keep);
+}
+
+/** Why the people of the kept groups cannot be read now, or null. */
+export function readPeopleRefusal(state: SetupState, personId: string): string | null {
+  const edit = mappingEditRefusal(state, personId);
+  if (edit) return edit;
+  if (keptGroups(state).length === 0) return 'Keep at least one group to read its people.';
+  return null;
+}
+
+/** "Read the people in N groups": members are read for the kept groups only. Nobody gets access. */
+export function readChosenGroups(state: SetupState, personId: string): SetupStep {
+  const refusal = readPeopleRefusal(state, personId);
+  if (refusal) return refuse(refusal);
+  const kept = keptGroups(state).map((g) => g.id);
+  const next: SetupState = { ...state, roles: { ...state.roles, readGroupIds: kept, step: 'people' } };
+  const people = setupMapping(next).people.length;
+  const leftOut = foundGroups(state).length - kept.length;
+  return {
+    ok: true,
+    next,
+    log: {
+      event: `People read from ${kept.length} kept ${kept.length === 1 ? 'group' : 'groups'}: ${people} people. ${leftOut} groups left out, their members not read. Nobody has access`,
+      timestamp: `${ROLES_LOG_DAY} · 09:10`,
+    },
+  };
+}
+
+/** Leave a person out of the console in step 2, with a reason. They stay in the directory. */
+export function leaveOutPerson(state: SetupState, personId: string, key: string, reason: string): SetupStep {
+  const edit = mappingEditRefusal(state, personId);
+  if (edit) return refuse(edit);
+  const person = setupMapping(state).people.find((p) => p.key === key);
+  if (!person) return refuse('This person is not in a kept group.');
+  const trimmed = reason.trim();
+  if (!trimmed) return refuse('Give a reason to leave this person out.');
+  return {
+    ok: true,
+    next: { ...state, roles: { ...state.roles, leftOut: { ...state.roles.leftOut, [key]: trimmed } } },
+    log: {
+      event: `${person.name} left out of the console by ${personWithRole(personId)}: in ${joinAnd(person.groupIds)}, gets no role. Reason: ${trimmed}`,
+      timestamp: `${ROLES_LOG_DAY} · 09:20`,
+    },
+  };
+}
+
+/** Undo "Leave out" for a person before the mapping is sent. */
+export function restorePerson(state: SetupState, key: string): SetupState {
+  const leftOut = { ...state.roles.leftOut };
+  delete leftOut[key];
+  return { ...state, roles: { ...state.roles, leftOut } };
+}
+
+/** Translate a kept group: one console role, "People only, no role", or nothing chosen yet. */
+export function translateGroup(state: SetupState, groupId: string, roleId: GroupRoleChoice): SetupState {
+  const current = choiceOf(state.groups, groupId);
+  const scopeFrom = roleId && roleId !== 'people-only' ? (current.roleId === roleId ? current.scopeFrom : null) ?? suggestedScopeFrom(roleId) : null;
+  return { ...state, groups: { ...state.groups, [groupId]: { ...current, roleId, scopeFrom } } };
+}
+
+export function setGroupScope(state: SetupState, groupId: string, scopeFrom: ScopeFrom): SetupState {
+  const current = choiceOf(state.groups, groupId);
+  return { ...state, groups: { ...state.groups, [groupId]: { ...current, scopeFrom } } };
+}
+
+/** "Use the suggestions": applies the suggested role and scope to each read group not translated yet. */
+export function applySuggestedRoles(state: SetupState): SetupState {
+  let next = state;
+  for (const groupId of setupMapping(state).untranslatedGroupIds) {
+    const s = SETUP_GROUP_SUGGESTIONS[groupId];
+    if (!s) continue;
+    next = { ...next, groups: { ...next.groups, [groupId]: { ...choiceOf(next.groups, groupId), roleId: s.roleId, scopeFrom: s.scopeFrom } } };
+  }
+  return next;
+}
+
+/** "All of Source to Pay", "Invoice and Pay stages · entity from companyName"; "No group" when nothing gives the role. */
+export function roleScopeSource(state: SetupState, roleId: RoleId): string {
+  if (!state.running) return seededRoleScopeSource(roleId);
+  if (onIamPath(state)) return seededRoleScopeSource(roleId);
+  const groupId = setupMapping(state).groupIds.find((id) => choiceOf(state.groups, id).roleId === roleId);
+  if (!groupId) return 'No group';
+  const scopeFrom = choiceOf(state.groups, groupId).scopeFrom ?? suggestedScopeFrom(roleId);
+  return scopeFromLabel(roleId, scopeFrom);
 }
 
 /** "Controller · cover CFO"; the CFO owns its own role as sponsor. */
@@ -875,11 +1155,10 @@ export function ownerAndCoverText(roleId: RoleId): string {
 }
 
 /**
- * Where a role's scope comes from, in words, from the holders' assignments as describeAccess()
- * reads them: "All of Source to Pay", "Invoice and Pay stages", "Source and onboard stage · one
- * category, from the category attribute".
+ * Where a role's scope comes from, in words, from the seeded holders' assignments as
+ * describeAccess() reads them (the daily story).
  */
-export function roleScopeSource(roleId: RoleId): string {
+function seededRoleScopeSource(roleId: RoleId): string {
   const role = ROLES_BY_ID[roleId];
   const scopes = roleHolderIds(roleId)
     .flatMap((id) => describeAccess({ id }).assignments)
@@ -901,7 +1180,11 @@ export function roleScopeSource(roleId: RoleId): string {
   return parts.join(' · ');
 }
 
-/** The conflict the check finds in Norvik's directory: one person in two groups that may not be held together. */
+/**
+ * The person of Norvik's directory story who is in two groups that may not be held together
+ * (Kiran 9.4): Jun Ishikawa, in SG-AP-Leads and SG-SupplierMaster-Leads. Whether the check finds
+ * the conflict depends on the groups kept and how they are translated.
+ */
 export const SETUP_DIRECTORY_CONFLICT = {
   personName: 'Jun Ishikawa',
   jobTitle: 'AP supervisor',
@@ -919,15 +1202,13 @@ export function directoryConflictRule(): { number: number; reason: string } {
 }
 
 /**
- * K13: who decides the conflict found in stage 2. Nobody holds a role until the sponsor approves
+ * K13: who decides a conflict found in stage 2. Nobody holds a role until the sponsor approves
  * the mapping at the end of stage 2, so the owner of both roles does not exist yet: the sponsor,
  * who approves set-up steps, decides.
  */
 export function conflictDeciderId(): string {
   return SETUP_BOOTSTRAP.sponsorId;
 }
-
-export type ConflictOutcomeId = 'keep-ap-lead' | 'keep-supplier-master-lead' | 'exception';
 
 export interface ConflictOutcome {
   id: ConflictOutcomeId;
@@ -937,26 +1218,23 @@ export interface ConflictOutcome {
   reasonRequired: boolean;
 }
 
-function groupOf(roleId: RoleId): string {
-  return ROLES_BY_ID[roleId].directoryGroup ?? ROLES_BY_ID[roleId].name;
-}
-
-export function conflictOutcomes(): ConflictOutcome[] {
-  const [apLead, supplierMaster] = SETUP_DIRECTORY_CONFLICT.roleIds;
-  const first = SETUP_DIRECTORY_CONFLICT.personName.split(' ')[0];
+/** The choices for one conflict: keep either role (Norvik removes the person from the other group), or a time-limited exception. */
+export function conflictOutcomes(conflict: Pick<MappingConflict, 'name' | 'roleIds' | 'groupIds'>, state?: Pick<SetupState, 'groups'>): ConflictOutcome[] {
+  const first = conflict.name.split(' ')[0];
+  const groupsGiving = (roleId: RoleId) => {
+    const ids = state ? conflict.groupIds.filter((g) => choiceOf(state.groups, g).roleId === roleId) : [];
+    return ids.length ? joinAnd(ids) : `the group that gives ${ROLES_BY_ID[roleId].name}`;
+  };
+  const keep = (roleId: RoleId, other: RoleId): ConflictOutcome => ({
+    id: `keep:${roleId}`,
+    label: `Keep ${ROLES_BY_ID[roleId].name} only`,
+    effect: `Norvik removes ${first} from ${groupsGiving(other)} in the directory. The next sync clears the conflict.`,
+    reasonRequired: false,
+  });
+  const [a, b] = conflict.roleIds;
   return [
-    {
-      id: 'keep-ap-lead',
-      label: `Keep ${ROLES_BY_ID[apLead].name} only`,
-      effect: `Norvik removes ${first} from ${groupOf(supplierMaster)} in the directory. The next sync clears the conflict.`,
-      reasonRequired: false,
-    },
-    {
-      id: 'keep-supplier-master-lead',
-      label: `Keep ${ROLES_BY_ID[supplierMaster].name} only`,
-      effect: `Norvik removes ${first} from ${groupOf(apLead)} in the directory. The next sync clears the conflict.`,
-      reasonRequired: false,
-    },
+    keep(b, a),
+    keep(a, b),
     {
       id: 'exception',
       label: `Record a ${SETUP_DIRECTORY_CONFLICT.exceptionDays}-day exception`,
@@ -966,50 +1244,72 @@ export function conflictOutcomes(): ConflictOutcome[] {
   ];
 }
 
+/** Every conflict the mapping finds is settled (or there is none). */
 export function conflictSettled(state: SetupState): boolean {
-  return state.roles.conflict.outcome !== null;
+  return setupMapping(state).conflicts.length === 0;
 }
 
-/** "Send the choice to Claire Bennett": the Admin raises a case for the owner of both roles. The Admin cannot choose. */
-export function sendConflictToDecider(state: SetupState, personId: string): SetupStep {
-  if (state.roles.conflict.sentToDecider) return refuse('The choice is already with the sponsor.');
-  if (!holdsRole({ id: personId }, 'admin')) return refuse('Only the first administrator sends the choice.');
+/** Conflicts settled so far that still apply to the mapping, with their decision. */
+export function settledConflicts(state: SetupState): { decision: ConflictDecision; conflict: Pick<MappingConflict, 'name' | 'roleIds' | 'groupIds'> }[] {
+  const mapping = setupMapping(state);
+  return Object.values(state.roles.conflicts)
+    .filter((d) => d.outcome)
+    .flatMap((d) => {
+      const person = mapping.people.find((p) => p.key === d.personKey) ?? mapping.proposals.find((h) => h.personKey === d.personKey);
+      if (!person) return [];
+      const groupIds = mapping.proposals.filter((h) => h.personKey === d.personKey && d.roleIds.includes(h.roleId)).flatMap((h) => h.groupIds);
+      return [{ decision: d, conflict: { name: person.name, roleIds: d.roleIds, groupIds } }];
+    });
+}
+
+function openConflict(state: SetupState, key: string): MappingConflict | undefined {
+  return setupMapping(state).conflicts.find((c) => c.key === key);
+}
+
+/** "Send the choice to the sponsor": the Admin raises a case for the sponsor. The Admin cannot choose. */
+export function sendConflictToDecider(state: SetupState, personId: string, key: string): SetupStep {
+  const conflict = openConflict(state, key);
+  if (!conflict) return refuse('This conflict is settled.');
+  if (state.roles.conflicts[key]?.sentToDecider) return refuse('The choice is already with the sponsor.');
+  if (!setupHolds(state, personId, 'admin')) return refuse('Only the first administrator sends the choice.');
   const decider = conflictDeciderId();
-  const [x, y] = SETUP_DIRECTORY_CONFLICT.roleIds;
+  const [x, y] = conflict.roleIds;
   return {
     ok: true,
     next: {
       ...state,
-      roles: { ...state.roles, conflict: { ...state.roles.conflict, sentToDecider: true } },
+      roles: {
+        ...state.roles,
+        conflicts: {
+          ...state.roles.conflicts,
+          [key]: { personKey: conflict.personKey, roleIds: conflict.roleIds, sentToDecider: true, outcome: null, reason: '', decidedById: null },
+        },
+      },
     },
     log: {
-      event: `Conflict sent to ${setupPersonWithLabel(state, decider)} to decide: ${SETUP_DIRECTORY_CONFLICT.personName} is in ${groupOf(x)} and ${groupOf(y)}`,
+      event: `Conflict sent to ${setupPersonWithLabel(state, decider)} to decide: ${conflict.name} would hold ${ROLES_BY_ID[x].name} and ${ROLES_BY_ID[y].name} through ${joinAnd(conflict.groupIds)}`,
       timestamp: `${ROLES_LOG_DAY} · 09:40`,
     },
   };
 }
 
-/** Why `personId` may not choose the conflict outcome, or null when they may. */
-export function conflictChoiceRefusal(state: SetupState, personId: string): string | null {
+/** Why `personId` may not choose the outcome of conflict `key`, or null when they may. */
+export function conflictChoiceRefusal(state: SetupState, personId: string, key: string): string | null {
   const decider = conflictDeciderId();
-  if (conflictSettled(state)) return 'The conflict is settled.';
+  if (!openConflict(state, key)) return 'The conflict is settled.';
   if (personId !== decider) {
     return `Only the sponsor, ${personName(decider)}, can choose. The first administrator sends the choice and cannot make it.`;
   }
-  if (!state.roles.conflict.sentToDecider) return 'The first administrator has not sent this choice yet.';
+  if (!state.roles.conflicts[key]?.sentToDecider) return 'The first administrator has not sent this choice yet.';
   return null;
 }
 
-/** The sponsor settles the conflict. A reason is required for the exception. */
-export function decideConflict(
-  state: SetupState,
-  personId: string,
-  outcomeId: ConflictOutcomeId,
-  reason: string
-): SetupStep {
-  const refusal = conflictChoiceRefusal(state, personId);
+/** The sponsor settles a conflict. A reason is required for the exception. */
+export function decideConflict(state: SetupState, personId: string, key: string, outcomeId: ConflictOutcomeId, reason: string): SetupStep {
+  const refusal = conflictChoiceRefusal(state, personId, key);
   if (refusal) return refuse(refusal);
-  const outcome = conflictOutcomes().find((o) => o.id === outcomeId);
+  const conflict = openConflict(state, key)!;
+  const outcome = conflictOutcomes(conflict, state).find((o) => o.id === outcomeId);
   if (!outcome) return refuse('Choose an outcome to continue.');
   const trimmed = reason.trim();
   if (outcome.reasonRequired && !trimmed) return refuse('Give a reason to record the exception.');
@@ -1019,11 +1319,11 @@ export function decideConflict(
       ...state,
       roles: {
         ...state.roles,
-        conflict: { ...state.roles.conflict, outcome: outcomeId, reason: trimmed, decidedById: personId },
+        conflicts: { ...state.roles.conflicts, [key]: { ...state.roles.conflicts[key], outcome: outcomeId, reason: trimmed, decidedById: personId } },
       },
     },
     log: {
-      event: `Conflict for ${SETUP_DIRECTORY_CONFLICT.personName} settled: ${outcome.label}${trimmed ? `. Reason: ${trimmed}` : ''}`,
+      event: `Conflict for ${conflict.name} settled: ${outcome.label}${trimmed ? `. Reason: ${trimmed}` : ''}`,
       timestamp: `${ROLES_LOG_DAY} · 11:05`,
     },
   };
@@ -1032,8 +1332,21 @@ export function decideConflict(
 /** Why `personId` may not send the mapping for approval now, or null. */
 export function sendMappingRefusal(state: SetupState, personId: string): string | null {
   if (state.roles.mapping !== 'draft') return 'The mapping is already sent.';
-  if (!conflictSettled(state)) return 'Settle the conflict to send the mapping.';
-  if (!holdsRole({ id: personId }, 'admin')) return 'Only the first administrator sends the mapping.';
+  if (!setupHolds(state, personId, 'admin')) return 'Only the first administrator sends the mapping.';
+  const mapping = setupMapping(state);
+  if (!onIamPath(state)) {
+    if (mapping.groupIds.length === 0) return 'Keep groups and read their people to continue.';
+    if (mapping.unreadGroupIds.length > 0) return `Read the people of ${mapping.unreadGroupIds.length} kept ${mapping.unreadGroupIds.length === 1 ? 'group' : 'groups'} first.`;
+    if (mapping.untranslatedGroupIds.length > 0) {
+      const n = mapping.untranslatedGroupIds.length;
+      return `Choose a role, or People only, for ${n} kept ${n === 1 ? 'group' : 'groups'}.`;
+    }
+  }
+  if (setupMappedRoleIds(state).length === 0) return 'No group gives a role yet.';
+  if (mapping.conflicts.length > 0) {
+    const n = mapping.conflicts.length;
+    return `Cannot be sent yet. ${n === 1 ? 'One conflict must' : `${n} conflicts must`} be settled first.`;
+  }
   return null;
 }
 
@@ -1042,16 +1355,30 @@ export function mappingApproverId(): string {
   return SETUP_BOOTSTRAP.sponsorId;
 }
 
-/** "Send mapping for approval": a case for the sponsor. */
+/** "N groups give M roles to P people" (or the role catalogue matched, on path B). */
+export function mappingSummary(state: SetupState): string {
+  const mapping = setupMapping(state);
+  const roles = setupMappedRoleIds(state).length;
+  const people = new Set(mapping.proposals.filter((h) => !h.dropped).map((h) => h.personKey)).size;
+  if (onIamPath(state)) {
+    const published = state.iam?.publishedRoleIds.length ?? 0;
+    return `role catalogue matched: ${roles} of ${published} published roles in use, held by ${people} people`;
+  }
+  const groups = setupMatchedGroups(state).length;
+  return `${groups} ${groups === 1 ? 'group gives' : 'groups give'} ${roles} console roles to ${people} people`;
+}
+
+/** "Send for approval": a case for the sponsor. */
 export function sendMappingForApproval(state: SetupState, personId: string): SetupStep {
   const refusal = sendMappingRefusal(state, personId);
   if (refusal) return refuse(refusal);
   const approver = mappingApproverId();
+  const gaps = setupRolesWithoutGroup(state);
   return {
     ok: true,
     next: { ...state, roles: { ...state.roles, mapping: 'sent' } },
     log: {
-      event: `Mapping sent to ${setupPersonWithLabel(state, approver)} for approval: ${SETUP_MATCHED_GROUPS.length} groups matched to console roles, owner and cover named for ${SETUP_ROLES_NEEDING_OWNER.length} roles`,
+      event: `Mapping sent to ${setupPersonWithLabel(state, approver)} for approval: ${mappingSummary(state)}${gaps.length ? `; no group for ${joinAnd(gaps.map(roleName))}` : ''}`,
       timestamp: `${ROLES_LOG_DAY} · 11:20`,
     },
   };
@@ -1073,6 +1400,7 @@ export function approveMapping(state: SetupState, personId: string): SetupStep {
   if (refusal) return refuse(refusal);
   const approved = approveSetupStage(state, 'roles-and-scope');
   if (!approved.ok) return approved;
+  const owners = approved.next.accounts.filter((a) => a.kind === 'role-owner').map((a) => personName(a.personId));
   return {
     ok: true,
     next: {
@@ -1080,11 +1408,41 @@ export function approveMapping(state: SetupState, personId: string): SetupStep {
       roles: { ...approved.next.roles, mapping: 'approved', mappingApprovedById: personId },
     },
     log: {
-      event: `Mapping approved with the owner and cover of ${SETUP_ROLES_NEEDING_OWNER.length} roles. Roles and scope stage approved`,
+      event: `Mapping approved: ${mappingSummary(state)}. Role owners who can sign in: ${owners.length ? joinAnd(owners) : 'none'}. Roles and scope stage approved`,
       timestamp: `${ROLES_LOG_DAY} · 15:30`,
     },
   };
 }
+
+/** "Send back" for the sponsor is not built; K18 adds changes after approval. */
+export const ROLES_STEP_LABELS: Readonly<Record<RolesStep, string>> = {
+  choose: 'Choose groups',
+  people: 'See the people',
+  translate: 'Translate to roles',
+};
+
+/** The tour's choices in stage 2 (Kiran 9.4 story): keep the suggestions, drop the supplier portal group, find the North America buyers. */
+export function tourChooseGroups(state: SetupState): SetupState {
+  let next = keepSuggestedGroups(state);
+  next = setGroupKeep(next, NORVIK_STORY_GROUPS.supplierPortal, false);
+  if (foundGroups(next).some((g) => g.id === NORVIK_STORY_GROUPS.foundBySearch)) next = setGroupKeep(next, NORVIK_STORY_GROUPS.foundBySearch, true);
+  return next;
+}
+
+/** The person the tour leaves out in step 2: on the finance mail list only, with no Source to Pay work [decide]. */
+export const SETUP_TOUR_LEFT_OUT = { key: 'fp-2', reason: 'Tax only, no Source to Pay work' } as const;
+
+/** The tour's translation: the suggestions, with the finance mail list kept as people only. */
+export function tourTranslateRoles(state: SetupState): SetupState {
+  let next = applySuggestedRoles(state);
+  if (choiceOf(next.groups, NORVIK_STORY_GROUPS.financeMailList).keep) next = translateGroup(next, NORVIK_STORY_GROUPS.financeMailList, 'people-only');
+  if (choiceOf(next.groups, NORVIK_STORY_GROUPS.foundBySearch).keep && !choiceOf(next.groups, NORVIK_STORY_GROUPS.foundBySearch).roleId) {
+    next = translateGroup(next, NORVIK_STORY_GROUPS.foundBySearch, 'buyer');
+  }
+  return { ...next, roles: { ...next.roles, step: 'translate' } };
+}
+
+export { conflictKey, type GroupChoices };
 
 /* ---------- Stage 3: Systems (o3) ---------- */
 
@@ -1362,8 +1720,8 @@ export const SNAPSHOT_AGREER_ROLE_ID: RoleId = 'controller';
 /** Why `personId` may not agree the snapshot, or null. */
 export function agreeSnapshotRefusal(state: SetupState, personId: string): string | null {
   if (state.data.snapshotAgreedById) return 'The snapshot is agreed.';
-  if (!holdsRole({ id: personId }, SNAPSHOT_AGREER_ROLE_ID)) {
-    const holder = roleHolderIds(SNAPSHOT_AGREER_ROLE_ID)[0];
+  if (!setupHolds(state, personId, SNAPSHOT_AGREER_ROLE_ID)) {
+    const holder = setupRoleHolderIds(state, SNAPSHOT_AGREER_ROLE_ID)[0];
     return `Only the ${ROLES_BY_ID[SNAPSHOT_AGREER_ROLE_ID].name}${holder ? `, ${personName(holder)},` : ''} agrees the opening snapshot.`;
   }
   return null;
@@ -1561,16 +1919,16 @@ export function policyDifferenceCount(): { differs: number; total: number } {
 
 /* Approval chain: Admin loads, Controller reviews (a case for the CFO), CFO approves. */
 
-function chainRefusal(personId: string, roleId: RoleId, verb: string): string | null {
-  if (holdsRole({ id: personId }, roleId)) return null;
-  const holder = roleHolderIds(roleId)[0];
+function chainRefusal(state: SetupState, personId: string, roleId: RoleId, verb: string): string | null {
+  if (setupHolds(state, personId, roleId)) return null;
+  const holder = setupRoleHolderIds(state, roleId)[0];
   return `Only the ${roleName(roleId)}${holder ? `, ${personName(holder)},` : ''} ${verb} the approval policy.`;
 }
 
 /** Why `personId` may not load the policy now, or null. */
 export function loadPolicyRefusal(state: SetupState, personId: string): string | null {
   if (state.policy.loadedById) return 'Policy version 1 is loaded.';
-  if (!holdsRole({ id: personId }, POLICY_CHAIN.loads)) return `Only an ${roleName(POLICY_CHAIN.loads)} loads the approval policy.`;
+  if (!setupHolds(state, personId, POLICY_CHAIN.loads)) return `Only an ${roleName(POLICY_CHAIN.loads)} loads the approval policy.`;
   return null;
 }
 
@@ -1593,14 +1951,14 @@ export function loadPolicy(state: SetupState, personId: string): SetupStep {
 export function reviewPolicyRefusal(state: SetupState, personId: string): string | null {
   if (!state.policy.loadedById) return 'The policy is reviewed once it is loaded.';
   if (state.policy.reviewedById) return 'The policy is reviewed.';
-  return chainRefusal(personId, POLICY_CHAIN.reviews, 'reviews');
+  return chainRefusal(state, personId, POLICY_CHAIN.reviews, 'reviews');
 }
 
 /** The Controller reviews policy version 1, which sends it to the CFO as a case. */
 export function reviewPolicy(state: SetupState, personId: string): SetupStep {
   const refusal = reviewPolicyRefusal(state, personId);
   if (refusal) return refuse(refusal);
-  const approver = roleHolderIds(POLICY_CHAIN.approves)[0];
+  const approver = setupRoleHolderIds(state, POLICY_CHAIN.approves)[0];
   return {
     ok: true,
     next: { ...state, policy: { ...state.policy, reviewedById: personId } },
@@ -1616,7 +1974,7 @@ export function approvePolicyRefusal(state: SetupState, personId: string): strin
   if (state.policy.approvedById) return 'Policy version 1 is approved.';
   if (!state.policy.reviewedById) return 'The policy is approved once the Controller has reviewed it.';
   if (state.policy.loadedById === personId) return 'The person who loaded the policy cannot approve it.';
-  return chainRefusal(personId, POLICY_CHAIN.approves, 'approves');
+  return chainRefusal(state, personId, POLICY_CHAIN.approves, 'approves');
 }
 
 /** The CFO approves policy version 1: Process and policy is approved. */
@@ -1795,13 +2153,14 @@ export function roleMapStages(): RoleMapStage[] {
 }
 
 /** A role with no holder and no directory group: a gap the role map shows in red. */
-export function isRoleGap(roleId: RoleId): boolean {
-  return roleHolderIds(roleId).length === 0;
+export function isRoleGap(state: SetupState, roleId: RoleId): boolean {
+  if (!state.running) return roleHolderIds(roleId).length === 0;
+  return setupRoleHolders(state, roleId).length === 0;
 }
 
 /** Roles in the role map that nobody holds, in map order. */
-export function roleMapGaps(): RoleId[] {
-  return unique(roleMapStages().flatMap((s) => s.roleIds)).filter(isRoleGap);
+export function roleMapGaps(state: SetupState): RoleId[] {
+  return unique(roleMapStages().flatMap((s) => s.roleIds)).filter((id) => isRoleGap(state, id));
 }
 
 export type RoleMapColumnState = 'filled' | 'in-progress' | 'later';
@@ -1868,56 +2227,16 @@ export interface AccessRequestState {
   decidedById: string | null;
 }
 
-/** A person in a directory group, as the sync read them. `personId` is set when they are a console persona. */
-export interface DirectoryMember {
-  key: string;
-  personId: string | null;
-  name: string;
-  /** Job title and department from the directory. */
-  jobTitle: string;
+/** A person in a kept group, as stage 2 read them. `personId` is set when they are a console persona. */
+export type DirectoryMember = SetupHolder;
+
+/** Access requests in order: one per role the mapping gives, numbered ACC-0001 onwards. */
+export function accessRequestRoleIds(state: SetupState): RoleId[] {
+  return setupMappedRoleIds(state);
 }
 
-const member = (personId: string, jobTitle: string): DirectoryMember => ({
-  key: personId,
-  personId,
-  name: personName(personId),
-  jobTitle,
-});
-
-/** Jun Ishikawa, the person in two groups that may not be held together (Roles and scope). */
-const JUN: DirectoryMember = {
-  key: 'jun-ishikawa',
-  personId: null,
-  name: SETUP_DIRECTORY_CONFLICT.personName,
-  jobTitle: `${SETUP_DIRECTORY_CONFLICT.jobTitle}, Finance`,
-};
-
-/**
- * Who the first sync found in each matched group (June). Members who are not console personas
- * (Marta Nowak, Jun Ishikawa) exist only in the directory. The counts agree with SETUP_MATCHED_GROUPS.
- */
-export const SETUP_GROUP_MEMBERS: Readonly<Partial<Record<RoleId, readonly DirectoryMember[]>>> = {
-  cfo: [member('elena-marsh', 'Chief Financial Officer')],
-  controller: [member('claire-bennett', 'Financial controller, Finance')],
-  'ap-lead': [
-    member('david-patel', 'AP lead, Finance'),
-    { key: 'marta-nowak', personId: null, name: 'Marta Nowak', jobTitle: 'AP lead, Finance' },
-    JUN,
-  ],
-  'trade-compliance-lead': [member('priya-raman', 'Trade compliance lead, Operations')],
-  'category-manager': [member('hannah-brooks', 'Category manager, Procurement')],
-  buyer: [member('nadia-reyes', 'Buyer, Procurement')],
-  'supplier-master-lead': [member('rafael-costa', 'Supplier master lead, Procurement'), JUN],
-  auditor: [member('ingrid-larsen', 'Internal auditor')],
-};
-
-/** Access requests in order: one per matched group, numbered ACC-0001 onwards. */
-export function accessRequestRoleIds(): RoleId[] {
-  return SETUP_MATCHED_GROUPS.map((g) => g.roleId);
-}
-
-export function accessRequestId(roleId: RoleId): string {
-  return `ACC-${String(accessRequestRoleIds().indexOf(roleId) + 1).padStart(4, '0')}`;
+export function accessRequestId(state: SetupState, roleId: RoleId): string {
+  return `ACC-${String(accessRequestRoleIds(state).indexOf(roleId) + 1).padStart(4, '0')}`;
 }
 
 /** The Admin raises access requests; the decider comes from the owner rule (resolveOwnerDecider). */
@@ -1936,13 +2255,9 @@ export function requestTimerText(deciderRoleId: RoleId): string {
   return `${SETUP_REQUEST_HOURS_LEFT}h left${above ? `, then ${roleName(above)}` : ''}`;
 }
 
-/** Members of a group after the conflict was settled: "keep one role only" removes the person from the other group. */
-export function groupMembers(state: Pick<SetupState, 'roles'>, roleId: RoleId): DirectoryMember[] {
-  const members = SETUP_GROUP_MEMBERS[roleId] ?? [];
-  const outcome = state.roles.conflict.outcome;
-  const [apLead, supplierMaster] = SETUP_DIRECTORY_CONFLICT.roleIds;
-  const removedFrom = outcome === 'keep-ap-lead' ? supplierMaster : outcome === 'keep-supplier-master-lead' ? apLead : null;
-  return members.filter((m) => !(m.key === JUN.key && roleId === removedFrom));
+/** The people the mapping proposes for a role (stage 2's result): people left out and roles dropped by a conflict decision are not in it. */
+export function groupMembers(state: SetupState, roleId: RoleId): DirectoryMember[] {
+  return proposedHolders(setupMapping(state), roleId).map((h) => ({ key: h.personKey, personId: h.personId, name: h.name, jobTitle: h.jobTitle }));
 }
 
 export interface MemberCheck {
@@ -1951,22 +2266,22 @@ export interface MemberCheck {
 }
 
 /** Conflict check of a member: passed, passed after the directory fix, or held under the exception. */
-export function memberConflictCheck(state: Pick<SetupState, 'roles'>, m: DirectoryMember): MemberCheck {
-  if (m.key !== JUN.key) return { tone: 'ok', text: 'Passed' };
-  const { outcome, decidedById } = state.roles.conflict;
-  const [apLead, supplierMaster] = SETUP_DIRECTORY_CONFLICT.roleIds;
-  if (outcome === 'exception') {
+export function memberConflictCheck(state: SetupState, m: DirectoryMember): MemberCheck {
+  const decision = Object.values(state.roles.conflicts).find((d) => d.personKey === m.key && d.outcome);
+  if (!decision) return { tone: 'ok', text: 'Passed' };
+  if (decision.outcome === 'exception') {
     return {
       tone: 'amber',
-      text: `${SETUP_DIRECTORY_CONFLICT.exceptionDays}-day exception${decidedById ? `, approved by ${personName(decidedById)}` : ''}`,
+      text: `${SETUP_DIRECTORY_CONFLICT.exceptionDays}-day exception${decision.decidedById ? `, approved by ${personName(decision.decidedById)}` : ''}`,
     };
   }
-  const other = outcome === 'keep-ap-lead' ? supplierMaster : apLead;
-  return { tone: 'amber', text: `Passed after a fix · removed from ${groupOf(other)} on 2 Jun` };
+  const kept = decision.outcome?.slice('keep:'.length);
+  const other = decision.roleIds.find((r) => r !== kept) ?? decision.roleIds[0];
+  return { tone: 'amber', text: `Passed after a fix · ${ROLES_BY_ID[other].name} dropped on ${ROLES_LOG_DAY.replace(/^\w+ /, '')}` };
 }
 
 /** Members the request would make holders of the role: every member minus the ones left out. */
-export function confirmedMembers(state: Pick<SetupState, 'roles' | 'people'>, roleId: RoleId): DirectoryMember[] {
+export function confirmedMembers(state: SetupState, roleId: RoleId): DirectoryMember[] {
   const request = state.people.requests[roleId];
   if (!request || request.status !== 'confirmed') return [];
   return groupMembers(state, roleId).filter((m) => !request.leftOut.includes(m.key));
@@ -1982,11 +2297,11 @@ export const ROLE_DUTY_PHRASES: Partial<Record<RoleId, string>> = {
   'receiving-clerk': 'Confirm a receipt',
 };
 
-export function roleAbilities(roleId: RoleId): { will: string[]; wont: string[] } {
+export function roleAbilities(state: SetupState, roleId: RoleId): { will: string[]; wont: string[] } {
   const role = ROLES_BY_ID[roleId];
   const will: string[] = [];
   const wont: string[] = [];
-  const scope = roleScopeSource(roleId).split(' · ')[0];
+  const scope = roleScopeSource(state, roleId).split(' · ')[0];
   if (role.permissions.includes('case.view')) {
     will.push(scope.startsWith('All of') ? 'See every case in Source to Pay' : `See cases in the ${scope}`);
   } else {
@@ -2025,7 +2340,7 @@ export function roleAbilities(roleId: RoleId): { will: string[]; wont: string[] 
 /** Why `personId` may not send the access requests now, or null. */
 export function sendAccessRequestsRefusal(state: SetupState, personId: string): string | null {
   if (state.people.sentById) return 'The requests are with the role owners.';
-  if (!holdsRole({ id: personId }, 'admin')) return 'Only an Admin sends the access requests.';
+  if (!setupHolds(state, personId, 'admin')) return 'Only an Admin sends the access requests.';
   return null;
 }
 
@@ -2034,15 +2349,15 @@ export function sendAccessRequests(state: SetupState, personId: string): SetupSt
   const refusal = sendAccessRequestsRefusal(state, personId);
   if (refusal) return refuse(refusal);
   const requests: SetupState['people']['requests'] = {};
-  for (const roleId of accessRequestRoleIds()) {
+  for (const roleId of accessRequestRoleIds(state)) {
     requests[roleId] = { status: 'waiting', leftOut: [], reason: '', decidedById: null };
   }
-  const owners = unique(accessRequestRoleIds().map((id) => roleName(accessRequestDeciderRoleId(id))));
+  const owners = unique(accessRequestRoleIds(state).map((id) => roleName(accessRequestDeciderRoleId(id))));
   return {
     ok: true,
     next: { ...state, people: { sentById: personId, requests } },
     log: {
-      event: `${personWithRole(personId)} sent ${accessRequestRoleIds().length} access requests to the role owners (${joinAnd(owners)}). Nobody has access until the owner confirms`,
+      event: `${personWithRole(personId)} sent ${accessRequestRoleIds(state).length} access requests to the role owners (${joinAnd(owners)}). Nobody has access until the owner confirms`,
       timestamp: `${PEOPLE_LOG_DAY} · 09:00`,
     },
   };
@@ -2057,8 +2372,8 @@ export function accessRequestRefusal(state: SetupState, personId: string, roleId
   if (request.status === 'confirmed' || request.status === 'rejected') return 'This request is decided.';
   if (request.status === 'sent-back') return 'This request is back with the Admin.';
   const decider = accessRequestDeciderRoleId(roleId);
-  if (!holdsRole({ id: personId }, decider)) {
-    const holder = roleHolderIds(decider)[0];
+  if (!setupHolds(state, personId, decider)) {
+    const holder = setupRoleHolderIds(state, decider)[0];
     return `Only the owner of the ${roleName(roleId)} role, the ${roleName(decider)}${holder ? ` ${personName(holder)}` : ''}, confirms who holds it.`;
   }
   return null;
@@ -2086,7 +2401,7 @@ export function decideAccessRequest(
   if (outcome === 'confirm' && kept.length === 0) return refuse('Tick at least one person to confirm, or reject the request.');
   const status: AccessRequestState['status'] =
     outcome === 'confirm' ? 'confirmed' : outcome === 'send-back' ? 'sent-back' : 'rejected';
-  const id = accessRequestId(roleId);
+  const id = accessRequestId(state, roleId);
   const event =
     outcome === 'confirm'
       ? `${id}: ${personWithRole(personId)} confirmed ${joinAnd(kept.map((m) => m.name))} as ${roleName(roleId)}${leftOut.length ? `, left out ${joinAnd(members.filter((m) => leftOut.includes(m.key)).map((m) => m.name))}` : ''}. Active from go-live`
@@ -2111,7 +2426,7 @@ export function decideAccessRequest(
 export function resendAccessRequest(state: SetupState, personId: string, roleId: RoleId): SetupStep {
   const request = state.people.requests[roleId];
   if (!request || request.status !== 'sent-back') return refuse('Only a request sent back can be sent again.');
-  if (!holdsRole({ id: personId }, 'admin')) return refuse('Only an Admin sends a request again.');
+  if (!setupHolds(state, personId, 'admin')) return refuse('Only an Admin sends a request again.');
   return {
     ok: true,
     next: {
@@ -2122,7 +2437,7 @@ export function resendAccessRequest(state: SetupState, personId: string, roleId:
       },
     },
     log: {
-      event: `${accessRequestId(roleId)}: ${personWithRole(personId)} sent the request again to the owner of the ${roleName(roleId)} role`,
+      event: `${accessRequestId(state, roleId)}: ${personWithRole(personId)} sent the request again to the owner of the ${roleName(roleId)} role`,
       timestamp: `${PEOPLE_LOG_DAY} · ${addMinutes('10:03', decidedCount(state) * 6)}`,
     },
   };
@@ -2131,7 +2446,7 @@ export function resendAccessRequest(state: SetupState, personId: string, roleId:
 /** Why People cannot be approved yet, or null. Every request must be confirmed or rejected. */
 export function completePeopleRefusal(state: SetupState): string | null {
   if (!state.people.sentById) return 'Send the access requests to continue.';
-  const open = accessRequestRoleIds().filter((id) => {
+  const open = accessRequestRoleIds(state).filter((id) => {
     const r = state.people.requests[id];
     return !r || r.status === 'waiting' || r.status === 'sent-back';
   });
@@ -2147,7 +2462,7 @@ export function completePeopleStage(state: SetupState): SetupStep {
   if (refusal) return refuse(refusal);
   const approved = approveSetupStage(state, 'people');
   if (!approved.ok) return approved;
-  const holders = accessRequestRoleIds().reduce((n, id) => n + confirmedMembers(state, id).length, 0);
+  const holders = accessRequestRoleIds(state).reduce((n, id) => n + confirmedMembers(state, id).length, 0);
   return {
     ok: true,
     next: approved.next,
@@ -2306,20 +2621,20 @@ export const SETUP_CATALOGUE: readonly CatalogueEntry[] = [
  * Holders of a role for the recommendation: the people the role owner confirmed in People, or,
  * for a role with no request (no group yet), the holders in the role assignments.
  */
-export function setupHolderCount(state: Pick<SetupState, 'roles' | 'people'>, roleId: RoleId): number {
-  if (state.people.requests[roleId]) return confirmedMembers(state, roleId).length;
-  return roleHolderIds(roleId).length;
+export function setupHolderCount(state: SetupState, roleId: RoleId): number {
+  if (!state.running) return roleHolderIds(roleId).length;
+  return setupRoleHolders(state, roleId).length;
 }
 
 /** A cover is named when the cover role has a holder, or the board sponsor covers. */
-function hasCover(roleId: RoleId): boolean {
+function hasCover(state: SetupState, roleId: RoleId): boolean {
   const { coverRoleId } = roleOwnerAndCover(roleId);
-  return coverRoleId === null || roleHolderIds(coverRoleId).length > 0;
+  return coverRoleId === null || setupHolderCount(state, coverRoleId) > 0;
 }
 
 /** The recommendations for this set-up, worked out by recommendDigitalEmployees from the set-up's inputs. */
 export function setupRecommendations(
-  state: Pick<SetupState, 'roles' | 'people' | 'systems' | 'digital'>,
+  state: SetupState,
   overrides: { holders?: Partial<Record<RoleId, number>> } = {},
 ): Recommendation[] {
   const roles: Partial<Record<RoleId, { name: string; holders: number; hasCover: boolean }>> = {};
@@ -2327,7 +2642,7 @@ export function setupRecommendations(
     roles[role.id] = {
       name: role.name,
       holders: overrides.holders?.[role.id] ?? setupHolderCount(state, role.id),
-      hasCover: hasCover(role.id),
+      hasCover: hasCover(state, role.id),
     };
   }
   return recommendDigitalEmployees({
@@ -2384,7 +2699,7 @@ export function assignmentFor(state: Pick<SetupState, 'digital'>, employeeId: st
 export function proposeRefusal(state: SetupState, personId: string, rec: Recommendation): string | null {
   if (assignmentFor(state, rec.employeeId)) return 'Already proposed to the role owner.';
   if (rec.group !== 'ready') return 'Only a recommendation that is ready now can be proposed.';
-  if (!holdsRole({ id: personId }, 'admin')) return 'Only an Admin proposes. The role owner decides.';
+  if (!setupHolds(state, personId, 'admin')) return 'Only an Admin proposes. The role owner decides.';
   return null;
 }
 
@@ -2396,7 +2711,7 @@ export function proposeAssignment(state: SetupState, personId: string, rec: Reco
   const id = `ASG-${String(n + 1).padStart(4, '0')}`;
   const proposedAt = addMinutes('15:52', n * 4);
   const decider = assignmentDeciderRoleId(rec.roleId);
-  const holder = roleHolderIds(decider)[0];
+  const holder = setupRoleHolderIds(state, decider)[0];
   const assignment: AssignmentCase = {
     id,
     employeeId: rec.employeeId,
@@ -2422,7 +2737,7 @@ export function proposeAssignment(state: SetupState, personId: string, rec: Reco
 /** Why `personId` may not decline this recommendation, or null. */
 export function declineRecommendationRefusal(state: SetupState, personId: string, rec: Recommendation): string | null {
   if (assignmentFor(state, rec.employeeId)) return 'It is with the role owner.';
-  if (!holdsRole({ id: personId }, 'admin')) return 'Only an Admin declines a recommendation here.';
+  if (!setupHolds(state, personId, 'admin')) return 'Only an Admin declines a recommendation here.';
   return null;
 }
 
@@ -2454,8 +2769,8 @@ export function decideAssignmentRefusal(state: SetupState, personId: string, cas
   if (!c) return 'No such case.';
   if (c.status !== 'waiting') return 'This case is decided.';
   const decider = assignmentDeciderRoleId(c.roleId);
-  if (!holdsRole({ id: personId }, decider)) {
-    const holder = roleHolderIds(decider)[0];
+  if (!setupHolds(state, personId, decider)) {
+    const holder = setupRoleHolderIds(state, decider)[0];
     return `Only the owner of the ${roleName(c.roleId)} role, the ${roleName(decider)}${holder ? ` ${personName(holder)}` : ''}, decides.`;
   }
   return null;
@@ -2526,7 +2841,7 @@ export function proposeMoveUpRefusal(state: SetupState, personId: string, caseId
   if (!c || c.status !== 'approved') return 'A digital employee is moved up only after it is approved.';
   if (c.moveUp) return 'The move-up is proposed.';
   const owner = ROLES_BY_ID[c.roleId].ownerRoleId;
-  if (!holdsRole({ id: personId }, owner)) return `Only the owner of the ${roleName(c.roleId)} role proposes a move-up.`;
+  if (!setupHolds(state, personId, owner)) return `Only the owner of the ${roleName(c.roleId)} role proposes a move-up.`;
   return null;
 }
 
@@ -2549,7 +2864,7 @@ export function proposeMoveUp(state: SetupState, personId: string, caseId: strin
   if (!routed.decidingRoleId) throw new Error('A move-up is decided by a person');
   const decidingRoleId = routed.decidingRoleId;
   const moveUpId = `MUP-${String(state.digital.assignments.filter((a) => a.moveUp).length + 1).padStart(4, '0')}`;
-  const holder = roleHolderIds(decidingRoleId)[0];
+  const holder = setupRoleHolderIds(state, decidingRoleId)[0];
   const name = catalogueEntry(c.employeeId)?.name ?? c.employeeId;
   return {
     ok: true,
@@ -2576,8 +2891,8 @@ export const SCREENING_APPROVER_ROLE_ID: RoleId = SETUP_SYSTEMS[2].approverRoleI
 
 export function approveScreeningRefusal(state: SetupState, personId: string): string | null {
   if (state.digital.screeningApprovedById) return 'Sanctions screening is approved.';
-  if (!holdsRole({ id: personId }, SCREENING_APPROVER_ROLE_ID)) {
-    const holder = roleHolderIds(SCREENING_APPROVER_ROLE_ID)[0];
+  if (!setupHolds(state, personId, SCREENING_APPROVER_ROLE_ID)) {
+    const holder = setupRoleHolderIds(state, SCREENING_APPROVER_ROLE_ID)[0];
     return `Only the ${roleName(SCREENING_APPROVER_ROLE_ID)}${holder ? `, ${personName(holder)},` : ''} approves the sanctions screening connection.`;
   }
   return null;
@@ -2670,8 +2985,8 @@ export function decideMoveUpRefusal(state: SetupState, personId: string, moveUpI
   if (!c?.moveUp) return 'No such case.';
   if (c.moveUp.status !== 'waiting') return 'This case is decided.';
   if (c.moveUp.proposedById === personId) return 'The person who proposed the move-up cannot decide it.';
-  if (!holdsRole({ id: personId }, c.moveUp.decidingRoleId)) {
-    const holder = roleHolderIds(c.moveUp.decidingRoleId)[0];
+  if (!setupHolds(state, personId, c.moveUp.decidingRoleId)) {
+    const holder = setupRoleHolderIds(state, c.moveUp.decidingRoleId)[0];
     return `Only the ${roleName(c.moveUp.decidingRoleId)}${holder ? `, ${personName(holder)},` : ''} decides this move-up.`;
   }
   return null;
@@ -2819,9 +3134,9 @@ export function goLiveScope(): { name: string; when: string; live: boolean }[] {
  * Roles of the Invoice stage that nobody holds: each must be filled or accepted before go-live.
  * The AP clerk is in the stage through the access data (`supportsStages`).
  */
-export function goLiveRoleGaps(): RoleId[] {
+export function goLiveRoleGaps(state: SetupState): RoleId[] {
   const stage = roleMapStages().find((s) => s.name === GO_LIVE_STAGE_NAME);
-  return (stage?.roleIds ?? []).filter(isRoleGap);
+  return (stage?.roleIds ?? []).filter((id) => isRoleGap(state, id));
 }
 
 /** A gap is accepted by the owner of the role (Kiran, set-up rules). */
@@ -2853,10 +3168,12 @@ const approvedAssignments = (state: Pick<SetupState, 'digital'>) => state.digita
 /** The ten go-live checks, in o8's order, worked out from the set-up state. */
 export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck[] {
   const g = state.goLive;
-  const gaps = goLiveRoleGaps();
+  const gaps = goLiveRoleGaps(state);
   const openGaps = gaps.filter((id) => !g.acceptedGaps.some((a) => a.roleId === id));
-  const conflict = state.roles.conflict;
-  const conflictOutcome = conflictOutcomes().find((o) => o.id === conflict.outcome);
+  const settled = settledConflicts(state);
+  const openConflicts = setupMapping(state).conflicts;
+  const outcomeLabel = (x: (typeof settled)[number]) =>
+    conflictOutcomes(x.conflict, state).find((o) => o.id === x.decision.outcome)?.label ?? '';
   const diff = policyDifferenceCount();
   const erp = state.systems.erpTest;
   const approved = approvedAssignments(state);
@@ -2886,16 +3203,17 @@ export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck
     {
       id: 'conflicts',
       title: 'No open conflicts',
-      detail: conflictOutcome
-        ? `1 found in the directory, settled on ${ROLES_LOG_DAY.replace(/^\w+ /, '')}: ${lowerFirst(conflictOutcome.label)}`
-        : '1 found in the directory, not settled',
-      status: conflictOutcome ? 'passed' : 'open',
-      proof: conflictOutcome
-        ? [
-            `${SETUP_DIRECTORY_CONFLICT.personName} was in two groups that conflict rule ${directoryConflictRule().number} keeps apart`,
-            `${personWithRole(conflict.decidedById ?? '')} chose: ${conflictOutcome.label}${conflict.reason ? `. Reason: ${conflict.reason}` : ''}`,
-          ]
-        : [],
+      detail:
+        openConflicts.length > 0
+          ? `${openConflicts.length} found in the mapping, not settled`
+          : settled.length > 0
+            ? `${settled.length} found in the mapping, settled on ${ROLES_LOG_DAY.replace(/^\w+ /, '')}: ${settled.map((x) => `${x.conflict.name}, ${lowerFirst(outcomeLabel(x))}`).join('; ')}`
+            : 'None found in the mapping',
+      status: openConflicts.length > 0 ? 'open' : 'passed',
+      proof: settled.flatMap((x) => [
+        `${x.conflict.name} would have held ${joinAnd(x.decision.roleIds.map(roleName))}, which conflict rule ${blockingConflict(x.decision.roleIds)?.rule ?? ''} keeps apart`,
+        `${personWithRole(x.decision.decidedById ?? '')} chose: ${outcomeLabel(x)}${x.decision.reason ? `. Reason: ${x.decision.reason}` : ''}`,
+      ]),
       stageId: 'roles-and-scope',
     },
     {
@@ -3009,8 +3327,8 @@ function goLiveOpenRefusal(state: SetupState): string | null {
   return null;
 }
 
-const holderText = (roleId: RoleId) => {
-  const holder = roleHolderIds(roleId)[0];
+const holderText = (state: SetupState, roleId: RoleId) => {
+  const holder = setupRoleHolderIds(state, roleId)[0];
   return `the ${roleName(roleId)}${holder ? `, ${personName(holder)},` : ''}`;
 };
 
@@ -3018,7 +3336,7 @@ export function dryRunRefusal(state: SetupState, personId: string): string | nul
   const open = goLiveOpenRefusal(state);
   if (open) return open;
   if (state.goLive.dryRunById) return 'The dry run has run.';
-  if (!holdsRole({ id: personId }, GO_LIVE_CARRIER_ROLE_ID)) return `Only an ${roleName(GO_LIVE_CARRIER_ROLE_ID)} starts the dry run.`;
+  if (!setupHolds(state, personId, GO_LIVE_CARRIER_ROLE_ID)) return `Only an ${roleName(GO_LIVE_CARRIER_ROLE_ID)} starts the dry run.`;
   return null;
 }
 
@@ -3040,11 +3358,11 @@ export function runDryRun(state: SetupState, personId: string): SetupStep {
 export function acceptGapRefusal(state: SetupState, personId: string, roleId: RoleId): string | null {
   const open = goLiveOpenRefusal(state);
   if (open) return open;
-  if (!goLiveRoleGaps().includes(roleId)) return 'This role is not a gap.';
+  if (!goLiveRoleGaps(state).includes(roleId)) return 'This role is not a gap.';
   if (state.goLive.acceptedGaps.some((a) => a.roleId === roleId)) return 'The gap is accepted.';
   if (state.goLive.controllerSignedById) return 'Signing has started.';
   const owner = gapAccepterRoleId(roleId);
-  if (!holdsRole({ id: personId }, owner)) return `Only the owner of the ${roleName(roleId)} role, ${holderText(owner).replace(/,$/, '')} accepts the gap.`;
+  if (!setupHolds(state, personId, owner)) return `Only the owner of the ${roleName(roleId)} role, ${holderText(state, owner).replace(/,$/, '')} accepts the gap.`;
   return null;
 }
 
@@ -3064,15 +3382,15 @@ export function acceptGap(state: SetupState, personId: string, roleId: RoleId, r
   };
 }
 
-const isSigner = (personId: string) =>
-  holdsRole({ id: personId }, GO_LIVE_SIGNERS.first) || holdsRole({ id: personId }, GO_LIVE_SIGNERS.second);
+const isSigner = (state: SetupState, personId: string) =>
+  setupHolds(state, personId, GO_LIVE_SIGNERS.first) || setupHolds(state, personId, GO_LIVE_SIGNERS.second);
 
 export function stopTestRefusal(state: SetupState, personId: string): string | null {
   const open = goLiveOpenRefusal(state);
   if (open) return open;
   const { stoppedById, resumedById } = state.goLive.stopTest;
   if (stoppedById && resumedById) return 'The stop control is tested.';
-  if (!isSigner(personId)) return `Only ${holderText(GO_LIVE_SIGNERS.second)} or ${holderText(GO_LIVE_SIGNERS.first)} tests the stop control.`.replace(/,(\s|$)/g, '$1').replace(/ \.$/, '.');
+  if (!isSigner(state, personId)) return `Only ${holderText(state, GO_LIVE_SIGNERS.second)} or ${holderText(state, GO_LIVE_SIGNERS.first)} tests the stop control.`.replace(/,(\s|$)/g, '$1').replace(/ \.$/, '.');
   if (stoppedById === personId) return 'A second person resumes.';
   return null;
 }
@@ -3107,15 +3425,15 @@ export function signGoLiveRefusal(state: SetupState, personId: string, log: LogC
   const open = goLiveOpenRefusal(state);
   if (open) return open;
   const g = state.goLive;
-  if (holdsRole({ id: personId }, GO_LIVE_CARRIER_ROLE_ID) && !isSigner(personId)) {
+  if (setupHolds(state, personId, GO_LIVE_CARRIER_ROLE_ID) && !isSigner(state, personId)) {
     return `An ${roleName(GO_LIVE_CARRIER_ROLE_ID)} carries out go-live and cannot sign.`;
   }
-  if (!isSigner(personId)) return `Only the ${roleName(GO_LIVE_SIGNERS.first)} and the ${roleName(GO_LIVE_SIGNERS.second)} sign go-live.`;
+  if (!isSigner(state, personId)) return `Only the ${roleName(GO_LIVE_SIGNERS.first)} and the ${roleName(GO_LIVE_SIGNERS.second)} sign go-live.`;
   if (g.controllerSignedById === personId || g.cfoSignedById === personId) return 'You have signed.';
   const open2 = openGoLiveChecks(goLiveChecks(state, log));
   if (open2.length > 0) return `Every check must pass or have its gap accepted first. Open: ${joinAnd(open2.map((c) => lowerFirst(c.title)))}.`;
-  if (holdsRole({ id: personId }, GO_LIVE_SIGNERS.first)) return g.controllerSignedById ? 'The Controller has signed.' : null;
-  if (!g.controllerSignedById) return `${holderText(GO_LIVE_SIGNERS.first).replace(/^the /, 'The ').replace(/,$/, '')} signs first.`;
+  if (setupHolds(state, personId, GO_LIVE_SIGNERS.first)) return g.controllerSignedById ? 'The Controller has signed.' : null;
+  if (!g.controllerSignedById) return `${holderText(state, GO_LIVE_SIGNERS.first).replace(/^the /, 'The ').replace(/,$/, '')} signs first.`;
   return null;
 }
 
@@ -3123,7 +3441,7 @@ export function signGoLiveRefusal(state: SetupState, personId: string, log: LogC
 export function signGoLive(state: SetupState, personId: string, log: LogChainCheck): SetupStep {
   const refusal = signGoLiveRefusal(state, personId, log);
   if (refusal) return refuse(refusal);
-  const asFirst = holdsRole({ id: personId }, GO_LIVE_SIGNERS.first) && !state.goLive.controllerSignedById;
+  const asFirst = setupHolds(state, personId, GO_LIVE_SIGNERS.first) && !state.goLive.controllerSignedById;
   const g = asFirst ? { ...state.goLive, controllerSignedById: personId } : { ...state.goLive, cfoSignedById: personId };
   const other = state.goLive.controllerSignedById;
   return {
@@ -3142,7 +3460,7 @@ export function carryOutRefusal(state: SetupState, personId: string): string | n
   const open = goLiveOpenRefusal(state);
   if (open) return open;
   if (!state.goLive.controllerSignedById || !state.goLive.cfoSignedById) return 'Go-live is carried out once both have signed.';
-  if (!holdsRole({ id: personId }, GO_LIVE_CARRIER_ROLE_ID)) return `Only an ${roleName(GO_LIVE_CARRIER_ROLE_ID)} carries out go-live.`;
+  if (!setupHolds(state, personId, GO_LIVE_CARRIER_ROLE_ID)) return `Only an ${roleName(GO_LIVE_CARRIER_ROLE_ID)} carries out go-live.`;
   return null;
 }
 
@@ -3165,7 +3483,7 @@ export function carryOutGoLive(state: SetupState, personId: string): SetupStep {
 export function observeRefusal(state: SetupState, personId: string): string | null {
   if (!state.goLive.carriedOutById) return 'Go-live is observed once it is carried out.';
   if (state.goLive.observedById) return 'The observation is recorded.';
-  if (!holdsRole({ id: personId }, GO_LIVE_OBSERVER_ROLE_ID)) return `Only the ${roleName(GO_LIVE_OBSERVER_ROLE_ID)} records the observation.`;
+  if (!setupHolds(state, personId, GO_LIVE_OBSERVER_ROLE_ID)) return `Only the ${roleName(GO_LIVE_OBSERVER_ROLE_ID)} records the observation.`;
   return null;
 }
 
@@ -3274,7 +3592,7 @@ export function firstDayCases(state: SetupState): (typeof FIRST_DAY_CASE)[] {
 
 /** Cases on the first day that `personId` decides: the holders of the deciding role. */
 export function firstDayDecisionsFor(state: SetupState, personId: string): (typeof FIRST_DAY_CASE)[] {
-  return firstDayCases(state).filter((c) => holdsRole({ id: personId }, c.decidingRoleId));
+  return firstDayCases(state).filter((c) => setupHolds(state, personId, c.decidingRoleId));
 }
 
 export function firstCycleRefusal(state: SetupState): string | null {
@@ -3326,7 +3644,7 @@ export function claimFirstCaseRefusal(state: SetupState, personId: string): stri
   const c = firstDayCases(state)[0];
   if (!c) return 'No case is waiting.';
   if (state.goLive.firstCaseClaimedById) return `Taken by ${personName(state.goLive.firstCaseClaimedById)}.`;
-  if (!holdsRole({ id: personId }, c.decidingRoleId)) return `Only ${/^[AEIOU]/.test(roleName(c.decidingRoleId)) ? 'an' : 'a'} ${roleName(c.decidingRoleId)} takes this case.`;
+  if (!setupHolds(state, personId, c.decidingRoleId)) return `Only ${/^[AEIOU]/.test(roleName(c.decidingRoleId)) ? 'an' : 'a'} ${roleName(c.decidingRoleId)} takes this case.`;
   return null;
 }
 
@@ -3360,8 +3678,10 @@ export function setupWaitingFor(state: SetupState, personId: string, log: LogCha
   const items: SetupWaitingItem[] = [];
   const open = (id: SetupStageId) => canOpenSetupStage(state, id);
   if (open('roles-and-scope')) {
-    if (state.roles.conflict.sentToDecider && conflictChoiceRefusal(state, personId) === null) {
-      items.push({ id: 'Conflict', title: `Which role does ${SETUP_DIRECTORY_CONFLICT.personName} keep?`, stageId: 'roles-and-scope' });
+    for (const c of setupMapping(state).conflicts) {
+      if (conflictChoiceRefusal(state, personId, c.key) === null) {
+        items.push({ id: 'Conflict', title: `Which role does ${c.name} keep?`, stageId: 'roles-and-scope' });
+      }
     }
     if (approveMappingRefusal(state, personId) === null) {
       items.push({ id: 'Mapping', title: 'Approve the role mapping and the owners it names?', stageId: 'roles-and-scope' });
@@ -3375,9 +3695,9 @@ export function setupWaitingFor(state: SetupState, personId: string, log: LogCha
     if (approvePolicyRefusal(state, personId) === null) items.push({ id: SETUP_POLICY_REQUEST.id, title: 'Approve approval policy version 1?', stageId: 'process-and-policy' });
   }
   if (open('people')) {
-    for (const roleId of accessRequestRoleIds()) {
+    for (const roleId of accessRequestRoleIds(state)) {
       if (accessRequestRefusal(state, personId, roleId) === null) {
-        items.push({ id: accessRequestId(roleId), title: `Confirm who holds the ${roleName(roleId)} role?`, stageId: 'people' });
+        items.push({ id: accessRequestId(state, roleId), title: `Confirm who holds the ${roleName(roleId)} role?`, stageId: 'people' });
       }
     }
   }
@@ -3393,7 +3713,7 @@ export function setupWaitingFor(state: SetupState, personId: string, log: LogCha
     }
   }
   if (open('go-live')) {
-    for (const roleId of goLiveRoleGaps()) {
+    for (const roleId of goLiveRoleGaps(state)) {
       if (acceptGapRefusal(state, personId, roleId) === null) {
         items.push({ id: 'Go-live', title: `Accept the ${roleName(roleId)} gap for go-live?`, stageId: 'go-live' });
       }
@@ -3420,6 +3740,10 @@ export function setupWaitingFor(state: SetupState, personId: string, log: LogCha
 export type SetupTourAction =
   | 'setup-sync-directory'
   | 'setup-complete-directory'
+  | 'setup-choose-groups'
+  | 'setup-read-people'
+  | 'setup-leave-out-person'
+  | 'setup-translate-roles'
   | 'setup-send-conflict'
   | 'setup-decide-conflict'
   | 'setup-send-mapping'
@@ -3455,6 +3779,10 @@ export type SetupActorRef = RoleId | 'first-admin' | 'sponsor';
 export const SETUP_TOUR_ACTION_ROLES: Readonly<Record<SetupTourAction, SetupActorRef | null>> = {
   'setup-sync-directory': 'first-admin',
   'setup-complete-directory': 'first-admin',
+  'setup-choose-groups': 'first-admin',
+  'setup-read-people': 'first-admin',
+  'setup-leave-out-person': 'first-admin',
+  'setup-translate-roles': 'first-admin',
   'setup-send-conflict': 'first-admin',
   'setup-decide-conflict': 'sponsor',
   'setup-send-mapping': 'first-admin',
@@ -3496,7 +3824,7 @@ export const SETUP_TOUR_EMPLOYEE_ID = FIRST_DAY_CASE.employeeId;
  */
 export const SETUP_TOUR_ALSO_EMPLOYEE_IDS: readonly string[] = ['emp-trade-compliance-analyst'];
 /** The conflict outcome the sponsor chooses in the tour. */
-export const SETUP_TOUR_CONFLICT_OUTCOME: ConflictOutcomeId = 'keep-ap-lead';
+export const SETUP_TOUR_CONFLICT_OUTCOME: ConflictOutcomeId = 'keep:ap-lead';
 
 /** What a set-up screen opens on during a tour step: a request, a case or a list. */
 export type SetupTourView = 'list' | 'request' | 'assignment' | 'move-up';
@@ -3515,14 +3843,12 @@ export function setupTourCaseId(state: Pick<SetupState, 'digital'>, view: SetupT
 }
 
 /** The person who performs a tour action: an invitation account, or the first holder of the role (the Admin is the first administrator). */
-export function setupTourActorId(ref: SetupActorRef): string {
+export function setupTourActorId(state: SetupState, ref: SetupActorRef): string {
   if (ref === 'first-admin' || ref === 'admin') return SETUP_BOOTSTRAP.firstAdminId;
   if (ref === 'sponsor') return SETUP_BOOTSTRAP.sponsorId;
-  const id = roleHolderIds(ref)[0];
-  if (!id) throw new Error(`No one holds ${ref} for the tour`);
-  return id;
+  // K15: who holds the role depends on the mapping; with nobody, the step is refused with its reason.
+  return setupRoleHolderIds(state, ref)[0] ?? '';
 }
-const tourActor = setupTourActorId;
 
 /** The ERP test the tour records: Norvik's seeded counts, marked simulated, with the reason. */
 export const SETUP_TOUR_ERP_TEST: ErpTestResult = {
@@ -3538,7 +3864,7 @@ export const SETUP_TOUR_ERP_TEST: ErpTestResult = {
  */
 export function runSetupTourAction(state: SetupState, action: SetupTourAction, log: LogChainCheck = null): SetupStep {
   const role = SETUP_TOUR_ACTION_ROLES[action];
-  const who = role ? tourActor(role) : '';
+  const who = role ? setupTourActorId(state, role) : '';
   const moves: ((s: SetupState) => SetupStep)[] = (() => {
     switch (action) {
       case 'setup-sync-directory':
@@ -3552,10 +3878,63 @@ export function runSetupTourAction(state: SetupState, action: SetupTourAction, l
         ];
       case 'setup-complete-directory':
         return [completeDirectoryStage];
+      // K15: Next makes the story's choices in stage 2, through the same functions as the screen.
+      case 'setup-choose-groups':
+        return [
+          (s) => {
+            const refusal = mappingEditRefusal(s, who);
+            if (refusal) return refuse(refusal);
+            const next = setRolesStep(tourChooseGroups(s), 'choose');
+            const kept = keptGroups(next).length;
+            return {
+              ok: true,
+              next,
+              log: {
+                event: `Groups chosen: ${kept} kept, ${foundGroups(next).length - kept} left out. The members of a group left out are never read`,
+                timestamp: `${ROLES_LOG_DAY} · 09:05`,
+              },
+            };
+          },
+        ];
+      case 'setup-read-people':
+        return [(s) => readChosenGroups(s, who)];
+      case 'setup-leave-out-person':
+        return [
+          (s) => {
+            const refusal = mappingEditRefusal(s, who);
+            if (refusal) return refuse(refusal);
+            const { key, reason } = SETUP_TOUR_LEFT_OUT;
+            const present = setupMapping(s).people.some((p) => p.key === key) && s.roles.leftOut[key] === undefined;
+            const step = present ? leaveOutPerson(s, who, key, reason) : null;
+            if (step && step.ok) return { ...step, next: setRolesStep(step.next, 'translate') };
+            const m = setupMapping(s);
+            return {
+              ok: true,
+              next: setRolesStep(s, 'translate'),
+              log: { event: `People of the kept groups checked: ${m.people.length} read, ${m.leftOutPeople.length} left out`, timestamp: `${ROLES_LOG_DAY} · 09:20` },
+            };
+          },
+        ];
+      case 'setup-translate-roles':
+        return [
+          (s) => {
+            const refusal = mappingEditRefusal(s, who);
+            if (refusal) return refuse(refusal);
+            const next = tourTranslateRoles(s);
+            return {
+              ok: true,
+              next,
+              log: { event: `Groups translated to roles: ${mappingSummary(next)}. Nothing is assigned until the sponsor approves`, timestamp: `${ROLES_LOG_DAY} · 09:30` },
+            };
+          },
+        ];
       case 'setup-send-conflict':
-        return [(s) => sendConflictToDecider(s, who)];
+        return setupMapping(state).conflicts.map((c) => (s: SetupState) => sendConflictToDecider(s, who, c.key));
       case 'setup-decide-conflict':
-        return [(s) => decideConflict(s, who, SETUP_TOUR_CONFLICT_OUTCOME, '')];
+        return setupMapping(state).conflicts.map((c) => (s: SetupState) => {
+          const keep = c.roleIds.includes('ap-lead') ? SETUP_TOUR_CONFLICT_OUTCOME : (`keep:${c.roleIds[0]}` as ConflictOutcomeId);
+          return decideConflict(s, who, c.key, keep, '');
+        });
       case 'setup-send-mapping':
         return [(s) => sendMappingForApproval(s, who)];
       case 'setup-approve-mapping':
@@ -3578,8 +3957,8 @@ export function runSetupTourAction(state: SetupState, action: SetupTourAction, l
         return [(s) => decideAccessRequest(s, who, SETUP_TOUR_REQUEST_ROLE_ID, 'confirm', [], '')];
       case 'setup-confirm-other-requests':
         return [
-          ...accessRequestRoleIds().map((roleId) => (s: SetupState) =>
-            decideAccessRequest(s, tourActor(accessRequestDeciderRoleId(roleId)), roleId, 'confirm', [], ''),
+          ...accessRequestRoleIds(state).map((roleId) => (s: SetupState) =>
+            decideAccessRequest(s, setupTourActorId(s, accessRequestDeciderRoleId(roleId)), roleId, 'confirm', [], ''),
           ),
           completePeopleStage,
         ];
@@ -3604,7 +3983,7 @@ export function runSetupTourAction(state: SetupState, action: SetupTourAction, l
       case 'setup-stop-and-accept-gaps':
         return [
           (s) => (s.goLive.stopTest.stoppedById ? refuse('Stopped.') : runStopTest(s, who)),
-          ...goLiveRoleGaps().map((roleId) => (s: SetupState) => acceptGap(s, tourActor(gapAccepterRoleId(roleId)), roleId, GAP_REASON_SUGGESTION)),
+          ...goLiveRoleGaps(state).map((roleId) => (s: SetupState) => acceptGap(s, setupTourActorId(s, gapAccepterRoleId(roleId)), roleId, GAP_REASON_SUGGESTION)),
         ];
       case 'setup-resume-and-sign':
         return [(s) => runStopTest(s, who), (s) => signGoLive(s, who, log)];

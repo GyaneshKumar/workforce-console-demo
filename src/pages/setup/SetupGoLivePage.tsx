@@ -28,7 +28,7 @@ import {
   observeRefusal,
   personName,
   personWithRole,
-  roleHolderIds,
+  setupRoleHolderIds,
   runDryRun,
   runFirstCycle,
   runStopTest,
@@ -122,7 +122,7 @@ const CheckItem: React.FC<{
   let waitingNote: string | null = null;
   if (check.status === 'open') {
     if (check.id === 'roles') {
-      const gap = goLiveRoleGaps().find((id) => !setup.goLive.acceptedGaps.some((a) => a.roleId === id));
+      const gap = goLiveRoleGaps(setup).find((id) => !setup.goLive.acceptedGaps.some((a) => a.roleId === id));
       if (gap) {
         const refusal = acceptGapRefusal(setup, personId, gap);
         if (refusal === null) {
@@ -283,7 +283,7 @@ export const SetupGoLivePage: React.FC<SetupGoLivePageProps> = ({ setup, personI
     if (sign.pending) undoRef.current?.focus();
   }, [sign.pending]);
 
-  const holder = (roleId: RoleId) => roleHolderIds(roleId)[0];
+  const holder = (roleId: RoleId) => setupRoleHolderIds(setup, roleId)[0];
   const carrierId = SETUP_BOOTSTRAP.firstAdminId;
   const observerId = holder(GO_LIVE_OBSERVER_ROLE_ID);
   const signerRow = (roleId: RoleId, signedById: string | null, at: string) => {

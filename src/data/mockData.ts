@@ -991,7 +991,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
       {
         stepNumber: 4,
         title: 'A sync gives nobody access',
-        body: 'People and groups are read from the directory. Nobody has access until a role owner confirms them. Next approves the stage.',
+        body: 'The sync read the names and member counts of Norvik\'s groups, and no member. Nobody has access until a role owner confirms them. Next approves the stage.',
         route: 'setup',
         setupStageId: 'directory',
         targetId: 'tour-setup-sync-result',
@@ -999,18 +999,50 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         action: 'setup-complete-directory',
       },
       {
+        // K15: nothing is kept until the Admin says so; Next applies the story's choices.
         stepNumber: 5,
-        title: 'Each group gets a role, an owner and a cover',
-        body: 'Owner and cover are always two different people. A role with no group is shown as a gap.',
+        title: 'Choose the groups the console reads',
+        body: 'Norvik uses its directory for mail lists, door access and licences too, and every group starts as "Leave out". Do it yourself: keep groups, leave the supplier portal group out, search for Buyers. Or press Next: the tour keeps the suggested groups, leaves the supplier portal group out and keeps Procurement-Buyers-NA, found by search.',
         route: 'setup',
         setupStageId: 'roles-and-scope',
-        targetId: 'tour-setup-roles-table',
-        targetLabel: 'Roles and scope · Groups and roles',
+        targetId: 'tour-setup-groups',
+        targetLabel: 'Roles and scope · Choose groups',
+        action: 'setup-choose-groups',
       },
       {
         stepNumber: 6,
+        title: 'Only the kept groups are read',
+        body: 'The console reads the members of the kept groups and never those of a group left out. Next reads them.',
+        route: 'setup',
+        setupStageId: 'roles-and-scope',
+        targetId: 'tour-setup-read-people',
+        targetLabel: 'Roles and scope · Read the people',
+        action: 'setup-read-people',
+      },
+      {
+        stepNumber: 7,
+        title: 'See the people, leave one out',
+        body: 'One row per person, with the kept groups each is in. A person left out, with a reason, stays out of every later stage. Next leaves out the tax manager, who is on the finance mail list only, and goes on to roles.',
+        route: 'setup',
+        setupStageId: 'roles-and-scope',
+        targetId: 'tour-setup-people',
+        targetLabel: 'Roles and scope · See the people',
+        action: 'setup-leave-out-person',
+      },
+      {
+        stepNumber: 8,
+        title: 'Translate groups into roles',
+        body: 'Nothing is mapped until you choose: a role, or "People only, no role", and where the scope comes from. The results update as you change it. Next uses the suggestions and keeps SG-Finance-Leads, a mail list, as people only.',
+        route: 'setup',
+        setupStageId: 'roles-and-scope',
+        targetId: 'tour-setup-roles-table',
+        targetLabel: 'Roles and scope · Translate to roles',
+        action: 'setup-translate-roles',
+      },
+      {
+        stepNumber: 9,
         title: 'The check finds a conflict',
-        body: 'One person is in two groups that may not be held together, a conflict that already exists in Norvik\'s directory. Morgan cannot choose. Next sends the choice to the sponsor.',
+        body: 'Jun Ishikawa is in SG-AP-Leads and SG-SupplierMaster-Leads. AP lead with Supplier master lead is refused, with the reason. Morgan cannot choose. Next sends the choice to the sponsor.',
         route: 'setup',
         setupStageId: 'roles-and-scope',
         targetId: 'tour-setup-conflict',
@@ -1018,7 +1050,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         action: 'setup-send-conflict',
       },
       {
-        stepNumber: 7,
+        stepNumber: 10,
         title: 'The sponsor decides',
         body: 'Switch person to Elena Marsh, the sponsor. Nobody holds a role yet, so she decides. Next keeps the AP lead role only, and Norvik removes the other group in its directory.',
         route: 'setup',
@@ -1029,7 +1061,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         action: 'setup-decide-conflict',
       },
       {
-        stepNumber: 8,
+        stepNumber: 11,
         title: 'The mapping goes to the sponsor',
         body: 'Back to Morgan Ellis. With the conflict settled, the mapping and the owners it names can go to the sponsor. Next sends them.',
         route: 'setup',
@@ -1039,7 +1071,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         action: 'setup-send-mapping',
       },
       {
-        stepNumber: 9,
+        stepNumber: 12,
         title: 'The sponsor approves the mapping',
         body: 'Switch person to Elena Marsh, the sponsor. She approves the groups and the owner named for each role. The owners can sign in from then on, and each approves for their own roles. Next approves.',
         route: 'setup',
@@ -1050,7 +1082,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         action: 'setup-approve-mapping',
       },
       {
-        stepNumber: 10,
+        stepNumber: 13,
         title: 'The role map after stage 2',
         body: 'Back to Morgan Ellis. The role is the hub: process steps, people and digital employees each map to a role, never to each other. The other columns fill in later stages.',
         route: 'setup',
@@ -1059,7 +1091,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         targetLabel: 'Set up Norvik Technologies · Role map',
       },
       {
-        stepNumber: 11,
+        stepNumber: 14,
         title: 'The ERP is connected first, read-only',
         body: 'Morgan connects the ERP. Next tests the connection and reads its counts. Nothing is written to the ERP.',
         route: 'setup',
@@ -1069,7 +1101,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         action: 'setup-test-erp',
       },
       {
-        stepNumber: 12,
+        stepNumber: 15,
         title: 'Counts, and where they came from',
         body: 'The tour records Norvik\'s seeded counts, marked simulated. With the integration gateway running, the same test reads live counts. Next approves the stage.',
         route: 'setup',
@@ -1079,7 +1111,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         action: 'setup-complete-systems',
       },
       {
-        stepNumber: 13,
+        stepNumber: 16,
         title: 'The console checks and counts',
         body: 'The console reports what it found in the ERP data. Every fix is made in the ERP, never in the console.',
         route: 'setup',
@@ -1088,7 +1120,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         targetLabel: 'Data in step · What the console found',
       },
       {
-        stepNumber: 14,
+        stepNumber: 17,
         title: 'The Controller agrees the opening snapshot',
         body: 'Switch person to Claire Bennett. The dry run and the first cycle start from this snapshot. Gaps stay open and named. Next agrees it.',
         route: 'setup',
@@ -1099,7 +1131,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         action: 'setup-agree-snapshot',
       },
       {
-        stepNumber: 15,
+        stepNumber: 18,
         title: 'The approval policy is pre-filled from the ERP',
         body: 'Back to Morgan Ellis. Each difference from the ERP is flagged with a reason. The Admin loads, the Controller reviews, the CFO approves. Next loads version 1.',
         route: 'setup',
@@ -1109,7 +1141,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         action: 'setup-load-policy',
       },
       {
-        stepNumber: 16,
+        stepNumber: 19,
         title: 'The Controller reviews the policy',
         body: 'Switch person to Claire Bennett. Her review sends the policy to the CFO as a case. Next marks it reviewed.',
         route: 'setup',
@@ -1120,7 +1152,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         action: 'setup-review-policy',
       },
       {
-        stepNumber: 17,
+        stepNumber: 20,
         title: 'The CFO approves the policy',
         body: 'Switch person to Elena Marsh. The person who loaded the policy can never approve it. It is in force from go-live. Next approves.',
         route: 'setup',
@@ -1131,7 +1163,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         action: 'setup-approve-policy',
       },
       {
-        stepNumber: 18,
+        stepNumber: 21,
         title: 'The role map after stage 5',
         body: 'Back to Morgan Ellis. Every process step now has a role that does the work and a role that decides. A red chip marks a role nobody holds yet.',
         route: 'setup',
@@ -1140,7 +1172,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         targetLabel: 'Set up Norvik Technologies · Role map',
       },
       {
-        stepNumber: 19,
+        stepNumber: 22,
         title: 'One request per role',
         body: 'Each role owner receives the people the directory found for their role. The Admin sends the requests and cannot confirm them. Next sends them.',
         route: 'setup',
@@ -1151,7 +1183,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         action: 'setup-send-requests',
       },
       {
-        stepNumber: 20,
+        stepNumber: 23,
         title: 'The role owner confirms who holds the role',
         body: 'Switch person to Claire Bennett. As owner of the AP lead role she confirms who holds it, on the normal case page. Next confirms.',
         route: 'setup',
@@ -1163,7 +1195,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         action: 'setup-confirm-tour-request',
       },
       {
-        stepNumber: 21,
+        stepNumber: 24,
         title: 'Every owner confirms their own roles',
         body: 'Back to Morgan Ellis. The other owners answer the same way, each in their own name: the Controller, the CFO and the Procurement operations lead. Next records their answers and approves the stage.',
         route: 'setup',
@@ -1174,7 +1206,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         action: 'setup-confirm-other-requests',
       },
       {
-        stepNumber: 22,
+        stepNumber: 25,
         title: 'The role map after stage 6',
         body: 'People now appear, and only as holders of a role. A role with no holder stays red.',
         route: 'setup',
@@ -1183,7 +1215,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         targetLabel: 'Set up Norvik Technologies · Role map',
       },
       {
-        stepNumber: 23,
+        stepNumber: 26,
         title: 'Recommended for Norvik',
         body: 'The console matches what each role does with what each digital employee can do, from the role map, the connected systems and the data. Rules and counts, with no score.',
         route: 'setup',
@@ -1193,7 +1225,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         targetLabel: 'Digital employees · Recommended for Norvik',
       },
       {
-        stepNumber: 24,
+        stepNumber: 27,
         title: 'Why this recommendation',
         body: 'The steps it prepares, the steps that stay with people, and what Norvik\'s data says. Morgan proposes it to the role owner and cannot approve it. Next proposes it, and the Trade compliance analyst, which is ready too.',
         route: 'setup',
@@ -1204,7 +1236,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         action: 'setup-propose-tour-employee',
       },
       {
-        stepNumber: 25,
+        stepNumber: 28,
         title: 'The role owner decides',
         body: 'Switch person to Claire Bennett. She sees the same evidence Morgan saw. Next approves it in "proposes only": it prepares, and an AP lead decides every case. She owns the Trade compliance lead role too, so Next approves that one the same way.',
         route: 'setup',
@@ -1216,7 +1248,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         action: 'setup-approve-tour-assignment',
       },
       {
-        stepNumber: 26,
+        stepNumber: 29,
         title: 'Moving up needs a second person',
         body: 'The role owner proposes a move-up. The CFO decides it, and only after a month-end in "proposes only". Next sends the proposal.',
         route: 'setup',
@@ -1228,7 +1260,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         action: 'setup-propose-move-up',
       },
       {
-        stepNumber: 27,
+        stepNumber: 30,
         title: 'The role owners have decided',
         body: 'Back to Morgan Ellis. Two digital employees approved, both in "proposes only", and none waiting. Next approves the stage and opens go-live.',
         route: 'setup',
@@ -1239,7 +1271,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         action: 'setup-complete-digital',
       },
       {
-        stepNumber: 28,
+        stepNumber: 31,
         title: 'The role map after stage 7',
         body: 'Each digital employee appears under the role it runs under, never next to a person, and Invoice goes live first.',
         route: 'setup',
@@ -1248,7 +1280,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         targetLabel: 'Set up Norvik Technologies · Role map',
       },
       {
-        stepNumber: 29,
+        stepNumber: 32,
         title: 'Ready to go live for Invoice',
         body: 'Ten checks, each with its proof. Morgan runs the dry run on last month\'s invoices; nothing is written. Next starts it.',
         route: 'setup',
@@ -1258,7 +1290,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         action: 'setup-dry-run',
       },
       {
-        stepNumber: 30,
+        stepNumber: 33,
         title: 'The stop control, and a gap that stays',
         body: 'Switch person to Elena Marsh. Next stops every digital employee as a rehearsal and accepts the AP clerk gap as owner of the role. An accepted gap is shown as accepted, never as passed.',
         route: 'setup',
@@ -1269,7 +1301,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         action: 'setup-stop-and-accept-gaps',
       },
       {
-        stepNumber: 31,
+        stepNumber: 34,
         title: 'Two people sign, the Controller first',
         body: 'Switch person to Claire Bennett. A second person resumes after the stop, then she signs. Next does both.',
         route: 'setup',
@@ -1280,7 +1312,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         action: 'setup-resume-and-sign',
       },
       {
-        stepNumber: 32,
+        stepNumber: 35,
         title: 'The CFO signs',
         body: 'Switch person to Elena Marsh. Go-live covers the Invoice stage for one legal entity, and is signed by two people who are not the Admin. Next signs.',
         route: 'setup',
@@ -1291,7 +1323,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         action: 'setup-sign-cfo',
       },
       {
-        stepNumber: 33,
+        stepNumber: 36,
         title: 'The Admin carries it out',
         body: 'Back to Morgan Ellis, who carries out the signed go-live and cannot sign it. Next carries it out, and the first cycle runs on Monday 15 June at 08:00.',
         route: 'setup',
@@ -1301,7 +1333,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         action: 'setup-carry-out',
       },
       {
-        stepNumber: 34,
+        stepNumber: 37,
         title: 'First day',
         body: 'Switch person to David Patel, AP lead. The first cycle ran on Invoice at 08:00 and one finding has reached the AP lead queue. Next takes the case.',
         route: 'inbox',
@@ -1311,7 +1343,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         action: 'setup-take-first-case',
       },
       {
-        stepNumber: 35,
+        stepNumber: 38,
         title: 'The first case, on the normal case page',
         body: 'The same case page as on any other day: the question, why the Exceptions analyst raised it, and the AP lead who decides. Next moves the date past the first month-end, Tue 30 Jun.',
         route: 's2p-cases',
@@ -1322,7 +1354,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         action: 'setup-pass-month-end',
       },
       {
-        stepNumber: 36,
+        stepNumber: 39,
         title: 'After go-live, the move-up',
         body: 'Switch person to Elena Marsh. A month-end in "proposes only" has passed, so approving the move-up is now open. Next approves it.',
         route: 'setup',
@@ -1334,7 +1366,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         action: 'setup-approve-move-up',
       },
       {
-        stepNumber: 37,
+        stepNumber: 40,
         title: 'The whole onboarding is one record',
         body: 'Switch person to Ingrid Larsen, Auditor. Each set-up step is an entry that names who acted and under which role, and the chain can be checked.',
         route: 'logs',

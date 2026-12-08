@@ -11,7 +11,7 @@ import {
   conflictOutcomes,
   decideConflict,
   directoryConflictRule,
-  DIRECTORY_SYNC_RESULT,
+  directorySyncResult,
   erpTestResultFrom,
   ownerAndCoverText,
   recordErpTest,
@@ -24,10 +24,12 @@ import {
   SETUP_DATA_CHECKS,
   SETUP_ERP_SEEDED_COUNTS,
   SETUP_ERP_GATEWAY_DOWN,
-  SETUP_MATCHED_GROUPS,
+  setupMapping,
+  setupMatchedGroups,
+  setupRolesWithoutGroup,
+  translateGroup,
   SETUP_OPENING_SNAPSHOT,
   SETUP_ROLES_NEEDING_OWNER,
-  SETUP_ROLES_WITHOUT_GROUP,
   SETUP_SYSTEMS,
   setupStageStatus,
   setupStanding,
@@ -35,24 +37,17 @@ import {
   SetupStep,
   startSetup,
 } from './setupData';
+import { ELENA, JUN_CONFLICT, mapAsStory, MORGAN, ok, settleJun } from './setup/setupStory.testkit';
 
-const MORGAN = 'morgan-ellis';
 const CLAIRE = 'claire-bennett';
-const ELENA = 'elena-marsh';
-
-function ok(step: SetupStep): SetupState {
-  if (!step.ok) throw new Error(step.reason);
-  return step.next;
-}
 
 function afterDirectory(): SetupState {
   return ok(completeDirectoryStage(runDirectorySync(startSetup()).next));
 }
 
+// K15: stage 2 is made by choices (keep groups, read people, translate), then the conflict is settled.
 function afterRoles(): SetupState {
-  let s = afterDirectory();
-  s = ok(sendConflictToDecider(s, MORGAN));
-  s = ok(decideConflict(s, ELENA, 'keep-ap-lead', ''));
+  let s = settleJun(mapAsStory(afterDirectory()));
   s = ok(sendMappingForApproval(s, MORGAN));
   return ok(approveMapping(s, ELENA));
 }
@@ -97,18 +92,26 @@ describe('stage locking from Directory to Data in step', () => {
   });
 });
 
-describe('Roles and scope: mapping', () => {
-  it('matches as many groups as the first sync found, and lists the other roles as having no group', () => {
-    expect(SETUP_MATCHED_GROUPS).toHaveLength(DIRECTORY_SYNC_RESULT.groupsFound);
-    expect(SETUP_MATCHED_GROUPS.length + SETUP_ROLES_WITHOUT_GROUP.length).toBe(SETUP_ROLES_NEEDING_OWNER.length);
+describe('Roles and scope: mapping (K15)', () => {
+  it('finds every group of the directory, reads no member, and keeps nothing by itself', () => {
+    const s = afterDirectory();
+    expect(directorySyncResult(s)).toMatchObject({ groupsFound: 240, membersRead: 0, peopleWithAccess: 0 });
+    expect(setupMatchedGroups(s)).toEqual([]);
+    expect(setupMapping(s).people).toEqual([]);
     expect(SETUP_ROLES_NEEDING_OWNER).toHaveLength(12);
-    expect(SETUP_ROLES_WITHOUT_GROUP.map((r) => r.id)).toEqual([
-      'procurement-operations-lead',
-      'receiving-clerk',
-      'admin',
-      'platform-engineer',
+    expect(setupRolesWithoutGroup(s)).toHaveLength(12);
+  });
+
+  it('gives the story mapping: 14 groups kept, the mail list as people only, every role needing an owner with a group', () => {
+    const s = settleJun(mapAsStory(afterDirectory()));
+    expect(setupMatchedGroups(s).map((g) => g.roleId)).toEqual([
+      'cfo', 'controller', 'ap-lead', 'trade-compliance-lead', 'category-manager', 'buyer', 'buyer',
+      'supplier-master-lead', 'procurement-operations-lead', 'auditor', 'admin', 'platform-engineer', 'receiving-clerk',
     ]);
-    for (const g of SETUP_MATCHED_GROUPS) expect(ROLES_BY_ID[g.roleId].directoryGroup, g.roleId).not.toBeNull();
+    expect(setupRolesWithoutGroup(s)).toEqual([]);
+    expect(roleScopeSource(s, 'category-manager')).toBe('Source and onboard stage · category from extensionAttribute3, entity from companyName');
+    expect(roleScopeSource(s, 'cfo')).toBe('All of Source to Pay');
+    expect(roleScopeSource(s, 'ap-clerk')).toBe('No group');
   });
 
   it('never names the same role or the same person as owner and cover', () => {
@@ -126,72 +129,82 @@ describe('Roles and scope: mapping', () => {
     }
   });
 
-  it('reads owner, cover and scope from the access data', () => {
+  it('reads owner and cover from the access data, and the daily story scope from the seeded holders', () => {
     expect(ownerAndCoverText('ap-lead')).toBe('Controller · cover CFO');
     expect(ownerAndCoverText('controller')).toBe('CFO · cover Board sponsor');
     expect(ownerAndCoverText('buyer')).toBe('Procurement operations lead · cover Controller');
-    expect(roleScopeSource('cfo')).toBe('All of Source to Pay');
-    expect(roleScopeSource('ap-lead')).toBe('Invoice and Pay stages');
-    expect(roleScopeSource('category-manager')).toBe(
-      'Source and onboard stage · one category, from the category attribute'
-    );
-    expect(roleScopeSource('auditor')).toBe('All of Source to Pay · read only');
+    const daily = { ...startSetup(), running: false };
+    expect(roleScopeSource(daily, 'cfo')).toBe('All of Source to Pay');
+    expect(roleScopeSource(daily, 'ap-lead')).toBe('Invoice and Pay stages');
+    expect(roleScopeSource(daily, 'category-manager')).toBe('Source and onboard stage · one category, from the category attribute');
+    expect(roleScopeSource(daily, 'auditor')).toBe('All of Source to Pay · read only');
   });
 });
 
 describe('Roles and scope: the conflict and the approval', () => {
-  it('finds the AP lead and Supplier master lead pair, decided by the sponsor (K13: nobody holds a role yet)', () => {
+  it('finds the AP lead and Supplier master lead pair once the groups are mapped, decided by the sponsor (K13)', () => {
     expect(directoryConflictRule().number).toBe(1);
     expect(conflictDeciderId()).toBe('elena-marsh');
-    expect(holdsRole({ id: CLAIRE }, 'controller')).toBe(true);
-    expect(conflictOutcomes().map((o) => o.label)).toEqual([
+    const conflicts = setupMapping(mapAsStory(afterDirectory())).conflicts;
+    expect(conflicts.map((c) => [c.name, c.key, c.rule])).toEqual([['Jun Ishikawa', JUN_CONFLICT, 1]]);
+    expect(conflictOutcomes(conflicts[0]).map((o) => o.label)).toEqual([
       'Keep AP lead only',
       'Keep Supplier master lead only',
       'Record a 30-day exception',
     ]);
   });
 
-  // K13: nobody holds a role in stage 2, so the sponsor (Elena Marsh) decides the conflict and
-  // approves the mapping; the Controller does not exist in the console yet.
   it('does not let the first administrator choose the outcome; it goes to the sponsor', () => {
-    const s = afterDirectory();
-    const refused = decideConflict(ok(sendConflictToDecider(s, MORGAN)), MORGAN, 'keep-ap-lead', '');
+    const s = mapAsStory(afterDirectory());
+    const refused = decideConflict(ok(sendConflictToDecider(s, MORGAN, JUN_CONFLICT)), MORGAN, JUN_CONFLICT, 'keep:ap-lead', '');
     expect(refused.ok).toBe(false);
-    expect(sendConflictToDecider(s, ELENA).ok).toBe(false);
-    // The sponsor cannot choose before the first administrator sends it.
-    expect(decideConflict(s, ELENA, 'keep-ap-lead', '')).toEqual({
+    expect(sendConflictToDecider(s, ELENA, JUN_CONFLICT).ok).toBe(false);
+    expect(decideConflict(s, ELENA, JUN_CONFLICT, 'keep:ap-lead', '')).toEqual({
       ok: false,
       reason: 'The first administrator has not sent this choice yet.',
     });
-    const sent = ok(sendConflictToDecider(s, MORGAN));
-    expect(decideConflict(sent, CLAIRE, 'keep-ap-lead', '').ok).toBe(false);
-    const decided = ok(decideConflict(sent, ELENA, 'keep-supplier-master-lead', ''));
-    expect(decided.roles.conflict).toMatchObject({ outcome: 'keep-supplier-master-lead', decidedById: ELENA });
+    const sent = ok(sendConflictToDecider(s, MORGAN, JUN_CONFLICT));
+    expect(decideConflict(sent, CLAIRE, JUN_CONFLICT, 'keep:ap-lead', '').ok).toBe(false);
+    const decided = ok(decideConflict(sent, ELENA, JUN_CONFLICT, 'keep:supplier-master-lead', ''));
+    expect(decided.roles.conflicts[JUN_CONFLICT]).toMatchObject({ outcome: 'keep:supplier-master-lead', decidedById: ELENA });
+    // Keeping Supplier master lead drops Jun from AP lead in every later stage.
+    expect(setupMapping(decided).proposals.filter((h) => h.personKey === 'jun-ishikawa' && !h.dropped).map((h) => h.roleId)).toEqual([
+      'supplier-master-lead',
+    ]);
   });
 
   it('needs a reason for the 30-day exception', () => {
-    const sent = ok(sendConflictToDecider(afterDirectory(), MORGAN));
-    expect(decideConflict(sent, ELENA, 'exception', '  ').ok).toBe(false);
-    const step = decideConflict(sent, ELENA, 'exception', 'Cover until 30 June');
-    expect(ok(step).roles.conflict.reason).toBe('Cover until 30 June');
+    const sent = ok(sendConflictToDecider(mapAsStory(afterDirectory()), MORGAN, JUN_CONFLICT));
+    expect(decideConflict(sent, ELENA, JUN_CONFLICT, 'exception', '  ').ok).toBe(false);
+    const step = decideConflict(sent, ELENA, JUN_CONFLICT, 'exception', 'Cover until 30 June');
+    expect(ok(step).roles.conflicts[JUN_CONFLICT].reason).toBe('Cover until 30 June');
+    expect(setupMapping(ok(step)).exceptions).toHaveLength(1);
   });
 
-  it('keeps "Send mapping for approval" unavailable until the conflict is settled, then sends a case to the sponsor', () => {
-    const sent = ok(sendConflictToDecider(afterDirectory(), MORGAN));
-    expect(sendMappingForApproval(sent, MORGAN)).toEqual({
+  it('keeps "Send for approval" unavailable until the conflict is settled, then sends a case to the sponsor', () => {
+    const mapped = mapAsStory(afterDirectory());
+    expect(sendMappingForApproval(mapped, MORGAN)).toEqual({
       ok: false,
-      reason: 'Settle the conflict to send the mapping.',
+      reason: 'Cannot be sent yet. One conflict must be settled first.',
     });
-    const settled = ok(decideConflict(sent, ELENA, 'keep-ap-lead', ''));
+    const settled = settleJun(mapped);
     expect(sendMappingForApproval(settled, CLAIRE).ok).toBe(false);
     const step = sendMappingForApproval(settled, MORGAN);
     expect(step.ok && step.log.event).toContain('Elena Marsh · sponsor');
-    const mapped = ok(step);
-    expect(mapped.roles.mapping).toBe('sent');
-    expect(approveMapping(mapped, MORGAN).ok).toBe(false);
-    expect(approveMapping(mapped, CLAIRE).ok).toBe(false);
-    const approved = ok(approveMapping(mapped, ELENA));
+    const sent = ok(step);
+    expect(sent.roles.mapping).toBe('sent');
+    expect(approveMapping(sent, MORGAN).ok).toBe(false);
+    expect(approveMapping(sent, CLAIRE).ok).toBe(false);
+    const approved = ok(approveMapping(sent, ELENA));
     expect(approved.roles).toMatchObject({ mapping: 'approved', mappingApprovedById: ELENA });
+  });
+
+  it('settles the conflict by a mapping change instead: SG-SupplierMaster-Leads as people only', () => {
+    const mapped = mapAsStory(afterDirectory());
+    const changed = translateGroup(mapped, 'SG-SupplierMaster-Leads', 'people-only');
+    expect(setupMapping(changed).conflicts).toEqual([]);
+    expect(setupRolesWithoutGroup(changed)).toContain('supplier-master-lead');
+    expect(sendMappingForApproval(changed, MORGAN).ok).toBe(true);
   });
 });
 

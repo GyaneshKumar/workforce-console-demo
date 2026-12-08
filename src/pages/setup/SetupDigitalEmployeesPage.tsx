@@ -40,7 +40,7 @@ import {
   RECOMMENDED_ON,
   recommendSystems,
   requestTimerText,
-  roleHolderIds,
+  setupRoleHolderIds,
   roleMapStages,
   roleAbilities,
   rolesNoDigitalEmployeeFits,
@@ -82,7 +82,7 @@ const GROUPS: { id: RecommendationGroup; label: string; tone: string }[] = [
   { id: 'not-yet', label: 'Not recommended yet', tone: 'wc-chip-neutral' },
 ];
 
-const deciderPerson = (roleId: RoleId) => roleHolderIds(assignmentDeciderRoleId(roleId))[0];
+const deciderPerson = (setup: SetupState, roleId: RoleId) => setupRoleHolderIds(setup, assignmentDeciderRoleId(roleId))[0];
 
 /** "Prepares 4 of 6 steps of this role: a, b. Stays with people: c." */
 const StepsSentence: React.FC<{ rec: Recommendation }> = ({ rec }) => {
@@ -132,9 +132,9 @@ const Evidence: React.FC<{ rec: Recommendation; withDryRun?: boolean }> = ({ rec
   </>
 );
 
-const ownerSentence = (rec: Recommendation) => {
+const ownerSentence = (setup: SetupState, rec: Recommendation) => {
   const decider = assignmentDeciderRoleId(rec.roleId);
-  const holder = deciderPerson(rec.roleId);
+  const holder = deciderPerson(setup, rec.roleId);
   return `${holder ? personName(holder) : `The ${roleName(decider)}`} approves. Starts in "proposes only"`;
 };
 
@@ -187,7 +187,7 @@ const RecommendationItem: React.FC<{
             <>
               <span className={`wc-chip ${assignment.status === 'approved' ? 'wc-chip-ok' : 'wc-chip-amber'}`}>
                 <ChipDot />
-                {assignment.status === 'approved' ? 'Approved in "proposes only"' : `Waiting for ${personName(deciderPerson(rec.roleId) ?? '')}`}
+                {assignment.status === 'approved' ? 'Approved in "proposes only"' : `Waiting for ${personName(deciderPerson(setup, rec.roleId) ?? '')}`}
               </span>
               <button type="button" onClick={() => onOpenCase(assignment.id)} className="font-semibold cursor-pointer" style={{ color: 'var(--wc-primary)' }}>
                 Open {assignment.id} →
@@ -208,7 +208,7 @@ const RecommendationItem: React.FC<{
                   Propose to role owner
                 </button>
               )}
-              <span style={muted}>{refusal && refusal.startsWith('Only') ? refusal : ownerSentence(rec)}</span>
+              <span style={muted}>{refusal && refusal.startsWith('Only') ? refusal : ownerSentence(setup, rec)}</span>
             </>
           )
         ) : (
@@ -249,7 +249,7 @@ const WhyPanel: React.FC<{
   const proposeBlock = proposeRefusal(setup, personId, rec);
   const declineBlock = declineRecommendationRefusal(setup, personId, rec);
   const decider = assignmentDeciderRoleId(rec.roleId);
-  const holder = deciderPerson(rec.roleId);
+  const holder = deciderPerson(setup, rec.roleId);
   return (
     <section data-tour="tour-setup-why" className="wc-card-next wc-card-pad" aria-labelledby="why-title">
       <div className="wc-label" style={{ color: 'var(--wc-primary)' }}>Why this recommendation</div>
@@ -348,14 +348,14 @@ const AssignmentCaseView: React.FC<{
   const [undoable, setUndoable] = useState(false);
   if (!rec || !entry) return null;
   const decider = assignmentDeciderRoleId(assignment.roleId);
-  const deciderHolder = roleHolderIds(decider)[0];
+  const deciderHolder = setupRoleHolderIds(setup, decider)[0];
   const refusal = decideAssignmentRefusal(setup, personId, assignment.id);
-  const isDecider = refusal === null || roleHolderIds(decider).includes(personId);
+  const isDecider = refusal === null || setupRoleHolderIds(setup, decider).includes(personId);
   const above = ROLES_BY_ID[decider].roleAboveId;
-  const aboveHolder = above ? roleHolderIds(above)[0] : undefined;
+  const aboveHolder = above ? setupRoleHolderIds(setup, above)[0] : undefined;
   const moveUpDecider = moveUpDeciderRoleId(assignment.roleId);
   const owner = ROLES_BY_ID[assignment.roleId].ownerRoleId;
-  const youOwn = roleHolderIds(owner).includes(personId);
+  const youOwn = setupRoleHolderIds(setup, owner).includes(personId);
   const moveUpBlock = proposeMoveUpRefusal(setup, personId, assignment.id);
   const informed = confirmedMembers(setup, assignment.roleId).map((m) => m.name);
   const stageNames = [
@@ -561,7 +561,7 @@ const AssignmentCaseView: React.FC<{
                 ['Runs under', <b className="font-semibold">{rec.roleName}</b>],
                 ['Scope', `${joinAnd(stageNames)} ${stageNames.length === 1 ? 'stage' : 'stages'} · ${NORVIK_US}`],
                 ['Mode', 'Proposes only'],
-                ['Never', joinAnd(['Approve a case', ...roleAbilities(assignment.roleId).wont.map(lowerFirst)])],
+                ['Never', joinAnd(['Approve a case', ...roleAbilities(setup, assignment.roleId).wont.map(lowerFirst)])],
                 [
                   'To move it up',
                   `${youOwn ? 'You propose' : `The ${roleName(owner)} proposes`}, the ${roleName(moveUpDecider)} approves, after one month-end`,
@@ -610,7 +610,7 @@ const AssignmentCaseView: React.FC<{
                 [
                   'Decides',
                   <b className="font-semibold">
-                    Owner of the {rec.roleName} role · {roleHolderIds(decider).includes(personId) ? 'you' : deciderHolder ? personName(deciderHolder) : roleName(decider)}
+                    Owner of the {rec.roleName} role · {setupRoleHolderIds(setup, decider).includes(personId) ? 'you' : deciderHolder ? personName(deciderHolder) : roleName(decider)}
                   </b>,
                 ],
                 ['Proposed by', `${personWithRole(assignment.proposedById)}, who cannot approve`],
@@ -642,8 +642,8 @@ const MoveUpCaseView: React.FC<{
   if (!moveUp || !entry) return null;
   const refusal = decideMoveUpRefusal(setup, personId, moveUp.id);
   const decider = moveUp.decidingRoleId;
-  const deciderHolder = roleHolderIds(decider)[0];
-  const youDecide = roleHolderIds(decider).includes(personId);
+  const deciderHolder = setupRoleHolderIds(setup, decider)[0];
+  const youDecide = setupRoleHolderIds(setup, decider).includes(personId);
   const decided = moveUp.status !== 'waiting';
   const approved = moveUp.status === 'approved';
   const monthEndPassed = setup.goLive.monthEndPassed;
@@ -659,7 +659,7 @@ const MoveUpCaseView: React.FC<{
         : { time: addMinutes(assignment.proposedAt, 52), who: personWithRole(moveUp.decidedById), what: `declined the move-up. Reason: ${moveUp.reason}` },
     );
   }
-  const never = roleAbilities(assignment.roleId).wont.map(lowerFirst);
+  const never = roleAbilities(setup, assignment.roleId).wont.map(lowerFirst);
 
   return (
     <div className="max-w-[1180px]">

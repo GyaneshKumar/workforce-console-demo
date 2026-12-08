@@ -6,7 +6,9 @@ import { ROLES_BY_ID } from './access/roles';
 import { ROUTING_ROWS } from './access/routing';
 import { S2P_STAGES } from './s2pFlowData';
 import { money } from './s2pStory';
+import { JUN_CONFLICT, mapAsStory } from './setup/setupStory.testkit';
 import {
+  SETUP_INITIAL,
   agreeOpeningSnapshot,
   approveMapping,
   approvalPolicyRows,
@@ -48,8 +50,9 @@ function ok(step: SetupStep): SetupState {
 
 function afterData(): SetupState {
   let s = ok(completeDirectoryStage(runDirectorySync(startSetup()).next));
-  s = ok(sendConflictToDecider(s, MORGAN));
-  s = ok(decideConflict(s, ELENA, 'keep-ap-lead', ''));
+  s = mapAsStory(s);
+  s = ok(sendConflictToDecider(s, MORGAN, JUN_CONFLICT));
+  s = ok(decideConflict(s, ELENA, JUN_CONFLICT, 'keep:ap-lead', ''));
   s = ok(sendMappingForApproval(s, MORGAN));
   s = ok(approveMapping(s, ELENA));
   s = ok(recordErpTest(s, erpTestResultFrom({ ok: false, reason: 'No gateway.' })));
@@ -171,8 +174,9 @@ describe('Role map', () => {
     }
   });
 
+  // Outside set-up the role map reads the seeded holders.
   it('shows roles with no holder as gaps: three, the AP clerk from the access data (K12)', () => {
-    expect(roleMapGaps()).toEqual(['requester', 'budget-owner', 'ap-clerk']);
+    expect(roleMapGaps(SETUP_INITIAL)).toEqual(['requester', 'budget-owner', 'ap-clerk']);
   });
 
   describe('changing a holder in the data', () => {
@@ -183,10 +187,10 @@ describe('Role map', () => {
     });
 
     it('changes the role map, People and access and the decider of the policy at once', () => {
-      expect(isRoleGap('budget-owner')).toBe(true);
+      expect(isRoleGap(SETUP_INITIAL, 'budget-owner')).toBe(true);
       ROLE_ASSIGNMENTS.push(added);
-      expect(isRoleGap('budget-owner')).toBe(false);
-      expect(roleMapGaps()).toEqual(['requester', 'ap-clerk']);
+      expect(isRoleGap(SETUP_INITIAL, 'budget-owner')).toBe(false);
+      expect(roleMapGaps(SETUP_INITIAL)).toEqual(['requester', 'ap-clerk']);
       expect(roleHolderIds('budget-owner')).toEqual(['owen-carter']);
       // People and access reads the same assignments through describeAccess.
       expect(describeAccess({ id: 'owen-carter' }).roleIds).toContain('budget-owner');

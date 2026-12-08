@@ -9,7 +9,7 @@ import {
   DataCheckRow,
   personName,
   personWithRole,
-  roleHolderIds,
+  setupRoleHolderIds,
   SETUP_DATA_CHECKS,
   SETUP_OPENING_SNAPSHOT,
   SETUP_SNAPSHOT_USE,
@@ -35,13 +35,13 @@ interface SetupDataPageProps {
 const formatCount = (n: number) => n.toLocaleString('en-US');
 
 /** Explains "Fix in the ERP": the record owner fixes the records in the ERP. Changes nothing here. */
-const FixInErpPanel: React.FC<{ row: DataCheckRow; onClose: () => void }> = ({ row, onClose }) => {
+const FixInErpPanel: React.FC<{ setup: SetupState; row: DataCheckRow; onClose: () => void }> = ({ setup, row, onClose }) => {
   const closeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     closeRef.current?.focus();
   }, []);
   const owner = ROLES_BY_ID[row.ownerRoleId];
-  const holderId = roleHolderIds(row.ownerRoleId)[0];
+  const holderId = setupRoleHolderIds(setup, row.ownerRoleId)[0];
   const erp = SETUP_SYSTEMS[0].name;
   return (
     <div
@@ -104,7 +104,7 @@ export const SetupDataPage: React.FC<SetupDataPageProps> = ({ setup, personId, s
   const openRow = SETUP_DATA_CHECKS.find((r) => r.id === openRowId) ?? null;
   const agreedById = setup.data.snapshotAgreedById;
   const refusal = agreeSnapshotRefusal(setup, personId);
-  const agreerId = roleHolderIds(SNAPSHOT_AGREER_ROLE_ID)[0];
+  const agreerId = setupRoleHolderIds(setup, SNAPSHOT_AGREER_ROLE_ID)[0];
   const nextStage = SETUP_STAGES[SETUP_STAGES.findIndex((s) => s.id === 'data-in-step') + 1];
 
   const closePanel = () => {
@@ -275,7 +275,7 @@ export const SetupDataPage: React.FC<SetupDataPageProps> = ({ setup, personId, s
         </div>
       </div>
 
-      {openRow && <FixInErpPanel row={openRow} onClose={closePanel} />}
+      {openRow && <FixInErpPanel setup={setup} row={openRow} onClose={closePanel} />}
     </div>
   );
 };

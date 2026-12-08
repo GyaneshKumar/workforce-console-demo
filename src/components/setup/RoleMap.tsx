@@ -8,7 +8,7 @@ import {
   findSetupStage,
   isRoleGap,
   personName,
-  roleHolderIds,
+  setupRoleHolders,
   roleMapColumns,
   roleMapColumnShown,
   roleMapGaps,
@@ -66,8 +66,8 @@ const ColumnChip: React.FC<{ column: RoleMapColumn }> = ({ column }) => {
 };
 
 /** Holders of a role, by name: a person appears only as the holder of a role. */
-const RoleHolders: React.FC<{ roleId: RoleId; peopleShown: boolean }> = ({ roleId, peopleShown }) => {
-  if (isRoleGap(roleId)) {
+const RoleHolders: React.FC<{ setup: SetupState; roleId: RoleId; peopleShown: boolean }> = ({ setup, roleId, peopleShown }) => {
+  if (isRoleGap(setup, roleId)) {
     return (
       <div className="flex flex-wrap items-center gap-2">
         <NoHolderChip />
@@ -82,16 +82,17 @@ const RoleHolders: React.FC<{ roleId: RoleId; peopleShown: boolean }> = ({ roleI
       </div>
     );
   }
-  const holders = roleHolderIds(roleId);
+  // K15: the holders the mapping and the role owners gave the role, personas or not.
+  const holders = setupRoleHolders(setup, roleId);
   return (
     <div>
       <Muted>{roleName(roleId)}: </Muted>
-      {holders.map((id, i) => {
-        const assignment = describeAccess({ id }).assignments.find((a) => a.roleId === roleId);
+      {holders.map((h, i) => {
+        const assignment = h.personId && !setup.running ? describeAccess({ id: h.personId }).assignments.find((a) => a.roleId === roleId) : undefined;
         return (
-          <React.Fragment key={id}>
+          <React.Fragment key={h.key}>
             {i > 0 && ', '}
-            <span title={assignment?.scopeSentence}>{personName(id)}</span>
+            <span title={assignment?.scopeSentence}>{h.personId ? personName(h.personId) : h.name}</span>
           </React.Fragment>
         );
       })}
@@ -158,7 +159,7 @@ const StepRows: React.FC<{ stage: RoleMapStage; processShown: boolean; desShown:
  * Every column is read from data: stages and steps from the flow data, roles and authority from
  * the access data, holders from the role assignments. Rows name roles, never people.
  */
-export const RoleMap: React.FC<{ setup: Pick<SetupState, 'stage'> }> = ({ setup }) => {
+export const RoleMap: React.FC<{ setup: SetupState }> = ({ setup }) => {
   const [open, setOpen] = useState<number[]>([]);
   const stages = roleMapStages();
   const columns = roleMapColumns(setup);
@@ -166,7 +167,7 @@ export const RoleMap: React.FC<{ setup: Pick<SetupState, 'stage'> }> = ({ setup 
   const processShown = roleMapColumnShown(setup, 'process');
   const peopleShown = roleMapColumnShown(setup, 'people');
   const desShown = roleMapColumnShown(setup, 'digital-employees');
-  const gaps = roleMapGaps();
+  const gaps = roleMapGaps(setup);
 
   const toggle = (index: number) =>
     setOpen((prev) => (prev.includes(index) ? prev.filter((i) => i !== index) : [...prev, index]));
@@ -267,9 +268,9 @@ export const RoleMap: React.FC<{ setup: Pick<SetupState, 'stage'> }> = ({ setup 
                       <td className={cell}>
                         <div className="grid gap-1.5">
                           {stage.roleIds.map((id) => (
-                            <RoleHolders key={id} roleId={id} peopleShown={peopleShown} />
+                            <RoleHolders setup={setup} key={id} roleId={id} peopleShown={peopleShown} />
                           ))}
-                          {!peopleShown && stage.roleIds.some((id) => !isRoleGap(id)) && (
+                          {!peopleShown && stage.roleIds.some((id) => !isRoleGap(setup, id)) && (
                             <div className="text-[12px]" style={{ color: 'var(--wc-muted)' }}>
                               Holders: {lowerFirst(laterText(column('people')))}
                             </div>

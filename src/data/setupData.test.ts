@@ -94,12 +94,13 @@ describe('directory sync (simulated)', () => {
     expect(testDirectoryConnection(startSetup()).directory.connectionTest).toBe('passed');
   });
 
+  // K15 (Kiran 9.4): the first sync reads group names and member counts only, so it finds Norvik's 240 groups and reads no member.
   it('returns the seeded first-sync result, gives nobody access and writes one log line', () => {
     const { next, result, log } = runDirectorySync(startSetup());
     expect(result).toEqual({
       finishedAt: '10:12',
-      peopleFound: 14,
-      groupsFound: 8,
+      groupsFound: 240,
+      membersRead: 0,
       peopleWithAccess: 0,
       passwordsStored: 0,
     });
@@ -108,7 +109,7 @@ describe('directory sync (simulated)', () => {
     expect(next.stage).toBe(0);
     expect(log).toEqual({
       event:
-        'Directory synced from Microsoft Entra ID: 14 people and 8 groups found, 0 people given access',
+        'Directory synced from Microsoft Entra ID: 240 groups found, names and member counts only. No member read, 0 people given access',
       timestamp: 'Mon 1 Jun · 10:12',
     });
   });

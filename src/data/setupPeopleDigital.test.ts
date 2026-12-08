@@ -20,8 +20,8 @@ import {
   roleAbilities,
   rolesNoDigitalEmployeeFits,
   sendAccessRequests,
-  SETUP_GROUP_MEMBERS,
-  SETUP_MATCHED_GROUPS,
+  setupMatchedGroups,
+  setupTourActorId,
   setupRecommendations,
   SetupState,
   SetupStep,
@@ -29,6 +29,7 @@ import {
   undoAssignmentDecision,
 } from './setupData';
 import { recommendDigitalEmployees } from '../utils/recommendDigitalEmployees';
+import { withStoryMapping } from './setup/setupStory.testkit';
 
 function ok(step: SetupStep): SetupState {
   if (!step.ok) throw new Error(step.reason);
@@ -37,36 +38,39 @@ function ok(step: SetupStep): SetupState {
 
 /** A set-up with the first five stages approved and the conflict settled by keeping Jun as AP lead. */
 function atPeople(): SetupState {
-  const s = startSetup();
+  const s = withStoryMapping(startSetup());
   return {
     ...s,
     stage: 5,
-    roles: { ...s.roles, conflict: { sentToDecider: true, outcome: 'keep-ap-lead', reason: '', decidedById: 'claire-bennett' }, mapping: 'approved', mappingApprovedById: 'elena-marsh' },
+    roles: { ...s.roles, mapping: 'approved', mappingApprovedById: 'elena-marsh' },
     systems: { erpTest: { source: 'simulated', counts: { suppliers: 86, purchaseOrders: 214, receipts: 190, bills: 208 }, note: null } },
     data: { snapshotAgreedById: 'claire-bennett' },
     policy: { loadedById: 'morgan-ellis', reviewedById: 'claire-bennett', approvedById: 'elena-marsh' },
   };
 }
 
-function holderOf(roleId: string): string {
-  const map: Record<string, string> = { controller: 'claire-bennett', cfo: 'elena-marsh', 'procurement-operations-lead': 'owen-carter' };
-  return map[roleId];
-}
-
 /** Every request confirmed by its decider, then People approved. */
 function atDigital(): SetupState {
   let s = ok(sendAccessRequests(atPeople(), 'morgan-ellis'));
-  for (const roleId of accessRequestRoleIds()) {
-    s = ok(decideAccessRequest(s, holderOf(accessRequestDeciderRoleId(roleId)), roleId, 'confirm', [], ''));
+  for (const roleId of accessRequestRoleIds(s)) {
+    s = ok(decideAccessRequest(s, setupTourActorId(s, accessRequestDeciderRoleId(roleId)), roleId, 'confirm', [], ''));
   }
   return ok(completePeopleStage(s));
 }
 
 describe('People (stage 6)', () => {
-  it('has one request per matched group, with members agreeing with the group counts', () => {
-    expect(accessRequestRoleIds()).toEqual(SETUP_MATCHED_GROUPS.map((g) => g.roleId));
-    for (const g of SETUP_MATCHED_GROUPS) expect(SETUP_GROUP_MEMBERS[g.roleId]?.length, g.roleId).toBe(g.people);
-    expect(accessRequestId('ap-lead')).toBe('ACC-0003');
+  // K15: one request per mapped role, not per group, since several groups may give one role.
+  it('has one request per mapped role, with members agreeing with the groups that give the role', () => {
+    const s = atPeople();
+    const matched = setupMatchedGroups(s);
+    expect([...accessRequestRoleIds(s)].sort()).toEqual([...new Set(matched.map((g) => g.roleId))].sort());
+    for (const roleId of accessRequestRoleIds(s)) {
+      const people = matched.filter((g) => g.roleId === roleId).reduce((n, g) => n + g.people, 0);
+      expect(groupMembers(s, roleId).length, roleId).toBe(people);
+    }
+    expect(accessRequestId(s, 'ap-lead')).toBe('ACC-0004');
+    expect(accessRequestRoleIds(s)).not.toContain('ap-clerk');
+    expect(accessRequestRoleIds(s)).toContain('receiving-clerk');
   });
 
   it('routes each request to the decider from resolveOwnerDecider: the owner, or the next in line for the CFO role', () => {
@@ -96,7 +100,7 @@ describe('People (stage 6)', () => {
   });
 
   it('says what the role can and cannot do, from the access data', () => {
-    const { will, wont } = roleAbilities('ap-lead');
+    const { will, wont } = roleAbilities(atPeople(), 'ap-lead');
     expect(will.some((w) => w.startsWith('Decide') && w.includes('duplicate invoice'))).toBe(true);
     expect(wont).toEqual(expect.arrayContaining(['Create or change a supplier', 'Release a payment', 'Change rules or limits']));
   });

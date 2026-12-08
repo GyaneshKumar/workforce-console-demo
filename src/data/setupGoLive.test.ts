@@ -6,6 +6,8 @@ import {
   approveScreening,
   carryOutGoLive,
   claimFirstCase,
+  completeDirectoryStage,
+  runDirectorySync,
   completeDigitalStage,
   completePeopleStage,
   decideAccessRequest,
@@ -25,6 +27,7 @@ import {
   runDryRun,
   runFirstCycle,
   runStopTest,
+  sendConflictToDecider,
   sendAccessRequests,
   setupRecommendations,
   setupStageStatus,
@@ -39,6 +42,7 @@ import { PEOPLE, POST_CYCLE_CASES } from './mockData';
 import { homeCountsFor } from './cfoData';
 import { casesInView, listedCases } from '../utils/casesInView';
 import { casesVisibleTo } from '../utils/visibleCases';
+import { JUN_CONFLICT, mapAsStory, withStoryMapping } from './setup/setupStory.testkit';
 import { countNeedsAPerson } from '../utils/caseCounts';
 import { getDecisionsForUser } from '../utils/inboxDecisions';
 
@@ -57,17 +61,17 @@ const holders: Record<string, string> = { controller: CONTROLLER, cfo: CFO, 'pro
 
 /** Stages 1 to 7 approved, with the Exceptions analyst approved in "proposes only". */
 function atGoLive(): SetupState {
-  const s0 = startSetup();
+  const s0 = withStoryMapping(startSetup());
   let s: SetupState = {
     ...s0,
     stage: 5,
-    roles: { ...s0.roles, conflict: { sentToDecider: true, outcome: 'keep-ap-lead', reason: '', decidedById: CONTROLLER }, mapping: 'approved', mappingApprovedById: CFO },
+    roles: { ...s0.roles, mapping: 'approved', mappingApprovedById: CFO },
     systems: { erpTest: { source: 'simulated', counts: { suppliers: 86, purchaseOrders: 214, receipts: 190, bills: 208 }, note: null } },
     data: { snapshotAgreedById: CONTROLLER },
     policy: { loadedById: ADMIN, reviewedById: CONTROLLER, approvedById: CFO },
   };
   s = ok(sendAccessRequests(s, ADMIN));
-  for (const roleId of accessRequestRoleIds()) s = ok(decideAccessRequest(s, holders[accessRequestDeciderRoleId(roleId)], roleId, 'confirm', [], ''));
+  for (const roleId of accessRequestRoleIds(s)) s = ok(decideAccessRequest(s, holders[accessRequestDeciderRoleId(roleId)], roleId, 'confirm', [], ''));
   s = ok(completePeopleStage(s));
   s = ok(approveScreening(s, CONTROLLER));
   const rec = setupRecommendations(s).find((r) => r.employeeId === 'emp-match-assistant');
@@ -83,7 +87,7 @@ function readyToSign(): SetupState {
   s = ok(runDryRun(s, ADMIN));
   s = ok(runStopTest(s, CFO));
   s = ok(runStopTest(s, CONTROLLER));
-  for (const roleId of goLiveRoleGaps()) s = ok(acceptGap(s, CFO, roleId, 'Capture stays in the ERP'));
+  for (const roleId of goLiveRoleGaps(s)) s = ok(acceptGap(s, CFO, roleId, 'Capture stays in the ERP'));
   return s;
 }
 
@@ -96,7 +100,7 @@ describe('Go-live (stage 8)', () => {
     const s = atGoLive();
     const checks = goLiveChecks(s, null);
     expect(checks).toHaveLength(10);
-    expect(goLiveRoleGaps()).toEqual(['ap-clerk']);
+    expect(goLiveRoleGaps(s)).toEqual(['ap-clerk']);
     expect(checks.find((c) => c.id === 'roles')?.status).toBe('open');
     expect(acceptGap(s, CONTROLLER, 'ap-clerk', 'x').ok).toBe(false);
     expect(acceptGap(s, CFO, 'ap-clerk', ' ').ok).toBe(false);
@@ -195,8 +199,8 @@ describe('Set-up cases reach the person who decides them', () => {
 
   // K13: the sponsor decides the stage 2 conflict; no Controller exists yet.
   it('lists the conflict choice for the sponsor once the first administrator has sent it', () => {
-    const s0 = startSetup();
-    const s: SetupState = { ...s0, stage: 1, roles: { ...s0.roles, conflict: { ...s0.roles.conflict, sentToDecider: true } } };
+    const s0 = ok(completeDirectoryStage(runDirectorySync(startSetup()).next));
+    const s = ok(sendConflictToDecider(mapAsStory(s0), ADMIN, JUN_CONFLICT));
     expect(setupWaitingFor(s, 'elena-marsh').map((i) => i.stageId)).toContain('roles-and-scope');
     expect(setupWaitingFor(s, CONTROLLER).some((i) => i.id === 'Conflict')).toBe(false);
     expect(setupWaitingFor(s, ADMIN).some((i) => i.id === 'Conflict')).toBe(false);

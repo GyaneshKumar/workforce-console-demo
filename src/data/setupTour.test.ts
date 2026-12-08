@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { holdsRole } from '../access/can';
 import { PEOPLE, TOUR_TRACKS } from './mockData';
 import {
   approveMoveUp,
@@ -13,6 +12,7 @@ import {
   runSetupTourAction,
   SETUP_STAGES,
   SETUP_TOUR_ACTION_ROLES,
+  setupHolds,
   setupSignInIds,
   setupTourActorId,
   SetupLogDraft,
@@ -58,15 +58,17 @@ describe('Onboarding tour track (UI-14, K12)', () => {
     for (const id of who) expect(PEOPLE.some((p) => p.id === id), id).toBe(true);
   });
 
+  // K15: who holds a role during set-up comes from the mapping the tour made.
   it('performs each action as the person signed in for that step', () => {
+    const { states } = walk();
     steps.forEach((step, i) => {
       if (!step.action) return;
       expect(isSetupTourAction(step.action), `${step.stepNumber}`).toBe(true);
       if (!isSetupTourAction(step.action)) return;
       const role = SETUP_TOUR_ACTION_ROLES[step.action];
       if (!role) return;
-      if (role === 'first-admin' || role === 'sponsor') expect(personaOf(i), `step ${step.stepNumber} ${step.action}`).toBe(setupTourActorId(role));
-      else expect(holdsRole({ id: personaOf(i) }, role), `step ${step.stepNumber} ${step.action}`).toBe(true);
+      if (role === 'first-admin' || role === 'sponsor') expect(personaOf(i), `step ${step.stepNumber} ${step.action}`).toBe(setupTourActorId(states[i], role));
+      else expect(setupHolds(states[i], personaOf(i), role), `step ${step.stepNumber} ${step.action}`).toBe(true);
     });
   });
 
@@ -119,7 +121,8 @@ describe('Onboarding tour track (UI-14, K12)', () => {
       'emp-trade-compliance-analyst',
     ]);
     expect(logs.some((l) => /Started the Exceptions analyst and Trade compliance analyst on Invoice, in "proposes only"/.test(l.event))).toBe(true);
-    expect(roleMapGaps()).toHaveLength(3);
+    // K15: the gaps follow the story mapping: no kept group gives Requester, Budget owner or AP clerk.
+    expect(roleMapGaps(end)).toEqual(['requester', 'budget-owner', 'ap-clerk']);
   });
 
   it('gives the same log on a second run', () => {
