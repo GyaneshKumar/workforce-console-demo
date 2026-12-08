@@ -1,0 +1,365 @@
+import { AUTHORITY_ROWS, ownerDecidingRoleId } from '../data/access/authority';
+import { ROLES, ROLES_BY_ID } from '../data/access/roles';
+import { ROUTING_ROWS } from '../data/access/routing';
+import { PEOPLE } from '../data/mockData';
+import { money } from '../data/s2pStory';
+import type { AuthorityRow, CaseType, Permission, RoleAssignment, RoleId, Scope } from '../types/access';
+import { assignmentsOf, rolesOf, type AccessPerson } from './can';
+import { scopeDimensionPhrase } from './scope';
+import { joinAnd, joinOr, stagesPhrase } from './wording';
+
+// A9: the display facts about a person's access, derived from roles, scope and the
+// authority table, so profile text no longer has to be typed by hand. Every amount comes
+// from authority.ts. No screen uses this yet (K2 part B wires it).
+
+/**
+ * How a case type reads in a sentence. [decide] These phrases belong with Rohan's case type
+ * labels (src/domain/caseTypes.ts) once that file exists; they live here until then.
+ */
+const CASE_TYPE_WORDS: Record<CaseType, { verb: string; object: string }> = {
+  'sourcing-recommendation': { verb: 'approves', object: 'sourcing recommendations' },
+  'supplier-award': { verb: 'approves', object: 'supplier awards' },
+  'supplier-activation': { verb: 'activates', object: 'new suppliers' },
+  'supplier-bank-change': { verb: 'approves', object: 'supplier bank account changes' },
+  'po-above-buyer-cap': { verb: 'approves', object: 'purchase orders' },
+  'invoice-match-exception': { verb: 'resolves', object: 'invoice match exceptions' },
+  'duplicate-invoice': { verb: 'decides', object: 'suspected duplicate invoices' },
+  'invoice-without-po': { verb: 'approves', object: 'invoices without a purchase order' },
+  'duty-correction': { verb: 'approves', object: 'duty corrections' },
+  'supplier-claim': { verb: 'decides', object: 'supplier claims' },
+  'payment-run-release': { verb: 'releases', object: 'payment runs' },
+  'config-change': { verb: 'approves', object: 'configuration changes' },
+  'access-request': { verb: 'approves', object: 'access requests' },
+  'agent-assignment': { verb: 'approves', object: 'digital employee assignments' },
+  'agent-move-up': { verb: 'approves', object: 'digital employee move-ups' },
+  'go-live': { verb: 'approves', object: 'go-live of a stage' },
+};
+
+/** The work a role does when no case is raised (the Buyer's own POs come from the authority table). */
+const ROLE_WORK: Partial<Record<RoleId, string>> = {
+  'receiving-clerk': 'records receipts',
+  requester: 'raises purchase needs',
+  'ap-clerk': 'prepares invoices for matching',
+  admin: 'configures the console and proposes configuration, access and digital employee assignment changes, and does not decide business cases',
+  auditor: 'reads everything, verifies the log and changes nothing',
+};
+
+const PERMISSION_LABELS: Record<Permission, string> = {
+  'case.view': 'See cases in scope',
+  'case.claim': 'Take cases',
+  'case.decide': 'Decide cases in own authority rows',
+  'case.takeover': 'Take over cases',
+  'config.propose': 'Propose configuration changes',
+  'config.approve': 'Approve configuration changes for owned roles',
+  'people.propose': 'Propose access changes',
+  'people.approve': 'Approve access changes for owned roles',
+  'agent.assign.propose': 'Propose digital employee assignments',
+  'agent.assign.approve': 'Approve digital employee assignments for owned roles',
+  'stop.all': 'Stop all digital employees',
+  'stop.process': 'Stop a process',
+  'stop.agent': 'Stop a digital employee',
+  'log.view': 'View the log',
+  'log.verify': 'Verify the log',
+  'ask.use': 'Use Ask',
+};
+
+export interface AmountBand {
+  /** USD, exclusive ("above"); 0 = from nothing. */
+  min: number;
+  /** USD, inclusive ("up to"); null = no upper bound. */
+  max: number | null;
+}
+
+/** One case type a person decides (or is second approver for), with its bands. */
+export interface DescribedDecision {
+  caseType: CaseType;
+  roleId: RoleId;
+  /** The person's bands, adjacent rows merged. One band from 0 to null means "any amount". */
+  bands: AmountBand[];
+  /** For category-scoped case types: the categories the person's assignment covers. 'all' otherwise. */
+  categories: string[] | 'all';
+  /** Second approver of the rows the person decides, with when it applies. Empty if none. */
+  secondApprovers: { roleId: RoleId; band: AmountBand | null; when: 'always' | 'changed-bank-account' }[];
+  /** Ready text without a subject: "approves purchase orders above $25,000". */
+  predicate: string;
+}
+
+export interface DescribedAssignment {
+  roleId: RoleId;
+  roleName: string;
+  scope: Scope;
+  /** "Sees cases in the Invoice and Pay stages, in every category, for Norvik Technologies Inc. (US)." */
+  scopeSentence: string;
+  source: RoleAssignment['source'];
+  directoryGroup: string | null;
+  approvedBy: string | null;
+  /** "Holds AP lead through the directory group SG-AP-Leads." */
+  sourceSentence: string;
+  cover: boolean;
+}
+
+export interface AccessDescription {
+  personId: string;
+  /** Display name, from the person passed in or PEOPLE; null when unknown. */
+  name: string | null;
+  roleIds: RoleId[];
+  /** "AP lead"; several roles joined with "and". "No role" when none. */
+  roleNames: string;
+  assignments: DescribedAssignment[];
+  /** Short access level label, derived from role flags: "Decides cases", "Read only". */
+  accessLevel: string;
+  /** Case types the person decides through the authority table. */
+  decides: DescribedDecision[];
+  /** Case types where the person's role is the second approver. */
+  secondApprovals: DescribedDecision[];
+  /** Deciding roles whose cases come to this person after the time limit (their roleAboveId). */
+  escalationsFrom: RoleId[];
+  /** Roles whose configuration, access and assignment changes this person approves (A2). */
+  approvesChangesFor: RoleId[];
+  /** Union of the permissions of the person's roles, in a fixed order. */
+  permissions: Permission[];
+  /** Ready sentences, each starting with the person's name (or "This person"). */
+  sentences: {
+    roles: string;
+    sees: string;
+    does: string[];
+    accessLevel: string;
+    permissions: string;
+    source: string;
+  };
+}
+
+const PERMISSION_ORDER = Object.keys(PERMISSION_LABELS) as Permission[];
+
+function bandText(band: AmountBand): string {
+  if (band.min === 0 && band.max === null) return '';
+  if (band.max === null) return `above ${money(band.min)}`;
+  if (band.min === 0) return `up to ${money(band.max)}`;
+  return `above ${money(band.min)} up to ${money(band.max)}`;
+}
+
+function mergeBands(rows: AuthorityRow[]): AmountBand[] {
+  const bands: AmountBand[] = [];
+  for (const row of [...rows].sort((a, b) => a.min - b.min)) {
+    const last = bands[bands.length - 1];
+    if (last && last.max === row.min) last.max = row.max;
+    else bands.push({ min: row.min, max: row.max });
+  }
+  return bands;
+}
+
+function isCategoryScoped(caseType: CaseType): boolean {
+  return ROUTING_ROWS.find((r) => r.caseType === caseType)?.scopeFrom === 'category';
+}
+
+function categoriesFor(caseType: CaseType, assignment: RoleAssignment | undefined): string[] | 'all' {
+  if (!assignment || !isCategoryScoped(caseType)) return 'all';
+  return assignment.scope.categories;
+}
+
+function withSpace(text: string): string {
+  return text ? ` ${text}` : '';
+}
+
+function categoryText(categories: string[] | 'all'): string {
+  if (categories === 'all') return '';
+  return `in the ${joinAnd(categories)} ${categories.length === 1 ? 'category' : 'categories'}`;
+}
+
+function describeRows(
+  caseType: CaseType,
+  roleId: RoleId,
+  rows: AuthorityRow[],
+  assignment: RoleAssignment | undefined,
+  asSecondApprover: boolean,
+): DescribedDecision {
+  const words = CASE_TYPE_WORDS[caseType];
+  const bands = mergeBands(rows);
+  const categories = categoriesFor(caseType, assignment);
+  const amount = joinOr(bands.map(bandText).filter(Boolean));
+  const secondApprovers: DescribedDecision['secondApprovers'] = [];
+  if (!asSecondApprover) {
+    for (const row of rows) {
+      if (!row.secondApproverRoleId || !row.secondApproverWhen) continue;
+      const wholeBand = bands.length === 1 && bands[0].min === row.min && bands[0].max === row.max;
+      secondApprovers.push({
+        roleId: row.secondApproverRoleId,
+        band: wholeBand ? null : { min: row.min, max: row.max },
+        when: row.secondApproverWhen,
+      });
+    }
+  }
+
+  let predicate: string;
+  if (asSecondApprover) {
+    const conditions = rows
+      .map((row) => (row.secondApproverWhen === 'changed-bank-account' ? CHANGED_BANK : bandText(row)))
+      .filter(Boolean);
+    // 'always' bands first, then the changed bank account condition.
+    conditions.sort((a, b) => Number(a === CHANGED_BANK) - Number(b === CHANGED_BANK));
+    predicate = `is the second approver for ${words.object}${withSpace(joinOr(conditions))}`;
+  } else {
+    predicate = `${words.verb} ${words.object}${withSpace(amount)}${withSpace(categoryText(categories))}`;
+    const byRole = new Map<RoleId, string[]>();
+    for (const s of [...secondApprovers].sort((a, b) => Number(a.when !== 'always') - Number(b.when !== 'always'))) {
+      const condition = s.when === 'changed-bank-account' ? CHANGED_BANK : s.band ? bandText(s.band) : '';
+      byRole.set(s.roleId, [...(byRole.get(s.roleId) ?? []), condition]);
+    }
+    for (const [secondRoleId, conditions] of byRole) {
+      const nonEmpty = conditions.filter(Boolean);
+      const name = ROLES_BY_ID[secondRoleId].name;
+      predicate += `, with the ${name} as second approver${withSpace(joinOr(nonEmpty))}`;
+    }
+  }
+  return { caseType, roleId, bands, categories, secondApprovers, predicate };
+}
+
+const CHANGED_BANK = 'when the run holds a first payment to a changed bank account';
+
+function nameOf(personId: string): string | null {
+  return PEOPLE.find((p) => p.id === personId)?.name ?? null;
+}
+
+function scopeSentence(scope: Scope): string {
+  return (
+    `Sees cases in ${scopeDimensionPhrase(scope, 'stages')}, in ${scopeDimensionPhrase(scope, 'categories')}, ` +
+    `for ${scopeDimensionPhrase(scope, 'entities')}.`
+  );
+}
+
+function sourceSentence(assignment: RoleAssignment): string {
+  const role = ROLES_BY_ID[assignment.roleId];
+  if (assignment.source === 'exception') {
+    const approver = assignment.approvedBy ? (nameOf(assignment.approvedBy) ?? assignment.approvedBy) : null;
+    return approver
+      ? `Holds ${role.name} as an exception approved by ${approver}.`
+      : `Holds ${role.name} as an exception with no approver recorded.`;
+  }
+  return role.directoryGroup
+    ? `Holds ${role.name} through the directory group ${role.directoryGroup}.`
+    : `Holds ${role.name} with no directory group.`;
+}
+
+function accessLevelOf(roleIds: RoleId[]): string {
+  const labels = roleIds.map((id) => {
+    const role = ROLES_BY_ID[id];
+    if (role.readOnly) return 'Read only';
+    if (role.permissions.includes('config.propose')) return 'Configures, does not decide cases';
+    if (role.permissions.includes('config.approve')) return 'Decides cases and approves changes';
+    if (role.decidesCases) return 'Decides cases';
+    return 'Sees cases, does not decide';
+  });
+  return [...new Set(labels)].join(' and ') || 'No access';
+}
+
+/** A9: the display facts about a person's access. */
+export function describeAccess(person: AccessPerson & { name?: string }): AccessDescription {
+  const assignments = assignmentsOf(person);
+  const roleIds = rolesOf(person);
+  const name = person.name ?? nameOf(person.id);
+  const subject = name ?? 'This person';
+  const assignmentFor = (roleId: RoleId) => assignments.find((a) => a.roleId === roleId);
+
+  const decides: DescribedDecision[] = [];
+  const secondApprovals: DescribedDecision[] = [];
+  const ownWork: string[] = [];
+  for (const roleId of roleIds) {
+    const assignment = assignmentFor(roleId);
+    const caseTypes = [...new Set(AUTHORITY_ROWS.map((r) => r.caseType))];
+    for (const caseType of caseTypes) {
+      const rows = AUTHORITY_ROWS.filter((r) => r.caseType === caseType && r.decidingRoleId === roleId);
+      const raised = rows.filter((r) => !r.noCaseRaised);
+      if (raised.length > 0) decides.push(describeRows(caseType, roleId, raised, assignment, false));
+      // A band that raises no case is the role's own work (the Buyer's POs up to the buyer limit).
+      for (const row of rows.filter((r) => r.noCaseRaised)) {
+        ownWork.push(`places ${CASE_TYPE_WORDS[caseType].object}${withSpace(bandText({ min: row.min, max: row.max }))}`);
+      }
+      const seconded = AUTHORITY_ROWS.filter((r) => r.caseType === caseType && r.secondApproverRoleId === roleId);
+      if (seconded.length > 0) secondApprovals.push(describeRows(caseType, roleId, seconded, assignment, true));
+    }
+    const work = ROLE_WORK[roleId];
+    if (work) ownWork.push(work);
+  }
+
+  const escalationsFrom = ROLES.filter(
+    (r) => r.decidesCases && r.roleAboveId !== null && roleIds.includes(r.roleAboveId) && roleIds.some((id) => ROLES_BY_ID[id].decidesCases),
+  ).map((r) => r.id);
+
+  const approvesChanges = roleIds.some((id) => ROLES_BY_ID[id].permissions.includes('config.approve'));
+  const approvesChangesFor = approvesChanges
+    ? ROLES.filter((r) => roleIds.includes(ownerDecidingRoleId(r.id, []))).map((r) => r.id)
+    : [];
+
+  const permissions = PERMISSION_ORDER.filter((p) => roleIds.some((id) => ROLES_BY_ID[id].permissions.includes(p)));
+  const permissionLabels = permissions.map((p) => {
+    if (p === 'stop.agent' && !permissions.includes('stop.all')) return 'Stop digital employees that run under own role';
+    if (p === 'log.view' && !permissions.includes('log.verify')) return 'View the log for own cases';
+    return PERMISSION_LABELS[p];
+  });
+
+  // "in the Receive stage of Source to Pay" for work limited to some stages.
+  const stageLimited = assignments.find((a) => a.scope.stages !== 'all');
+  const where = stageLimited && stageLimited.scope.stages !== 'all' ? ` in ${stagesPhrase(stageLimited.scope.stages)} of Source to Pay` : '';
+  const does: string[] = [
+    ...ownWork.map((w) => `${subject} ${w}${isStageWork(w) ? where : ''}.`),
+    ...decides.map((d) => `${subject} ${d.predicate}.`),
+    ...secondApprovals.map((d) => `${subject} ${d.predicate}.`),
+  ];
+  if (escalationsFrom.length > 0) {
+    does.push(
+      `${subject} decides cases escalated after the time limit from ${joinAnd(escalationsFrom.map((id) => ROLES_BY_ID[id].name))}.`,
+    );
+  }
+  if (approvesChangesFor.length > 0) {
+    does.push(
+      `${subject} approves configuration, access and digital employee assignment changes for ${joinAnd(
+        approvesChangesFor.map((id) => ROLES_BY_ID[id].name),
+      )}.`,
+    );
+  }
+  if (does.length === 0) does.push(`${subject} holds no role, so has no access in Workforce Console.`);
+
+  const described: DescribedAssignment[] = assignments.map((a) => ({
+    roleId: a.roleId,
+    roleName: ROLES_BY_ID[a.roleId].name,
+    scope: a.scope,
+    scopeSentence: scopeSentence(a.scope),
+    source: a.source,
+    directoryGroup: ROLES_BY_ID[a.roleId].directoryGroup,
+    approvedBy: a.approvedBy ?? null,
+    sourceSentence: sourceSentence(a),
+    cover: a.cover ?? false,
+  }));
+  const roleNames = joinAnd(roleIds.map((id) => ROLES_BY_ID[id].name)) || 'No role';
+  const accessLevel = accessLevelOf(roleIds);
+
+  return {
+    personId: person.id,
+    name,
+    roleIds,
+    roleNames,
+    assignments: described,
+    accessLevel,
+    decides,
+    secondApprovals,
+    escalationsFrom,
+    approvesChangesFor,
+    permissions,
+    sentences: {
+      roles: roleIds.length > 0 ? `${subject} holds ${roleNames}.` : `${subject} holds no role.`,
+      sees:
+        described.length > 0
+          ? described.map((a) => a.scopeSentence).join(' ')
+          : 'Sees nothing: no role is assigned.',
+      does,
+      accessLevel,
+      permissions: permissionLabels.join(' · '),
+      source: described.map((a) => a.sourceSentence).join(' '),
+    },
+  };
+}
+
+/** Work tied to a stage (receipts, purchase needs, POs) is placed in the person's stages; admin and audit work is not. */
+function isStageWork(work: string): boolean {
+  return work !== ROLE_WORK.admin && work !== ROLE_WORK.auditor;
+}

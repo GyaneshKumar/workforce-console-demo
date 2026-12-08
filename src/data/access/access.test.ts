@@ -12,7 +12,14 @@ import {
 import { PEOPLE } from '../mockData';
 import { S2P_STORY } from '../s2pStory';
 import { ROLE_ASSIGNMENTS, S2P_PERSONA_IDS } from './assignments';
-import { AUTHORITY_ROWS, authorityRowsInLookupOrder, findAuthorityRow, ownerDecidingRoleId } from './authority';
+import {
+  AUTHORITY_ROWS,
+  authorityRowsInLookupOrder,
+  findAuthorityRow,
+  findDecidingRow,
+  NoCaseRaisedError,
+  ownerDecidingRoleId,
+} from './authority';
 import {
   IN_PROGRESS_FILTER_STATUSES,
   ROHAN_CASE_TYPE_TO_CASE_TYPE,
@@ -213,7 +220,7 @@ describe('findAuthorityRow (A3: "up to" includes the edge)', () => {
     expect(findAuthorityRow('po-above-buyer-cap', 25_000.01).noCaseRaised).toBeUndefined();
   });
 
-  it('every case type finds exactly one row at every probe amount', () => {
+  it('every case type finds a row (does not throw) at every probe amount', () => {
     for (const caseType of ALL_CASE_TYPES) {
       for (const amount of [0, 1_000, 1_000.01, 25_000, 25_000.01, 100_000, 100_000.01, 1_000_000, 1_000_000.01]) {
         expect(() => findAuthorityRow(caseType, amount), `${caseType} ${amount}`).not.toThrow();
@@ -223,6 +230,39 @@ describe('findAuthorityRow (A3: "up to" includes the edge)', () => {
 
   it('throws when no row matches (a case type with no rows)', () => {
     expect(() => findAuthorityRow('no-such-type' as CaseType, 1)).toThrow(/No authority row/);
+  });
+
+  it.each([-0.01, -1, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
+    'throws on an amount that is not a finite number of 0 or more: %d',
+    (amount) => {
+      expect(() => findAuthorityRow('duty-correction', amount)).toThrow(RangeError);
+    },
+  );
+});
+
+describe('findDecidingRow (a raised case never routes to a no-case band)', () => {
+  it('refuses the Buyer band of po-above-buyer-cap with NoCaseRaisedError', () => {
+    expect(() => findDecidingRow('po-above-buyer-cap', 0)).toThrow(NoCaseRaisedError);
+    expect(() => findDecidingRow('po-above-buyer-cap', 25_000)).toThrow(NoCaseRaisedError);
+    try {
+      findDecidingRow('po-above-buyer-cap', 25_000);
+    } catch (e) {
+      expect(e instanceof NoCaseRaisedError && e.row.decidingRoleId).toBe('buyer');
+    }
+  });
+
+  it('returns the deciding row above the edge and for every other case type', () => {
+    expect(findDecidingRow('po-above-buyer-cap', 25_000.01).decidingRoleId).toBe('procurement-operations-lead');
+    for (const caseType of ALL_CASE_TYPES) {
+      if (caseType === 'po-above-buyer-cap') continue;
+      for (const amount of [0, 1_000, 25_000, 100_000.01, 1_000_000.01]) {
+        expect(findDecidingRow(caseType, amount).noCaseRaised, `${caseType} ${amount}`).toBeUndefined();
+      }
+    }
+  });
+
+  it('passes the amount check through', () => {
+    expect(() => findDecidingRow('duty-correction', -5)).toThrow(RangeError);
   });
 });
 
@@ -261,6 +301,19 @@ describe('owner-decided cases (A2)', () => {
   ])('concerning %s, raised by an owner-role holder %s: %s decides', (concerns, raiserHoldsOwner, decider) => {
     expect(ownerDecidingRoleId(concerns, raiserHoldsOwner)).toBe(decider);
   });
+
+  it.each<[RoleId, RoleId[], RoleId]>([
+    ['ap-lead', [], 'controller'],
+    ['ap-lead', ['auditor'], 'controller'],
+    ['ap-lead', ['controller'], 'cfo'],
+    ['category-manager', ['procurement-operations-lead'], 'controller'],
+    ['category-manager', ['category-manager'], 'procurement-operations-lead'],
+    ['controller', ['cfo'], 'controller'],
+    ['cfo', ['cfo'], 'controller'],
+    ['cfo', [], 'controller'],
+  ])('concerning %s, raised by a holder of %j: %s decides (role ids form)', (concerns, raiserRoles, decider) => {
+    expect(ownerDecidingRoleId(concerns, raiserRoles)).toBe(decider);
+  });
 });
 
 describe('routing table', () => {
@@ -280,7 +333,7 @@ describe('routing table', () => {
     }
   });
 
-  it('the escalation role of every deciding role in the authority table is its roleAboveId (A1)', () => {
+  it('the role above every deciding role in the authority table resolves to a role (A1)', () => {
     for (const row of AUTHORITY_ROWS) {
       if (row.noCaseRaised || row.decidingRoleId === 'digital-employee' || row.decidingRoleId === 'owner-of-role-concerned') continue;
       const above = ROLES_BY_ID[row.decidingRoleId].roleAboveId;

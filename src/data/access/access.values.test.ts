@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Permission, RoleId } from '../../types/access';
+import { NORVIK_US, ROLE_ASSIGNMENTS } from './assignments';
 import { AUTHORITY_ROWS } from './authority';
 import { ACCEPTED_CONFLICT_PAIRS, CONFLICT_PAIRS } from './conflicts';
 import { ROLES } from './roles';
@@ -174,5 +175,35 @@ describe('role permission values', () => {
       ROLES.filter((r) => r.decidesCases || r.id === 'admin').map((r) => r.id).sort(),
     );
     expect(ROLES.every((r) => r.permissions.includes('ask.use'))).toBe(true);
+  });
+});
+
+describe('role assignment values', () => {
+  it('has exactly these assignments: person, role, scope (stages, categories, entities), source', () => {
+    const US = [NORVIK_US];
+    expect(
+      ROLE_ASSIGNMENTS.map((a) => [
+        a.personId,
+        a.roleId,
+        [a.scope.stages, a.scope.categories, a.scope.entities],
+        a.source,
+        a.cover ?? false,
+        a.approvedBy ?? null,
+      ]),
+    ).toEqual([
+      ['elena-marsh', 'cfo', ['all', 'all', 'all'], 'directory', false, null],
+      ['claire-bennett', 'controller', ['all', 'all', US], 'directory', false, null],
+      ['priya-raman', 'trade-compliance-lead', ['all', 'all', US], 'directory', false, null],
+      ['david-patel', 'ap-lead', [['invoice', 'pay'], 'all', US], 'directory', false, null],
+      ['hannah-brooks', 'category-manager', [['source'], ['Semiconductors'], US], 'directory', false, null],
+      ['leila-haddad', 'category-manager', [['source'], ['Packaging and indirect'], US], 'directory', false, null],
+      ['rafael-costa', 'supplier-master-lead', [['source'], 'all', US], 'directory', false, null],
+      ['owen-carter', 'procurement-operations-lead', [['need', 'order'], 'all', US], 'directory', false, null],
+      ['nadia-reyes', 'buyer', [['order'], 'all', US], 'directory', false, null],
+      ['tom-gallagher', 'receiving-clerk', [['receive'], 'all', US], 'directory', false, null],
+      ['morgan-ellis', 'admin', ['all', 'all', 'all'], 'directory', false, null],
+      ['ingrid-larsen', 'auditor', ['all', 'all', 'all'], 'directory', false, null],
+    ]);
+    expect(NORVIK_US).toBe('Norvik Technologies Inc. (US)');
   });
 });
