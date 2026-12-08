@@ -37,7 +37,7 @@ const ROLE_TABLE: Role[] = [
     permissions: FINANCE_APPROVER,
     ownerRoleId: 'cfo', // sponsor
     roleAboveId: null,
-    directoryGroup: 'SG-Finance-CFO',
+    directoryGroups: ['SG-Finance-CFO'],
     decidesCases: true,
   },
   {
@@ -46,7 +46,7 @@ const ROLE_TABLE: Role[] = [
     permissions: FINANCE_APPROVER,
     ownerRoleId: 'cfo',
     roleAboveId: 'cfo',
-    directoryGroup: 'SG-Finance-Controllers',
+    directoryGroups: ['SG-Finance-Controllers'],
     decidesCases: true,
   },
   {
@@ -55,7 +55,7 @@ const ROLE_TABLE: Role[] = [
     permissions: DECIDING,
     ownerRoleId: 'controller',
     roleAboveId: 'controller',
-    directoryGroup: 'SG-TradeCompliance-Leads',
+    directoryGroups: ['SG-TradeCompliance-Leads'],
     decidesCases: true,
   },
   {
@@ -64,7 +64,7 @@ const ROLE_TABLE: Role[] = [
     permissions: DECIDING,
     ownerRoleId: 'controller',
     roleAboveId: 'controller',
-    directoryGroup: 'SG-AP-Leads',
+    directoryGroups: ['SG-AP-Leads'],
     decidesCases: true,
   },
   {
@@ -73,7 +73,7 @@ const ROLE_TABLE: Role[] = [
     permissions: DECIDING,
     ownerRoleId: 'procurement-operations-lead',
     roleAboveId: 'procurement-operations-lead',
-    directoryGroup: 'SG-Procurement-CategoryMgrs',
+    directoryGroups: ['SG-Procurement-CategoryMgrs'],
     decidesCases: true,
   },
   {
@@ -82,7 +82,7 @@ const ROLE_TABLE: Role[] = [
     permissions: DECIDING,
     ownerRoleId: 'controller',
     roleAboveId: 'controller',
-    directoryGroup: 'SG-SupplierMaster-Leads',
+    directoryGroups: ['SG-SupplierMaster-Leads'],
     decidesCases: true,
   },
   {
@@ -91,7 +91,7 @@ const ROLE_TABLE: Role[] = [
     permissions: DECIDING,
     ownerRoleId: 'cfo',
     roleAboveId: 'controller',
-    directoryGroup: 'SG-Procurement-OpsLeads',
+    directoryGroups: ['SG-Procurement-OpsLeads'],
     decidesCases: true,
   },
   {
@@ -104,7 +104,8 @@ const ROLE_TABLE: Role[] = [
     decidesOnlyCaseTypes: ['draft-po-confirmation'],
     ownerRoleId: 'procurement-operations-lead',
     roleAboveId: 'procurement-operations-lead',
-    directoryGroup: 'SG-Procurement-Buyers',
+    // Kiran 11 ruling (8 Dec): the two buyer groups set-up maps; the North America one is found by search (9.4).
+    directoryGroups: ['Procurement-Buyers-NA', 'SG-Procurement-Buyers-EU'],
     // Section 10.1: "Buyer becomes a deciding role for this row only".
     decidesCases: true,
   },
@@ -114,7 +115,7 @@ const ROLE_TABLE: Role[] = [
     permissions: NON_DECIDING,
     ownerRoleId: 'procurement-operations-lead',
     roleAboveId: 'procurement-operations-lead',
-    directoryGroup: 'SG-Receiving',
+    directoryGroups: ['SG-Receiving'],
     decidesCases: false,
   },
   {
@@ -132,7 +133,7 @@ const ROLE_TABLE: Role[] = [
     ],
     ownerRoleId: 'cfo',
     roleAboveId: 'cfo',
-    directoryGroup: 'SG-WFC-Admins',
+    directoryGroups: ['SG-WFC-Admins'],
     decidesCases: false,
   },
   {
@@ -142,7 +143,7 @@ const ROLE_TABLE: Role[] = [
     permissions: [...READ, 'log.verify', 'integrations.view'],
     ownerRoleId: 'cfo',
     roleAboveId: null,
-    directoryGroup: 'SG-InternalAudit',
+    directoryGroups: ['SG-InternalAudit'],
     decidesCases: false,
     readOnly: true,
   },
@@ -157,7 +158,7 @@ const ROLE_TABLE: Role[] = [
     permissions: ['integrations.view', 'integrations.manage', 'log.view', 'ask.use'],
     ownerRoleId: 'cfo',
     roleAboveId: 'cfo',
-    directoryGroup: 'SG-WFC-Engineers',
+    directoryGroups: ['SG-WFC-Engineers'],
     decidesCases: false,
   },
   // Defined with no holder and no directory group: shown as gaps.
@@ -167,7 +168,7 @@ const ROLE_TABLE: Role[] = [
     permissions: NON_DECIDING,
     ownerRoleId: 'cfo',
     roleAboveId: 'controller',
-    directoryGroup: null,
+    directoryGroups: [],
     decidesCases: false,
   },
   {
@@ -176,7 +177,7 @@ const ROLE_TABLE: Role[] = [
     permissions: DECIDING,
     ownerRoleId: 'cfo',
     roleAboveId: 'controller',
-    directoryGroup: null,
+    directoryGroups: [],
     decidesCases: true,
   },
   {
@@ -185,7 +186,7 @@ const ROLE_TABLE: Role[] = [
     permissions: NON_DECIDING,
     ownerRoleId: 'cfo',
     roleAboveId: 'controller',
-    directoryGroup: null,
+    directoryGroups: [],
     decidesCases: false,
     // Prepares invoices for matching (describe.ts): Invoice-stage work outside the process steps.
     supportsStages: ['invoice'],

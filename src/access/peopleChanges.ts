@@ -11,7 +11,7 @@
 //   outside the new scope are released; widening waits for the owner and the old scope stays.
 // Every effect is a log entry.
 
-import { DIRECTORY_JOINER_ID, DIRECTORY_SOURCE_NAME, NORVIK_DIRECTORY, NORVIK_GROUP_MAPPING, type DirectoryRecord } from '../data/access/directory';
+import { DIRECTORY_JOINER_ID, DIRECTORY_SOURCE_NAME, directoryGroupOf, NORVIK_DIRECTORY, NORVIK_GROUP_MAPPING, type DirectoryRecord } from '../data/access/directory';
 import { ROLES_BY_ID } from '../data/access/roles';
 import { DIGITAL_EMPLOYEES_ROSTER } from '../data/employeeRoster';
 import { PURCHASING_CATEGORIES } from '../data/access/assignments';
@@ -413,7 +413,7 @@ export function categoryChanges(ctx: PeopleChangeContext): PeopleChangeOutcome {
       personId,
       roleId: a.roleId,
       scope: { ...narrowed, categories: [...(narrowed.categories as string[]), to] },
-      group: ROLES_BY_ID[a.roleId].directoryGroup,
+      group: directoryGroupOf(a.roleId, personId),
       raiser,
       at: ctx.at,
       heldRoleIds: [],

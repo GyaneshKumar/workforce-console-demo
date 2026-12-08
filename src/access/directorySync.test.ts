@@ -97,7 +97,7 @@ describe('syncDirectory (K10)', () => {
   it('reports the roles with no group, and a role the leaver and the mover leave with no holder', () => {
     const r = syncDirectory(NORVIK_DIRECTORY, NORVIK_GROUP_MAPPING, seededAssignments());
     const noGroup = r.gaps.filter((g) => g.why === 'no-group').map((g) => g.roleId).sort();
-    expect(noGroup).toEqual(ROLES.filter((x) => !x.directoryGroup).map((x) => x.id).sort());
+    expect(noGroup).toEqual(ROLES.filter((x) => x.directoryGroups.length === 0).map((x) => x.id).sort());
     expect(r.gaps.filter((g) => g.why === 'no-holder').map((g) => g.roleId).sort()).toEqual(['buyer', 'receiving-clerk']);
   });
 

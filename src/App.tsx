@@ -85,7 +85,7 @@ import { dayZeroLogEntries, dayZeroView, firstDayView, firstDayWaitingCount, isD
 import { SetupInbox } from './components/setup/SetupInbox';
 import { SetupCaseOpener } from './components/setup/SetupCaseLink';
 import { SetupCasePage } from './pages/setup/SetupCasePage';
-import { isSetupCaseId, openSetupInboxItems, setupCasesFor, setupInboxCount, setupInboxFor, setupInformationFor, setupItemWith } from './domain/setupInbox';
+import { isSetupCaseId, openSetupInboxItems, setupCasesFor, inboxWaitingCount, setupInboxCount, setupInboxFor, setupInformationFor, setupItemWith } from './domain/setupInbox';
 import { tourAllProgressText } from './data/setupTourProgress';
 import { isSetupTourMove, runSetupTourMove, tourActionDone, TOUR_DECISION_ACTIONS } from './data/setupTourMoves';
 import { openCaseFromRow, runTourUiOps, setupInboxRow, waitFor } from './components/tourDriver';
@@ -2263,6 +2263,7 @@ export default function App() {
               setup={setup}
               personId={currentUser.id}
               decisionIds={decisionsForUser.map((c) => c.id)}
+              waitingCount={inboxWaitingCount(setup, currentUser.id, goLiveLogCheck, inboxCount, dayZero)}
               decidedIds={cases.filter((c) => c.status === 'Resolved').map((c) => c.id)}
               otherDecisions={decisionsForUser.filter((c) => !firstDayCases(setup).some((f) => f.id === c.id)).map((c) => ({ id: c.id, title: c.title, raised: raisedLine(c) }))}
               onTakeCase={(id) => {
@@ -2484,7 +2485,7 @@ export default function App() {
             key={currentUser.id}
             setup={setup}
             currentUser={currentUser}
-            waitingCount={firstDayOn ? firstDayWaitingCount(currentUser, viewCases) : setupInProgress(setup) && !setup.goLive.firstDayShown ? setupInboxCount(setup, currentUser.id, goLiveLogCheck) : inboxCount}
+            waitingCount={inboxWaitingCount(setup, currentUser.id, goLiveLogCheck, inboxCount, dayZero)}
             eyebrow={welcomeFirst ? `${setupDayLabel(setup)} · Your first day in the console` : 'My role'}
             onOpenInbox={() => navigate('inbox')}
             onGoHome={() => navigate('home')}
@@ -2549,7 +2550,7 @@ export default function App() {
         currentUser={currentUser}
         businessDay={businessDay}
         // IN-01: one Inbox, so one badge: set-up items and daily items, on every screen. Cases and Supervisor show real counts too.
-        inboxCount={setupInboxCount(setup, currentUser.id, goLiveLogCheck) + (dayZero ? 0 : inboxCount)}
+        inboxCount={inboxWaitingCount(setup, currentUser.id, goLiveLogCheck, inboxCount, dayZero)}
         caseCount={(dayZero ? 0 : needsAPersonCaseCount) + setupCaseRows.filter((c) => c.status === 'Needs a person').length}
         supervisorCount={dayZero || firstDayOn ? 0 : supervisorIncidentCount}
         emergencyStop={workforceStopped}

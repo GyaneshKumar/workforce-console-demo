@@ -54,6 +54,9 @@ const NOT_SCREENS = [
   'data/setup/joining.ts',
   'components/people/usePeopleAccess.ts',
   'access/directorySync.ts',
+  // The sample organisation's replay of its dated decisions after go-live (Kiran 11 ruling): no
+  // screen, like the tour runner; it replays recorded decisions through the same functions.
+  'workspace/afterGoLive.ts',
 ];
 
 function sourceFiles(dir: string): string[] {

@@ -3,12 +3,15 @@ import { DIRECTORY_SOURCE_NAME, DIRECTORY_SYNC_SCHEDULE } from '../../data/acces
 import { ROLES, ROLES_BY_ID } from '../../data/access/roles';
 import {
   catalogueEntry,
+  foundGroups,
+  GO_LIVE_STAGE_NAME,
   GO_LIVE_SIGN_DAY,
   GO_LIVE_TIMES,
   personName,
   personWithRole,
   setupMapping,
   setupMatchedGroups,
+  keptGroups,
   setupRoleHolderIds,
 } from '../../data/setupData';
 import { sampleSetupReplay } from '../../workspace/replay';
@@ -30,13 +33,19 @@ const roleName = (roleId: string) => ROLES_BY_ID[roleId as keyof typeof ROLES_BY
  * assignments and the go-live record. `can()` reads the seed; a test holds the two equal.
  */
 export const LiveOrganisationPage: React.FC<LiveOrganisationPageProps> = ({ organisationName, otherWorkspaceLabel, onGoToOtherWorkspace }) => {
-  const { state } = sampleSetupReplay();
+  const { state, laterGoLives } = sampleSetupReplay();
   const view = useMemo(() => {
     const groups = setupMatchedGroups(state);
     const mapping = setupMapping(state);
+    // Kept groups that give no role (the finance mail list, kept for its people only): counted in
+    // "Groups kept" as the log counts them, and listed in the mapping with no role.
+    const peopleOnly = keptGroups(state)
+      .filter((k) => !groups.some((row) => row.groupId === k.id))
+      .map((k) => ({ groupId: k.id, people: mapping.people.filter((p) => p.groupIds.includes(k.id)).length }));
     const holders = ROLES.map((r) => ({ roleId: r.id, ids: setupRoleHolderIds(state, r.id) }));
     const assignments = state.digital.assignments.filter((a) => a.status === 'approved');
-    return { groups, peopleRead: mapping.people.length, holders, assignments };
+    const kept = keptGroups(state).length;
+    return { groups, peopleOnly, kept, leftOut: foundGroups(state).length - kept, peopleRead: mapping.people.length, holders, assignments };
   }, [state]);
   const g = state.goLive;
   const signDay = GO_LIVE_SIGN_DAY.replace(/^\w+ /, '');
@@ -49,7 +58,7 @@ export const LiveOrganisationPage: React.FC<LiveOrganisationPageProps> = ({ orga
           {organisationName}
         </h1>
         <p className="text-[14px]" style={{ color: 'var(--wc-ink)' }}>
-          Live since go-live in June. Every change goes through the normal approvals.
+          {GO_LIVE_STAGE_NAME} live since June{laterGoLives.map((r) => `, ${r.stage} since ${r.day.replace(/^\w+ /, '')}`).join('')}. Every change goes through the normal approvals.
         </p>
       </header>
 
@@ -61,7 +70,9 @@ export const LiveOrganisationPage: React.FC<LiveOrganisationPageProps> = ({ orga
           <dt style={muted}>Sync</dt>
           <dd>{DIRECTORY_SYNC_SCHEDULE}</dd>
           <dt style={muted}>Groups kept</dt>
-          <dd className="tabular-nums">{view.groups.length}</dd>
+          <dd className="tabular-nums">
+            {view.kept} <span style={muted}>· {view.leftOut} left out</span>
+          </dd>
           <dt style={muted}>People read from them</dt>
           <dd className="tabular-nums">{view.peopleRead}</dd>
         </dl>
@@ -83,6 +94,13 @@ export const LiveOrganisationPage: React.FC<LiveOrganisationPageProps> = ({ orga
                 <tr key={row.groupId} style={{ borderTop: '1px solid var(--wc-line)' }}>
                   <td className="py-2 pr-4 wc-wrap-anywhere">{row.groupId}</td>
                   <td className="py-2 pr-4">{roleName(row.roleId)}</td>
+                  <td className="py-2 text-right tabular-nums">{row.people}</td>
+                </tr>
+              ))}
+              {view.peopleOnly.map((row) => (
+                <tr key={row.groupId} style={{ borderTop: '1px solid var(--wc-line)' }}>
+                  <td className="py-2 pr-4 wc-wrap-anywhere">{row.groupId}</td>
+                  <td className="py-2 pr-4" style={muted}>No role, people only</td>
                   <td className="py-2 text-right tabular-nums">{row.people}</td>
                 </tr>
               ))}
@@ -110,7 +128,8 @@ export const LiveOrganisationPage: React.FC<LiveOrganisationPageProps> = ({ orga
             <li key={a.id}>
               <span className="font-medium">{catalogueEntry(a.employeeId)?.name ?? a.employeeId}</span>{' '}
               <span style={muted}>
-                · runs under {roleName(a.roleId)} · started in &quot;proposes only&quot; · proposed by {personName(a.proposedById)}
+                · runs under {roleName(a.roleId)} · {a.moveUp?.status === 'approved' ? <>moved up to &quot;acts within limits&quot;</> : <>in &quot;proposes only&quot;</>} · proposed by{' '}
+                {personName(a.proposedById)}, approved by {a.decidedById ? personName(a.decidedById) : 'nobody'}
               </span>
             </li>
           ))}
@@ -119,6 +138,7 @@ export const LiveOrganisationPage: React.FC<LiveOrganisationPageProps> = ({ orga
 
       <section className="wc-card wc-card-pad space-y-2" aria-labelledby="org-golive">
         <h2 id="org-golive" className="wc-card-title">Go-live record</h2>
+        <h3 className="text-[13.5px] font-semibold">{GO_LIVE_STAGE_NAME}</h3>
         <dl className="grid grid-cols-[minmax(0,180px)_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[13.5px]">
           {g.controllerSignedById && (
             <>
@@ -153,6 +173,21 @@ export const LiveOrganisationPage: React.FC<LiveOrganisationPageProps> = ({ orga
             </React.Fragment>
           ))}
         </dl>
+        {laterGoLives.map((r) => (
+          <React.Fragment key={r.stage}>
+            <h3 className="text-[13.5px] font-semibold pt-2">{r.stage}</h3>
+            <dl className="grid grid-cols-[minmax(0,180px)_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[13.5px]">
+              {r.steps.map((st) => (
+                <React.Fragment key={st.label}>
+                  <dt style={muted}>{st.label}</dt>
+                  <dd>
+                    {personWithRole(st.personId)} · {r.day.replace(/^\w+ /, '')}, {st.time}
+                  </dd>
+                </React.Fragment>
+              ))}
+            </dl>
+          </React.Fragment>
+        ))}
       </section>
 
       <p className="text-[13px]" style={muted}>

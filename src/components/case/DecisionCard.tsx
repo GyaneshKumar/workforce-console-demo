@@ -190,11 +190,13 @@ export const DecisionCard: React.FC<DecisionCardProps> = ({
   const timeId = useId();
   const callBackHelpId = useId();
 
-  if ((mode.kind === 'closed' || mode.kind === 'read-only') && !pending) {
+  // QA: a person who can see the case but not decide it (a watcher) never reads "Your decision":
+  // the card says who decides, whatever is pending.
+  if (mode.kind === 'read-only' || (mode.kind === 'closed' && !pending)) {
     return (
       <section className="wc-card wc-card-pad" aria-labelledby={`${groupName}-h`}>
         <h2 id={`${groupName}-h`} className="wc-label">
-          Decision
+          {mode.kind === 'read-only' ? 'Who decides' : 'Decision'}
         </h2>
         {mode.kind === 'closed' ? (
           <>

@@ -31,12 +31,14 @@ interface FirstDayInboxProps {
   otherDecisions?: readonly { id: string; title: string; raised: string }[];
   /** First-day cases a person has already decided (status Resolved), so the headline no longer says they wait. */
   decidedIds?: readonly string[];
+  /** Everything waiting for this person's decision, from the one selector the Inbox badge reads (`inboxWaitingCount`). */
+  waitingCount: number;
 }
 
 const article = (word: string) => (/^[AEIOU]/.test(word) ? 'an' : 'a');
 
 /** The Inbox on the first day live (Iris UI-13, o9a): the first case in the AP lead queue and the "First cycle" card. */
-export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, decisionIds, onTakeCase, onOpenCase, onSwitchToAuditor, otherDecisions = [], decidedIds = [] }) => {
+export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, decisionIds, onTakeCase, onOpenCase, onSwitchToAuditor, otherDecisions = [], decidedIds = [], waitingCount }) => {
   const raised = firstDayCases(setup);
   const all = raised.filter((c) => !decidedIds.includes(c.id));
   const mine = all.filter((c) => decisionIds.includes(c.id));
@@ -66,7 +68,7 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, d
           <section data-tour="tour-setup-first-day" className="wc-card overflow-hidden" aria-labelledby="fd-needs-title">
             <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-4" style={{ borderBottom: '1px solid var(--wc-line)' }}>
               <h2 id="fd-needs-title" className="wc-card-title">
-                Needs a decision · {mine.length}
+                Needs a decision · {waitingCount}
               </h2>
               <span className="text-[13px]" style={muted}>
                 Sorted by time left
@@ -74,7 +76,10 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, d
             </div>
             {mine.length === 0 ? (
               <p className="px-6 py-4 text-[13.5px]" style={muted}>
-                Nothing waits for you to decide.{queueRole ? ` The first case is in the ${queueRole} queue.` : ''}
+                {waitingCount > 0
+                  ? `No first-day case waits for you. ${waitingCount === 1 ? 'One other case below waits' : `${waitingCount} other cases below wait`} for your decision.`
+                  : 'Nothing waits for you to decide.'}
+                {queueRole ? ` The first case is in the ${queueRole} queue.` : ''}
               </p>
             ) : (
               <ul>

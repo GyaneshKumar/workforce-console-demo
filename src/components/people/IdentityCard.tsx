@@ -37,7 +37,7 @@ export const IdentityCard: React.FC<Props> = ({ viewer, access, onSelectPerson }
   const syncReason = !propose.allowed ? propose.reason : iam ? 'This demo simulates Microsoft Entra ID only. Choose Directory groups to test or sync.' : null;
   const [message, setMessage] = React.useState<string | null>(null);
   const source = DIRECTORY_SOURCES.find((s) => s.id === state.source) ?? DIRECTORY_SOURCES[0];
-  const groupsRoles = ROLES.filter((r) => r.directoryGroup);
+  const groupsRoles = ROLES.filter((r) => r.directoryGroups.length > 0);
 
   const press = () => setMessage(access.syncNow(viewer));
 
