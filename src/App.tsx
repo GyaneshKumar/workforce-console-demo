@@ -439,6 +439,8 @@ export default function App() {
     const bounded = Math.max(0, Math.min(steps.length, nextIndex));
     setTourStepIndex(bounded);
     if (bounded < steps.length) {
+      const stepPerson = PEOPLE.find((p) => p.id === (steps[bounded].personaId ?? activeTourTrack.personaId));
+      if (stepPerson && stepPerson.id !== currentUser.id) setCurrentUser(stepPerson);
       const targetRoute = steps[bounded].route;
       if (targetRoute === 'integrations') {
         setIntegrationsTab('native');

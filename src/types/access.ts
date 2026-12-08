@@ -158,7 +158,7 @@ export interface CaseAccessFields {
   concernsRoleId?: RoleId;
   informedRoleIds: RoleId[];
   /** A claim is a field, not a status (A8). */
-  claimedBy?: { personId: string; at: string };
+  claimedBy?: { personId: string; at?: string };
   /** Null when `needsDecision` is false: nothing waits on a person. */
   timeLimitAt: string | null;
   /** A8: filled when the first approver approves a case that needs a second approver. */

@@ -62,7 +62,7 @@ export const SETUP_STAGES: readonly SetupStage[] = [
     number: 3,
     name: 'Systems',
     what: 'Connect the ERP first, read-only, then invoice intake and screening',
-    doneBy: 'Engineer',
+    doneBy: 'Platform engineer',
     startAction: 'Connect the systems',
   },
   {

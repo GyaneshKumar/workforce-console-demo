@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { S2P_PERSONA_IDS } from '../data/access/assignments';
 import { PEOPLE, POST_CYCLE_CASES } from '../data/mockData';
+import { homeDecisionsHeadline } from '../data/s2pCases';
 import type { PersonProfile, RouteId } from '../types/console';
 import { getDecisionsForUser } from '../utils/inboxDecisions';
 import { personLineFor } from '../utils/personLine';
@@ -9,7 +10,7 @@ import { caseResource } from './caseResource';
 import { PERSON_LINE_MAX_CHARS, shortPersonLine } from './describe';
 import { canOpenRoute, canUseControl, type ScreenControl } from './screens';
 
-// K2b: what each of the 13 seeded people gets on screen, read from the access library.
+// K2b: what each of the 14 seeded people gets on screen, read from the access library.
 
 function person(id: string): PersonProfile {
   const found = PEOPLE.find((p) => p.id === id);
@@ -39,11 +40,12 @@ const EXPECTED: Record<(typeof S2P_PERSONA_IDS)[number], Expected> = {
   'david-patel': { integrations: false, editFlow: false, manageIntegrations: false, stopEverything: false, decides: [], line: 'AP lead · Source to Pay · Invoice and Pay' },
   'hannah-brooks': { integrations: false, editFlow: false, manageIntegrations: false, stopEverything: false, decides: [], line: 'Category manager · Source to Pay' },
   'leila-haddad': { integrations: false, editFlow: false, manageIntegrations: false, stopEverything: false, decides: [], line: 'Category manager · Source to Pay' },
-  'rafael-costa': { integrations: false, editFlow: false, manageIntegrations: false, stopEverything: false, decides: ['S2P-6104'], line: 'Supplier master lead · Source to Pay' },
+  'rafael-costa': { integrations: false, editFlow: false, manageIntegrations: false, stopEverything: false, decides: ['S2P-6109', 'S2P-6104'], line: 'Supplier master lead · Source to Pay' },
   'owen-carter': { integrations: true, editFlow: false, manageIntegrations: false, stopEverything: false, decides: ['S2P-3102'], line: 'Procurement operations lead · Source to Pay' },
   'nadia-reyes': { integrations: false, editFlow: false, manageIntegrations: false, stopEverything: false, decides: [], line: 'Buyer · Source to Pay · Order' },
   'tom-gallagher': { integrations: false, editFlow: false, manageIntegrations: false, stopEverything: false, decides: [], line: 'Receiving clerk · Source to Pay · Receive' },
   'morgan-ellis': { integrations: true, editFlow: true, manageIntegrations: true, stopEverything: true, decides: [], line: 'Admin · configuration only' },
+  'yusuf-demir': { integrations: true, editFlow: true, manageIntegrations: true, stopEverything: true, decides: [], line: 'Admin · configuration only' },
   'ingrid-larsen': { integrations: true, editFlow: false, manageIntegrations: false, stopEverything: false, decides: [], line: 'Auditor · all of Source to Pay, read only' },
   'sam-okafor': { integrations: true, editFlow: false, manageIntegrations: true, stopEverything: false, decides: [], line: 'Platform engineer · configuration only' },
 };
@@ -51,9 +53,9 @@ const EXPECTED: Record<(typeof S2P_PERSONA_IDS)[number], Expected> = {
 const CONTROLS: ScreenControl[] = ['editFlow', 'manageIntegrations', 'stopEverything'];
 
 describe('menu entries and controls per seeded person', () => {
-  it('covers all 13 seeded people', () => {
+  it('covers all 14 seeded people', () => {
     expect(Object.keys(EXPECTED).sort()).toEqual([...S2P_PERSONA_IDS].sort());
-    expect(S2P_PERSONA_IDS).toHaveLength(13);
+    expect(S2P_PERSONA_IDS).toHaveLength(14);
   });
 
   for (const id of S2P_PERSONA_IDS) {
@@ -95,13 +97,13 @@ describe('Integrations (access spec section 8, K3)', () => {
   it('is seen by Admin, Platform engineer, Auditor, CFO, Controller and Procurement operations lead', () => {
     const seeing = S2P_PERSONA_IDS.filter((id) => canOpenRoute(person(id), 'integrations').allowed);
     expect(seeing.sort()).toEqual(
-      ['morgan-ellis', 'sam-okafor', 'ingrid-larsen', 'elena-marsh', 'claire-bennett', 'owen-carter'].sort(),
+      ['morgan-ellis', 'yusuf-demir', 'sam-okafor', 'ingrid-larsen', 'elena-marsh', 'claire-bennett', 'owen-carter'].sort(),
     );
   });
 
   it('is managed by Admin and Platform engineer only', () => {
     const managing = S2P_PERSONA_IDS.filter((id) => canUseControl(person(id), 'manageIntegrations').allowed);
-    expect(managing.sort()).toEqual(['morgan-ellis', 'sam-okafor']);
+    expect(managing.sort()).toEqual(['morgan-ellis', 'sam-okafor', 'yusuf-demir']);
   });
 
   it('is not shown to Priya Raman', () => {
@@ -111,7 +113,15 @@ describe('Integrations (access spec section 8, K3)', () => {
 
 describe('Inbox decisions come from can()', () => {
   it('gives an Admin no business decisions', () => {
-    expect(getDecisionsForUser({ currentUser: person('morgan-ellis'), cycleRan: true, cases: POST_CYCLE_CASES })).toEqual([]);
+    for (const id of ['morgan-ellis', 'yusuf-demir']) {
+      expect(getDecisionsForUser({ currentUser: person(id), cycleRan: true, cases: POST_CYCLE_CASES })).toEqual([]);
+    }
+  });
+
+  it('gives the CFO no decisions of her own and four with her team on Home', () => {
+    expect(homeDecisionsHeadline(person('elena-marsh'), POST_CYCLE_CASES)).toBe(
+      'Nothing needs you right now. Four decisions are with your team.',
+    );
   });
 
   it('never lists a case for a person who cannot decide it', () => {
