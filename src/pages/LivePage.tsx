@@ -412,7 +412,7 @@ export const LivePage: React.FC<{ currentUserName: string }> = ({ currentUserNam
         </div>
       )}
 
-      <section aria-label="Measures" className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))' }}>
+      <section aria-label="Measures" className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))' }}>
         <Kpi label="Touchless rate" value={`${k.touchlessPct}%`} note={`${k.billsLast90d} approved bills, last 90 days`} />
         <Kpi label="Waiting for a person" value={String(k.openExceptions)} note={`${mine.length} for ${person?.roleName ?? 'you'}`} />
         <Kpi label="Approved, not yet paid" value={usd(k.approvedUnpaid)} note={`${k.approvedUnpaidCount} bills · ${usd(k.dueNext7d)} due in 7 days`} />

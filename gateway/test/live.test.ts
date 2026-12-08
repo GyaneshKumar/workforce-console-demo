@@ -39,10 +39,10 @@ test('decisions are refused for the wrong role and for the person who raised the
   await withServer(store, async (base) => {
     const wrongRole = await post(`${base}/api/live/cases/LIVE-0001/decide`, { optionId: 'approve', personId: 'david-patel' });
     assert.equal(wrongRole.status, 403);
-    assert.match((await wrongRole.json()).error.message, /Supplier master lead/);
+    assert.match(((await wrongRole.json()) as any).error.message, /Supplier master lead/);
     const sod = await post(`${base}/api/live/cases/LIVE-0001/decide`, { optionId: 'approve', personId: 'rafael-costa' });
     assert.equal(sod.status, 403);
-    assert.match((await sod.json()).error.message, /Segregation of duties/);
+    assert.match(((await sod.json()) as any).error.message, /Segregation of duties/);
     assert.equal(store.findCase('LIVE-0001')!.status, 'To decide');
   });
 });

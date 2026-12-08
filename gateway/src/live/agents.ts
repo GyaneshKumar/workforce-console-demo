@@ -34,7 +34,6 @@ const addDays = (iso: string, d: number) => {
   t.setUTCDate(t.getUTCDate() + d);
   return t.toISOString().slice(0, 10);
 };
-const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
 
 export class AgentError extends Error {
   constructor(message: string, readonly status = 400) {
@@ -54,7 +53,7 @@ function agentActor(agentId: AgentId) {
 /** A note in the record's chatter, so the trail is visible inside Odoo too. */
 async function note(odoo: OdooClient, model: string, id: number, text: string) {
   try {
-    await odoo.call(model, 'message_post', { ids: [id], body: `<p>${esc(text)}</p>`, message_type: 'comment', subtype_xmlid: 'mail.mt_note' }, 'write');
+    await odoo.call(model, 'message_post', { ids: [id], body: text, message_type: 'comment', subtype_xmlid: 'mail.mt_note' }, 'write');
   } catch {
     // A missing chatter note never blocks the work; the gateway's own audit has it.
   }

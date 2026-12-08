@@ -8,6 +8,7 @@
 # Keys are printed once as KEY=VALUE lines for the caller to store in .env.odoo.
 # Re-running revokes the earlier keys named here and issues new ones.
 from datetime import datetime, timedelta
+import secrets
 
 GATEWAY_LOGIN = "norvik-gateway"
 KEY_DAYS = 90
@@ -51,8 +52,28 @@ Keys = env["res.users.apikeys"].sudo()
 Keys.search([("name", "in", ["norvik-gateway", "norvik-seed"])]).unlink()
 gateway_key = Keys.with_user(user).sudo()._generate("rpc", "norvik-gateway", expires)
 seed_key = Keys.with_user(admin).sudo()._generate("rpc", "norvik-seed", expires)
+# A person-facing login for the demo, to open records the digital employees touched.
+VIEWER_LOGIN = "norvik-viewer"
+viewer_groups = [
+    env.ref("base.group_user"),
+    env.ref("purchase.group_purchase_user"),
+    env.ref("stock.group_stock_user"),
+    env.ref("account.group_account_readonly"),
+]
+viewer = Users.search([("login", "=", VIEWER_LOGIN)], limit=1)
+viewer_password = secrets.token_urlsafe(12)
+if not viewer:
+    viewer = Users.create({
+        "name": "Norvik demo viewer",
+        "login": VIEWER_LOGIN,
+        "email": "viewer@norvik.example",
+        "group_ids": [(6, 0, [g.id for g in viewer_groups])],
+    })
+viewer.password = viewer_password
 env.cr.commit()
 
 print("ODOO_API_KEY=" + gateway_key)
 print("ODOO_SEED_API_KEY=" + seed_key)
 print("ODOO_API_KEY_EXPIRES=" + expires.date().isoformat())
+print("ODOO_VIEWER_LOGIN=" + VIEWER_LOGIN)
+print("ODOO_VIEWER_PASSWORD=" + viewer_password)
