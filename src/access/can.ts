@@ -234,6 +234,9 @@ function lacksPermission(heldRoleIds: RoleId[], permission: Permission, resource
   if (heldRoleIds.includes('admin') && CASE_DECISION_PERMISSIONS.includes(permission)) {
     return deny(`An Admin configures the console and does not decide business cases, so cannot ${what}.`);
   }
+  if (heldRoleIds.includes('platform-engineer') && permission === 'case.view') {
+    return deny('A Platform engineer does not see cases.');
+  }
   if (heldRoleIds.includes('platform-engineer') && CASE_DECISION_PERMISSIONS.includes(permission)) {
     return deny(`A Platform engineer builds and runs the console and does not decide business cases, so cannot ${what}.`);
   }
@@ -405,11 +408,15 @@ function checkStopAgent(withPermission: RoleAssignment[], resource: AccessResour
  */
 function checkLogView(person: AccessPerson, withPermission: RoleAssignment[], resource: AccessResource): AccessDecision {
   if (withPermission.some((a) => isOversight(a.roleId))) return ALLOWED;
+  // Access spec section 8, K7: a person sees the log entries of their own actions.
+  if (resource.actorPersonId !== undefined && resource.actorPersonId === person.id) return ALLOWED;
   if (resource.caseId !== undefined) return canViewCase(person, resource) ? ALLOWED : deny(OUT_OF_SCOPE_REASON);
-  if (resource.integrationEntry && withPermission.some((a) => ROLES_BY_ID[a.roleId].permissions.includes('integrations.view'))) {
-    return ALLOWED;
-  }
+  // K7: entries with no case go to the oversight roles, and integration entries to the Platform engineer as well.
+  if (resource.integrationEntry && withPermission.some((a) => a.roleId === 'platform-engineer')) return ALLOWED;
   const oversight = ROLES.filter((r) => isOversight(r.id)).map((r) => r.id);
+  if (resource.integrationEntry) {
+    return deny(onlyRoles([...oversight, 'platform-engineer'], 'see log entries about integrations that are not about a case'));
+  }
   return deny(onlyRoles(oversight, 'see log entries that are not about a case'));
 }
 

@@ -273,7 +273,9 @@ export interface AccessResource {
   runsUnderRoleId?: RoleId;
   /**
    * `log.view`: true on a log entry about a connector or integration that is not about a case.
-   * Holders of `integrations.view` with `log.view` see those entries (access spec section 8, K7). K7 passes it.
+   * The Platform engineer and the oversight roles see those entries (access spec section 8, K7). K7 passes it.
    */
   integrationEntry?: boolean;
+  /** `log.view`: the person who acted in the log entry. K7: the actor always sees the entry. K7 passes it. */
+  actorPersonId?: string;
 }

@@ -104,6 +104,9 @@ describe('describeAccess (A9)', () => {
     expect(d('owen-carter').escalationsFrom).toEqual(['category-manager']);
     expect(d('claire-bennett').approvesChangesFor).toEqual(['cfo', 'trade-compliance-lead', 'ap-lead', 'supplier-master-lead']);
     expect(d('david-patel').approvesChangesFor).toEqual([]);
+    // QA finding 25b: the role name takes its article.
+    expect(d('elena-marsh').sentences.does).toContain('Elena Marsh decides cases escalated after the time limit from the Controller.');
+    expect(d('owen-carter').sentences.does).toContain('Owen Carter decides cases escalated after the time limit from the Category manager.');
   });
 
   it('takes the name from the person passed in, or PEOPLE, and never from PersonProfile.role', () => {

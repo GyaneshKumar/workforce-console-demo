@@ -177,7 +177,7 @@ describe('interim ruling K2 and section 8, K3: the Platform engineer and Integra
     expect(can(sam, 'ask.use').allowed).toBe(true);
     expect(can(sam, 'case.view')).toEqual({
       allowed: false,
-      reason: 'Only the CFO, the Controller, a Trade compliance lead, an AP lead, a Category manager, a Supplier master lead, a Procurement operations lead, a Buyer, a Receiving clerk, an Admin, an Auditor, a Requester, a Budget owner or an AP clerk can see cases.',
+      reason: 'A Platform engineer does not see cases.',
     });
     const duty: AccessResource = { stage: 'invoice', entity: NORVIK_US, caseId: 'S2P-6105', decidingRoleId: 'trade-compliance-lead' };
     expect(can(sam, 'case.view', duty).allowed).toBe(false);
@@ -194,6 +194,29 @@ describe('interim ruling K2 and section 8, K3: the Platform engineer and Integra
     expect(can(sam, 'log.view', {}).allowed).toBe(false);
     expect(can(sam, 'log.view', { caseId: 'S2P-6105', stage: 'invoice', entity: NORVIK_US }).allowed).toBe(false);
     expect(can({ id: 'david-patel' }, 'log.view', { integrationEntry: true }).allowed).toBe(false);
+  });
+
+  it('QA finding 20: entries with no case go to the oversight roles, and integration entries to the Platform engineer too (K7)', () => {
+    // Owen Carter holds log.view and integrations.view but is neither oversight nor Platform engineer.
+    expect(can({ id: 'owen-carter' }, 'log.view', { integrationEntry: true })).toEqual({
+      allowed: false,
+      reason: 'Only the CFO, the Controller, an Admin, an Auditor or a Platform engineer can see log entries about integrations that are not about a case.',
+    });
+    expect(can({ id: 'owen-carter' }, 'log.view', {}).allowed).toBe(false);
+    expect(can(sam, 'log.view', { integrationEntry: true }).allowed).toBe(true);
+    expect(can(sam, 'log.view', { roleId: 'admin' }).allowed).toBe(false);
+    for (const id of ['elena-marsh', 'claire-bennett', 'morgan-ellis', 'ingrid-larsen']) {
+      expect(can({ id }, 'log.view', { integrationEntry: true }).allowed, id).toBe(true);
+      expect(can({ id }, 'log.view', {}).allowed, id).toBe(true);
+    }
+  });
+
+  it('QA finding 22: a person sees the log entry of their own action (K7)', () => {
+    const otherStage = { caseId: 'S2P-0001', stage: 'source' as const, entity: NORVIK_US };
+    expect(can({ id: 'david-patel' }, 'log.view', otherStage).allowed).toBe(false);
+    expect(can({ id: 'david-patel' }, 'log.view', { ...otherStage, actorPersonId: 'david-patel' }).allowed).toBe(true);
+    expect(can({ id: 'david-patel' }, 'log.view', { actorPersonId: 'david-patel' }).allowed).toBe(true);
+    expect(can({ id: 'david-patel' }, 'log.view', { ...otherStage, actorPersonId: 'tom-gallagher' }).allowed).toBe(false);
   });
 
   it('integrations: view for Admin, Platform engineer, Auditor and role owners; manage for Admin and Platform engineer', () => {

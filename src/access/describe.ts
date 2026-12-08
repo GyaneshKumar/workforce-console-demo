@@ -339,7 +339,7 @@ export function describeAccess(person: AccessPerson & { name?: string }): Access
   ];
   if (escalationsFrom.length > 0) {
     does.push(
-      `${subject} decides cases escalated after the time limit from ${joinAnd(escalationsFrom.map((id) => ROLES_BY_ID[id].name))}.`,
+      `${subject} decides cases escalated after the time limit from ${joinAnd(escalationsFrom.map((id) => `the ${ROLES_BY_ID[id].name}`))}.`,
     );
   }
   if (approvesChangesFor.length > 0) {
