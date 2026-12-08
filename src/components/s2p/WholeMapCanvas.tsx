@@ -1,6 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bot, Cog, Globe, Maximize2, User, ZoomIn, ZoomOut } from 'lucide-react';
-import { S2PStage, S2PStep, StepRunPhase } from '../../data/s2pFlowData';
+import {
+  isS2POngoingStep,
+  S2P_ONGOING_HEADING,
+  S2PStage,
+  S2PStep,
+  s2pWholeMapEdges,
+  StepRunPhase,
+} from '../../data/s2pFlowData';
 import { StepBoxCard } from './StepBoxCard';
 import { pluralize } from '../../utils/format';
 
@@ -28,6 +35,24 @@ interface BandRect {
   w: number;
   h: number;
   bg: string;
+}
+
+interface OngoingHeading {
+  stageIndex: number;
+  x: number;
+  y: number;
+  w: number;
+}
+
+/** Lowest zoom, low enough that Fit shows all six stages at 1024 wide (R4 QA). */
+const MIN_SCALE = 0.2;
+const MAX_SCALE = 1.5;
+
+/** Rows a stage needs: its path steps in rows of four, then its ongoing steps on rows of their own. */
+function stageRows(st: S2PStage): number {
+  const path = st.steps.filter((s) => !isS2POngoingStep(s.id)).length;
+  const ongoing = st.steps.length - path;
+  return Math.max(1, Math.ceil(path / 4)) + Math.ceil(ongoing / 4);
 }
 
 export const WholeMapCanvas: React.FC<WholeMapCanvasProps> = ({
@@ -60,6 +85,32 @@ export const WholeMapCanvas: React.FC<WholeMapCanvasProps> = ({
     const stepPositions: Record<string, { x: number; y: number }> = {};
     const bands: BandRect[] = [];
     const nodes: NodePos[] = [];
+    const ongoingHeadings: OngoingHeading[] = [];
+
+    // Path steps in rows of four; ongoing steps (13.1) on a row of their own under a heading.
+    const placeSteps = (st: S2PStage, bandX: number, bandY: number, bandW: number) => {
+      const path = st.steps.filter((s) => !isS2POngoingStep(s.id));
+      const ongoing = st.steps.filter((s) => isS2POngoingStep(s.id));
+      const place = (step: S2PStep, idx: number, rowOffset: number) => {
+        const r = rowOffset + Math.floor(idx / 4);
+        const c = idx % 4;
+        const x = bandX + BAND_PAD_X + c * (BOX_W + GAP_X);
+        const y = bandY + BAND_PAD_TOP + r * (BOX_H + ROW_GAP);
+        stepPositions[step.id] = { x, y };
+        nodes.push({ step, x, y });
+      };
+      path.forEach((step, idx) => place(step, idx, 0));
+      if (ongoing.length > 0) {
+        const rowOffset = path.length > 0 ? Math.ceil(path.length / 4) : 0;
+        ongoing.forEach((step, idx) => place(step, idx, rowOffset));
+        ongoingHeadings.push({
+          stageIndex: st.index,
+          x: bandX + BAND_PAD_X,
+          y: bandY + BAND_PAD_TOP + rowOffset * (BOX_H + ROW_GAP) - 34,
+          w: bandW - BAND_PAD_X * 2,
+        });
+      }
+    };
 
     const maxColsPerStage = (st: S2PStage) =>
       st.steps.length > 4 ? 4 : Math.max(1, st.steps.length);
@@ -68,7 +119,7 @@ export const WholeMapCanvas: React.FC<WholeMapCanvasProps> = ({
     let cursorX = 24;
     let tier1MaxRows = 1;
     stages.slice(0, 2).forEach((st) => {
-      if (st.steps.length > 4) tier1MaxRows = Math.max(tier1MaxRows, Math.ceil(st.steps.length / 4));
+      tier1MaxRows = Math.max(tier1MaxRows, stageRows(st));
     });
     const tier1H =
       BAND_PAD_TOP + tier1MaxRows * BOX_H + Math.max(0, tier1MaxRows - 1) * ROW_GAP + BAND_PAD_BOTTOM;
@@ -85,14 +136,7 @@ export const WholeMapCanvas: React.FC<WholeMapCanvasProps> = ({
         h: tier1H,
         bg: st.index % 2 === 1 ? 'var(--wc-band-white)' : 'var(--wc-band-grey)',
       });
-      st.steps.forEach((step, idx) => {
-        const r = Math.floor(idx / 4);
-        const c = idx % 4;
-        const x = cursorX + BAND_PAD_X + c * (BOX_W + GAP_X);
-        const y = 24 + BAND_PAD_TOP + r * (BOX_H + ROW_GAP);
-        stepPositions[step.id] = { x, y };
-        nodes.push({ step, x, y });
-      });
+      placeSteps(st, cursorX, 24, bandW);
       cursorX += bandW + BAND_GAP;
     });
 
@@ -100,7 +144,7 @@ export const WholeMapCanvas: React.FC<WholeMapCanvasProps> = ({
     const tier2Y = 24 + tier1H + 58;
     let tier2MaxRows = 1;
     stages.slice(2).forEach((st) => {
-      if (st.steps.length > 4) tier2MaxRows = Math.max(tier2MaxRows, Math.ceil(st.steps.length / 4));
+      tier2MaxRows = Math.max(tier2MaxRows, stageRows(st));
     });
     const tier2H =
       BAND_PAD_TOP + tier2MaxRows * BOX_H + Math.max(0, tier2MaxRows - 1) * ROW_GAP + BAND_PAD_BOTTOM + 24;
@@ -118,44 +162,17 @@ export const WholeMapCanvas: React.FC<WholeMapCanvasProps> = ({
         h: tier2H,
         bg: st.index % 2 === 1 ? 'var(--wc-band-white)' : 'var(--wc-band-grey)',
       });
-      st.steps.forEach((step, idx) => {
-        const r = Math.floor(idx / 4);
-        const c = idx % 4;
-        const x = cursorX + BAND_PAD_X + c * (BOX_W + GAP_X);
-        const y = tier2Y + BAND_PAD_TOP + r * (BOX_H + ROW_GAP);
-        stepPositions[step.id] = { x, y };
-        nodes.push({ step, x, y });
-      });
+      placeSteps(st, cursorX, tier2Y, bandW);
       cursorX += bandW + BAND_GAP;
     });
 
     const worldW = Math.max(tier1Right, cursorX) + 24;
     const worldH = tier2Y + tier2H + 40;
 
-    // Build forward & dashed edges dynamically
-    const orderedSteps = stages.flatMap((s) => s.steps);
-    const edges: Array<{ from: string; to: string; dashed?: boolean; label?: string }> = [];
-    orderedSteps.forEach((st, idx) => {
-      if (idx < orderedSteps.length - 1) {
-        edges.push({
-          from: st.id,
-          to: orderedSteps[idx + 1].id,
-          label: st.forwardHandOff,
-        });
-      }
-    });
-    stages.forEach((st) => {
-      st.backArrows.forEach((b) => {
-        edges.push({
-          from: b.fromStepId,
-          to: b.toStepId,
-          dashed: true,
-          label: b.label,
-        });
-      });
-    });
+    // Arrows from the data (analyst answers 13.1): main path, stage 2 branch, back arrows.
+    const edges = s2pWholeMapEdges(stages).map((e) => ({ ...e, dashed: e.kind === 'back' }));
 
-    return { stepPositions, bands, nodes, edges, worldW, worldH };
+    return { stepPositions, bands, nodes, ongoingHeadings, edges, worldW, worldH, tier2Y };
   }, [stages, BOX_H]);
 
   const computeFit = useCallback(() => {
@@ -164,7 +181,7 @@ export const WholeMapCanvas: React.FC<WholeMapCanvasProps> = ({
     const rect = el.getBoundingClientRect();
     const fitScaleX = (rect.width - 32) / layout.worldW;
     const fitScaleY = (rect.height - 32) / layout.worldH;
-    const nextScale = Math.max(0.35, Math.min(1.0, Math.min(fitScaleX, fitScaleY)));
+    const nextScale = Math.max(MIN_SCALE, Math.min(1.0, Math.min(fitScaleX, fitScaleY)));
     const scaledW = layout.worldW * nextScale;
     const scaledH = layout.worldH * nextScale;
     setScale(Number(nextScale.toFixed(2)));
@@ -183,7 +200,7 @@ export const WholeMapCanvas: React.FC<WholeMapCanvasProps> = ({
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     e.preventDefault();
     const delta = e.deltaY > 0 ? -0.07 : 0.07;
-    setScale((prev) => Number(Math.max(0.35, Math.min(1.5, prev + delta)).toFixed(2)));
+    setScale((prev) => Number(Math.max(MIN_SCALE, Math.min(MAX_SCALE, prev + delta)).toFixed(2)));
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -304,6 +321,24 @@ export const WholeMapCanvas: React.FC<WholeMapCanvasProps> = ({
             </div>
           ))}
 
+          {/* Ongoing upkeep steps (13.1): a separate pair, no arrows in or out */}
+          {layout.ongoingHeadings.map((h) => (
+            <div
+              key={`ongoing-${h.stageIndex}`}
+              className="text-[15px] font-medium pt-1.5"
+              style={{
+                position: 'absolute',
+                left: `${h.x}px`,
+                top: `${h.y}px`,
+                width: `${h.w}px`,
+                color: 'var(--wc-navy-muted)',
+                borderTop: '1px solid var(--wc-border)',
+              }}
+            >
+              {S2P_ONGOING_HEADING}
+            </div>
+          ))}
+
           {/* Orthogonal Connectors SVG */}
           <svg
             width={layout.worldW}
@@ -366,6 +401,17 @@ export const WholeMapCanvas: React.FC<WholeMapCanvasProps> = ({
                 pathD = `M ${sx} ${sy} L ${midX} ${sy} L ${midX} ${ty} L ${tx} ${ty}`;
                 labelX = midX;
                 labelY = sy - 10;
+              } else if (pTo.y >= layout.tier2Y && pFrom.y < layout.tier2Y) {
+                // Down from tier 1 into Order (13.1): main path and branch rejoin use separate lanes.
+                const isMain = edge.kind === 'main';
+                const sx = pFrom.x + BOX_W * 0.5;
+                const sy = pFrom.y + BOX_H;
+                const tx = pTo.x + BOX_W * (isMain ? 0.35 : 0.65);
+                const ty = pTo.y - 4;
+                const midY = layout.tier2Y - (isMain ? 40 : 18);
+                pathD = `M ${sx} ${sy} L ${sx} ${midY} L ${tx} ${midY} L ${tx} ${ty}`;
+                labelX = (sx + tx) / 2;
+                labelY = midY - 6;
               } else {
                 const sx = pFrom.x + BOX_W * 0.5;
                 const sy = pFrom.y + BOX_H;
@@ -443,7 +489,7 @@ export const WholeMapCanvas: React.FC<WholeMapCanvasProps> = ({
         >
           <button
             type="button"
-            onClick={() => setScale((s) => Number(Math.min(1.5, s + 0.15).toFixed(2)))}
+            onClick={() => setScale((s) => Number(Math.min(MAX_SCALE, s + 0.15).toFixed(2)))}
             aria-label="Zoom in"
             className="p-2 wc-btn-outline cursor-pointer"
           >
@@ -451,7 +497,7 @@ export const WholeMapCanvas: React.FC<WholeMapCanvasProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setScale((s) => Number(Math.max(0.35, s - 0.15).toFixed(2)))}
+            onClick={() => setScale((s) => Number(Math.max(MIN_SCALE, s - 0.15).toFixed(2)))}
             aria-label="Zoom out"
             className="p-2 wc-btn-outline cursor-pointer"
           >
