@@ -2,19 +2,17 @@ import React, { useMemo, useState } from 'react';
 import { CheckCircle2, Download, ShieldCheck } from 'lucide-react';
 import { DepartmentFilter, DepartmentFilterRow } from '../components/DepartmentFilterRow';
 import { LOG_ENTRIES_BASE, LOG_ENTRIES_POST_CYCLE } from '../data/mockData';
-import { LogEntry, ProcessScope } from '../types/console';
+import { LogEntry } from '../types/console';
 import { pluralize } from '../utils/format';
 
 interface LogsPageProps {
   cycleRan: boolean;
-  processScope: ProcessScope;
   extraLogs?: LogEntry[];
   tourTargetId?: string;
 }
 
 export const LogsPage: React.FC<LogsPageProps> = ({
   cycleRan,
-  processScope,
   extraLogs,
   tourTargetId,
 }) => {
@@ -32,7 +30,7 @@ export const LogsPage: React.FC<LogsPageProps> = ({
   const filteredEntries = useMemo(() => {
     return sourceEntries
       .filter((e) => e.tab === tab)
-      .filter((e) => (processScope === 'all' ? true : e.process === processScope))
+      .filter((e) => e.process === 'source-to-pay')
       .filter((e) => (departmentFilter === 'All' ? true : e.department === departmentFilter))
       .filter((e) => (actorFilter === 'All actors' ? true : e.actorType === actorFilter))
       .filter((e) =>
@@ -40,13 +38,12 @@ export const LogsPage: React.FC<LogsPageProps> = ({
           ? `${e.actor} ${e.event} ${e.outcome} ${e.flow}`.toLowerCase().includes(search.toLowerCase())
           : true
       );
-  }, [sourceEntries, tab, processScope, departmentFilter, actorFilter, search]);
+  }, [sourceEntries, tab, departmentFilter, actorFilter, search]);
 
   const handleExport = () => {
     const payload = JSON.stringify(
       {
         exportedAt: new Date().toISOString(),
-        processScope,
         departmentFilter,
         tab,
         logIntact: true,
@@ -66,7 +63,7 @@ export const LogsPage: React.FC<LogsPageProps> = ({
 
   const highlightStyle =
     tourTargetId === 'logs-region'
-      ? { outline: '3px solid var(--wc-navy)', outlineOffset: '4px' }
+      ? { outline: '3px solid var(--wc-primary)', outlineOffset: '4px' }
       : undefined;
 
   return (
@@ -117,7 +114,7 @@ export const LogsPage: React.FC<LogsPageProps> = ({
                   onClick={() => setTab(t)}
                   className="px-4 py-1.5 text-[13px] font-medium wc-control cursor-pointer"
                   style={{
-                    backgroundColor: active ? 'var(--wc-navy)' : 'transparent',
+                    backgroundColor: active ? 'var(--wc-primary)' : 'transparent',
                     color: active ? 'var(--wc-card)' : 'var(--wc-navy)',
                   }}
                 >
@@ -195,7 +192,7 @@ export const LogsPage: React.FC<LogsPageProps> = ({
                     <td className="py-3 pr-4 min-w-[130px] whitespace-nowrap">{entry.flow}</td>
                     <td className="py-3 pr-4 min-w-[120px] whitespace-nowrap">{entry.department}</td>
                     <td className="py-3 pr-4 font-medium min-w-[180px] whitespace-nowrap">
-                      {entry.actor} ({entry.actorType})
+                      {entry.actor} ({entry.actorRole ?? entry.actorType})
                     </td>
                     <td className="py-3 pr-4 min-w-[240px] max-w-[360px]">
                       <div className="line-clamp-2" title={entry.event}>
@@ -206,7 +203,7 @@ export const LogsPage: React.FC<LogsPageProps> = ({
                       <span className="wc-badge">
                         <span
                           className={`wc-dot ${
-                            entry.outcome === 'Escalated' ? 'wc-dot-tan' : 'wc-dot-sage'
+                            entry.outcome === 'Escalated' || entry.outcome === 'Sent back' || entry.outcome === 'Returned' ? 'wc-dot-tan' : 'wc-dot-sage'
                           }`}
                           aria-hidden="true"
                         />

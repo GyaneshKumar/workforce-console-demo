@@ -20,6 +20,8 @@ import {
 import { LiveSandboxPanel } from '../components/integrations/LiveSandboxPanel';
 import { McpServerDrawer } from '../components/integrations/McpServerDrawer';
 import { RegisterMcpModal } from '../components/integrations/RegisterMcpModal';
+import { holdsRole } from '../access/can';
+import { canOpenRoute, canUseControl } from '../access/screens';
 import {
   getNativeConnectors,
   NATIVE_CONNECTOR_CATEGORIES,
@@ -33,7 +35,6 @@ import {
   McpServerRecord,
   NativeConnectorRecord,
   PersonProfile,
-  ProcessScope,
   RouteId,
   SystemConnector,
   ToolCallLogEntry,
@@ -44,7 +45,6 @@ export type IntegrationsTabId = 'native' | 'connectors' | 'mcp' | 'access' | 'he
 
 interface IntegrationsPageProps {
   currentUser: PersonProfile;
-  processScope: ProcessScope;
   initialTab?: IntegrationsTabId;
   dataSource?: DataSource;
   connectors: SystemConnector[];
@@ -78,7 +78,6 @@ function nativeStatusDot(status: NativeConnectorRecord['status']): string {
 }
 
 const SERVER_CAPABILITY_HINTS: Record<string, string> = {
-  'mcp-inventory-position': 'stock & replenishment',
   'mcp-supplier-master': 'onboarding write',
   'mcp-invoice-match': 'propose match',
   'mcp-payments-file': 'create payment proposal',
@@ -89,7 +88,6 @@ const SERVER_CAPABILITY_HINTS: Record<string, string> = {
 
 export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
   currentUser,
-  processScope,
   initialTab = 'native',
   dataSource = 'Seeded',
   connectors,
@@ -104,16 +102,12 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
   onOpenEmployeeProfile,
   tourTargetId,
 }) => {
-  const userRoleLower = currentUser.role.toLowerCase();
-  const canView =
-    userRoleLower === 'admin' ||
-    userRoleLower === 'engineer' ||
-    userRoleLower === 'auditor' ||
-    userRoleLower === 'cfo';
-  const isAdmin = userRoleLower === 'admin';
-  const isReadOnly =
-    userRoleLower === 'auditor' ||
-    userRoleLower === 'cfo';
+  // Access spec section 8, K3: integrations.view opens the page; integrations.manage changes it.
+  const viewAccess = canOpenRoute(currentUser, 'integrations');
+  const canView = viewAccess.allowed;
+  const manageAccess = canUseControl(currentUser, 'manageIntegrations');
+  const canManage = manageAccess.allowed;
+  const isReadOnly = !canManage;
 
   const [activeTab, setActiveTab] = useState<IntegrationsTabId>(initialTab);
   const nativeConnectors = useMemo(() => getNativeConnectors(dataSource), [dataSource]);
@@ -154,7 +148,6 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
   const [accessChangeReason, setAccessChangeReason] = useState<string>('');
 
   // Tab 4: Health & logs state
-  const [healthProcessFilter, setHealthProcessFilter] = useState<ProcessScope>('all');
   const [healthResultFilter, setHealthResultFilter] = useState<'All' | ToolCallLogEntry['result']>(
     'All'
   );
@@ -170,7 +163,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
           </h2>
         </div>
         <p className="text-[15px]" style={{ color: 'var(--wc-navy-muted)' }}>
-          Integrations is restricted to Console Administrators, Platform Engineers, and Read-only Auditors.
+          {viewAccess.reason}
         </p>
         <button
           type="button"
@@ -183,52 +176,29 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
     );
   }
 
-  const allEmployees = useMemo(() => {
-    const merged = [
-      ...FLOWS.inventory.activeEmployees,
-      ...FLOWS['source-to-pay'].activeEmployees,
-      ...FLOWS['trade-compliance'].activeEmployees,
-    ];
-    return Array.from(new Map(merged.map((emp) => [emp.id, emp])).values());
-  }, []);
+  const allEmployees = FLOWS['source-to-pay'].activeEmployees;
 
   const scopedConnectors = useMemo(
-    () =>
-      connectors.filter((c) => {
-        if (processScope === 'all') return true;
-        return c.process === 'all' || c.usedBy.includes(processScope);
-      }),
-    [connectors, processScope]
+    () => connectors.filter((c) => c.usedBy.includes('source-to-pay')),
+    [connectors]
   );
 
   const scopedMcpServers = useMemo(
-    () =>
-      mcpServers.filter((s) => {
-        if (processScope === 'all') return true;
-        return s.process === 'all' || s.process === processScope;
-      }),
-    [mcpServers, processScope]
+    () => mcpServers.filter((s) => s.process === 'source-to-pay'),
+    [mcpServers]
   );
 
   const approvedServersForAccess = useMemo(
-    () =>
-      mcpServers.filter((s) => {
-        if (s.status !== 'Approved') return false;
-        if (processScope === 'all') return true;
-        return s.process === 'all' || s.process === processScope;
-      }),
-    [mcpServers, processScope]
+    () => mcpServers.filter((s) => s.status === 'Approved' && s.process === 'source-to-pay'),
+    [mcpServers]
   );
 
   const filteredAccessEmployees = useMemo(
     () =>
-      allEmployees.filter((emp) => {
-        const procMatch =
-          processScope === 'all' || emp.process === 'all' || emp.process === processScope;
-        const deptMatch = accessDeptFilter === 'All' || emp.department === accessDeptFilter;
-        return procMatch && deptMatch;
-      }),
-    [allEmployees, processScope, accessDeptFilter]
+      allEmployees.filter(
+        (emp) => accessDeptFilter === 'All' || emp.department === accessDeptFilter
+      ),
+    [allEmployees, accessDeptFilter]
   );
 
   const selectedNativeConnector: NativeConnectorRecord | null =
@@ -303,37 +273,17 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
     : [];
 
   // Health & logs filtering
-  const effectiveHealthProcess: ProcessScope =
-    processScope !== 'all' ? processScope : healthProcessFilter;
-
-  const healthConnectors = useMemo(
-    () =>
-      connectors.filter((c) => {
-        if (effectiveHealthProcess === 'all') return true;
-        return c.process === 'all' || c.usedBy.includes(effectiveHealthProcess);
-      }),
-    [connectors, effectiveHealthProcess]
-  );
-
-  const healthServers = useMemo(
-    () =>
-      mcpServers.filter((s) => {
-        if (effectiveHealthProcess === 'all') return true;
-        return s.process === 'all' || s.process === effectiveHealthProcess;
-      }),
-    [mcpServers, effectiveHealthProcess]
-  );
+  const healthConnectors = scopedConnectors;
+  const healthServers = scopedMcpServers;
 
   const filteredToolCalls = useMemo(
     () =>
-      toolCalls.filter((tc) => {
-        const procOk =
-          effectiveHealthProcess === 'all' || tc.process === effectiveHealthProcess;
-        const resOk =
-          healthResultFilter === 'All' || tc.result === healthResultFilter;
-        return procOk && resOk;
-      }),
-    [toolCalls, effectiveHealthProcess, healthResultFilter]
+      toolCalls.filter(
+        (tc) =>
+          tc.process === 'source-to-pay' &&
+          (healthResultFilter === 'All' || tc.result === healthResultFilter)
+      ),
+    [toolCalls, healthResultFilter]
   );
 
   const handleExportCsv = () => {
@@ -377,8 +327,9 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
                 border: '1px solid var(--wc-border)',
                 color: 'var(--wc-navy-muted)',
               }}
+              title={manageAccess.reason}
             >
-              {userRoleLower === 'auditor'
+              {holdsRole(currentUser, 'auditor')
                 ? 'Read-only auditor view'
                 : 'Read-only oversight view'}
             </span>
@@ -412,7 +363,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
                   onClick={() => setActiveTab(t.id)}
                   className="px-4 py-1.5 text-[13px] font-medium wc-control cursor-pointer transition-colors whitespace-nowrap"
                   style={{
-                    backgroundColor: active ? 'var(--wc-navy)' : 'transparent',
+                    backgroundColor: active ? 'var(--wc-primary)' : 'transparent',
                     color: active ? 'var(--wc-card)' : 'var(--wc-navy)',
                   }}
                 >
@@ -444,7 +395,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
               key={nc.id}
               type="button"
               onClick={() => setSelectedNativeId(nc.id)}
-              className="text-left p-4 wc-control transition-colors hover:bg-[#F5F6F7] cursor-pointer flex flex-col justify-between gap-3 min-w-0"
+              className="text-left p-4 wc-control transition-colors hover:bg-[var(--wc-hover)] cursor-pointer flex flex-col justify-between gap-3 min-w-0"
               style={{
                 backgroundColor: 'var(--wc-card)',
                 border: '1px solid var(--wc-border)',
@@ -913,23 +864,6 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
                 <span className="wc-badge-data">Illustrative data</span>
               </div>
 
-              {processScope === 'all' && (
-                <select
-                  aria-label="Filter health by process"
-                  value={healthProcessFilter}
-                  onChange={(e) => setHealthProcessFilter(e.target.value as ProcessScope)}
-                  className="px-3 py-1.5 text-[13px] font-medium wc-control"
-                  style={{
-                    backgroundColor: 'var(--wc-card)',
-                    border: '1px solid var(--wc-border-strong)',
-                  }}
-                >
-                  <option value="all">All processes</option>
-                  <option value="inventory">Inventory</option>
-                  <option value="source-to-pay">Source to Pay</option>
-                  <option value="trade-compliance">Trade compliance</option>
-                </select>
-              )}
             </div>
 
             {/* Connectors Health */}
@@ -1024,24 +958,6 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5">
-                {processScope === 'all' && (
-                  <select
-                    aria-label="Filter tool calls by process"
-                    value={healthProcessFilter}
-                    onChange={(e) => setHealthProcessFilter(e.target.value as ProcessScope)}
-                    className="px-3 py-2 text-[13px] font-medium wc-control"
-                    style={{
-                      backgroundColor: 'var(--wc-card)',
-                      border: '1px solid var(--wc-border-strong)',
-                    }}
-                  >
-                    <option value="all">All processes</option>
-                    <option value="inventory">Inventory</option>
-                    <option value="source-to-pay">Source to Pay</option>
-                    <option value="trade-compliance">Trade compliance</option>
-                  </select>
-                )}
-
                 <select
                   aria-label="Filter tool calls by result"
                   value={healthResultFilter}
@@ -1118,24 +1034,24 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
                           <ToolResultBadge result={tc.result} />
                         </td>
                         <td className="py-3 min-w-[120px] text-right whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onNavigate(
-                                tc.linkedCase.startsWith('CR-')
-                                  ? 'change-requests'
-                                  : tc.process === 'inventory'
-                                    ? 'inventory-cases'
-                                    : tc.process === 'trade-compliance'
-                                      ? 'tc-cases'
-                                      : 's2p-cases'
-                              )
-                            }
-                            className="text-[13px] font-medium underline underline-offset-4 cursor-pointer tabular-nums"
-                            style={{ color: 'var(--wc-navy)' }}
-                          >
-                            {tc.linkedCase}
-                          </button>
+                          {/* A change request has no page until cases replace change requests: plain text. */}
+                          {tc.linkedCase.startsWith('CR-') ? (
+                            <span
+                              className="text-[13px] font-medium tabular-nums"
+                              style={{ color: 'var(--wc-navy)' }}
+                            >
+                              {tc.linkedCase}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => onNavigate('s2p-cases')}
+                              className="text-[13px] font-medium underline underline-offset-4 cursor-pointer tabular-nums"
+                              style={{ color: 'var(--wc-navy)' }}
+                            >
+                              {tc.linkedCase}
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))
@@ -1269,7 +1185,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
                         setSelectedNativeId(null);
                         onOpenEmployeeProfile(empTitle);
                       }}
-                      className="wc-badge-data cursor-pointer hover:bg-[#F5F6F7] transition-colors"
+                      className="wc-badge-data cursor-pointer hover:bg-[var(--wc-hover)] transition-colors"
                     >
                       {empTitle}
                     </button>
@@ -1468,7 +1384,8 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
       {/* MCP SERVER DETAIL DRAWER */}
       <McpServerDrawer
         server={selectedMcpServer}
-        isAdmin={isAdmin}
+        canManage={canManage}
+        manageReason={manageAccess.reason}
         employees={allEmployees}
         accessMatrix={accessMatrix}
         onClose={() => setSelectedMcpId(null)}
@@ -1533,7 +1450,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
                       onClick={() => setProposedAccessLevel(lvl)}
                       className="px-3 py-2 text-[13px] font-medium wc-control cursor-pointer"
                       style={{
-                        backgroundColor: active ? 'var(--wc-navy)' : 'transparent',
+                        backgroundColor: active ? 'var(--wc-primary)' : 'transparent',
                         color: active ? 'var(--wc-card)' : 'var(--wc-navy)',
                         border: '1px solid var(--wc-border)',
                       }}

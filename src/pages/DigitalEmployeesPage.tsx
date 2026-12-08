@@ -1,13 +1,14 @@
 import React from 'react';
-import { ArrowUpRight, Bot, Share2, ShieldAlert } from 'lucide-react';
+import { ArrowUpRight, Bot, ShieldAlert } from 'lucide-react';
 import { FLOWS } from '../data/mockData';
-import { DemoFaults, FlowId } from '../types/console';
+import { ROLES_BY_ID } from '../data/access/roles';
+import { DESIGNED_NOT_LIVE } from '../access/agentAccess';
+import { FlowId } from '../types/console';
 
 interface DigitalEmployeesPageProps {
   flowId: FlowId;
   cycleRan: boolean;
   emergencyStop: boolean;
-  faults: DemoFaults;
   tourTargetId?: string;
   onOpenEmployeeProfile: (employeeIdOrTitle: string) => void;
 }
@@ -16,7 +17,6 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
   flowId,
   cycleRan,
   emergencyStop,
-  faults,
   tourTargetId,
   onOpenEmployeeProfile,
 }) => {
@@ -31,11 +31,11 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
     (sum, e) => sum + e.sentToPeopleAfterCycle,
     0
   );
-  const failedRunsCount = flowId === 'inventory' && faults.depotRunFailure ? 1 : 0;
+  const failedRunsCount = 0;
 
   const highlightStyle =
     tourTargetId === 'employees-region'
-      ? { outline: '3px solid var(--wc-navy)', outlineOffset: '4px' }
+      ? { outline: '3px solid var(--wc-primary)', outlineOffset: '4px' }
       : undefined;
 
   return (
@@ -112,7 +112,7 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
         <div className="space-y-3">
           {flow.activeEmployees.map((emp) => {
             const runs = cycleRan ? emp.runsTodayAfterCycle : emp.runsTodayBase;
-            const isFault = flowId === 'inventory' && faults.depotRunFailure && emp.id === 'emp-depot';
+            const isFault = false;
             const rowStatus = emergencyStop ? 'Stopped' : isFault ? 'Failed run' : emp.status;
             const profileTarget = emp.profileId ?? emp.name;
             return (
@@ -134,22 +134,14 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
                     >
                       {emp.name}
                     </button>
-                    {emp.isShared && (
-                      <span className="wc-badge-data shrink-0 inline-flex items-center gap-1">
-                        <Share2 size={12} aria-hidden="true" />
-                        <span>Shared</span>
-                      </span>
-                    )}
                     <span className="text-[13px] font-medium wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
                       · {emp.role}
                     </span>
                   </div>
                   <p className="text-[15px] leading-relaxed wc-wrap-anywhere">{emp.oneLineJob}</p>
-                  {emp.reportsTo && (
-                    <div className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-                      Reports to {emp.reportsTo}
-                    </div>
-                  )}
+                  <div className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+                    Runs under {ROLES_BY_ID[emp.runsUnderRoleId].name}
+                  </div>
                 </div>
 
                 <div className="lg:col-span-2 min-w-0">
@@ -169,12 +161,9 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
                 <div className="lg:col-span-3 flex flex-wrap lg:flex-col items-start lg:items-end gap-2 min-w-0">
                   <span className="wc-badge shrink-0">
                     <span
-                      className="wc-dot"
-                      style={{
-                        backgroundColor: rowStatus === 'Active' ? 'var(--wc-sage)' : 'var(--wc-brick)',
-                      }}
+                      className={`wc-dot ${rowStatus === 'Active' ? 'wc-dot-sage' : 'wc-dot-brick'}`}
                     />
-                    <span style={{ color: 'var(--wc-navy)' }}>
+                    <span>
                       {rowStatus}
                     </span>
                   </span>
@@ -197,10 +186,10 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
         </div>
       </section>
 
-      {/* Designed, not onboarded yet */}
+      {/* Designed, not live */}
       <section className="wc-card p-5 sm:p-6 space-y-4">
         <div className="min-w-0">
-          <h3 className="font-display text-[20px] font-medium wc-wrap-anywhere">Designed, not onboarded yet</h3>
+          <h3 className="font-display text-[20px] font-medium wc-wrap-anywhere">{DESIGNED_NOT_LIVE}</h3>
           <p className="text-[13px] mt-0.5 wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
             Scoped roles awaiting engineering build, governance approval, and supervisor sign-off.
           </p>
@@ -241,6 +230,9 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
                   </div>
                   <div className="text-[13px] font-medium wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
                     {des.role} · {des.stageName}
+                  </div>
+                  <div className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+                    Runs under {ROLES_BY_ID[des.runsUnderRoleId].name}
                   </div>
                   <p className="text-[15px] leading-relaxed wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
                     {des.plannedJob}

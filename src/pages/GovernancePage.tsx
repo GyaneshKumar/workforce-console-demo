@@ -2,13 +2,15 @@ import React, { useMemo, useState } from 'react';
 import { OctagonAlert, ShieldCheck } from 'lucide-react';
 import { DepartmentFilter, DepartmentFilterRow } from '../components/DepartmentFilterRow';
 import { FLOWS, PEOPLE } from '../data/mockData';
-import { ProcessScope } from '../types/console';
 import { formatProcessLabel } from '../utils/format';
+import type { AccessDecision } from '../access/can';
+import { describeAccess } from '../access/describe';
 
 interface GovernancePageProps {
   emergencyStop: boolean;
-  processScope: ProcessScope;
   onToggleEmergencyStop: () => void;
+  /** From can(person, 'stop.all'): the switch is disabled with this reason when not allowed. */
+  stopAccess: AccessDecision;
   canAccessIntegrations?: boolean;
   onOpenIntegrationsAccess?: () => void;
   tourTargetId?: string;
@@ -16,35 +18,25 @@ interface GovernancePageProps {
 
 export const GovernancePage: React.FC<GovernancePageProps> = ({
   emergencyStop,
-  processScope,
   onToggleEmergencyStop,
+  stopAccess,
   canAccessIntegrations = false,
   onOpenIntegrationsAccess,
   tourTargetId,
 }) => {
   const [departmentFilter, setDepartmentFilter] = useState<DepartmentFilter>('All');
 
-  const allActiveEmployees = useMemo(() => {
-    const merged = [
-      ...FLOWS.inventory.activeEmployees,
-      ...FLOWS['source-to-pay'].activeEmployees,
-      ...FLOWS['trade-compliance'].activeEmployees,
-    ];
-    return Array.from(new Map(merged.map((emp) => [emp.id, emp])).values());
-  }, []);
+  const allActiveEmployees = FLOWS['source-to-pay'].activeEmployees;
 
   const filteredEmployees = useMemo(() => {
-    return allActiveEmployees.filter((emp) => {
-      const procMatch =
-        processScope === 'all' || emp.process === 'all' || emp.process === processScope;
-      const deptMatch = departmentFilter === 'All' || emp.department === departmentFilter;
-      return procMatch && deptMatch;
-    });
-  }, [allActiveEmployees, processScope, departmentFilter]);
+    return allActiveEmployees.filter(
+      (emp) => departmentFilter === 'All' || emp.department === departmentFilter
+    );
+  }, [allActiveEmployees, departmentFilter]);
 
   const highlightStyle =
     tourTargetId === 'governance-region'
-      ? { outline: '3px solid var(--wc-navy)', outlineOffset: '4px' }
+      ? { outline: '3px solid var(--wc-primary)', outlineOffset: '4px' }
       : undefined;
 
   return (
@@ -60,7 +52,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({
             className="w-10 h-10 wc-control flex items-center justify-center shrink-0"
             style={{
               backgroundColor: 'transparent',
-              border: emergencyStop ? '1px solid var(--wc-navy)' : '1px solid var(--wc-border)',
+              border: emergencyStop ? '1px solid var(--wc-primary)' : '1px solid var(--wc-border)',
               color: 'var(--wc-navy)',
             }}
           >
@@ -77,11 +69,11 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({
                   color: 'var(--wc-navy-muted)',
                 }}
               >
-                Applies to all processes
+                Applies to all of Source to Pay
               </span>
             </div>
             <p className="text-[15px] mt-1 leading-relaxed wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-              Immediately halts automated runs and auto-releases across Inventory, Source to Pay, and Trade compliance. People retain full manual read and approval access.
+              Immediately halts automated runs and auto-releases across Source to Pay. People retain full manual read and approval access.
             </p>
           </div>
         </div>
@@ -91,9 +83,12 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({
           role="switch"
           aria-checked={emergencyStop}
           onClick={onToggleEmergencyStop}
-          className="inline-flex items-center gap-3 px-4 py-2.5 text-[13px] font-medium wc-btn-outline cursor-pointer shrink-0"
+          disabled={!stopAccess.allowed}
+          title={stopAccess.allowed ? undefined : stopAccess.reason}
+          aria-describedby={stopAccess.allowed ? undefined : 'governance-stop-reason'}
+          className="inline-flex items-center gap-3 px-4 py-2.5 text-[13px] font-medium wc-btn-outline cursor-pointer shrink-0 disabled:opacity-55 disabled:cursor-not-allowed"
           style={{
-            borderColor: emergencyStop ? 'var(--wc-navy)' : 'var(--wc-border-strong)',
+            borderColor: emergencyStop ? 'var(--wc-primary)' : 'var(--wc-border-strong)',
             color: 'var(--wc-navy)',
           }}
         >
@@ -102,7 +97,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({
           <span
             className="w-10 h-5 rounded-full p-0.5 flex items-center transition-colors"
             style={{
-              backgroundColor: emergencyStop ? 'var(--wc-navy)' : 'var(--wc-border-strong)',
+              backgroundColor: emergencyStop ? 'var(--wc-primary)' : 'var(--wc-border-strong)',
               justifyContent: emergencyStop ? 'flex-end' : 'flex-start',
             }}
           >
@@ -112,6 +107,11 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({
             />
           </span>
         </button>
+        {!stopAccess.allowed && (
+          <p id="governance-stop-reason" className="w-full text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+            {stopAccess.reason}
+          </p>
+        )}
       </section>
 
       {/* Limits table (filters by process + department) */}
@@ -207,7 +207,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({
           <div className="min-w-0">
             <h3 className="font-display text-[20px] font-medium wc-wrap-anywhere">People and access</h3>
             <p className="text-[13px] mt-0.5 wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-              Named people accountable for sign-off, stewardship, engineering delivery, and audit.
+              Named people accountable for sign-off, administration, engineering delivery, and audit.
             </p>
           </div>
           <span
@@ -218,7 +218,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({
               color: 'var(--wc-navy-muted)',
             }}
           >
-            Applies to all processes
+            Applies to all of Source to Pay
           </span>
         </div>
 
@@ -234,23 +234,26 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({
               </tr>
             </thead>
             <tbody>
-              {PEOPLE.map((person) => (
+              {PEOPLE.map((person) => {
+                const access = describeAccess(person);
+                return (
                 <tr key={person.id}>
                   <td className="py-3 pr-4 font-medium wc-sticky-col min-w-[180px] whitespace-nowrap">
                     {person.name}
                   </td>
-                  <td className="py-3 pr-4 min-w-[160px]">{person.role}</td>
-                  <td className="py-3 pr-4 min-w-[240px] max-w-[300px]" title={person.scope}>
-                    <div className="line-clamp-2">{person.scope}</div>
+                  <td className="py-3 pr-4 min-w-[160px]">{access.roleNames}</td>
+                  <td className="py-3 pr-4 min-w-[240px] max-w-[300px]" title={access.sentences.sees}>
+                    <div className="line-clamp-2">{access.sentences.sees}</div>
                   </td>
-                  <td className="py-3 pr-4 min-w-[240px] max-w-[300px]" title={person.permissions}>
-                    <div className="line-clamp-2">{person.permissions}</div>
+                  <td className="py-3 pr-4 min-w-[240px] max-w-[300px]" title={access.sentences.permissions}>
+                    <div className="line-clamp-2">{access.sentences.permissions}</div>
                   </td>
                   <td className="py-3 min-w-[120px] text-right tabular-nums whitespace-nowrap" style={{ color: 'var(--wc-navy-muted)' }}>
                     {person.lastActive}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

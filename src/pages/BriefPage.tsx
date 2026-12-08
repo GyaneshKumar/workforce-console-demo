@@ -29,7 +29,7 @@ export const BriefPage: React.FC<BriefPageProps> = ({
 
   const highlightStyle =
     tourTargetId === 'brief-region'
-      ? { outline: '3px solid var(--wc-navy)', outlineOffset: '4px' }
+      ? { outline: '3px solid var(--wc-primary)', outlineOffset: '4px' }
       : undefined;
 
   return (
@@ -41,11 +41,7 @@ export const BriefPage: React.FC<BriefPageProps> = ({
             Weekly brief
           </h2>
           <p className="text-[13px] mt-1 wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-            {flowId === 'inventory'
-              ? 'Compiled by Daily briefing assistant and verified by Supervisor.'
-              : flowId === 'source-to-pay'
-                ? 'Norvik Technologies operational digest across Source 2.7 and Pay 6.1.'
-                : 'Compiled by Trade compliance analyst and verified by Supervisor · 37 screenings, 1 duty variance, 0 hits, 1 tariff watch.'}{' '}
+            Norvik Technologies operational digest across Source and onboard, Invoice 5.2 and Invoice 5.4.{' '}
             {cycleRan ? 'Latest operational cycle included.' : 'Weekly baseline digest.'}
           </p>
         </div>
@@ -65,7 +61,7 @@ export const BriefPage: React.FC<BriefPageProps> = ({
                   onClick={() => setSelectedDay(d)}
                   className="px-3 py-1.5 text-[13px] font-medium wc-control cursor-pointer tabular-nums"
                   style={{
-                    backgroundColor: active ? 'var(--wc-navy)' : 'transparent',
+                    backgroundColor: active ? 'var(--wc-primary)' : 'transparent',
                     color: active ? 'var(--wc-card)' : 'var(--wc-navy)',
                   }}
                 >

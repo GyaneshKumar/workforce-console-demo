@@ -10,7 +10,10 @@ import { AccessLevelPill, McpStatusBadge } from './IntegrationsShared';
 
 interface McpServerDrawerProps {
   server: McpServerRecord | null;
-  isAdmin: boolean;
+  /** From can(person, 'integrations.manage'): may the person change this connector's status? */
+  canManage: boolean;
+  /** The reason from can() when the person may not; shown in place of the actions. */
+  manageReason: string;
   employees: DigitalEmployeeRecord[];
   accessMatrix: Record<string, Record<string, AccessLevel>>;
   onClose: () => void;
@@ -26,7 +29,8 @@ type DrawerTab = 'Overview' | 'Tools' | 'Access' | 'Approval history';
 
 export const McpServerDrawer: React.FC<McpServerDrawerProps> = ({
   server,
-  isAdmin,
+  canManage,
+  manageReason,
   employees,
   accessMatrix,
   onClose,
@@ -105,7 +109,7 @@ export const McpServerDrawer: React.FC<McpServerDrawerProps> = ({
                 onClick={() => setTab(t)}
                 className="px-3 py-1.5 text-[13px] font-medium wc-control cursor-pointer"
                 style={{
-                  backgroundColor: active ? 'var(--wc-navy)' : 'transparent',
+                  backgroundColor: active ? 'var(--wc-primary)' : 'transparent',
                   color: active ? 'var(--wc-card)' : 'var(--wc-navy)',
                 }}
               >
@@ -237,11 +241,19 @@ export const McpServerDrawer: React.FC<McpServerDrawerProps> = ({
           )}
         </div>
 
-        {/* Admin-only Approver Lifecycle Actions */}
-        {isAdmin && (
+        {/* Lifecycle actions: integrations.manage only (access spec section 8, K3) */}
+        {!canManage && manageReason && (
+          <p
+            className="pt-4 text-[13px] wc-wrap-anywhere"
+            style={{ borderTop: '1px solid var(--wc-border)', color: 'var(--wc-navy-muted)' }}
+          >
+            {manageReason}
+          </p>
+        )}
+        {canManage && (
           <div className="pt-4 space-y-3" style={{ borderTop: '1px solid var(--wc-border)' }}>
             <div className="text-[13px] font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
-              Approver actions (admin only)
+              Lifecycle actions
             </div>
 
             {pendingAction ? (

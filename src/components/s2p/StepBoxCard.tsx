@@ -78,7 +78,6 @@ export const StepBoxCard: React.FC<StepBoxCardProps> = ({
           : Cog;
 
   const showPendingPersonCount =
-    step.actorKind === 'person' &&
     (isDone || isFailed || isBlocked) &&
     typeof step.pendingDecisionsAfterRun === 'number' &&
     step.pendingDecisionsAfterRun > 0;
@@ -93,7 +92,7 @@ export const StepBoxCard: React.FC<StepBoxCardProps> = ({
       onBlur={() => onHoverChange(null)}
       className={`w-full h-full text-left flex flex-col justify-between transition-all duration-150 cursor-pointer select-none ${
         compact ? 'p-3' : 'p-3.5'
-      } ${isHovered ? '-translate-y-0.5' : ''} ${isRunning ? 'ring-2 ring-[#1E3C53]/30 animate-pulse' : ''}`}
+      } ${isHovered ? '-translate-y-0.5' : ''} ${isRunning ? 'ring-2 ring-[var(--wc-primary)]/30 animate-pulse' : ''}`}
       style={{
         borderRadius: '14px',
         backgroundColor: 'var(--wc-card)',
@@ -101,7 +100,7 @@ export const StepBoxCard: React.FC<StepBoxCardProps> = ({
         borderStyle,
         borderColor,
         boxShadow: isSelected
-          ? '0 0 0 2px var(--wc-navy)'
+          ? '0 0 0 2px var(--wc-primary)'
           : isHovered
             ? 'var(--wc-shadow-hover)'
             : 'var(--wc-shadow-card)',
@@ -117,14 +116,14 @@ export const StepBoxCard: React.FC<StepBoxCardProps> = ({
           </span>
 
           <div className="flex items-center gap-1 flex-wrap">
+            {step.control && (
+              <span className="wc-chip wc-chip-neutral leading-none">Control</span>
+            )}
             {step.live && step.actorKind === 'digital' && (
               <span className="wc-badge leading-none">
                 <span className="wc-dot wc-dot-sage" aria-hidden="true" />
                 <span>Live</span>
               </span>
-            )}
-            {step.actorKind === 'digital' && step.jobTitle === 'Trade compliance analyst' && (
-              <span className="wc-badge-data leading-none">Shared</span>
             )}
             {isInactiveStep && (
               <span
@@ -145,7 +144,7 @@ export const StepBoxCard: React.FC<StepBoxCardProps> = ({
               >
                 <span className="wc-dot wc-dot-tan" aria-hidden="true" />
                 <Lock size={13} />
-                <span>Blocked</span>
+                <span>Waiting on a person</span>
               </span>
             )}
             {isFailed && (

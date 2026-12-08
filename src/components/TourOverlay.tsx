@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Compass, RotateCcw } from 'lucide-react';
-import { TourTrackConfig } from '../types/console';
+import { TourStep, TourTrackConfig } from '../types/console';
 
 interface TourOverlayProps {
   open: boolean;
@@ -20,8 +20,26 @@ interface RectBox {
   bottom: number;
 }
 
-function measureTarget(targetId: string): RectBox | null {
-  const el = document.querySelector<HTMLElement>(`[data-tour="${targetId}"]`);
+/**
+ * The element a step highlights: the one with `data-tour="<targetId>"`, else the element with
+ * that id, else the card around the first heading found with one of `targetHeadings`.
+ */
+function findTarget(step: Pick<TourStep, 'targetId' | 'targetHeadings'>): HTMLElement | null {
+  const byTour = document.querySelector<HTMLElement>(`[data-tour="${step.targetId}"]`);
+  if (byTour) return byTour;
+  const byId = document.getElementById(step.targetId);
+  if (byId) return byId;
+  const headings = [...document.querySelectorAll<HTMLElement>('main h1, main h2, main h3')];
+  for (const text of step.targetHeadings ?? []) {
+    const heading = headings.find((h) => h.textContent?.trim() === text);
+    const card = heading?.closest<HTMLElement>('section, .wc-card');
+    if (card) return card;
+  }
+  return null;
+}
+
+function measureTarget(step: Pick<TourStep, 'targetId' | 'targetHeadings'>): RectBox | null {
+  const el = findTarget(step);
   if (!el) return null;
   const rect = el.getBoundingClientRect();
   if (rect.width === 0 && rect.height === 0) return null;
@@ -91,12 +109,12 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
     const updateMeasurement = () => {
       if (cancelled) return;
       setViewport({ vw: window.innerWidth, vh: window.innerHeight });
-      setRawRect(measureTarget(step.targetId));
+      setRawRect(measureTarget(step));
     };
 
     const tryFindAndScroll = () => {
       if (cancelled) return;
-      const el = document.querySelector<HTMLElement>(`[data-tour="${step.targetId}"]`);
+      const el = findTarget(step);
       if (!el) return;
 
       if (observedEl !== el) {
@@ -337,7 +355,7 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
     return (
       <div
         className="fixed inset-0 z-50 flex items-center justify-center p-4"
-        style={{ backgroundColor: 'rgba(30, 60, 83, 0.16)' }}
+        style={{ backgroundColor: 'var(--wc-tour-scrim)' }}
         role="dialog"
         aria-modal="true"
         aria-label="Guided tour complete"
@@ -360,7 +378,7 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
               className="h-full transition-all duration-200"
               style={{
                 width: '100%',
-                backgroundColor: 'var(--wc-navy)',
+                backgroundColor: 'var(--wc-primary)',
               }}
             />
           </div>
@@ -437,15 +455,15 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
             width: `${spotlight.width}px`,
             height: `${spotlight.height}px`,
             borderRadius: '10px',
-            border: '2px solid var(--wc-navy)',
-            boxShadow: '0 0 0 9999px rgba(30, 60, 83, 0.16)',
+            border: '2px solid var(--wc-primary)',
+            boxShadow: '0 0 0 9999px var(--wc-tour-scrim)',
           }}
         />
       ) : (
         <div
           aria-hidden="true"
           className="fixed inset-0 pointer-events-none"
-          style={{ backgroundColor: 'rgba(30, 60, 83, 0.16)' }}
+          style={{ backgroundColor: 'var(--wc-tour-scrim)' }}
         />
       )}
 
@@ -472,7 +490,7 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
             className="h-full transition-all duration-200"
             style={{
               width: `${progressPct}%`,
-              backgroundColor: 'var(--wc-navy)',
+              backgroundColor: 'var(--wc-primary)',
             }}
           />
         </div>

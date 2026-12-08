@@ -11,6 +11,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { FLOWS } from '../data/mockData';
+import { money, S2P_STORY } from '../data/s2pStory';
 import { FlowId, LlmMode, RouteId } from '../types/console';
 
 interface AskPageProps {
@@ -21,7 +22,7 @@ interface AskPageProps {
   onNavigate?: (route: RouteId) => void;
 }
 
-export type AskProcess = 'Inventory' | 'Source to Pay' | 'Trade compliance';
+export type AskProcess = 'Source to Pay';
 
 interface SuggestedQuestion {
   id: string;
@@ -48,165 +49,63 @@ interface RecordedAnswer {
   actorName: string;
 }
 
+const { po4471, paymentRun, weeklyInvoices, tolerance } = S2P_STORY;
+
 const SUGGESTED_QUESTIONS: SuggestedQuestion[] = [
   {
-    id: 'sq-1',
-    question: 'Why is NVK-IC-2207 short at Plant North?',
-    process: 'Inventory',
-  },
-  {
-    id: 'sq-2',
-    question: 'Which invoices are on hold and why?',
+    id: 'sq-invoices-waiting',
+    question: 'Which invoices are waiting on a person today?',
     process: 'Source to Pay',
   },
   {
-    id: 'sq-3',
-    question: 'What duty did we not expect this month?',
-    process: 'Trade compliance',
-  },
-  {
-    id: 'sq-4',
-    question: 'Which suppliers are blocked for payment?',
+    id: 'sq-duty-landed-cost',
+    question: 'Why was the duty on lot L-2211 not in the landed cost?',
     process: 'Source to Pay',
   },
   {
-    id: 'sq-5',
-    question: 'What stock is at risk in the next 3 weeks?',
-    process: 'Inventory',
-  },
-  {
-    id: 'sq-6',
-    question: 'Which parts have no origin declaration?',
-    process: 'Trade compliance',
-  },
-  {
-    id: 'sq-7',
-    question: 'Which steps in Trade compliance are live today?',
-    process: 'Trade compliance',
-  },
-  {
-    id: 'sq-8',
-    question: 'What is in this week’s trade compliance brief?',
-    process: 'Trade compliance',
+    id: 'sq-suppliers-activation',
+    question: 'Which suppliers are waiting for activation?',
+    process: 'Source to Pay',
   },
 ];
 
+// One-paragraph answers written from the seeded story (build spec section 3); figures come from S2P_STORY.
 const RECORDED_ANSWERS: RecordedAnswer[] = [
   {
-    keywords: ['short at plant north', 'nvk-ic-2207 short', 'why is nvk', 'shortage requisition'],
-    process: 'Inventory',
-    prompt: 'Why is NVK-IC-2207 short at Plant North?',
-    answer:
-      'Inventory risk analyst projected that Plant North will exhaust safety stock for NVK-IC-2207 driver chips (for the NX-800 module) in 3 weeks because the incumbent supplier is on allocation. Replenishment planner raised a shortage requisition for 10,000 units ($42,000 illustrative) and handed off to Source to Pay 1.2 to secure second-source allocation from Tembusu Microdevices.',
-    sourceNote: 'Answered by Inventory enquiries assistant · Grounded in Plant North stock positions & Inventory risk analyst cover model',
-    actorName: 'Inventory risk analyst',
-  },
-  {
-    keywords: ['invoices are on hold', 'invoices on hold', 'which invoices', 'hold and why'],
+    keywords: ['waiting on a person', 'invoices are waiting', 'invoices waiting'],
     process: 'Source to Pay',
-    prompt: 'Which invoices are on hold and why?',
-    answer:
-      '1 invoice is currently held: PO-4471 from Tembusu Microdevices Sdn Bhd ($42,000 illustrative) on lot L-2211. While the PO, goods receipt (10,000 units), and invoice amounts match cleanly, the customs entry carried an unexpected $10,500 (illustrative) duty charge under HTS 8542.39 due to wafer fabrication in China. The invoice is held for David Patel (AP lead) to approve the broker correction.',
-    sourceNote: 'Answered from Pay 6.1 four-way match register & customs variance audit',
+    prompt: 'Which invoices are waiting on a person today?',
+    answer: `${weeklyInvoices.waitingForReceipt} invoices are waiting, both on PO-4478 ($3,420 together): they need the goods receipt from the Plant South dock before they can match (case S2P-6106). ${weeklyInvoices.touchless} of this week's ${weeklyInvoices.total} invoices matched without a person, ${tolerance}, and the AP lead resolved ${weeklyInvoices.resolvedByPerson} match exceptions. The ${po4471.supplier.shortName} invoice for ${po4471.purchaseOrder.number} (${money(po4471.supplierInvoice.amount)}) is matched and due 16 Dec; a matched invoice needs no approval. The next payment run, ${paymentRun.date}, has ${paymentRun.invoices} invoices for ${money(paymentRun.amount)}, with ${paymentRun.held} held for ${paymentRun.heldReason} that waits on the Supplier master lead (case S2P-6109).`,
+    sourceNote: "Answered from this week's invoice match records",
     actorName: 'Exceptions analyst',
   },
   {
-    keywords: ['duty did we not expect', 'duty not expect', 'unexpected duty', 'customs duty', '10,500'],
-    process: 'Trade compliance',
-    prompt: 'What duty did we not expect this month?',
-    answer:
-      '$10,500 of unexpected additional customs duty was assessed on customs entry for PO-4471 / Lot L-2211 (10,000 × NVK-IC-2207 driver chips). Norvik\'s landed cost model anticipated $0 duty under Malaysia origin, but the customs broker filed country of origin as China because the raw silicon wafer was manufactured in Wuxi. Trade compliance analyst has drafted a broker correction dossier to recover or adjust the duty.',
-    sourceNote: 'Answered from Trade compliance customs entry audit (HTS 8542.39)',
+    keywords: ['l-2211', 'landed cost', 'duty on lot'],
+    process: 'Source to Pay',
+    prompt: 'Why was the duty on lot L-2211 not in the landed cost?',
+    answer: `The landed cost for ${po4471.purchaseOrder.number} assumed ${po4471.landedCost.assumedOrigin} origin, so it carried duty of ${money(po4471.landedCost.assumedDuty)} at ${money(po4471.landedCost.unitCost)} a unit. The entry summary, filed ${po4471.entrySummary.filedOn} by ${po4471.entrySummary.filedBy}, declares ${po4471.entrySummary.declaredOrigin} origin, which brings ${po4471.entrySummary.dutyLabel} of ${money(po4471.entrySummary.duty)}; with the duty the landed cost is ${money(po4471.landedCost.unitCostWithDuty)} a unit. The Trade compliance analyst found the difference this morning and raised case S2P-6105. The duty is paid as declared on ${po4471.dutyPayment.paidOn}; Priya Raman decides whether Norvik claims it back once ${po4471.supplier.shortName}'s origin evidence is on the case. ${po4471.lastFilingDate.text}.`,
+    sourceNote: 'Answered from the PO-4471 documents and case S2P-6105',
     actorName: 'Trade compliance analyst',
   },
   {
-    keywords: ['suppliers are blocked', 'blocked for payment', 'tembusu blocked', 'supplier blocked'],
+    keywords: ['waiting for activation', 'suppliers are waiting', 'activation', 'kestrel'],
     process: 'Source to Pay',
-    prompt: 'Which suppliers are blocked for payment?',
-    answer:
-      'Tembusu Microdevices Sdn Bhd is currently marked "Payment blocked" on supplier onboarding (Source 2.7, case S2P-6104). They completed sanctions, tax, and adverse media checks, but payment release remains strictly blocked until Rafael Costa (Supplier master lead) completes bank account callback verification.',
-    sourceNote: 'Answered from Source 2.7 supplier master & segregation-of-duties policy',
+    prompt: 'Which suppliers are waiting for activation?',
+    answer: `One supplier is waiting for activation: Kestrel Components (case S2P-6104, Source and onboard 2.7), raised by the Onboarding specialist at 09:30 today. The Supplier master lead, Rafael Costa, verifies the bank account by call-back and decides; the first order is waiting. The Supervisor stopped the Onboarding specialist from asking Kestrel for bank details by email, because bank details are collected only through the supplier form. ${po4471.supplier.name} is already active, with its bank account verified by call-back.`,
+    sourceNote: 'Answered from the supplier onboarding records',
     actorName: 'Onboarding specialist',
   },
-  {
-    keywords: ['stock is at risk', 'stock at risk', 'next 3 weeks', 'risk in the next'],
-    process: 'Inventory',
-    prompt: 'What stock is at risk in the next 3 weeks?',
-    answer:
-      'NVK-IC-2207 driver chips for the NX-800 module are the primary critical stock at risk, with Plant North days-of-cover dropping below the 14-day safety threshold in 3 weeks ($186,000 value at risk). Plant Central and Plant South currently maintain 28+ days of cover with no stockout risk detected.',
-    sourceNote: 'Answered from Inventory risk analyst 30-day projected cover model',
-    actorName: 'Inventory risk analyst',
-  },
-  {
-    keywords: ['no origin declaration', 'origin declaration', 'which parts have no origin', 'parts have no origin'],
-    process: 'Trade compliance',
-    prompt: 'Which parts have no origin declaration?',
-    answer:
-      'Lot L-2211 (10,000 units of NVK-IC-2207 driver chips at Plant North) had an origin discrepancy where supplier Tembusu Microdevices declared Malaysia assembly, but the wafer lacked a certified country-of-origin certificate for its sub-tier fabrication. Trade compliance analyst requested formal wafer fab origin documentation to resolve the conflict.',
-    sourceNote: 'Answered from Trade compliance origin dossier & lot stewardship hold (Mei Tanaka)',
-    actorName: 'Trade compliance analyst',
-  },
-  {
-    keywords: ['replenishment planner release without a person', 'release without a person', 'without a person today'],
-    process: 'Inventory',
-    prompt: 'What did the Replenishment planner release without a person today?',
-    answer:
-      'When a cycle runs, the Replenishment planner auto-releases routine replenishment orders under $4,000 that pass Inventory data quality analyst and Inventory risk analyst checks—typically 3 standard consumables orders per cycle totaling ~$5,840 (illustrative).',
-    sourceNote: 'Answered by Inventory enquiries assistant · Grounded in Replenishment planner autonomy policy',
-    actorName: 'Replenishment planner',
-  },
-  {
-    keywords: ['steps in norvik source to pay are live', 'steps are live', 'live right now'],
-    process: 'Source to Pay',
-    prompt: 'Which steps in Norvik Source to Pay are live right now?',
-    answer:
-      'Two of the sixteen steps are live today: Source 2.7 (Supplier onboarding, run by Onboarding specialist) and Pay 6.1 (Four-way match: PO, receipt, invoice, customs entry, run by Exceptions analyst). The remaining 14 steps are marked Not onboarded yet.',
-    sourceNote: 'Answered from Norvik Technologies flow registry',
-    actorName: 'Exceptions analyst',
-  },
-  {
-    keywords: ['savings are projected', 'pay 6.2 onboarded', 'early-payment discount'],
-    process: 'Source to Pay',
-    prompt: 'What savings are projected when Pay 6.2 is onboarded?',
-    answer:
-      'Onboarding Payments & close analyst on Pay 6.2 is projected at ~$48,000/yr in early-payment discount capture (illustrative), subject to Controller sign-off.',
-    sourceNote: 'Projection labelled illustrative · Norvik Technologies business case',
-    actorName: 'Exceptions analyst',
-  },
-  {
-    keywords: ['trade compliance are live', 'steps in trade compliance', '11 steps', 'trade stages'],
-    process: 'Trade compliance',
-    prompt: 'Which steps in Trade compliance are live today?',
-    answer:
-      'Three of the eleven Trade compliance steps across four stages (Classify, Screen, Import and duty, Watch and report) are live today: 2.2 Ownership screening (50% rule), 2.3 Country-of-origin declaration from supplier, and 3.2 Duty variance review (linked to Source to Pay 2.4, 2.7, and 6.1) — all run by the shared Trade compliance analyst. The other 8 steps — including Classification assistant (1.1, 4.2), Screening specialist (2.1, 4.1), and Customs entry checker (3.1) — are designed.',
-    sourceNote: 'Answered from Trade compliance flow registry (Priya Raman, Trade compliance lead)',
-    actorName: 'Trade compliance analyst',
-  },
-  {
-    keywords: ['trade compliance brief', 'weekly trade', '37 screenings', 'tariff watch'],
-    process: 'Trade compliance',
-    prompt: 'What is in this week’s trade compliance brief?',
-    answer:
-      'This week’s Trade compliance brief records 37 beneficial-ownership & origin screenings cleared, 0 restricted-party hits, 1 duty variance caught before payment ($10,500 illustrative on PO-4471 / Lot L-2211, case TC-3101), and 1 active tariff watch item (TC-4101 monitoring HTS 8542 semiconductor subheadings).',
-    sourceNote: 'Answered from Trade compliance weekly brief · Verified by Supervisor',
-    actorName: 'Trade compliance analyst',
-  },
-  {
-    keywords: ['tc-3101', 'tc-4101', 'tc-1102', 'tc-2104', 'tc-2105', 'tc-3102', 'broker correction'],
-    process: 'Trade compliance',
-    prompt: 'What open Trade compliance cases need attention?',
-    answer:
-      'Two Trade compliance cases are open: TC-3101 (Needs a person, High — Priya Raman) covers the $10,500 (illustrative) Lot L-2211 China wafer-origin duty variance and broker correction above $1,000; TC-4101 (In progress, Medium) tracks an HTS 8542 semiconductor tariff change watch. Four historical cases (TC-1102, TC-2104, TC-2105, TC-3102) are resolved.',
-    sourceNote: 'Answered from Trade compliance case register (TC-3101, TC-4101)',
-    actorName: 'Trade compliance analyst',
-  },
 ];
+
+/** Whole words, or a purchase order number, that make a question about invoices, suppliers or payment. */
+const SOURCE_TO_PAY_WORDS =
+  /\b(invoices?|po|pos|suppliers?|tembusu|pay|payments?|match|matched|matches)\b|\bpo-\d+\b/;
 
 const INITIAL_MESSAGES: ChatMessage[] = [
   {
     id: 'm-welcome',
     sender: 'assistant',
-    text: "Good morning. I answer questions across Inventory, Source to Pay, and Trade compliance, using this week's records. Ask a question below or choose from the suggested questions.",
+    text: "Good morning. I answer questions about Source to Pay, using this week's records. Ask a question below or choose from the suggested questions.",
     timestamp: '08:30',
     sourceNote: "Answer from this week's records",
     actorName: 'Workforce Console',
@@ -219,11 +118,10 @@ export const AskPage: React.FC<AskPageProps> = ({
 }) => {
   const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES);
   const [inputValue, setInputValue] = useState('');
-  const [activeProcessFilter, setActiveProcessFilter] = useState<'All' | AskProcess>('All');
   const [builderOpen, setBuilderOpen] = useState(false);
 
   // Structured query builder state
-  const [builderSubject, setBuilderSubject] = useState('Days of cover');
+  const [builderSubject, setBuilderSubject] = useState('Supplier onboarding');
   const [builderScope, setBuilderScope] = useState('Plant North');
   const [builderTimeframe, setBuilderTimeframe] = useState('Current cycle');
 
@@ -250,7 +148,7 @@ export const AskPage: React.FC<AskPageProps> = ({
         sender: 'assistant',
         text: 'Language model is currently set to Off in Demo controls. Deterministic ledger lookups remain available via "Build the query yourself" or by switching Language model to Recorded or Live.',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        process: explicitProcess ?? 'Inventory',
+        process: explicitProcess,
         sourceNote: 'Deterministic policy notice',
         actorName: 'Workforce Console',
       };
@@ -263,10 +161,7 @@ export const AskPage: React.FC<AskPageProps> = ({
 
     // Match against recorded answers
     const matched = RECORDED_ANSWERS.find(
-      (rec) =>
-        rec.keywords.some((kw) => lower.includes(kw)) ||
-        rec.prompt.toLowerCase().includes(lower) ||
-        lower.includes(rec.prompt.toLowerCase().slice(0, 16))
+      (rec) => rec.prompt.toLowerCase() === lower || rec.keywords.some((kw) => lower.includes(kw))
     );
 
     let assistantMessage: ChatMessage;
@@ -282,51 +177,17 @@ export const AskPage: React.FC<AskPageProps> = ({
         actorName: matched.actorName,
       };
     } else {
-      // Intelligent fallback grounded in the Norvik multi-process operational state
-      let inferredProcess: AskProcess = explicitProcess ?? 'Inventory';
-      let answerText = '';
-      let sourceNote = '';
+      // No recorded answer: the Source to Pay summary for invoice and supplier questions,
+      // otherwise the unmatched response.
+      let answerText =
+        'No recorded answer matches this question. Try one of the suggested questions, or build the query yourself below.';
+      let sourceNote = 'No matching record';
       let actorName = 'Workforce Console';
 
-      if (
-        lower.includes('duty') ||
-        lower.includes('tariff') ||
-        lower.includes('customs') ||
-        lower.includes('origin') ||
-        lower.includes('china') ||
-        lower.includes('malaysia') ||
-        lower.includes('hts') ||
-        lower.includes('trade') ||
-        lower.includes('screening') ||
-        lower.includes('50% rule') ||
-        lower.includes('tc-') ||
-        lower.includes('classification assistant') ||
-        lower.includes('priya')
-      ) {
-        inferredProcess = 'Trade compliance';
-        actorName = 'Trade compliance analyst';
-        answerText =
-          'Trade compliance records cover 4 stages (Classify, Screen, Import and duty, Watch and report) with 37 screenings cleared, 0 restricted-party hits, 1 tariff watch (TC-4101 on HTS 8542), and 1 open duty variance (TC-3101: $10,500 illustrative on Lot L-2211, awaiting Priya Raman / AP broker correction sign-off above $1,000).';
-        sourceNote = 'Grounded in Trade compliance ledger & weekly brief';
-      } else if (
-        lower.includes('invoice') ||
-        lower.includes('po') ||
-        lower.includes('supplier') ||
-        lower.includes('tembusu') ||
-        lower.includes('pay') ||
-        lower.includes('match')
-      ) {
-        inferredProcess = 'Source to Pay';
+      if (SOURCE_TO_PAY_WORDS.test(lower)) {
         actorName = 'Exceptions analyst';
-        answerText =
-          'Norvik Source to Pay records confirm Source 2.7 (Onboarding specialist) and Pay 6.1 (Exceptions analyst four-way match) are live. 148 routine invoices were matched and paid touchless within tolerance; PO-4471 remains held for the $10,500 duty variance approval.';
-        sourceNote = 'Grounded in Pay 6.1 four-way match ledger';
-      } else {
-        inferredProcess = 'Inventory';
-        actorName = 'Inventory risk analyst';
-        answerText =
-          'Inventory ledgers confirm 212 stock checks completed across Plant North, Plant Central, and Plant South. Plant North maintains safety cover with a 10,000-unit NVK-IC-2207 driver chip shortage requisition raised for Source to Pay 1.2 hand-off.';
-        sourceNote = 'Grounded in trusted plant inventory balances';
+        answerText = `This week ${weeklyInvoices.touchless} of ${weeklyInvoices.total} invoices matched without a person, ${tolerance}. The ${po4471.supplier.shortName} invoice for ${po4471.purchaseOrder.number} (${money(po4471.supplierInvoice.amount)}) is matched and due 16 Dec. The next payment run, ${paymentRun.date}, has ${paymentRun.invoices} invoices for ${money(paymentRun.amount)}, with ${paymentRun.held} held for ${paymentRun.heldReason}. Try one of the suggested questions for more.`;
+        sourceNote = "Answered from this week's invoice match records";
       }
 
       assistantMessage = {
@@ -334,9 +195,17 @@ export const AskPage: React.FC<AskPageProps> = ({
         sender: 'assistant',
         text: answerText,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        process: inferredProcess,
+        process: actorName === 'Workforce Console' ? undefined : 'Source to Pay',
         sourceNote,
         actorName,
+      };
+    }
+
+    if (llmMode === 'Live') {
+      // No model is connected in the demo: say so, and reply with the seeded answer.
+      assistantMessage = {
+        ...assistantMessage,
+        sourceNote: `Live model not connected in this demo · ${assistantMessage.sourceNote ?? ''}`,
       };
     }
 
@@ -348,18 +217,8 @@ export const AskPage: React.FC<AskPageProps> = ({
     e.preventDefault();
     const query = `${builderSubject} · ${builderScope} · ${builderTimeframe}`;
 
-    let process: AskProcess = 'Inventory';
-    let answer = '';
-    if (builderSubject.includes('Duty') || builderSubject.includes('Customs')) {
-      process = 'Trade compliance';
-      answer = `Deterministic trade query for ${builderSubject} in ${builderScope} (${builderTimeframe}): $10,500 additional duty assessed under HTS 8542.39 on PO-4471. Sub-tier wafer origin in China requires broker correction sign-off.`;
-    } else if (builderSubject.includes('Invoice') || builderSubject.includes('Supplier')) {
-      process = 'Source to Pay';
-      answer = `Deterministic procurement query for ${builderSubject} in ${builderScope} (${builderTimeframe}): Source 2.7 shows supplier Tembusu Microdevices cleared sanctions; Pay 6.1 shows 148 matched invoices and 1 duty hold.`;
-    } else {
-      process = 'Inventory';
-      answer = `Deterministic inventory query for ${builderSubject} in ${builderScope} (${builderTimeframe}): 1,420 SKU-plant positions validated; Plant North 3-week shortage detected for NVK-IC-2207; Replenishment planner auto-released routine orders under $4,000.`;
-    }
+    const process: AskProcess = 'Source to Pay';
+    const answer = `Deterministic procurement query for ${builderSubject} in ${builderScope} (${builderTimeframe}): Source and onboard 2.7 shows supplier Tembusu Microdevices cleared sanctions; Invoice 5.2 shows 148 matched invoices and Invoice 5.4 shows 1 duty difference.`;
 
     const userMessage: ChatMessage = {
       id: `u-${Date.now()}`,
@@ -382,19 +241,16 @@ export const AskPage: React.FC<AskPageProps> = ({
     setBuilderOpen(false);
   };
 
-  const filteredSuggested = SUGGESTED_QUESTIONS.filter(
-    (q) => activeProcessFilter === 'All' || q.process === activeProcessFilter
-  );
+  // The demo runs Source to Pay only; questions seeded for other processes are not offered.
+  const filteredSuggested = SUGGESTED_QUESTIONS.filter((q) => q.process === 'Source to Pay');
 
   const getProcessChip = (proc?: AskProcess) => {
-    if (!proc) return null;
-    let dotClass = 'wc-dot-sage';
-    if (proc === 'Source to Pay') dotClass = 'wc-dot-navy';
-    if (proc === 'Trade compliance') dotClass = 'wc-dot-tan';
+    // Only Source to Pay is named as a process on screen.
+    if (proc !== 'Source to Pay') return null;
 
     return (
       <span className="wc-badge shrink-0 py-0.5 px-2.5 text-[11px] font-medium">
-        <span className={`wc-dot ${dotClass}`} />
+        <span className="wc-dot wc-dot-navy" />
         <span>{proc}</span>
       </span>
     );
@@ -402,7 +258,7 @@ export const AskPage: React.FC<AskPageProps> = ({
 
   const highlightStyle =
     tourTargetId === 'ask-region'
-      ? { outline: '3px solid var(--wc-navy)', outlineOffset: '4px' }
+      ? { outline: '3px solid var(--wc-primary)', outlineOffset: '4px' }
       : undefined;
 
   return (
@@ -414,11 +270,11 @@ export const AskPage: React.FC<AskPageProps> = ({
             <div className="flex items-center gap-2 text-[12px] font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
               <span>Workforce Console</span>
               <span>·</span>
-              <span>Cross-process intelligence</span>
+              <span>Source to Pay</span>
             </div>
-            <h1 className="font-display text-[26px] font-medium leading-tight">Ask</h1>
+            <h2 className="font-display text-[26px] font-medium leading-tight">Ask</h2>
             <p className="text-[14px]" style={{ color: 'var(--wc-navy-muted)' }}>
-              Read-only answers across Inventory, Source to Pay, and Trade compliance, using this week&apos;s records.
+              Read-only answers about Source to Pay, using this week&apos;s records.
             </p>
           </div>
 
@@ -439,27 +295,6 @@ export const AskPage: React.FC<AskPageProps> = ({
             <div className="text-[12px] font-semibold tracking-wide uppercase" style={{ color: 'var(--wc-navy-muted)' }}>
               Suggested questions
             </div>
-            {/* Filter pills */}
-            <div className="flex flex-wrap gap-1 text-[11px]">
-              {(['All', 'Inventory', 'Source to Pay', 'Trade compliance'] as const).map((filter) => {
-                const active = activeProcessFilter === filter;
-                return (
-                  <button
-                    key={filter}
-                    type="button"
-                    onClick={() => setActiveProcessFilter(filter)}
-                    className="px-2.5 py-1 rounded-full font-medium transition-colors cursor-pointer"
-                    style={{
-                      backgroundColor: active ? 'var(--wc-navy)' : 'transparent',
-                      color: active ? 'var(--wc-card)' : 'var(--wc-navy-muted)',
-                      border: active ? '1px solid var(--wc-navy)' : '1px solid var(--wc-border)',
-                    }}
-                  >
-                    {filter}
-                  </button>
-                );
-              })}
-            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
@@ -468,7 +303,7 @@ export const AskPage: React.FC<AskPageProps> = ({
                 key={sq.id}
                 type="button"
                 onClick={() => handleAsk(sq.question, sq.process)}
-                className="text-left p-3 wc-tile-cream flex flex-col justify-between gap-2 cursor-pointer transition-all hover:bg-[rgba(30,60,83,0.04)] min-w-0"
+                className="text-left p-3 wc-tile-cream flex flex-col justify-between gap-2 cursor-pointer transition-all hover:bg-[var(--wc-hover)] min-w-0"
               >
                 <div className="text-[13px] font-medium leading-snug line-clamp-2">
                   {sq.question}
@@ -558,7 +393,7 @@ export const AskPage: React.FC<AskPageProps> = ({
               type="text"
               value={inputValue}
               onChange={(e) => setInputValue(e.target.value)}
-              placeholder="Ask about inventory cover, invoice holds, supplier status, or customs duty..."
+              placeholder="Ask about invoice holds, supplier status or live steps..."
               className="w-full px-4 py-2.5 pr-9 text-[14px] wc-control"
               style={{
                 backgroundColor: 'var(--wc-card)',
@@ -600,7 +435,7 @@ export const AskPage: React.FC<AskPageProps> = ({
               Build the query yourself
             </h3>
             <p className="text-[12px]" style={{ color: 'var(--wc-navy-muted)' }}>
-              Pick a process, a measure and a filter
+              Pick a subject, a scope and a timeframe
             </p>
           </div>
           <span className="p-1 rounded text-gray-500">
@@ -624,12 +459,8 @@ export const AskPage: React.FC<AskPageProps> = ({
                   color: 'var(--wc-navy)',
                 }}
               >
-                <option value="Days of cover">Days of cover (Inventory)</option>
-                <option value="Lot origin holds">Lot origin holds (Trade)</option>
-                <option value="Shortage requisitions">Shortage requisitions (Inventory)</option>
                 <option value="Supplier onboarding">Supplier onboarding (Source to Pay)</option>
                 <option value="Four-way match">Four-way match (Source to Pay)</option>
-                <option value="Customs duty variances">Customs duty variances (Trade)</option>
               </select>
             </label>
 
@@ -651,8 +482,8 @@ export const AskPage: React.FC<AskPageProps> = ({
                 <option value="Plant North">Plant North</option>
                 <option value="Plant Central">Plant Central</option>
                 <option value="Plant South">Plant South</option>
-                <option value="Source 2.7">Source 2.7</option>
-                <option value="Pay 6.1">Pay 6.1</option>
+                <option value="Source and onboard 2.7">Source and onboard 2.7</option>
+                <option value="Invoice 5.2">Invoice 5.2</option>
               </select>
             </label>
 

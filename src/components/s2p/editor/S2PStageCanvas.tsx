@@ -484,7 +484,7 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
           refY="4"
           orient="auto"
         >
-          <path d="M0,1 L7,4 L0,7 Z" fill="rgba(30, 60, 83, 0.58)" />
+          <path d="M0,1 L7,4 L0,7 Z" fill="var(--wc-edge)" />
         </marker>
         <marker
           id={`s2p-ed-arrow-act-${stage.stageIndex}`}
@@ -494,7 +494,7 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
           refY="4.5"
           orient="auto"
         >
-          <path d="M0,1 L8,4.5 L0,8 Z" fill="#1E3C53" />
+          <path d="M0,1 L8,4.5 L0,8 Z" fill="var(--wc-ink)" />
         </marker>
       </defs>
 
@@ -541,8 +541,8 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
               fill="none"
               stroke={
                 isSelected || highlighted
-                  ? '#1E3C53'
-                  : 'rgba(30, 60, 83, 0.48)'
+                  ? 'var(--wc-ink)'
+                  : 'var(--wc-edge)'
               }
               strokeWidth={isSelected ? 2.6 : highlighted ? 2.2 : 1.5}
               strokeDasharray={conn.dashed ? '6 5' : undefined}
@@ -564,10 +564,10 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
                   fillOpacity="0.98"
                   stroke={
                     isSelected
-                      ? '#1E3C53'
+                      ? 'var(--wc-ink)'
                       : highlighted
-                        ? '#1E3C53'
-                        : 'rgba(30, 60, 83, 0.18)'
+                        ? 'var(--wc-ink)'
+                        : 'var(--wc-ink-faint)'
                   }
                   strokeWidth={isSelected ? 1.8 : highlighted ? 1.2 : 0.9}
                 />
@@ -577,7 +577,7 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
                   textAnchor="middle"
                   fontSize="12"
                   fontWeight={isSelected || highlighted ? '600' : '500'}
-                  fill="#1E3C53"
+                  fill="var(--wc-ink)"
                 >
                   {displayLabel}
                 </text>
@@ -592,7 +592,7 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
         <path
           d={`M ${connectDraft.startX} ${connectDraft.startY} L ${connectDraft.curX} ${connectDraft.curY}`}
           fill="none"
-          stroke="#1E3C53"
+          stroke="var(--wc-ink)"
           strokeWidth={2}
           strokeDasharray="5 4"
           markerEnd={`url(#s2p-ed-arrow-act-${stage.stageIndex})`}
@@ -718,14 +718,14 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
                 hasError
                   ? 'var(--wc-brick)'
                   : isSelected || isConnectTarget || isPendingConnectSource
-                    ? '#1E3C53'
-                    : '#1E3C53'
+                    ? 'var(--wc-ink)'
+                    : 'var(--wc-ink)'
               }
               strokeWidth={isSelected || hasError ? 2.5 : 1.5}
               style={{
                 filter: isSelected
-                  ? 'drop-shadow(0 3px 10px rgba(30, 60, 83, 0.16))'
-                  : 'drop-shadow(0 1px 4px rgba(30, 60, 83, 0.08))',
+                  ? 'drop-shadow(0 3px 10px var(--wc-tour-scrim))'
+                  : 'drop-shadow(0 1px 4px var(--wc-shadow-color))',
               }}
             />
           </svg>
@@ -783,8 +783,8 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
                   top: dim.h / 2 - 6,
                   width: 12,
                   height: 12,
-                  backgroundColor: isConnectTarget ? 'var(--wc-navy)' : 'var(--wc-card)',
-                  border: '2px solid var(--wc-navy)',
+                  backgroundColor: isConnectTarget ? 'var(--wc-primary)' : 'var(--wc-card)',
+                  border: '2px solid var(--wc-primary)',
                 }}
               />
               <button
@@ -949,7 +949,7 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
       >
         <div
           className={`w-full h-full p-3 flex flex-col justify-between transition-shadow ${
-            isRunning ? 'ring-2 ring-[#1E3C53]/30 animate-pulse' : ''
+            isRunning ? 'ring-2 ring-[var(--wc-primary)]/30 animate-pulse' : ''
           }`}
           style={{
             minHeight: `${dim.h}px`,
@@ -959,9 +959,9 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
             borderStyle,
             borderColor,
             boxShadow: isSelected
-              ? '0 0 0 2px var(--wc-navy), var(--wc-shadow-hover)'
+              ? '0 0 0 2px var(--wc-primary), var(--wc-shadow-hover)'
               : isConnectTarget || isPendingConnectSource
-                ? '0 0 0 2px var(--wc-navy)'
+                ? '0 0 0 2px var(--wc-primary)'
                 : isHovered
                   ? 'var(--wc-shadow-hover)'
                   : 'var(--wc-shadow-card)',
@@ -1004,7 +1004,7 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
                   <span className="wc-badge text-[11px] leading-none">
                     <span className="wc-dot wc-dot-tan" aria-hidden="true" />
                     <Lock size={11} />
-                    <span>Blocked</span>
+                    <span>Waiting on a person</span>
                   </span>
                 )}
                 {!isEditing && isFailed && (
@@ -1024,7 +1024,7 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
                     }}
                     aria-label={`Delete ${node.title}`}
                     title="Delete node"
-                    className="p-1 rounded hover:bg-[rgba(30,60,83,0.08)] cursor-pointer"
+                    className="p-1 rounded hover:bg-[var(--wc-hover)] cursor-pointer"
                   >
                     <Trash2 size={13} />
                   </button>
@@ -1131,8 +1131,8 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
                 top: dim.h / 2 - 6,
                 width: 12,
                 height: 12,
-                backgroundColor: isConnectTarget ? 'var(--wc-navy)' : 'var(--wc-card)',
-                border: '2px solid var(--wc-navy)',
+                backgroundColor: isConnectTarget ? 'var(--wc-primary)' : 'var(--wc-card)',
+                border: '2px solid var(--wc-primary)',
               }}
             />
             <button
@@ -1147,7 +1147,7 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
                 top: dim.h / 2 - 6,
                 width: 13,
                 height: 13,
-                backgroundColor: 'var(--wc-navy)',
+                backgroundColor: 'var(--wc-primary)',
                 border: '2px solid var(--wc-card)',
               }}
             />
@@ -1220,7 +1220,7 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
       style={{
         backgroundColor: 'var(--wc-surface-subtle)',
         backgroundImage:
-          'radial-gradient(rgba(30, 60, 83, 0.14) 1px, transparent 1px)',
+          'radial-gradient(var(--wc-ink-faint) 1px, transparent 1px)',
         backgroundSize: '18px 18px',
         touchAction: 'none',
       }}
@@ -1295,7 +1295,7 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
         <div
           className="absolute top-3 left-1/2 -translate-x-1/2 z-20 px-3.5 py-1.5 text-[12px] font-medium wc-control"
           style={{
-            backgroundColor: 'var(--wc-navy)',
+            backgroundColor: 'var(--wc-primary)',
             color: 'var(--wc-card)',
             boxShadow: 'var(--wc-shadow-card)',
           }}

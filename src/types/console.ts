@@ -1,6 +1,8 @@
-export type FlowId = 'inventory' | 'source-to-pay' | 'trade-compliance';
+import type { CaseType, RoleId, S2PStage } from './access';
+import type { CaseActivityLine } from './caseDetail';
 
-export type ProcessScope = 'all' | FlowId;
+/** The demo runs one process, Source to Pay. */
+export type FlowId = 'source-to-pay';
 
 export type Department =
   | 'Procurement'
@@ -11,24 +13,14 @@ export type Department =
   | 'Oversight';
 
 export type RouteId =
-  | 'sign-in'
   | 'home'
   | 'inbox'
   | 'ask'
-  | 'inventory-flow'
-  | 'inventory-cases'
-  | 'inventory-employees'
-  | 'inventory-brief'
-  | 'inventory-ask'
   | 's2p-flow'
   | 's2p-cases'
   | 's2p-employees'
   | 's2p-brief'
   | 's2p-ask'
-  | 'tc-flow'
-  | 'tc-cases'
-  | 'tc-employees'
-  | 'tc-brief'
   | 'supervisor'
   | 'directory'
   | 'governance'
@@ -36,7 +28,8 @@ export type RouteId =
   | 'change-requests'
   | 'logs'
   | 'architecture'
-  | 'employee-profile';
+  | 'employee-profile'
+  | 'setup';
 
 export type LlmMode = 'Off' | 'Recorded' | 'Live';
 
@@ -46,7 +39,6 @@ export interface PersonProfile {
   initials: string;
   role: string;
   scope: string;
-  lockedProcess?: FlowId;
   reportsToPersonId?: string;
   sees: string;
   does: string;
@@ -81,12 +73,15 @@ export interface FlowStage {
   notOnboardedChips: string[];
 }
 
+/** K3: a digital employee only proposes, or acts within its own limits. */
+export type DigitalEmployeeMode = 'proposes-only' | 'acts-within-limits';
+
 export interface DigitalEmployeeRecord {
   id: string;
   name: string;
   role: string;
   flowId: FlowId;
-  process: ProcessScope;
+  process: FlowId;
   department: Department;
   stageName: string;
   oneLineJob: string;
@@ -95,9 +90,14 @@ export interface DigitalEmployeeRecord {
   releasedWithoutPersonAfterCycle: number;
   sentToPeopleAfterCycle: number;
   whoWorkGoesTo: string;
-  reportsTo?: string;
-  isShared?: boolean;
   profileId?: string;
+  // K3 (access spec section 2): the role it runs under, its mode and its catalogue facts.
+  runsUnderRoleId: RoleId;
+  mode: DigitalEmployeeMode;
+  catalogueStatus: 'live' | 'designed';
+  coversSteps: string[];
+  needsSystems: string[];
+  neverDoes: string[];
   status: 'Active' | 'Paused' | 'Attention';
   autonomy: 'Acts within its limits' | 'Reports only';
   healthNote: string;
@@ -110,17 +110,18 @@ export interface DesignedEmployeeRecord {
   name: string;
   role: string;
   flowId: FlowId;
-  process: ProcessScope;
+  process: FlowId;
   department: Department;
   stageName: string;
   plannedJob: string;
   projectedNote: string;
-  reportsTo?: string;
-  isShared?: boolean;
   profileId?: string;
+  runsUnderRoleId: RoleId;
+  mode: DigitalEmployeeMode;
+  catalogueStatus: 'live' | 'designed';
 }
 
-export type CaseStatus = 'Needs a person' | 'In progress' | 'Resolved';
+export type CaseStatus = 'Needs a person' | 'In progress' | 'Sent back' | 'Returned' | 'Waiting for refund' | 'Resolved';
 
 export interface OperationalCase {
   id: string;
@@ -137,6 +138,54 @@ export interface OperationalCase {
   summary: string;
   proposedAction: string;
   updatedAt: string;
+  // R5 (rohan-s2p-process.md section 3.4). Optional so older rows still type-check; names
+  // follow the architect's CaseAccessFields (src/types/access.ts) where they overlap.
+  caseType?: CaseType;
+  stage?: S2PStage;
+  /** "Stage line" column, word for word, e.g. "Invoice 5.4 · PO-4471". */
+  stageLine?: string;
+  /** USD. Undefined: the case has no amount and the amount cell is empty. */
+  amount?: number;
+  /** Purchasing category, e.g. 'Semiconductors'. Left out on process-scoped case types. */
+  category?: string;
+  entity?: string;
+  /** ISO local time, e.g. "2026-11-17T08:22". */
+  raisedAt?: string;
+  raisedBy?: { kind: 'digital' | 'person'; id: string; runningUnderRoleId?: RoleId };
+  /** "Raised by" column, word for word: "Trade compliance analyst", "Nadia Reyes (Buyer)". */
+  raisedByLabel?: string;
+  /** False: nothing waits on a person, `decidingRoleId` is null. */
+  needsDecision?: boolean;
+  /** From the authority table (`findDecidingRow`), never typed by hand. */
+  decidingRoleId?: RoleId | null;
+  secondApproval?: { roleId: RoleId; personId?: string; at?: string };
+  informedRoleIds?: RoleId[];
+  /** "Decides" column, word for word. */
+  decidesText?: string;
+  /** A claim is a field, not a status. `at` is "HH:MM"; left out where the story gives no time. */
+  claimedBy?: { personId: string; at?: string };
+  /** ISO local time; null when no person is waited on. */
+  timeLimitAt?: string | null;
+  /** K5, K6: the role the case moved to (role above), by time limit or take-over. `decidingRoleId` is kept. */
+  escalatedToRoleId?: RoleId;
+  escalatedBecause?: 'time-limit' | 'take-over';
+  /** A8, K6: the first approval on a case with a second approver; `decidingRoleId` then names the second approver's role. */
+  firstApproval?: { personId: string; roleId: RoleId; at: string };
+  /** R7: the person who prepared the case, when a person did. They may not decide it. */
+  preparedByPersonId?: string;
+  /** R6, K6: a Sent back case returns to its role queue at this ISO local time. */
+  returnsAt?: string;
+  /** "Business deadline" column; null where it says none. */
+  businessDeadline?: string | null;
+  relatedIds?: string[];
+  /** The case whose decision raised this one: "S2P-6105" for the supplier claim S2P-6110. */
+  raisedFromId?: string;
+  /** False for closed history cases, reachable only from Related and left out of every count. */
+  listed?: boolean;
+  /** R6: the case type's evidence is on the case. Undefined: the seed in caseDetails.ts. */
+  evidenceComplete?: boolean;
+  /** R6: activity written after the seed by decisions and evidence, newest first. */
+  addedActivity?: CaseActivityLine[];
 }
 
 export interface InboxDecision {
@@ -151,7 +200,7 @@ export interface InboxDecision {
   timestamp: string;
 }
 
-export type CaseDecisionOutcome = 'approved' | 'rejected';
+export type CaseDecisionOutcome = 'approved' | 'rejected' | 'sent-back';
 
 export interface HandledAutoItem {
   id: string;
@@ -177,14 +226,13 @@ export interface SupervisorIncident {
   department: Department;
   severity: 'High' | 'Medium';
   owner: string;
-  triggeredByFault?: keyof DemoFaults;
 }
 
 export interface SupervisorRule {
   id: string;
   code: string;
   flow: string;
-  process: ProcessScope;
+  process: FlowId;
   department: Department;
   condition: string;
   action: string;
@@ -199,7 +247,7 @@ export interface ProposalDecision {
   department: Department;
   proposal: string;
   person: string;
-  decision: 'Approved' | 'Adjusted' | 'Rejected';
+  decision: 'Approved' | 'Adjusted' | 'Rejected' | 'Sent back';
   reason: string;
   time: string;
 }
@@ -222,12 +270,14 @@ export interface LogEntry {
   tab: 'Activity' | 'Change history';
   timestamp: string;
   flow: string;
-  process: ProcessScope;
+  process: FlowId;
   department: Department;
   actor: string;
   actorType: 'Digital' | 'Person' | 'System';
+  /** The role a person acted in, shown in place of the actor type: "Priya Raman (Trade compliance lead)". */
+  actorRole?: string;
   event: string;
-  outcome: 'Completed' | 'Escalated' | 'Blocked' | 'Verified';
+  outcome: 'Completed' | 'Escalated' | 'Blocked' | 'Verified' | 'Approved' | 'Sent back' | 'Returned';
   checksum: string;
 }
 
@@ -249,14 +299,23 @@ export interface TourStep {
   route: RouteId;
   targetId: string;
   targetLabel: string;
+  /** Who is signed in for this step; omitted: the track's persona. */
+  personaId?: string;
+  /** The case page this step shows (route 's2p-cases'). */
+  caseId?: string;
+  /** When no element carries `targetId`: the card around the first heading found with one of these texts. */
+  targetHeadings?: string[];
+  /** Demo controls are open during this step. */
+  demoControlsOpen?: boolean;
+  /** Next does this step's action when the presenter has not (R7: the tour cannot get stuck). */
+  action?: TourStepAction;
+  /** Pre-filled in the decision card during this step. */
+  prefill?: { choiceId: string; reason: string };
 }
 
-export type TourTrackId =
-  | 'full-story'
-  | 'source-to-pay'
-  | 'inventory'
-  | 'trade-compliance'
-  | 'admin-workflow';
+export type TourStepAction = 'wait-for-evidence' | 'evidence-received' | 'file-refund-claim';
+
+export type TourTrackId = 'source-to-pay' | 'admin-workflow' | 'new-organisation';
 
 export interface TourTrackConfig {
   id: TourTrackId;
@@ -268,12 +327,6 @@ export interface TourTrackConfig {
   completionTitle: string;
   completionBody: string;
   steps: TourStep[];
-}
-
-export interface DemoFaults {
-  dataFeedDelay: boolean;
-  supervisorEscalation: boolean;
-  depotRunFailure: boolean;
 }
 
 export interface BriefContent {
@@ -330,7 +383,7 @@ export interface SystemConnector {
   status: ConnectorStatus;
   lastSync: string;
   usedBy: FlowId[];
-  process: ProcessScope;
+  process: FlowId;
   department: Department;
   owner: string;
   endpointLabel: string;
@@ -375,7 +428,7 @@ export interface McpServerRecord {
   status: McpLifecycleStatus;
   version: string;
   lastUsed: string;
-  process: ProcessScope;
+  process: FlowId;
   department: Department;
   approvalHistory: McpApprovalEntry[];
   uptimeSeries: number[];
@@ -404,13 +457,14 @@ export interface DigitalEmployeeProfile {
   name: string;
   title: string;
   department: Department;
-  process: ProcessScope;
+  process: FlowId;
   steps: string[];
-  reportsTo: string;
-  reportsToRole: string;
-  reportsToPersonId?: string;
+  /** K3 (R9): the one role it runs under; it sees what that role sees and never decides. */
+  runsUnderRoleId: RoleId;
+  mode: DigitalEmployeeMode;
+  /** The case types it may raise for a person, when live. */
+  raisesCaseTypes: CaseType[];
   state: 'Live' | 'Designed';
-  isShared?: boolean;
   brief: string;
   responsibilities: string[];
   decisionTiers: {
@@ -436,7 +490,6 @@ export type NativeConnectorCategory =
   | 'ERP'
   | 'Procurement and supplier'
   | 'Trade compliance'
-  | 'Supply chain and inventory'
   | 'Data platforms'
   | 'Work and documents'
   | 'Banking and payments';

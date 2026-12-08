@@ -1,0 +1,438 @@
+// K5 and K6: the life of a case after it is raised. Take this case, Release, Take over, the
+// decision itself (through decide()), the time limit with escalation to the role above, the
+// second approver and the return of a Sent back case. Pure: no React, no real clock. Every
+// time is the demo clock, passed in as an ISO local time "YYYY-MM-DDTHH:MM". Who may act is
+// answered in src/access (`can()` through the gates in src/access/decision.ts).
+
+import {
+  claimGate,
+  decisionGate,
+  releaseGate,
+  takeOverGate,
+  actingRoleOf,
+  type OutsideOwnRow,
+} from '../access/decision';
+import {
+  SENT_BACK_WORKING_DAYS,
+  addHoursIso,
+  addWorkingDaysIso,
+  escalationTarget,
+  isPast,
+  timeLimitHoursFor,
+} from '../access/route';
+import type { AccessPerson } from '../access/can';
+import { ROLES_BY_ID } from '../data/access/roles';
+import { S2P_STORY } from '../data/s2pStory';
+import type { RoleId } from '../types/access';
+import type { CaseActivityLine, CaseActor } from '../types/caseDetail';
+import type { LogEntry, OperationalCase } from '../types/console';
+import { caseTypeState, raiseFollowOn, clockTime } from '../utils/caseView';
+import { decide, genericCaseTypeDef, caseTypeDef } from './decide';
+
+export interface NamedPerson {
+  id: string;
+  name: string;
+}
+
+/** One thing that happened to a case: an Activity line on the case and one Logs row. */
+export interface LifecycleEvent {
+  caseId: string;
+  atIso: string;
+  /** Who acted and in which role. Left out when the rules acted (escalation, return). */
+  actor?: CaseActor;
+  /** The Logs row, naming the real actor and role: "Priya Raman (Trade compliance lead) took S2P-6105." */
+  logEvent: string;
+  outcome: LogEntry['outcome'];
+}
+
+export type LifecycleResult =
+  | { ok: true; cases: OperationalCase[]; events: LifecycleEvent[]; followOnId?: string }
+  | { ok: false; why: string };
+
+const roleName = (id: RoleId) => ROLES_BY_ID[id].name;
+const nameOf = (id: string, people: readonly NamedPerson[]) => people.find((p) => p.id === id)?.name ?? id;
+/** "Priya Raman (Trade compliance lead)". */
+const named = (personId: string, roleId: RoleId, people: readonly NamedPerson[]) =>
+  `${nameOf(personId, people)} (${roleName(roleId)})`;
+/** A reason as it ends a sentence: no doubled full stop. */
+const clause = (reason: string) => reason.trim().replace(/[.\s]+$/, '');
+
+/** "Wed 18 Nov 08:22" for an ISO local time. */
+export function dayAndTime(iso: string): string {
+  const d = new Date(`${iso}:00Z`);
+  const day = d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+  return `${day.replace(',', '')} ${clockTime(iso)}`;
+}
+
+/** The time on an Activity line: "11:30" on the story's day, "Wed 18 Nov 11:30" after it. */
+export function activityTime(iso: string, storyDay = S2P_STORY.now.slice(0, 10)): string {
+  return iso.slice(0, 10) === storyDay ? clockTime(iso) : dayAndTime(iso);
+}
+
+function update(cases: readonly OperationalCase[], id: string, next: OperationalCase): OperationalCase[] {
+  return cases.map((c) => (c.id === id ? next : c));
+}
+
+/** The case with these optional fields removed. */
+function without<K extends keyof OperationalCase>(c: OperationalCase, ...keys: K[]): OperationalCase {
+  const copy: OperationalCase = { ...c };
+  for (const k of keys) delete copy[k];
+  return copy;
+}
+
+function withActivity(c: OperationalCase, lines: CaseActivityLine[], atIso: string): OperationalCase {
+  return { ...c, updatedAt: clockTime(atIso), addedActivity: [...lines, ...(c.addedActivity ?? [])] };
+}
+
+function personActor(personId: string, roleId: RoleId): CaseActor {
+  return { kind: 'person', personId, roleId };
+}
+
+// ---- Take this case and Release (R5) ----
+
+/** "Take this case": the person claims it. The claim is a field, not a status (A8). */
+export function claim(
+  cases: readonly OperationalCase[],
+  caseId: string,
+  person: AccessPerson,
+  nowIso: string,
+  people: readonly NamedPerson[],
+): LifecycleResult {
+  const target = cases.find((c) => c.id === caseId);
+  if (!target) return { ok: false, why: 'This case no longer exists.' };
+  const gate = claimGate(person, target);
+  if (!gate.ok) return gate;
+  const actor = personActor(person.id, gate.roleId);
+  const at = activityTime(nowIso);
+  const next = withActivity({ ...target, claimedBy: { personId: person.id, at: clockTime(nowIso) } }, [{ at, actor, text: 'took this case.' }], nowIso);
+  return {
+    ok: true,
+    cases: update(cases, caseId, next),
+    events: [
+      { caseId, atIso: nowIso, actor, logEvent: `${named(person.id, gate.roleId, people)} took ${caseId}.`, outcome: 'Completed' },
+    ],
+  };
+}
+
+/** Release: the claim is removed and the case is back in the role queue, unclaimed. */
+export function release(
+  cases: readonly OperationalCase[],
+  caseId: string,
+  person: AccessPerson,
+  nowIso: string,
+  people: readonly NamedPerson[],
+): LifecycleResult {
+  const target = cases.find((c) => c.id === caseId);
+  if (!target) return { ok: false, why: 'This case no longer exists.' };
+  const gate = releaseGate(person, target);
+  if (!gate.ok) return gate;
+  const actor = personActor(person.id, gate.roleId);
+  const next = withActivity(without(target, 'claimedBy'), [{ at: activityTime(nowIso), actor, text: 'released this case.' }], nowIso);
+  return {
+    ok: true,
+    cases: update(cases, caseId, next),
+    events: [
+      { caseId, atIso: nowIso, actor, logEvent: `${named(person.id, gate.roleId, people)} released ${caseId}.`, outcome: 'Completed' },
+    ],
+  };
+}
+
+// ---- Take over (R5, A6, section 8 K6) ----
+
+/**
+ * Take over with a reason: another holder of the role takes the claim, or a holder of the role
+ * above takes the case to that role. The log says "taken over by", never "escalated to".
+ */
+export function takeOver(
+  cases: readonly OperationalCase[],
+  caseId: string,
+  person: AccessPerson,
+  reason: string,
+  nowIso: string,
+  people: readonly NamedPerson[],
+): LifecycleResult {
+  const target = cases.find((c) => c.id === caseId);
+  if (!target) return { ok: false, why: 'This case no longer exists.' };
+  const gate = takeOverGate(person, target, reason);
+  if (!gate.ok) return gate;
+  const actor = personActor(person.id, gate.roleId);
+  const from = gate.escalate
+    ? `the ${roleName(gate.escalate.fromRoleId)}`
+    : target.claimedBy
+      ? nameOf(target.claimedBy.personId, people)
+      : `the ${roleName(gate.roleId)}`;
+  const moved: OperationalCase = gate.escalate
+    ? { ...target, escalatedToRoleId: gate.escalate.toRoleId, escalatedBecause: 'take-over' }
+    : target;
+  const next = withActivity(
+    { ...moved, claimedBy: { personId: person.id, at: clockTime(nowIso) } },
+    [{ at: activityTime(nowIso), actor, text: `took over this case from ${from}: ${clause(reason)}.` }],
+    nowIso,
+  );
+  return {
+    ok: true,
+    cases: update(cases, caseId, next),
+    events: [
+      {
+        caseId,
+        atIso: nowIso,
+        actor,
+        logEvent: `${caseId} taken over by ${named(person.id, gate.roleId, people)} from ${from}. Reason: ${clause(reason)}.`,
+        outcome: 'Escalated',
+      },
+    ],
+  };
+}
+
+// ---- Decide (R6, K5, K6) ----
+
+const VERB: Record<string, string> = { 'carry-out': 'approved', 'send-back': 'sent back', return: 'rejected' };
+const LOG_OUTCOME: Record<string, LogEntry['outcome']> = { 'carry-out': 'Approved', 'send-back': 'Sent back', return: 'Returned' };
+
+/**
+ * The Logs sentence of a decision: "Priya Raman (Trade compliance lead) approved S2P-6105." or,
+ * outside the case's own row, "Decided by Elena Marsh (CFO), escalated from Trade compliance
+ * lead: approved S2P-6105."
+ */
+export function decisionLogEvent(input: {
+  caseId: string;
+  who: string;
+  verb: string;
+  outside: OutsideOwnRow | null;
+  /** The case type's own choice, when it is not the plain verb: "File the refund claim". */
+  choiceLabel?: string;
+  reason: string;
+}): string {
+  const choice = input.choiceLabel ? ` (${input.choiceLabel})` : '';
+  const why = input.reason.trim() ? ` Reason: ${clause(input.reason)}.` : '';
+  const o = input.outside;
+  if (!o) return `${input.who} ${input.verb} ${input.caseId}${choice}.${why}`;
+  const how =
+    o.because === 'take-over'
+      ? `taken over from ${roleName(o.fromRoleId)}`
+      : o.because === 'time-limit'
+        ? `escalated from ${roleName(o.fromRoleId)}`
+        : `as cover for ${roleName(o.fromRoleId)}`;
+  return `Decided by ${input.who}, ${how}: ${input.verb} ${input.caseId}${choice}.${why}`;
+}
+
+/**
+ * K5: a decision on a case. The person must pass `decisionGate` (can, R7, claim, reason
+ * outside the own row) and the case type's rules in decide(). A first approval moves the case
+ * to the second approver (A8); Send back gives five working days; a follow-on case is raised
+ * where the case type says so.
+ */
+export function decideCase(
+  cases: readonly OperationalCase[],
+  caseId: string,
+  person: AccessPerson,
+  outcomeId: string,
+  reason: string,
+  nowIso: string,
+  people: readonly NamedPerson[],
+): LifecycleResult {
+  const target = cases.find((c) => c.id === caseId);
+  if (!target) return { ok: false, why: 'This case no longer exists.' };
+  const gate = decisionGate(person, target, reason);
+  if (!gate.ok) return gate;
+  const actor = { personId: person.id, roleId: gate.roleId };
+  const at = activityTime(nowIso);
+  const result = decide(caseTypeState(target), outcomeId, actor, reason, at);
+  if (!result.ok) return { ok: false, why: result.why };
+  const who = named(person.id, gate.roleId, people);
+  const ownType = caseTypeDef(target.caseType);
+  const choiceLabel = ownType ? result.outcome.label : undefined;
+
+  if (result.secondApproverRoleId) {
+    const second = result.secondApproverRoleId;
+    const base = without(target, 'escalatedToRoleId', 'escalatedBecause', 'claimedBy');
+    const next = withActivity(
+      {
+        ...base,
+        decidingRoleId: second,
+        firstApproval: { personId: person.id, roleId: gate.roleId, at: clockTime(nowIso) },
+        timeLimitAt: target.caseType ? addHoursIso(nowIso, timeLimitHoursFor(target.caseType)) : target.timeLimitAt,
+      },
+      result.activity,
+      nowIso,
+    );
+    const first = decisionLogEvent({ caseId, who, verb: 'gave the first approval on', outside: gate.outside, choiceLabel, reason });
+    return {
+      ok: true,
+      cases: update(cases, caseId, next),
+      events: [
+        {
+          caseId,
+          atIso: nowIso,
+          actor: personActor(person.id, gate.roleId),
+          logEvent: `${first} Second approver: ${roleName(second)}.`,
+          outcome: 'Approved',
+        },
+      ],
+    };
+  }
+
+  let next = withActivity({ ...target, status: result.status }, result.activity, nowIso);
+  if (result.status === 'Sent back') next = { ...next, returnsAt: addWorkingDaysIso(nowIso, SENT_BACK_WORKING_DAYS) };
+  if (result.outcome.kind === 'carry-out' && target.secondApproval) {
+    next = { ...next, secondApproval: { ...target.secondApproval, personId: person.id, at: clockTime(nowIso) } };
+  }
+  const events: LifecycleEvent[] = [
+    {
+      caseId,
+      atIso: nowIso,
+      actor: personActor(person.id, gate.roleId),
+      logEvent: decisionLogEvent({ caseId, who, verb: VERB[result.outcome.kind], outside: gate.outside, choiceLabel, reason }),
+      outcome: LOG_OUTCOME[result.outcome.kind],
+    },
+    // The case type's other lines (a digital employee carrying it out, an effect), oldest first.
+    ...result.activity
+      .filter((l) => l.actor?.kind !== 'person')
+      .reverse()
+      .map((l): LifecycleEvent => ({
+        caseId,
+        atIso: nowIso,
+        ...(l.actor ? { actor: l.actor } : {}),
+        logEvent: `${caseId} · ${l.text.charAt(0).toUpperCase()}${l.text.slice(1)}`,
+        outcome: 'Completed',
+      })),
+  ];
+  let all = update(cases, caseId, next);
+  let followOnId: string | undefined;
+  if (result.followOn) {
+    const raised = raiseFollowOn(all, caseId, result.followOn, nowIso, people, actor);
+    all = raised.cases;
+    followOnId = raised.followOn.id;
+    events.push({
+      caseId: followOnId,
+      atIso: nowIso,
+      actor: personActor(person.id, gate.roleId),
+      logEvent: `${followOnId} · ${raised.line}`,
+      outcome: 'Completed',
+    });
+  }
+  return { ok: true, cases: all, events, ...(followOnId ? { followOnId } : {}) };
+}
+
+/** The outcome ids a person may choose on a case: its own, or the generic ones. */
+export function outcomeIdsFor(c: OperationalCase): string[] {
+  return (caseTypeDef(c.caseType) ?? genericCaseTypeDef(c.caseType))?.outcomes.map((o) => o.id) ?? [];
+}
+
+// ---- The demo clock moves (K6) ----
+
+/**
+ * The cases at demo time `nowIso`. A Sent back case whose five working days have passed
+ * returns to its role queue with a new time limit. A case waiting for a person whose time
+ * limit has passed moves to the role above (claimed or not: a claim cannot park a case), and
+ * again if that role's limit passes too. At the top (no role above) it stays.
+ */
+export function advanceTo(
+  cases: readonly OperationalCase[],
+  nowIso: string,
+  people: readonly NamedPerson[],
+): { cases: OperationalCase[]; events: LifecycleEvent[] } {
+  const events: LifecycleEvent[] = [];
+  const next = cases.map((original) => {
+    let c = original;
+    if (c.status === 'Sent back' && c.returnsAt && c.caseType && c.decidingRoleId && isPast(c.returnsAt, nowIso)) {
+      const back = c.returnsAt;
+      const role = actingRoleOf(c);
+      const limit = addHoursIso(back, timeLimitHoursFor(c.caseType));
+      c = withActivity(
+        { ...without(c, 'returnsAt'), status: 'Needs a person', timeLimitAt: limit },
+        [{ at: activityTime(back), text: `Five working days passed. The case returned to the ${role ? roleName(role) : 'deciding role'} with a new time limit.` }],
+        back,
+      );
+      events.push({
+        caseId: c.id,
+        atIso: back,
+        logEvent: `${c.id} returned to the ${role ? roleName(role) : 'deciding role'} after ${SENT_BACK_WORKING_DAYS} working days Sent back. New time limit ${dayAndTime(limit)}.`,
+        outcome: 'Completed',
+      });
+    }
+    while (c.status === 'Needs a person' && c.decidingRoleId && c.timeLimitAt && c.caseType && isPast(c.timeLimitAt, nowIso)) {
+      const current = actingRoleOf(c);
+      const to = current ? escalationTarget(current) : null;
+      if (!current || !to) break;
+      const passedAt = c.timeLimitAt;
+      const hours = timeLimitHoursFor(c.caseType);
+      const released = c.claimedBy ? ` ${nameOf(c.claimedBy.personId, people)}'s claim was released.` : '';
+      const rule = `Rule: ${hours}-hour time limit from the routing table, then the role above.`;
+      c = withActivity(
+        {
+          ...without(c, 'claimedBy'),
+          escalatedToRoleId: to,
+          escalatedBecause: 'time-limit',
+          timeLimitAt: addHoursIso(passedAt, hours),
+        },
+        [
+          {
+            at: activityTime(passedAt),
+            text: `The time limit passed. The case moved from the ${roleName(current)} to the ${roleName(to)}, who can see and decide it now.${released}`,
+          },
+        ],
+        passedAt,
+      );
+      events.push({
+        caseId: c.id,
+        atIso: passedAt,
+        logEvent: `${c.id} escalated from ${roleName(current)} to ${roleName(to)}: time limit passed at ${dayAndTime(passedAt)}.${released} ${rule}`,
+        outcome: 'Escalated',
+      });
+    }
+    return c;
+  });
+  // Oldest first, whichever case it belongs to.
+  events.sort((a, b) => a.atIso.localeCompare(b.atIso));
+  return { cases: next, events };
+}
+
+// ---- Logs rows ----
+
+/** "11:30:00" on the story's day, "Wed 18 Nov 11:30" after it. */
+export function logTimestamp(iso: string, storyDay = S2P_STORY.now.slice(0, 10)): string {
+  return iso.slice(0, 10) === storyDay ? `${clockTime(iso)}:00` : dayAndTime(iso);
+}
+
+function checksum(text: string): string {
+  return `chk-${Math.abs(text.split('').reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) | 0, 19))
+    .toString(16)
+    .slice(0, 4)
+    .padStart(4, '0')}`;
+}
+
+/**
+ * One Logs row per event, newest first. A person's row names them and the role they acted in;
+ * a digital employee's row names the role it ran under; the rules' rows are the system's.
+ */
+export function lifecycleLogEntries(
+  events: readonly LifecycleEvent[],
+  cases: readonly OperationalCase[],
+  people: readonly NamedPerson[],
+  employeeName: (id: string) => string,
+  idPrefix: string,
+): LogEntry[] {
+  return events
+    .map((e, i): LogEntry => {
+      const c = cases.find((x) => x.id === e.caseId);
+      const base = {
+        id: `${idPrefix}-${e.caseId}-${i}`,
+        tab: 'Activity' as const,
+        timestamp: logTimestamp(e.atIso),
+        flow: 'Source to Pay',
+        process: c?.process ?? 'source-to-pay',
+        department: c?.department ?? 'Procurement',
+        event: e.logEvent,
+        outcome: e.outcome,
+        checksum: checksum(e.logEvent),
+      };
+      const a = e.actor;
+      if (!a) return { ...base, actor: 'Source to Pay', actorType: 'System' };
+      if (a.kind === 'digital') {
+        return { ...base, actor: employeeName(a.employeeId), actorType: 'Digital', actorRole: `running under ${roleName(a.runningUnderRoleId)}` };
+      }
+      return { ...base, actor: nameOf(a.personId, people), actorType: 'Person', actorRole: roleName(a.roleId) };
+    })
+    .reverse();
+}

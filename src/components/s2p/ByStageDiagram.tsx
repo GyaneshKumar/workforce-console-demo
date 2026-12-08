@@ -214,7 +214,7 @@ export const ByStageDiagram: React.FC<ByStageDiagramProps> = ({
                   refY="4"
                   orient="auto"
                 >
-                  <path d="M0,1 L7,4 L0,7 Z" fill="rgba(30, 60, 83, 0.55)" />
+                  <path d="M0,1 L7,4 L0,7 Z" fill="var(--wc-edge)" />
                 </marker>
                 <marker
                   id="s2p-arrow-active"
@@ -224,7 +224,7 @@ export const ByStageDiagram: React.FC<ByStageDiagramProps> = ({
                   refY="4.5"
                   orient="auto"
                 >
-                  <path d="M0,1 L8,4.5 L0,8 Z" fill="#1E3C53" />
+                  <path d="M0,1 L8,4.5 L0,8 Z" fill="var(--wc-ink)" />
                 </marker>
               </defs>
 
@@ -245,7 +245,7 @@ export const ByStageDiagram: React.FC<ByStageDiagramProps> = ({
                     <path
                       d={`M ${x1} ${midY} L ${midX} ${midY} L ${midX} ${midY} L ${x2} ${midY}`}
                       fill="none"
-                      stroke={highlighted ? '#1E3C53' : 'rgba(30, 60, 83, 0.45)'}
+                      stroke={highlighted ? 'var(--wc-ink)' : 'var(--wc-edge)'}
                       strokeWidth={highlighted ? 2.2 : 1.5}
                       markerEnd={
                         highlighted ? 'url(#s2p-arrow-active)' : 'url(#s2p-arrow-default)'
@@ -259,7 +259,7 @@ export const ByStageDiagram: React.FC<ByStageDiagramProps> = ({
                       rx="6"
                       fill="#FFFFFF"
                       fillOpacity="0.98"
-                      stroke={highlighted ? '#1E3C53' : 'rgba(30, 60, 83, 0.14)'}
+                      stroke={highlighted ? 'var(--wc-ink)' : 'var(--wc-ink-faint)'}
                       strokeWidth={highlighted ? 1.2 : 0.8}
                     />
                     <text
@@ -268,7 +268,7 @@ export const ByStageDiagram: React.FC<ByStageDiagramProps> = ({
                       textAnchor="middle"
                       fontSize="13"
                       fontWeight={highlighted ? '600' : '500'}
-                      fill="#1E3C53"
+                      fill="var(--wc-ink)"
                     >
                       {label}
                     </text>
@@ -297,7 +297,7 @@ export const ByStageDiagram: React.FC<ByStageDiagramProps> = ({
                     <path
                       d={`M ${fromX} ${startY} L ${fromX} ${laneY} L ${toX} ${laneY} L ${toX} ${startY + 5}`}
                       fill="none"
-                      stroke={highlighted ? '#1E3C53' : 'rgba(30, 60, 83, 0.45)'}
+                      stroke={highlighted ? 'var(--wc-ink)' : 'var(--wc-edge)'}
                       strokeWidth={highlighted ? 2.2 : 1.4}
                       strokeDasharray="6 5"
                       markerEnd={
@@ -312,7 +312,7 @@ export const ByStageDiagram: React.FC<ByStageDiagramProps> = ({
                       rx="6"
                       fill="#FFFFFF"
                       fillOpacity="0.98"
-                      stroke={highlighted ? '#1E3C53' : 'rgba(30, 60, 83, 0.14)'}
+                      stroke={highlighted ? 'var(--wc-ink)' : 'var(--wc-ink-faint)'}
                       strokeWidth={highlighted ? 1.2 : 0.8}
                     />
                     <text
@@ -321,7 +321,7 @@ export const ByStageDiagram: React.FC<ByStageDiagramProps> = ({
                       textAnchor="middle"
                       fontSize="13"
                       fontWeight={highlighted ? '600' : '500'}
-                      fill="#1E3C53"
+                      fill="var(--wc-ink)"
                     >
                       {back.label}
                     </text>
@@ -335,7 +335,7 @@ export const ByStageDiagram: React.FC<ByStageDiagramProps> = ({
               let tourAttr: string | undefined;
               if (enableS2PTourAnchors) {
                 if (step.id === '2.7') tourAttr = 'tour-s2p-step-2-7';
-                else if (step.id === '6.1') tourAttr = 'tour-s2p-step-6-1';
+                else if (step.id === '5.2') tourAttr = 'tour-s2p-step-5-2';
               }
               if (enableTCTourAnchors) {
                 if (step.id === '2.2') tourAttr = 'tour-tc-step-2-2';

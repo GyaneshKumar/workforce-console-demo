@@ -1,10 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowRight, Wrench } from 'lucide-react';
 import { CHANGE_REQUESTS_INITIAL } from '../data/mockData';
-import { ProcessScope } from '../types/console';
-
 interface ChangeRequestsPageProps {
-  processScope: ProcessScope;
   tourTargetId?: string;
 }
 
@@ -19,7 +16,6 @@ const PIPELINE_STAGES: Array<{
 ];
 
 export const ChangeRequestsPage: React.FC<ChangeRequestsPageProps> = ({
-  processScope,
   tourTargetId,
 }) => {
   const [tab, setTab] = useState<'Open' | 'Finished'>('Open');
@@ -28,14 +24,14 @@ export const ChangeRequestsPage: React.FC<ChangeRequestsPageProps> = ({
     () =>
       CHANGE_REQUESTS_INITIAL.filter(
         (cr) =>
-          cr.status === tab && (processScope === 'all' || cr.process === processScope)
+          cr.status === tab && cr.process === 'source-to-pay'
       ),
-    [tab, processScope]
+    [tab]
   );
 
   const highlightStyle =
     tourTargetId === 'changes-region'
-      ? { outline: '3px solid var(--wc-navy)', outlineOffset: '4px' }
+      ? { outline: '3px solid var(--wc-primary)', outlineOffset: '4px' }
       : undefined;
 
   return (
@@ -81,7 +77,7 @@ export const ChangeRequestsPage: React.FC<ChangeRequestsPageProps> = ({
                   onClick={() => setTab(t)}
                   className="px-3.5 py-1.5 text-[13px] font-medium wc-control cursor-pointer"
                   style={{
-                    backgroundColor: active ? 'var(--wc-navy)' : 'transparent',
+                    backgroundColor: active ? 'var(--wc-primary)' : 'transparent',
                     color: active ? 'var(--wc-card)' : 'var(--wc-navy)',
                   }}
                 >

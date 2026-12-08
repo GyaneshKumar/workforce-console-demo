@@ -6,7 +6,6 @@ import {
   McpServerRecord,
   McpToolItem,
   McpTransport,
-  ProcessScope,
 } from '../../types/console';
 
 interface RegisterMcpModalProps {
@@ -32,7 +31,6 @@ export const RegisterMcpModal: React.FC<RegisterMcpModalProps> = ({
   const [ownerTeam, setOwnerTeam] = useState('Procurement Systems');
   const [transport, setTransport] = useState<McpTransport>('remote');
   const [endpoint, setEndpoint] = useState('https://connectors.internal/');
-  const [process, setProcess] = useState<ProcessScope>('source-to-pay');
   const [department, setDepartment] = useState<Department>('Procurement');
 
   // Step 2: Tools
@@ -102,7 +100,7 @@ export const RegisterMcpModal: React.FC<RegisterMcpModalProps> = ({
       status: 'Proposed',
       version: 'v0.1.0',
       lastUsed: 'Never',
-      process,
+      process: 'source-to-pay',
       department,
       approvalHistory: [
         {
@@ -173,7 +171,7 @@ export const RegisterMcpModal: React.FC<RegisterMcpModalProps> = ({
                 style={{
                   backgroundColor: active ? 'var(--wc-surface-subtle)' : 'transparent',
                   border: active
-                    ? '1.5px solid var(--wc-navy)'
+                    ? '1.5px solid var(--wc-primary)'
                     : '1px solid var(--wc-border)',
                   color: active || done ? 'var(--wc-navy)' : 'var(--wc-navy-muted)',
                   fontWeight: active ? 600 : 400,
@@ -280,26 +278,6 @@ export const RegisterMcpModal: React.FC<RegisterMcpModalProps> = ({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <label className="block space-y-1">
-                <span className="text-[13px] font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
-                  Process scope
-                </span>
-                <select
-                  value={process}
-                  onChange={(e) => setProcess(e.target.value as ProcessScope)}
-                  className="w-full px-3 py-2 text-[14px] wc-control"
-                  style={{
-                    backgroundColor: 'var(--wc-card)',
-                    border: '1px solid var(--wc-border-strong)',
-                  }}
-                >
-                  <option value="source-to-pay">Source to Pay</option>
-                  <option value="inventory">Inventory</option>
-                  <option value="trade-compliance">Trade compliance</option>
-                  <option value="all">All processes</option>
-                </select>
-              </label>
-
               <label className="block space-y-1">
                 <span className="text-[13px] font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
                   Department
@@ -478,7 +456,7 @@ export const RegisterMcpModal: React.FC<RegisterMcpModalProps> = ({
                       onClick={() => setPersonalData(opt.val)}
                       className="px-4 py-2 text-[13px] font-medium wc-control cursor-pointer"
                       style={{
-                        backgroundColor: personalData === opt.val ? 'var(--wc-navy)' : 'transparent',
+                        backgroundColor: personalData === opt.val ? 'var(--wc-primary)' : 'transparent',
                         color: personalData === opt.val ? 'var(--wc-card)' : 'var(--wc-navy)',
                         border: '1px solid var(--wc-border)',
                       }}

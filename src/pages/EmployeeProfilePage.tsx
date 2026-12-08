@@ -8,13 +8,16 @@ import {
   HelpCircle,
   Layers,
   Lock,
-  Share2,
   ShieldCheck,
   TrendingUp,
   User,
 } from 'lucide-react';
-import { DigitalEmployeeProfile } from '../types/console';
+import { DigitalEmployeeProfile, PersonProfile } from '../types/console';
 import { getDigitalEmployeeProfile } from '../data/employeeRoster';
+import { PEOPLE } from '../data/mockData';
+import { ROLES_BY_ID } from '../data/access/roles';
+import { holdersOf } from '../access/can';
+import { DESIGNED_NOT_LIVE, describeAgentLimits } from '../access/agentAccess';
 import { formatProcessLabel, pluralize } from '../utils/format';
 
 interface EmployeeProfilePageProps {
@@ -55,6 +58,11 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
   }
 
   const isLive = profile.state === 'Live';
+  const role = ROLES_BY_ID[profile.runsUnderRoleId];
+  const holders = holdersOf(profile.runsUnderRoleId)
+    .map((id) => PEOPLE.find((p) => p.id === id))
+    .filter((p): p is PersonProfile => Boolean(p));
+  const limits = describeAgentLimits(profile);
 
   return (
     <div className="space-y-5">
@@ -93,14 +101,7 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
                   fontWeight: 400,
                 }}
               >
-                Designed, not onboarded yet
-              </span>
-            )}
-
-            {profile.isShared && (
-              <span className="wc-badge-data inline-flex items-center gap-1">
-                <Share2 size={12} aria-hidden="true" />
-                <span>Shared across processes</span>
+                {DESIGNED_NOT_LIVE}
               </span>
             )}
 
@@ -148,14 +149,16 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
             <span className="wc-badge-data">{profile.department}</span>
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
-              Process:
-            </span>
-            <span className="wc-badge-data">
-              {formatProcessLabel(profile.process)}
-            </span>
-          </div>
+          {profile.process && (
+            <div className="flex items-center gap-2">
+              <span className="font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
+                Process:
+              </span>
+              <span className="wc-badge-data">
+                {formatProcessLabel(profile.process)}
+              </span>
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-medium mr-0.5" style={{ color: 'var(--wc-navy-muted)' }}>
@@ -168,25 +171,27 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
             ))}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
-              Reports to:
+              Runs under:
             </span>
-            <button
-              type="button"
-              onClick={() => {
-                if (profile.reportsToPersonId && onOpenPerson) {
-                  onOpenPerson(profile.reportsToPersonId);
-                }
-              }}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[13px] font-medium wc-btn-outline cursor-pointer"
-            >
-              <User size={14} style={{ color: 'var(--wc-navy-muted)' }} />
-              <span>{profile.reportsTo}</span>
-              <span className="font-normal text-[12px]" style={{ color: 'var(--wc-navy-muted)' }}>
-                ({profile.reportsToRole})
-              </span>
-            </button>
+            <span className="wc-chip wc-chip-primary">{role.name}</span>
+            {holders.length > 0 ? (
+              holders.map((h) => (
+                <button
+                  key={h.id}
+                  type="button"
+                  onClick={() => onOpenPerson?.(h.id)}
+                  disabled={!onOpenPerson}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[13px] font-medium wc-btn-outline cursor-pointer"
+                >
+                  <User size={14} style={{ color: 'var(--wc-navy-muted)' }} />
+                  <span>{h.name}</span>
+                </button>
+              ))
+            ) : (
+              <span style={{ color: 'var(--wc-navy-muted)' }}>No one holds this role</span>
+            )}
           </div>
         </div>
 
@@ -204,6 +209,55 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
               <strong className="font-medium">Operational note:</strong> {profile.healthNote}
             </span>
           </div>
+        )}
+      </section>
+
+      {/* K3: the role it runs under, its owner and its limits, from the access data */}
+      <section className="wc-card p-5 sm:p-6 space-y-4" aria-labelledby="runs-under-heading">
+        <div className="min-w-0">
+          <h3 id="runs-under-heading" className="font-display text-[20px] font-medium flex items-center gap-2">
+            <Lock size={18} style={{ color: 'var(--wc-navy-muted)' }} />
+            <span>Runs under {role.name}</span>
+          </h3>
+          <p className="text-[13px] mt-0.5" style={{ color: 'var(--wc-navy-muted)' }}>
+            It sees what the {role.name} sees. It prepares and proposes; it never decides a case, approves a change or
+            stops a digital employee.
+          </p>
+        </div>
+        <dl className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-[13px]">
+          <div className="min-w-0">
+            <dt className="wc-label">Role owner</dt>
+            <dd className="text-[15px] font-medium">{ROLES_BY_ID[role.ownerRoleId].name}</dd>
+          </div>
+          <div className="min-w-0">
+            <dt className="wc-label">Mode</dt>
+            <dd className="text-[15px] font-medium">
+              {isLive ? (profile.mode === 'acts-within-limits' ? 'Acts within its limits' : 'Proposes only') : DESIGNED_NOT_LIVE}
+            </dd>
+          </div>
+          <div className="min-w-0">
+            <dt className="wc-label">Raises cases</dt>
+            <dd className="text-[15px] font-medium">{!isLive ? 'No, not live' : profile.raisesCaseTypes.length > 0 ? 'Yes, for a person to decide' : 'No'}</dd>
+          </div>
+        </dl>
+        {(limits.own.length > 0 || limits.proposes.length > 0) && (
+          <table className="w-full text-[13px]">
+            <caption className="sr-only">Limits from the authority table</caption>
+            <thead>
+              <tr style={{ color: 'var(--wc-navy-muted)' }}>
+                <th scope="col" className="text-left font-medium py-1.5">Case and amount</th>
+                <th scope="col" className="text-left font-medium py-1.5">Who decides</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[...limits.own, ...limits.proposes].map((line) => (
+                <tr key={`${line.what}-${line.who}`} style={{ borderTop: '1px solid var(--wc-border)' }}>
+                  <td className="py-1.5 pr-3 wc-wrap-anywhere">{line.what}</td>
+                  <td className="py-1.5 wc-wrap-anywhere">{line.who}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         )}
       </section>
 

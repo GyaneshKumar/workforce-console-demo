@@ -1,302 +1,287 @@
-import React, { useState } from 'react';
-import { CheckCircle2, Inbox as InboxIcon, ShieldCheck } from 'lucide-react';
-import { HANDLED_WITHOUT_YOU_TODAY } from '../data/mockData';
+import React from 'react';
+import { ArrowRight } from 'lucide-react';
+import { can, canAtAll } from '../access/can';
+import { caseResource } from '../access/caseResource';
+import { canOpenRoute } from '../access/screens';
+import { PEOPLE } from '../data/mockData';
+import { timeLeftLabel } from '../data/s2pCases';
+import { OperationalCase, PersonProfile, RouteId } from '../types/console';
+import { demoTodayLabel } from '../utils/demoClock';
 import {
-  FlowId,
-  InboxDecision,
-  OperationalCase,
-  PersonProfile,
-  ProcessScope,
-  RouteId,
-} from '../types/console';
-import { formatProcessLabel, pluralize } from '../utils/format';
-import { getDecisionsForUser } from '../utils/inboxDecisions';
+  accessRowsFor,
+  decidesAnyCase,
+  factsLine,
+  getDecisionsForUser,
+  inboxHeadline,
+  informedCasesFor,
+  raisedLine,
+  waitingOnLabel,
+} from '../utils/inboxDecisions';
+
+// Inbox (iris-ui-ux.md UI-07, o9a.png and t6a.png). "Needs a decision" is exactly what the
+// Inbox badge counts (`getDecisionsForUser`, Kiran's routing through `can`). "For information"
+// lists cases the person is told about and does not decide; they do not count in the badge.
 
 interface InboxPageProps {
   currentUser: PersonProfile;
   cycleRan: boolean;
   cases: OperationalCase[];
-  decisions: InboxDecision[];
-  processScope: ProcessScope;
   tourTargetId?: string;
   onNavigate: (route: RouteId) => void;
-  onOpenCaseModal: (caseId: string) => void;
-  onOpenEmployeeProfile: (employeeIdOrTitle: string) => void;
+  onOpenCase: (caseId: string) => void;
+  /** "Take this case": claims the case for the signed-in person and opens the case page. */
+  onTakeCase: (caseId: string) => void;
 }
 
-const ProcessBadge: React.FC<{ process: FlowId }> = ({ process }) => {
-  return (
-    <span className="wc-badge-data shrink-0">
-      {formatProcessLabel(process)}
-    </span>
-  );
-};
+const DUTY_TOUR_TARGET = 'tour-inbox-duty-decision';
+const DUTY_CASE_ID = 'S2P-6105';
+
+const nameOf = (id: string) => PEOPLE.find((p) => p.id === id)?.name ?? id;
+
+interface NextStep {
+  title: string;
+  label: string;
+  run: () => void;
+}
 
 export const InboxPage: React.FC<InboxPageProps> = ({
   currentUser,
   cycleRan,
   cases,
-  decisions,
-  processScope,
   tourTargetId,
   onNavigate,
-  onOpenCaseModal,
-  onOpenEmployeeProfile,
+  onOpenCase,
+  onTakeCase,
 }) => {
-  const [tab, setTab] = useState<'Today' | 'Earlier'>('Today');
+  const decisions = getDecisionsForUser({ currentUser, cycleRan, cases });
+  const informed = informedCasesFor(currentUser, cases);
+  const access = accessRowsFor(currentUser);
+  const headline = inboxHeadline(decisions);
+  const firstName = currentUser.name.split(' ')[0];
 
-  const baseNeedsCurrentUser = getDecisionsForUser({
-    currentUser,
-    cycleRan,
-    cases,
-    processScope,
-  });
+  // The CFO tour points at the duty case; when it is not in this list the section holds the target.
+  const dutyCardShown = decisions.some((c) => c.id === DUTY_CASE_ID);
+  const tourOnDuty = tourTargetId === DUTY_TOUR_TARGET;
 
-  const isTourDutyStep = tourTargetId === 'tour-inbox-duty-decision';
-  const dutyDecisionCase = cases.find((c) => c.id === 'S2P-6105');
-  const needsCurrentUser =
-    isTourDutyStep &&
-    dutyDecisionCase &&
-    !baseNeedsCurrentUser.some((c) => c.id === dutyDecisionCase.id)
-      ? [dutyDecisionCase, ...baseNeedsCurrentUser]
-      : baseNeedsCurrentUser;
+  // One suggested next step, from what this person can do now.
+  const firstUnclaimed = decisions.find((c) => !c.claimedBy);
+  const firstMine = decisions.find((c) => c.claimedBy?.personId === currentUser.id);
+  const nextStep: NextStep | null = firstMine
+    ? { title: `Decide ${firstMine.id}, the case you have taken`, label: 'Open the case', run: () => onOpenCase(firstMine.id) }
+    : firstUnclaimed
+      ? { title: `Take ${firstUnclaimed.id}, the case with the least time left`, label: 'Take this case', run: () => onTakeCase(firstUnclaimed.id) }
+      : canOpenRoute(currentUser, 's2p-cases').allowed && canAtAll(currentUser, 'case.view').allowed
+        ? { title: 'See what is waiting with others on the Cases list', label: 'Open Cases', run: () => onNavigate('s2p-cases') }
+        : canOpenRoute(currentUser, 's2p-flow').allowed
+          ? { title: 'Check how Source to Pay is set up', label: 'Open Flow', run: () => onNavigate('s2p-flow') }
+          : null;
 
-  const filteredDecisions = decisions.filter(
-    (d) => d.period === tab && (processScope === 'all' || d.process === processScope)
-  );
-
-  const handledItems = HANDLED_WITHOUT_YOU_TODAY.filter((item) =>
-    processScope === 'all' ? true : item.process === processScope
-  );
+  const renderDecision = (c: OperationalCase) => {
+    const claimer = c.claimedBy?.personId;
+    const mine = claimer === currentUser.id;
+    const timeLeft = timeLeftLabel(c);
+    const waitingOn = waitingOnLabel(c);
+    const mayClaim = !claimer && can(currentUser, 'case.claim', caseResource(c)).allowed;
+    return (
+      <li
+        key={c.id}
+        data-tour={c.id === DUTY_CASE_ID ? DUTY_TOUR_TARGET : undefined}
+        className="px-6 py-5 space-y-2.5"
+        style={{ borderTop: '1px solid var(--wc-line)', boxShadow: 'inset 3px 0 0 var(--wc-accent)' }}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1 space-y-1">
+            <a
+              href={`#/cases/${encodeURIComponent(c.id)}`}
+              onClick={(e) => {
+                e.preventDefault();
+                onOpenCase(c.id);
+              }}
+              className="text-[17px] font-semibold hover:underline underline-offset-4 wc-wrap-anywhere"
+              style={{ color: 'var(--wc-ink)' }}
+            >
+              {c.title}
+            </a>
+            <div className="text-[13.5px] wc-wrap-anywhere" style={{ color: 'var(--wc-muted)' }}>
+              {raisedLine(c)}
+            </div>
+          </div>
+          <div className="flex items-center gap-2.5 shrink-0">
+            {timeLeft && (
+              <span className="wc-chip wc-chip-amber">
+                <span className="wc-dot wc-dot-amber" aria-hidden="true" />
+                {timeLeft} left
+              </span>
+            )}
+            {mayClaim ? (
+              <button
+                type="button"
+                onClick={() => onTakeCase(c.id)}
+                className="px-4 py-2 text-[14px] font-semibold wc-btn-primary cursor-pointer"
+              >
+                Take this case
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onOpenCase(c.id)}
+                className="px-4 py-2 text-[14px] font-semibold wc-btn-secondary cursor-pointer"
+              >
+                Open the case
+              </button>
+            )}
+          </div>
+        </div>
+        <p className="text-[14.5px] wc-wrap-anywhere">{factsLine(c)}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          {waitingOn && <span className="wc-chip wc-chip-neutral">{waitingOn}</span>}
+          <span className={`wc-chip ${mine ? 'wc-chip-primary' : 'wc-chip-neutral'}`}>
+            {mine && <span className="wc-dot wc-dot-primary" aria-hidden="true" />}
+            {!claimer ? 'Not claimed yet' : mine ? 'Claimed by you' : `Claimed by ${nameOf(claimer)}`}
+          </span>
+        </div>
+      </li>
+    );
+  };
 
   return (
-    <div id="inbox-main" className="grid grid-cols-1 xl:grid-cols-3 gap-5">
-      {/* Main Column */}
-      <div className="xl:col-span-2 space-y-5">
-        {/* Primary Inbox Headline / Queue */}
-        <section className="wc-card p-6 space-y-4">
-          {needsCurrentUser.length === 0 ? (
-            <div className="py-5 flex flex-col items-start gap-2.5">
-              <div
-                className="w-10 h-10 wc-control flex items-center justify-center"
-                style={{
-                  backgroundColor: 'transparent',
-                  border: '1px solid var(--wc-border)',
-                  color: 'var(--wc-navy)',
-                }}
-              >
-                <InboxIcon size={18} />
-              </div>
-              <h2 className="font-display text-[28px] font-medium leading-tight">
-                Nothing needs you right now
-              </h2>
-              <p className="text-[15px] max-w-xl" style={{ color: 'var(--wc-navy-muted)' }}>
-                All items within {currentUser.name}&apos;s scope were handled within digital limits or routed to another specialist.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="font-display text-[28px] font-medium wc-wrap-anywhere">
-                  {pluralize(needsCurrentUser.length, 'item')} {needsCurrentUser.length === 1 ? 'needs' : 'need'} your decision
-                </h2>
-                <span className="wc-badge shrink-0">
-                  <span className="wc-dot wc-dot-tan" />
-                  <span>Needs a person</span>
-                </span>
-              </div>
-              <div className="space-y-3">
-                {needsCurrentUser.map((item) => (
-                  <div
-                    key={item.id}
-                    data-tour={item.id === 'S2P-6105' ? 'tour-inbox-duty-decision' : undefined}
-                    className="wc-tile-tan p-4 flex flex-wrap items-center justify-between gap-4"
-                  >
-                    <div className="space-y-1.5 min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2 text-[13px] font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
-                        <ProcessBadge process={item.process} />
-                        <span className="wc-wrap-anywhere">
-                          {item.id} · {item.scope}
-                        </span>
-                      </div>
-                      <div className="text-[15px] font-medium wc-wrap-anywhere">{item.title}</div>
-                      <p
-                        className="text-[14px] leading-snug line-clamp-2 wc-wrap-anywhere"
-                        style={{ color: 'var(--wc-navy-muted)' }}
-                        title={`${item.summary} ${item.proposedAction}`}
-                      >
-                        {item.summary}
-                      </p>
-                      <div className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-                        Raised by{' '}
-                        <button
-                          type="button"
-                          onClick={() => onOpenEmployeeProfile(item.digitalEmployee)}
-                          className="font-medium underline underline-offset-4 cursor-pointer"
-                          style={{ color: 'var(--wc-navy)' }}
-                        >
-                          {item.digitalEmployee}
-                        </button>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onOpenCaseModal(item.id)}
-                      className="px-4 py-2 text-[13px] font-medium wc-btn-primary cursor-pointer shrink-0"
-                    >
-                      Open case
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </section>
-
-        {/* Decided today with Today/Earlier tabs */}
-        <section className="wc-card p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h3 className="font-display text-[20px] font-medium">Decided today</h3>
-            <div
-              className="inline-flex p-1 wc-control gap-1"
-              style={{ backgroundColor: 'transparent', border: '1px solid var(--wc-border)' }}
-            >
-              {(['Today', 'Earlier'] as const).map((t) => {
-                const active = tab === t;
-                return (
-                  <button
-                    key={t}
-                    type="button"
-                    onClick={() => setTab(t)}
-                    className="px-3.5 py-1.5 text-[13px] font-medium wc-control cursor-pointer transition-colors"
-                    style={{
-                      backgroundColor: active ? 'var(--wc-navy)' : 'transparent',
-                      color: active ? 'var(--wc-card)' : 'var(--wc-navy)',
-                    }}
-                  >
-                    {t}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {filteredDecisions.length === 0 ? (
-            <div
-              className="p-4 text-[15px] wc-control"
-              style={{
-                backgroundColor: 'transparent',
-                border: '1px dashed var(--wc-border-dashed)',
-                color: 'var(--wc-navy-muted)',
-              }}
-            >
-              No human decisions recorded for {tab.toLowerCase()} in this scope yet.
-            </div>
-          ) : (
-            <div className="divide-y" style={{ borderColor: 'var(--wc-border)' }}>
-              {filteredDecisions.map((dec) => (
-                <div key={dec.id} className="py-3.5 first:pt-0 last:pb-0 flex flex-wrap items-start justify-between gap-3">
-                  <div className="space-y-1 min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2 text-[13px] font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
-                      <ProcessBadge process={dec.process} />
-                      <span>{dec.timestamp}</span>
-                    </div>
-                    <div className="text-[15px] font-medium wc-wrap-anywhere">{dec.caseTitle}</div>
-                    <div className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-                      {dec.decidedBy}: {dec.outcome}
-                    </div>
-                  </div>
-                  <span className="wc-badge shrink-0">
-                    <span className="wc-dot wc-dot-sage" />
-                    <CheckCircle2 size={14} className="shrink-0" />
-                    <span>Recorded</span>
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
+    <div id="inbox-main" className="space-y-5 min-w-0">
+      <div className="space-y-2">
+        <div className="wc-label" style={{ color: 'var(--wc-muted)' }}>
+          {demoTodayLabel()}
+        </div>
+        <h1 className="font-display text-[34px] leading-tight wc-wrap-anywhere" style={{ color: 'var(--wc-ink)' }}>
+          {headline}
+        </h1>
       </div>
 
-      {/* Side Panels */}
-      <aside className="space-y-5 min-w-0">
-        <div className="wc-card p-5 sm:p-6 space-y-3 min-w-0">
-          <h3 className="font-display text-[20px] font-medium">Handled without you today</h3>
-          <ul className="space-y-2.5 text-[15px]">
-            {handledItems.map((item) => (
-              <li key={item.id} className="wc-tile-green p-4 space-y-2 min-w-0">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="font-medium flex items-center gap-2 min-w-0">
-                    <span className="wc-dot wc-dot-sage" />
-                    <span className="wc-wrap-anywhere">{item.title}</span>
-                  </div>
-                  <ProcessBadge process={item.process} />
-                </div>
-                <div className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-                  {item.detail}
-                </div>
-                {item.examplesRoute && (
-                  <div>
-                    <button
-                      type="button"
-                      onClick={() => onNavigate(item.examplesRoute!)}
-                      className="text-[13px] font-medium underline underline-offset-4 cursor-pointer"
-                      style={{ color: 'var(--wc-navy)' }}
-                    >
-                      See examples
-                    </button>
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        <div className="wc-card p-5 sm:p-6 space-y-3 min-w-0">
-          <div className="flex items-center gap-2">
-            <ShieldCheck size={18} className="shrink-0" />
-            <h3 className="font-display text-[20px] font-medium">What reaches your inbox</h3>
-          </div>
-          <ul className="space-y-2.5 text-[15px] leading-relaxed" style={{ color: 'var(--wc-navy-muted)' }}>
-            {(processScope === 'all' || processScope === 'inventory') && (
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 items-start">
+        <div className="xl:col-span-2 space-y-5 min-w-0">
+          <section
+            className="wc-card min-w-0 overflow-hidden"
+            style={{ padding: 0 }}
+            aria-labelledby="inbox-decide-title"
+            data-tour={tourOnDuty && !dutyCardShown ? DUTY_TOUR_TARGET : undefined}
+          >
+            <div className="px-6 py-4 flex flex-wrap items-center justify-between gap-2">
+              <h2 id="inbox-decide-title" className="wc-card-title">
+                Needs a decision · <span className="tabular-nums">{decisions.length}</span>
+              </h2>
+              {decisions.length > 1 && (
+                <span className="text-[13.5px]" style={{ color: 'var(--wc-muted)' }}>
+                  Sorted by time left
+                </span>
+              )}
+            </div>
+            {decisions.length === 0 ? (
+              <p className="px-6 py-4 text-[14.5px]" style={{ borderTop: '1px solid var(--wc-line)', color: 'var(--wc-muted)' }}>
+                {decidesAnyCase(currentUser)
+                  ? `No case is waiting for ${firstName} to decide. Cases reach this list when they are sent to a role ${firstName} holds, in ${firstName}'s scope.`
+                  : `${currentUser.name} holds no role that decides business cases, so none reach this list.`}
+              </p>
+            ) : (
               <>
-                <li className="wc-tile-blue p-4 space-y-1.5 min-w-0" style={{ color: 'var(--wc-navy)' }}>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-medium wc-wrap-anywhere">Over-limit proposals</span>
-                    <ProcessBadge process="inventory" />
-                  </div>
-                  <div className="wc-wrap-anywhere">Replenishment POs above $4,000 or orders breaching daily spend caps.</div>
-                </li>
-                <li className="wc-tile-blue p-4 space-y-1.5 min-w-0" style={{ color: 'var(--wc-navy)' }}>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-medium wc-wrap-anywhere">Trusted position holds</span>
-                    <ProcessBadge process="inventory" />
-                  </div>
-                  <div className="wc-wrap-anywhere">Negative bin counts, unit mismatches, lot origin conflicts, or stale plant feeds flagged by the Inventory data quality analyst.</div>
-                </li>
+                <ul>{decisions.map(renderDecision)}</ul>
+                <p className="px-6 py-4 text-[13.5px]" style={{ borderTop: '1px solid var(--wc-line)', color: 'var(--wc-muted)' }}>
+                  Each case was sent to a role, not to a person. Any holder of that role whose scope covers the case can take it,
+                  and decides it on the case page.
+                </p>
               </>
             )}
-            {(processScope === 'all' || processScope === 'source-to-pay') && (
-              <li className="wc-tile-blue p-4 space-y-1.5 min-w-0" style={{ color: 'var(--wc-navy)' }}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-medium wc-wrap-anywhere">Norvik compliance holds</span>
-                  <ProcessBadge process="source-to-pay" />
-                </div>
-                <div className="wc-wrap-anywhere">Source 2.7 bank/origin holds and Pay 6.1 four-way match / duty variances above $25 / 1%.</div>
-              </li>
+          </section>
+
+          <section className="wc-card min-w-0 overflow-hidden" style={{ padding: 0 }} aria-labelledby="inbox-info-title">
+            <div className="px-6 py-4">
+              <h2 id="inbox-info-title" className="wc-card-title">
+                For information · <span className="tabular-nums">{informed.length}</span>
+              </h2>
+            </div>
+            {informed.length === 0 ? (
+              <p className="px-6 py-4 text-[14.5px]" style={{ borderTop: '1px solid var(--wc-line)', color: 'var(--wc-muted)' }}>
+                Cases you are told about but do not decide appear here. They do not count towards the Inbox number.
+              </p>
+            ) : (
+              <ul>
+                {informed.map((c) => (
+                  <li key={c.id} style={{ borderTop: '1px solid var(--wc-line)' }}>
+                    <button
+                      type="button"
+                      onClick={() => onOpenCase(c.id)}
+                      className="w-full text-left px-6 py-3.5 flex flex-wrap items-center justify-between gap-3 cursor-pointer hover:bg-[var(--wc-hover)]"
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-medium wc-wrap-anywhere">{c.title}</span>
+                        <span className="block text-[13.5px] wc-wrap-anywhere" style={{ color: 'var(--wc-muted)' }}>
+                          {raisedLine(c)}
+                        </span>
+                      </span>
+                      <span className="flex flex-wrap items-center gap-2 shrink-0">
+                        {waitingOnLabel(c) && <span className="wc-chip wc-chip-neutral">{waitingOnLabel(c)}</span>}
+                        <span className="wc-chip wc-chip-neutral">For information</span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
             )}
-            {(processScope === 'all' || processScope === 'trade-compliance') && (
-              <li className="wc-tile-blue p-4 space-y-1.5 min-w-0" style={{ color: 'var(--wc-navy)' }}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-medium wc-wrap-anywhere">Trade compliance holds</span>
-                  <ProcessBadge process="trade-compliance" />
-                </div>
-                <div className="wc-wrap-anywhere">Broker corrections above $1,000, HTS classification changes, and restricted-party or 50% rule hits.</div>
-              </li>
+            {informed.length > 0 && (
+              <p className="px-6 py-3.5 text-[13.5px]" style={{ borderTop: '1px solid var(--wc-line)', color: 'var(--wc-muted)' }}>
+                These do not count towards the Inbox number.
+              </p>
             )}
-          </ul>
+          </section>
         </div>
-      </aside>
+
+        <aside className="space-y-5 min-w-0">
+          <section className="wc-card wc-card-pad space-y-3 min-w-0" aria-labelledby="inbox-access-title">
+            <h2 id="inbox-access-title" className="wc-card-title">
+              Your access
+            </h2>
+            {access.length === 0 ? (
+              <p className="text-[14.5px]" style={{ color: 'var(--wc-muted)' }}>
+                {currentUser.name} holds no role yet, so no case reaches this Inbox.
+              </p>
+            ) : (
+              access.map((a) => (
+                <div key={a.role} className="space-y-3">
+                  <dl className="grid grid-cols-[110px_1fr] gap-x-4 gap-y-2.5 text-[14px]">
+                    <dt style={{ color: 'var(--wc-muted)' }}>Role</dt>
+                    <dd className="font-semibold wc-wrap-anywhere">{a.role}</dd>
+                    <dt style={{ color: 'var(--wc-muted)' }}>Scope</dt>
+                    <dd className="wc-wrap-anywhere">{a.scope}</dd>
+                    <dt style={{ color: 'var(--wc-muted)' }}>Approved by</dt>
+                    <dd className="wc-wrap-anywhere">{a.approvedBy}</dd>
+                    <dt style={{ color: 'var(--wc-muted)' }}>Source</dt>
+                    <dd className="wc-wrap-anywhere">{a.source}</dd>
+                  </dl>
+                  <p className="pt-3 text-[13.5px]" style={{ borderTop: '1px solid var(--wc-line)', color: 'var(--wc-muted)' }}>
+                    {a.sees}
+                  </p>
+                </div>
+              ))
+            )}
+          </section>
+
+          {nextStep && (
+            <section className="wc-card wc-card-pad wc-card-next space-y-3 min-w-0" aria-labelledby="inbox-next-title">
+              <div className="wc-label" style={{ color: 'var(--wc-primary)' }}>
+                Suggested next step
+              </div>
+              <h2 id="inbox-next-title" className="text-[20px] font-semibold leading-snug wc-wrap-anywhere">
+                {nextStep.title}
+              </h2>
+              <button
+                type="button"
+                onClick={nextStep.run}
+                className="inline-flex items-center gap-2 px-4 py-2 text-[14px] font-semibold wc-btn-primary cursor-pointer"
+              >
+                {nextStep.label}
+                <ArrowRight size={15} aria-hidden="true" />
+              </button>
+            </section>
+          )}
+        </aside>
+      </div>
     </div>
   );
 };

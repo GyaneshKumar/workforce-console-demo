@@ -1,11 +1,14 @@
 @import "tailwindcss";
+@import "@fontsource/hanken-grotesk/400.css";
+@import "@fontsource/hanken-grotesk/500.css";
+@import "@fontsource/hanken-grotesk/600.css";
 @import "./styles/tokens.css";
 
 @layer base {
   html,
   body {
     background-color: var(--wc-ground);
-    color: var(--wc-navy);
+    color: var(--wc-ink);
     font-family: var(--wc-font-body);
     font-size: 15px;
     line-height: 1.5;
@@ -18,11 +21,10 @@
 
   h1,
   h2,
-  h3,
-  .font-display {
+  h3 {
     font-family: var(--wc-font-display);
-    color: var(--wc-navy);
-    font-weight: 500;
+    color: var(--wc-ink);
+    font-weight: 600;
   }
 
   button,
@@ -38,9 +40,32 @@
   select:focus-visible,
   input:focus-visible,
   textarea:focus-visible {
-    outline: 2px solid var(--wc-navy);
+    outline: 2px solid var(--wc-primary);
     outline-offset: 2px;
   }
+}
+
+/*
+ * Headings that use .font-display carry Tailwind weight utilities (font-medium) from the old serif face.
+ * Unlayered, so it wins over those utilities: display text is Hanken Grotesk 600 with tight tracking (rule 1).
+ */
+.font-display {
+  font-family: var(--wc-font-display);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.wc-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--wc-muted);
+}
+
+.wc-figure {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .tabular-nums {
@@ -56,14 +81,32 @@
 
 .wc-card {
   background-color: var(--wc-card);
-  border: 1px solid var(--wc-border);
+  border: 1px solid var(--wc-line);
   border-radius: var(--wc-radius-card);
   box-shadow: var(--wc-shadow-card);
 }
 
+/* The one card per screen that holds the next action (rule 2) */
+.wc-card-next {
+  background-color: var(--wc-card);
+  border: 1px solid var(--wc-primary);
+  border-radius: var(--wc-radius-card);
+  box-shadow: 0 0 0 3px var(--wc-primary-soft);
+}
+
+.wc-card-pad {
+  padding: 22px;
+}
+
+.wc-card-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--wc-ink);
+}
+
 .wc-nav-card {
   background-color: var(--wc-card);
-  border: 1px solid var(--wc-border);
+  border: 1px solid var(--wc-line);
   border-radius: var(--wc-radius-nav);
   box-shadow: var(--wc-shadow-card);
 }
@@ -74,7 +117,7 @@
 .wc-tile-cream,
 .wc-tile-tan {
   background-color: var(--wc-card);
-  border: 1px solid var(--wc-border);
+  border: 1px solid var(--wc-line);
   border-radius: var(--wc-radius-tile);
 }
 
@@ -82,60 +125,102 @@
   border-radius: var(--wc-radius-control);
 }
 
-/* Quiet shared button & badge utilities */
+/* Buttons (rule 4): primary is solid cobalt, secondary is white with a strong line, unavailable is ground with muted text */
 .wc-btn-primary {
-  background-color: var(--wc-navy);
+  background-color: var(--wc-primary);
   color: var(--wc-card);
-  border: 1px solid var(--wc-navy);
+  border: 1px solid var(--wc-primary);
   border-radius: var(--wc-radius-control);
 }
 
-.wc-btn-outline {
+.wc-btn-primary:hover:not(:disabled) {
+  background-color: var(--wc-primary-hover);
+  border-color: var(--wc-primary-hover);
+}
+
+.wc-btn-outline,
+.wc-btn-secondary {
   background-color: var(--wc-card);
-  color: var(--wc-navy);
-  border: 1px solid var(--wc-border-strong);
+  color: var(--wc-ink);
+  border: 1px solid var(--wc-line-strong);
   border-radius: var(--wc-radius-control);
 }
 
-.wc-btn-outline:hover:not(:disabled) {
-  background-color: var(--wc-surface-subtle);
+.wc-btn-outline:hover:not(:disabled),
+.wc-btn-secondary:hover:not(:disabled) {
+  background-color: var(--wc-ground);
 }
 
-/* Status & data badges: always white with hairline border + small dot; never break mid-word */
-.wc-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background-color: var(--wc-card);
-  color: var(--wc-navy);
-  border: 1px solid var(--wc-border);
-  border-radius: 9999px;
-  font-size: 12px;
-  line-height: 1.25;
-  font-weight: 500;
-  padding: 3px 10px;
-  white-space: nowrap;
-  overflow-wrap: normal;
-  word-break: normal;
-  flex-shrink: 0;
+.wc-btn-primary:disabled,
+.wc-btn-outline:disabled,
+.wc-btn-secondary:disabled,
+.wc-btn-unavailable {
+  background-color: var(--wc-ground);
+  color: var(--wc-muted);
+  border: 1px solid var(--wc-line);
+  cursor: not-allowed;
+  opacity: 1;
 }
 
+/*
+ * Chips (rule 3): 6px radius, 12.5px/600, soft background with matching ink. Five tones.
+ * .wc-chip is the shared class; .wc-badge and .wc-badge-data are the older names and take the same shape.
+ * A .wc-badge with a status dot takes the dot's tone: sage = ok, tan = amber, brick = bad, navy = primary.
+ */
+.wc-chip,
+.wc-badge,
 .wc-badge-data {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  background-color: var(--wc-card);
-  color: var(--wc-navy);
-  border: 1px solid var(--wc-border-strong);
-  border-radius: 9999px;
-  font-size: 12px;
+  gap: 6px;
+  background-color: var(--wc-ground);
+  color: var(--wc-muted);
+  border: 1px solid transparent;
+  border-radius: var(--wc-radius-chip);
+  font-size: 12.5px;
   line-height: 1.25;
-  font-weight: 500;
-  padding: 2px 9px;
+  font-weight: 600;
+  padding: 2px 8px;
   white-space: nowrap;
   overflow-wrap: normal;
   word-break: normal;
   flex-shrink: 0;
+}
+
+/* Data badges stay neutral but keep a hairline so they read as data, not state */
+.wc-badge-data {
+  background-color: var(--wc-card);
+  color: var(--wc-ink);
+  border-color: var(--wc-line-strong);
+}
+
+.wc-chip-neutral {
+  background-color: var(--wc-ground);
+  color: var(--wc-muted);
+}
+
+.wc-chip-primary,
+.wc-badge:has(> .wc-dot-navy) {
+  background-color: var(--wc-primary-soft);
+  color: var(--wc-primary);
+}
+
+.wc-chip-amber,
+.wc-badge:has(> .wc-dot-tan) {
+  background-color: var(--wc-accent-soft);
+  color: var(--wc-accent-ink);
+}
+
+.wc-chip-bad,
+.wc-badge:has(> .wc-dot-brick) {
+  background-color: var(--wc-bad-soft);
+  color: var(--wc-bad);
+}
+
+.wc-chip-ok,
+.wc-badge:has(> .wc-dot-sage) {
+  background-color: var(--wc-ok-soft);
+  color: var(--wc-ok);
 }
 
 /* Horizontal-scroll tables with sticky first column and normal word boundaries */
@@ -160,15 +245,15 @@
 }
 
 .wc-table thead th {
-  border-bottom: 1px solid var(--wc-border-strong);
-  color: var(--wc-navy-muted);
+  border-bottom: 1px solid var(--wc-line-strong);
+  color: var(--wc-muted);
   font-size: 13px;
   font-weight: 500;
   white-space: nowrap;
 }
 
 .wc-table tbody td {
-  border-bottom: 1px solid var(--wc-border);
+  border-bottom: 1px solid var(--wc-line);
 }
 
 .wc-table th.wc-sticky-col,
@@ -177,7 +262,7 @@
   left: 0;
   background-color: var(--wc-card);
   z-index: 2;
-  box-shadow: 4px 0 8px -6px rgba(30, 60, 83, 0.14);
+  box-shadow: 4px 0 8px -6px var(--wc-ink-faint);
 }
 
 .wc-table thead th.wc-sticky-col {
@@ -185,10 +270,11 @@
 }
 
 .wc-table tbody tr.wc-row-clickable:hover td {
-  background-color: var(--wc-surface-subtle);
+  background-color: var(--wc-ground);
 }
 
 .wc-dot {
+  background-color: var(--wc-muted);
   width: 7px;
   height: 7px;
   border-radius: 9999px;
@@ -196,41 +282,60 @@
   display: inline-block;
 }
 
-.wc-dot-sage {
-  background-color: var(--wc-sage);
+.wc-dot-sage,
+.wc-dot-ok {
+  background-color: var(--wc-ok);
 }
 
-.wc-dot-tan {
-  background-color: var(--wc-tan);
+.wc-dot-tan,
+.wc-dot-amber {
+  background-color: var(--wc-accent);
 }
 
-.wc-dot-brick {
-  background-color: var(--wc-brick);
+.wc-dot-brick,
+.wc-dot-bad {
+  background-color: var(--wc-bad);
 }
 
-.wc-dot-navy {
-  background-color: var(--wc-navy);
+.wc-dot-navy,
+.wc-dot-primary {
+  background-color: var(--wc-primary);
 }
 
-/* Neutral hairline banners (no coloured fills or coloured card headers) */
+/* Banners: soft tone backgrounds with matching hairline */
 .wc-banner-brick,
 .wc-banner-tan,
-.wc-banner-sage {
-  background-color: var(--wc-card);
-  border: 1px solid var(--wc-border);
+.wc-banner-sage,
+.wc-banner-blue {
+  border: 1px solid var(--wc-line);
   border-radius: var(--wc-radius-card);
+}
+
+.wc-banner-brick {
+  background-color: var(--wc-bad-soft);
+  border-color: color-mix(in srgb, var(--wc-bad) 25%, transparent);
+}
+
+.wc-banner-tan {
+  background-color: var(--wc-accent-soft);
+  border-color: color-mix(in srgb, var(--wc-accent) 30%, transparent);
+}
+
+.wc-banner-sage {
+  background-color: var(--wc-ok-soft);
+  border-color: color-mix(in srgb, var(--wc-ok) 25%, transparent);
 }
 
 .wc-banner-blue {
-  background-color: var(--wc-surface-subtle);
-  border: 1px solid var(--wc-border);
-  border-radius: var(--wc-radius-card);
+  background-color: var(--wc-primary-soft);
+  border-color: color-mix(in srgb, var(--wc-primary) 20%, transparent);
 }
 
-/* CFO Home: 5 value tiles in one row whenever content or viewport is wider than 900px */
+/* CFO Home: every value tile in one row whenever content or viewport is wider than 900px.
+   --cfo-cols is set from the number of tiles. */
 .cfo-value-tiles-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--cfo-cols, 5), minmax(0, 1fr));
   gap: 0.625rem;
 }
 
@@ -258,10 +363,10 @@
   }
 }
 
-/* CFO Home: One part end-to-end 6 cards grid */
+/* CFO Home: One part end-to-end cards in one row; --cfo-cols is set from the number of steps */
 .cfo-end-to-end-grid {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--cfo-cols, 6), minmax(0, 1fr));
   gap: 0.625rem;
 }
 
@@ -286,25 +391,6 @@
 @container (max-width: 600px) {
   .cfo-end-to-end-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-/* CFO Home: 3 By-pillar cards in one row at 1280px and 1440px */
-.cfo-pillars-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.625rem;
-}
-
-@media (max-width: 900px) {
-  .cfo-pillars-grid {
-    grid-template-columns: repeat(1, minmax(0, 1fr));
-  }
-}
-
-@container (max-width: 900px) {
-  .cfo-pillars-grid {
-    grid-template-columns: repeat(1, minmax(0, 1fr));
   }
 }
 

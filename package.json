@@ -12,9 +12,11 @@
     "gateway": "tsx gateway/src/server.ts",
     "odoo:setup": "tsx gateway/seed/setup-odoo.ts",
     "seed:odoo": "tsx gateway/seed/seed-odoo.ts",
-    "test:gateway": "tsx --test gateway/test/*.test.ts"
+    "test:gateway": "tsx --test gateway/test/*.test.ts",
+    "test": "vitest run"
   },
   "dependencies": {
+    "@fontsource/hanken-grotesk": "^5.3.1",
     "@google/genai": "^2.4.0",
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-react": "^6.1.1",
@@ -28,6 +30,7 @@
     "vite": "^8.3.0"
   },
   "devDependencies": {
+    "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
@@ -36,6 +39,7 @@
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",
-    "@types/express": "^4.17.21"
+    "@types/express": "^4.17.21",
+    "vitest": "^5.1.2"
   }
 }

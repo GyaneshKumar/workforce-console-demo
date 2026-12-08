@@ -1,272 +1,349 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, FolderKanban, ShieldCheck } from 'lucide-react';
-import { FLOWS } from '../data/mockData';
-import { CaseStatus, FlowId, OperationalCase } from '../types/console';
+import { ChevronRight, Search } from 'lucide-react';
+import { IN_PROGRESS_FILTER_STATUSES, TO_DECIDE_STATUS } from '../data/access/caseNames';
+import { PEOPLE } from '../data/mockData';
+import {
+  caseFilterCounts,
+  S2P_MORE_RESOLVED_IDS,
+  timeLeftHours,
+  timeLeftLabel,
+  type CaseFilterCounts,
+} from '../data/s2pCases';
+import { money } from '../data/s2pStory';
+import type { CaseStatusName, S2PStage } from '../types/access';
+import { FlowId, OperationalCase, PersonProfile } from '../types/console';
+import { decidesCell, isOwnCase, matchesSearch, questionSubline, stagesOf, stateCell } from '../utils/casesList';
+import { casesVisibleTo } from '../utils/visibleCases';
+
+// The Cases list (iris-ui-ux.md UI-05, cases.png; rohan-s2p-process.md section 3.4).
+// The list holds only cases the person may open (`casesVisibleTo`). Counts come from
+// `caseFilterCounts` over the same rows, after the stage and search filters, so each pill
+// equals what that filter shows. The 57 resolved match exceptions sit behind the
+// "57 more resolved this week · Show all" footer and are counted in it.
 
 interface CasesPageProps {
   flowId: FlowId;
-  cycleRan: boolean;
+  /** The signed-in person: the list holds only cases they may open. */
+  currentUser: PersonProfile;
   cases: OperationalCase[];
   tourTargetId?: string;
-  onResolveCase: (caseId: string) => void;
-  onOpenEmployeeProfile: (employeeIdOrTitle: string) => void;
+  onOpenCase: (caseId: string) => void;
 }
 
-const STATUS_FILTERS: Array<'Needs a person' | 'In progress' | 'Resolved' | 'All'> = [
-  'Needs a person',
-  'In progress',
-  'Resolved',
-  'All',
+type StatusFilter = 'Needs a person' | 'In progress' | 'Sent back' | 'Returned' | 'Resolved' | 'All';
+
+const STATUS_FILTERS: { id: StatusFilter; count: keyof CaseFilterCounts }[] = [
+  { id: 'Needs a person', count: 'needsAPerson' },
+  { id: 'In progress', count: 'inProgress' },
+  { id: 'Sent back', count: 'sentBack' },
+  { id: 'Returned', count: 'returned' },
+  { id: 'Resolved', count: 'resolved' },
+  { id: 'All', count: 'all' },
 ];
 
-export const CasesPage: React.FC<CasesPageProps> = ({
-  flowId,
-  cycleRan,
-  cases,
-  tourTargetId,
-  onResolveCase,
-  onOpenEmployeeProfile,
-}) => {
-  const flow = FLOWS[flowId];
-  const [statusFilter, setStatusFilter] = useState<CaseStatus | 'All'>('All');
-  const [scopeFilter, setScopeFilter] = useState<string>(flow.scopes[0]);
-  const [typeFilter, setTypeFilter] = useState<string>(flow.caseTypes[0]);
+const ALL_STAGES = 'all';
 
+function matchesStatus(status: CaseStatusName, filter: StatusFilter): boolean {
+  if (filter === 'All') return true;
+  if (filter === 'In progress') return IN_PROGRESS_FILTER_STATUSES.includes(status);
+  return status === filter;
+}
+
+/** Words for an empty filter: "Nothing is sent back right now." */
+const EMPTY_FILTER_TEXT: Record<StatusFilter, string> = {
+  'Needs a person': 'No case is waiting on a person right now.',
+  'In progress': 'No case is in progress right now.',
+  'Sent back': 'No case has been sent back.',
+  Returned: 'No case has been returned.',
+  Resolved: 'No case has been resolved this week.',
+  All: 'There are no cases to show.',
+};
+
+const PILL_STYLE: React.CSSProperties = {
+  backgroundColor: 'var(--wc-card)',
+  border: '1px solid var(--wc-line-strong)',
+  color: 'var(--wc-ink)',
+};
+
+const CHIP_CLASS: Record<ReturnType<typeof stateCell>['tone'], string> = {
+  neutral: 'wc-chip wc-chip-neutral',
+  primary: 'wc-chip wc-chip-primary',
+  ok: 'wc-chip wc-chip-ok',
+  bad: 'wc-chip wc-chip-bad',
+};
+
+const DOT_CLASS: Record<ReturnType<typeof stateCell>['tone'], string> = {
+  neutral: 'wc-dot',
+  primary: 'wc-dot wc-dot-primary',
+  ok: 'wc-dot wc-dot-ok',
+  bad: 'wc-dot wc-dot-bad',
+};
+
+export const CasesPage: React.FC<CasesPageProps> = ({ flowId, currentUser, cases, tourTargetId, onOpenCase }) => {
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('All');
+  const [stageFilter, setStageFilter] = useState<S2PStage | typeof ALL_STAGES>(ALL_STAGES);
+  const [query, setQuery] = useState('');
+  const [showAllResolved, setShowAllResolved] = useState(false);
+
+  const listed = useMemo(
+    () => casesVisibleTo(currentUser, cases, flowId).filter((c) => c.listed !== false),
+    [cases, flowId, currentUser]
+  );
+  const stages = useMemo(() => stagesOf(listed), [listed]);
+
+  // A tour step that points at a case row clears the filters so the row is on screen.
   useEffect(() => {
+    if (!tourTargetId?.startsWith('tour-case-')) return;
     setStatusFilter('All');
-    setScopeFilter(flow.scopes[0]);
-    setTypeFilter(flow.caseTypes[0]);
-  }, [flowId, flow.scopes, flow.caseTypes]);
+    setStageFilter(ALL_STAGES);
+    setQuery('');
+  }, [tourTargetId]);
 
-  useEffect(() => {
-    if (tourTargetId?.startsWith('tour-case-')) {
-      setStatusFilter('All');
-      setScopeFilter(flow.scopes[0]);
-      setTypeFilter(flow.caseTypes[0]);
-    }
-  }, [tourTargetId, flow.scopes, flow.caseTypes]);
+  // Stage and search narrow the rows; the pills count what each state filter would then show.
+  const narrowed = useMemo(
+    () =>
+      listed
+        .filter((c) => stageFilter === ALL_STAGES || c.stage === stageFilter)
+        .filter((c) => matchesSearch(c, query)),
+    [listed, stageFilter, query]
+  );
+  const counts = useMemo(() => caseFilterCounts(narrowed), [narrowed]);
 
-  const flowCases = useMemo(() => {
-    const severityOrder = { High: 0, Medium: 1, Low: 2 };
-    return cases
-      .filter((c) => c.flowId === flowId)
-      .filter((c) => (statusFilter === 'All' ? true : c.status === statusFilter))
-      .filter((c) => (scopeFilter === flow.scopes[0] ? true : c.scope === scopeFilter))
-      .filter((c) => (typeFilter === flow.caseTypes[0] ? true : c.type === typeFilter))
-      .sort((a, b) => severityOrder[a.severity] - severityOrder[b.severity]);
-  }, [cases, flowId, statusFilter, scopeFilter, typeFilter, flow.scopes, flow.caseTypes]);
+  const matching = narrowed.filter((c) => matchesStatus(c.status, statusFilter));
+  const folded = matching.filter((c) => S2P_MORE_RESOLVED_IDS.has(c.id));
+  const shown = showAllResolved ? matching : matching.filter((c) => !S2P_MORE_RESOLVED_IDS.has(c.id));
+
+  // Waiting on a person first, by time left ascending; then everything else in seed order.
+  const waiting = shown
+    .filter((c) => c.status === TO_DECIDE_STATUS)
+    .sort((a, b) => (timeLeftHours(a) ?? Infinity) - (timeLeftHours(b) ?? Infinity));
+  const notWaiting = shown.filter((c) => c.status !== TO_DECIDE_STATUS);
 
   const highlightStyle =
     tourTargetId === 'cases-region'
-      ? { outline: '3px solid var(--wc-navy)', outlineOffset: '4px' }
+      ? { outline: '3px solid var(--wc-primary)', outlineOffset: '4px' }
       : undefined;
 
-  return (
-    <div id="cases-region" style={highlightStyle} className="grid grid-cols-1 xl:grid-cols-3 gap-5">
-      {/* Main Column */}
-      <div className="xl:col-span-2 space-y-5 min-w-0">
-        <section className="wc-card p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0">
-              <h2 className="font-display text-[28px] font-medium leading-tight wc-wrap-anywhere">
-                Every case, worst first
-              </h2>
-              <p className="text-[13px] mt-1 wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-                {flow.name} exceptions sorted by severity and operational impact.
-              </p>
-            </div>
-            <span className="text-[13px] font-medium tabular-nums shrink-0" style={{ color: 'var(--wc-navy-muted)' }}>
-              {flowCases.length} shown
-            </span>
+  const stageName = stageFilter === ALL_STAGES ? 'all' : stages.find((s) => s.id === stageFilter)?.label ?? 'all';
+
+  const renderRow = (c: OperationalCase) => {
+    const needsPerson = c.status === TO_DECIDE_STATUS;
+    const own = isOwnCase(c, currentUser);
+    const timeLeft = needsPerson ? timeLeftLabel(c) : null;
+    // Amber edge: a person is needed. The person's own case is tinted and its edge follows priority.
+    const edge = !needsPerson ? 'transparent' : own && c.severity === 'High' ? 'var(--wc-bad)' : 'var(--wc-accent)';
+    const decides = decidesCell(c, currentUser, PEOPLE);
+    const state = stateCell(c, currentUser, PEOPLE);
+    const open = () => onOpenCase(c.id);
+    return (
+      <tr
+        key={c.id}
+        data-tour={`tour-case-${c.id}`}
+        onClick={open}
+        className="cursor-pointer align-middle hover:bg-[var(--wc-hover)]"
+        style={{ borderTop: '1px solid var(--wc-line)', backgroundColor: own ? 'var(--wc-primary-soft)' : undefined }}
+      >
+        <td
+          className="py-4 pl-4 pr-3 tabular-nums whitespace-nowrap text-[13.5px]"
+          style={{ boxShadow: `inset 3px 0 0 ${edge}`, color: 'var(--wc-muted)' }}
+        >
+          {c.id}
+        </td>
+        <td className="py-4 pr-4 min-w-[200px]">
+          <a
+            href={`#/cases/${encodeURIComponent(c.id)}`}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              open();
+            }}
+            className={`${needsPerson ? 'font-semibold' : 'font-medium'} hover:underline underline-offset-4`}
+            style={{ color: 'var(--wc-ink)' }}
+          >
+            {c.title}
+          </a>
+          <div className="text-[13px] mt-0.5 wc-wrap-anywhere" style={{ color: 'var(--wc-muted)' }}>
+            {questionSubline(c)}
           </div>
-
-          {/* Filter Chips + Scope & Type dropdowns */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {STATUS_FILTERS.map((f) => {
-                const active = statusFilter === f;
-                return (
-                  <button
-                    key={f}
-                    type="button"
-                    onClick={() => setStatusFilter(f)}
-                    className="px-3.5 py-2 text-[13px] font-medium wc-control cursor-pointer transition-colors whitespace-nowrap"
-                    style={{
-                      backgroundColor: active ? 'var(--wc-navy)' : 'transparent',
-                      color: active ? 'var(--wc-card)' : 'var(--wc-navy)',
-                      border: active ? '1px solid var(--wc-navy)' : '1px solid var(--wc-border)',
-                    }}
-                  >
-                    {f}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5 max-w-full min-w-0">
-              <label className="text-[13px] flex items-center gap-1.5 max-w-full min-w-0">
-                <span className="font-medium shrink-0" style={{ color: 'var(--wc-navy-muted)' }}>
-                  Scope
-                </span>
-                <select
-                  value={scopeFilter}
-                  onChange={(e) => setScopeFilter(e.target.value)}
-                  className="px-3 py-2 text-[13px] font-medium wc-control max-w-full min-w-0"
-                  style={{
-                    backgroundColor: 'var(--wc-card)',
-                    border: '1px solid var(--wc-border-strong)',
-                    color: 'var(--wc-navy)',
-                  }}
-                >
-                  {flow.scopes.map((sc) => (
-                    <option key={sc} value={sc}>
-                      {sc}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="text-[13px] flex items-center gap-1.5 max-w-full min-w-0">
-                <span className="font-medium shrink-0" style={{ color: 'var(--wc-navy-muted)' }}>
-                  Type
-                </span>
-                <select
-                  value={typeFilter}
-                  onChange={(e) => setTypeFilter(e.target.value)}
-                  className="px-3 py-2 text-[13px] font-medium wc-control max-w-full min-w-0"
-                  style={{
-                    backgroundColor: 'var(--wc-card)',
-                    border: '1px solid var(--wc-border-strong)',
-                    color: 'var(--wc-navy)',
-                  }}
-                >
-                  {flow.caseTypes.map((tp) => (
-                    <option key={tp} value={tp}>
-                      {tp}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-          </div>
-
-          {/* Empty or Populated Cases List */}
-          {flowCases.length === 0 ? (
-            <div
-              className="p-8 text-center space-y-2 wc-control"
-              style={{
-                backgroundColor: 'transparent',
-                border: '1px dashed var(--wc-border-dashed)',
-              }}
-            >
-              <div
-                className="inline-flex p-2.5 wc-control"
-                style={{ backgroundColor: 'var(--wc-card)', border: '1px solid var(--wc-border)' }}
-              >
-                <FolderKanban size={18} />
-              </div>
-              <div className="font-display text-[20px] font-medium">
-                No matching cases
-              </div>
-              <p className="text-[15px] max-w-md mx-auto" style={{ color: 'var(--wc-navy-muted)' }}>
-                Try widening your status, scope, or type filters to see other cases in this flow.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {flowCases.map((c) => {
-                const needsPerson = c.status === 'Needs a person';
-                const resolved = c.status === 'Resolved';
-                return (
-                  <article
-                    key={c.id}
-                    data-tour={`tour-case-${c.id}`}
-                    className="p-4 sm:p-5 space-y-3 wc-tile-cream min-w-0"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="text-[13px] font-medium tabular-nums wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-                        {c.id} · {c.scope} · {c.type} · Updated {c.updatedAt}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        <span className="wc-badge">
-                          {c.severity === 'High' && <span className="wc-dot wc-dot-brick" />}
-                          {c.severity === 'Medium' && <span className="wc-dot wc-dot-tan" />}
-                          <span style={{ color: 'var(--wc-navy)' }}>
-                            {c.severity} severity
-                          </span>
-                        </span>
-                        <span className="wc-badge">
-                          <span
-                            className="wc-dot"
-                            style={{
-                              backgroundColor: needsPerson
-                                ? 'var(--wc-tan)'
-                                : resolved
-                                  ? 'var(--wc-sage)'
-                                  : 'var(--wc-navy)',
-                            }}
-                          />
-                          <span>{c.status}</span>
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="font-display text-[20px] font-medium wc-wrap-anywhere">{c.title}</div>
-                    <p className="text-[15px] leading-relaxed wc-wrap-anywhere">{c.summary}</p>
-
-                    <div className="pt-1 flex flex-wrap items-center justify-between gap-3">
-                      <div className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-                        Raised by{' '}
-                        <button
-                          type="button"
-                          onClick={() => onOpenEmployeeProfile(c.digitalEmployee)}
-                          className="font-medium underline underline-offset-4 cursor-pointer"
-                          style={{ color: 'var(--wc-navy)' }}
-                        >
-                          {c.digitalEmployee}
-                        </button>{' '}
-                        · Assigned to <span className="font-medium">{c.assignedTo}</span>
-                      </div>
-                      {!resolved ? (
-                        <button
-                          type="button"
-                          onClick={() => onResolveCase(c.id)}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-medium wc-btn-primary cursor-pointer shrink-0"
-                        >
-                          <CheckCircle2 size={18} />
-                          <span>Approve &amp; resolve</span>
-                        </button>
-                      ) : (
-                        <span className="wc-badge shrink-0">
-                          <span className="wc-dot wc-dot-sage" />
-                          <span>Resolved</span>
-                        </span>
-                      )}
-                    </div>
-                  </article>
-                );
-              })}
+        </td>
+        <td className="py-4 pr-4 min-w-[140px] xl:min-w-[190px]">
+          <div>{decides.role}</div>
+          {decides.person && (
+            <div className="text-[13px]" style={{ color: 'var(--wc-muted)' }}>
+              {decides.person}
             </div>
           )}
-        </section>
+          {decides.second && (
+            <div className="text-[13px]" style={{ color: 'var(--wc-muted)' }}>
+              {decides.second}
+            </div>
+          )}
+        </td>
+        <td className="py-4 pr-4 text-right tabular-nums whitespace-nowrap wc-figure">
+          {c.amount === undefined ? '' : money(c.amount)}
+        </td>
+        <td className="py-4 pr-4 whitespace-nowrap">
+          {timeLeft && (
+            <span className="wc-chip wc-chip-amber">
+              <span className="wc-dot wc-dot-amber" aria-hidden="true" />
+              {timeLeft}
+            </span>
+          )}
+          {needsPerson && c.businessDeadline && (
+            <div className="text-[13px] mt-1" style={{ color: 'var(--wc-muted)' }}>
+              {c.businessDeadline}
+            </div>
+          )}
+        </td>
+        <td className="py-4 pr-2">
+          <span className={CHIP_CLASS[state.tone]} style={{ whiteSpace: 'normal' }}>
+            {state.live && <span className={DOT_CLASS[state.tone]} aria-hidden="true" />}
+            {state.label}
+          </span>
+        </td>
+        <td className="py-4 pr-4 w-6 hidden xl:table-cell" aria-hidden="true" style={{ color: 'var(--wc-muted)' }}>
+          <ChevronRight size={16} />
+        </td>
+      </tr>
+    );
+  };
+
+  const emptyText =
+    listed.length === 0
+      ? 'No cases are in your scope. Cases appear here when they reach a stage, category and entity you cover.'
+      : query.trim()
+        ? `No case matches "${query.trim()}"${statusFilter === 'All' ? '' : ` under ${statusFilter}`}.`
+        : EMPTY_FILTER_TEXT[statusFilter];
+
+  return (
+    <div id="cases-region" style={highlightStyle} className="space-y-5 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-display text-[34px] leading-tight wc-wrap-anywhere" style={{ color: 'var(--wc-ink)' }}>
+          Cases
+        </h1>
+        <label className="relative flex items-center w-full sm:w-[320px]">
+          <span className="sr-only">Search cases</span>
+          <Search size={15} className="absolute left-3.5 pointer-events-none" style={{ color: 'var(--wc-muted)' }} aria-hidden="true" />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search cases, POs, suppliers"
+            className="w-full rounded-full pl-9 pr-4 py-2 text-[14px]"
+            style={PILL_STYLE}
+          />
+        </label>
       </div>
 
-      {/* Right Panel: What you can see and do */}
-      <aside className="space-y-5 min-w-0">
-        <div className="wc-card p-6 space-y-4 min-w-0">
-          <div className="flex items-center gap-2">
-            <ShieldCheck size={18} className="shrink-0" />
-            <h3 className="font-display text-[20px] font-medium wc-wrap-anywhere">What you can see and do</h3>
-          </div>
-          <ul className="space-y-2.5">
-            {flow.whatYouCanSeeAndDo.map((point) => (
-              <li key={point} className="wc-tile-blue p-4 text-[15px] leading-relaxed min-w-0 wc-wrap-anywhere">
-                {point}
-              </li>
-            ))}
-          </ul>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div role="group" aria-label="Filter by state" className="flex flex-wrap items-center gap-2">
+          {STATUS_FILTERS.map((f) => {
+            const active = statusFilter === f.id;
+            return (
+              <button
+                key={f.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setStatusFilter(f.id)}
+                className="px-3.5 py-1.5 text-[13.5px] font-semibold rounded-full cursor-pointer whitespace-nowrap"
+                style={{
+                  backgroundColor: active ? 'var(--wc-primary)' : 'var(--wc-card)',
+                  color: active ? 'var(--wc-card)' : 'var(--wc-ink)',
+                  border: `1px solid ${active ? 'var(--wc-primary)' : 'var(--wc-line-strong)'}`,
+                }}
+              >
+                {f.id}
+                <span className="ml-2 tabular-nums font-medium" style={{ opacity: active ? 0.85 : 1, color: active ? undefined : 'var(--wc-muted)' }}>
+                  {counts[f.count]}
+                </span>
+              </button>
+            );
+          })}
         </div>
-      </aside>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="relative inline-flex items-center rounded-full text-[13.5px] font-medium" style={PILL_STYLE}>
+            <span className="pl-3.5 pointer-events-none whitespace-nowrap">Stage: {stageName}</span>
+            <select
+              aria-label="Stage"
+              value={stageFilter}
+              onChange={(e) => setStageFilter(e.target.value as S2PStage | typeof ALL_STAGES)}
+              className="absolute inset-0 opacity-0 cursor-pointer"
+            >
+              <option value={ALL_STAGES}>All stages</option>
+              {stages.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+            <span className="pr-3.5 pl-1.5 pointer-events-none" aria-hidden="true">⌄</span>
+          </label>
+          <span className="px-3.5 py-1.5 rounded-full text-[13.5px] whitespace-nowrap" style={{ ...PILL_STYLE, color: 'var(--wc-muted)' }}>
+            Sorted by time left
+          </span>
+        </div>
+      </div>
+
+      <section className="wc-card min-w-0 overflow-hidden" style={{ padding: 0 }}>
+        {matching.length === 0 ? (
+          <div className="px-6 py-10 text-center space-y-1.5">
+            <div className="text-[16px] font-semibold">{emptyText}</div>
+            {listed.length > 0 && (statusFilter !== 'All' || stageFilter !== ALL_STAGES || query.trim()) && (
+              <p className="text-[14px]" style={{ color: 'var(--wc-muted)' }}>
+                Choose All, another stage or clear the search to see other cases.
+              </p>
+            )}
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-[14.5px] border-collapse">
+              <thead>
+                <tr className="text-left wc-label">
+                  <th scope="col" className="py-3.5 pl-4 pr-3 font-semibold">Case</th>
+                  <th scope="col" className="py-3.5 pr-4 font-semibold">Question</th>
+                  <th scope="col" className="py-3.5 pr-4 font-semibold">Decides</th>
+                  <th scope="col" className="py-3.5 pr-4 font-semibold text-right">Amount</th>
+                  <th scope="col" className="py-3.5 pr-4 font-semibold">Time left</th>
+                  <th scope="col" className="py-3.5 pr-2 font-semibold">State</th>
+                  <th scope="col" className="py-3.5 pr-4 hidden xl:table-cell"><span className="sr-only">Open</span></th>
+                </tr>
+              </thead>
+              {waiting.length > 0 && <tbody>{waiting.map(renderRow)}</tbody>}
+              {notWaiting.length > 0 && (
+                <tbody>
+                  {waiting.length > 0 && (
+                    <tr style={{ backgroundColor: 'var(--wc-ground)', borderTop: '1px solid var(--wc-line)' }}>
+                      <th colSpan={7} scope="colgroup" className="text-left wc-label py-2.5 pl-4">
+                        Not waiting on a person
+                      </th>
+                    </tr>
+                  )}
+                  {notWaiting.map(renderRow)}
+                </tbody>
+              )}
+            </table>
+          </div>
+        )}
+
+        {folded.length > 0 && (
+          <div className="px-4 py-3.5 text-[14px]" style={{ borderTop: '1px solid var(--wc-line)', color: 'var(--wc-muted)' }}>
+            {showAllResolved ? `${folded.length} more resolved this week shown` : `${folded.length} more resolved this week`}
+            {' · '}
+            <button
+              type="button"
+              onClick={() => setShowAllResolved((v) => !v)}
+              className="font-semibold hover:underline underline-offset-4 cursor-pointer"
+              style={{ color: 'var(--wc-primary)' }}
+            >
+              {showAllResolved ? 'Show fewer' : 'Show all'}
+            </button>
+          </div>
+        )}
+      </section>
+
+      <p className="text-[14px]" style={{ color: 'var(--wc-muted)' }}>
+        A row opens the case page. Decisions are made there, with the evidence, never from this list.
+      </p>
     </div>
   );
 };

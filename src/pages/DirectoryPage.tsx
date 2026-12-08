@@ -7,19 +7,20 @@ import {
   Eye,
   KeyRound,
   Search,
-  Share2,
   User,
   Users,
   X,
 } from 'lucide-react';
 import { DepartmentFilter, DepartmentFilterRow } from '../components/DepartmentFilterRow';
-import { DIGITAL_EMPLOYEES_ROSTER } from '../data/employeeRoster';
+import { SOURCE_TO_PAY_ROSTER } from '../data/employeeRoster';
 import { PEOPLE } from '../data/mockData';
-import { Department, PersonProfile, ProcessScope } from '../types/console';
+import { Department, PersonProfile } from '../types/console';
 import { pluralize } from '../utils/format';
+import { describeAccess } from '../access/describe';
+import { holdsRole } from '../access/can';
+import { personLineFor } from '../utils/personLine';
 
 interface DirectoryPageProps {
-  processScope: ProcessScope;
   initialPersonId?: string | null;
   tourTargetId?: string;
   onClearInitialPersonId?: () => void;
@@ -59,20 +60,13 @@ function getPersonDepartment(person: PersonProfile): Department {
   if (lower.includes('trade compliance')) {
     return 'Trade compliance';
   }
-  if (
-    lower.includes('inventory') ||
-    lower.includes('supply planner') ||
-    lower.includes('data steward') ||
-    lower.includes('receiving clerk') ||
-    lower.includes('operations')
-  ) {
+  if (lower.includes('receiving clerk') || lower.includes('operations')) {
     return 'Operations';
   }
   return 'Oversight';
 }
 
 export const DirectoryPage: React.FC<DirectoryPageProps> = ({
-  processScope,
   initialPersonId,
   tourTargetId,
   onClearInitialPersonId,
@@ -110,20 +104,8 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
         return { department: dept, peopleWithReports: [], unassignedEmployees: [] };
       }
 
-      const deptPeople = PEOPLE.filter((p) => getPersonDepartment(p) === dept);
-      const deptEmployees = DIGITAL_EMPLOYEES_ROSTER.filter((e) => e.department === dept);
-
-      const filteredEmployees = deptEmployees.filter((e) => {
-        if (processScope === 'all') return true;
-        if (e.process === 'all') return true;
-        return e.process === processScope;
-      });
-
-      const filteredPeople = deptPeople.filter((p) => {
-        if (processScope === 'all') return true;
-        if (!p.lockedProcess) return true;
-        return p.lockedProcess === processScope;
-      });
+      const filteredPeople = PEOPLE.filter((p) => getPersonDepartment(p) === dept);
+      const filteredEmployees = SOURCE_TO_PAY_ROSTER.filter((e) => e.department === dept);
 
       const visiblePeopleIds = new Set(filteredPeople.map((p) => p.id));
 
@@ -131,25 +113,17 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
         string,
         {
           person: PersonProfile;
-          reportingEmployees: typeof DIGITAL_EMPLOYEES_ROSTER;
+          reportingEmployees: typeof SOURCE_TO_PAY_ROSTER;
           reportingPeople: {
             person: PersonProfile;
-            reportingEmployees: typeof DIGITAL_EMPLOYEES_ROSTER;
+            reportingEmployees: typeof SOURCE_TO_PAY_ROSTER;
           }[];
         }
       >();
 
       filteredPeople.forEach((person) => {
-        const reportingEmps = filteredEmployees.filter((emp) => {
-          const empRepName = emp.reportsTo.toLowerCase();
-          const pName = person.name.toLowerCase();
-          const pId = person.id.toLowerCase();
-          return (
-            empRepName.includes(pName) ||
-            pName.includes(empRepName) ||
-            (emp.reportsToPersonId && emp.reportsToPersonId.toLowerCase() === pId)
-          );
-        });
+        // K3: a digital employee sits under the people who hold the role it runs under.
+        const reportingEmps = filteredEmployees.filter((emp) => holdsRole(person, emp.runsUnderRoleId));
 
         personNodeMap.set(person.id, {
           person,
@@ -160,10 +134,10 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
 
       const topLevelNodes: Array<{
         person: PersonProfile;
-        reportingEmployees: typeof DIGITAL_EMPLOYEES_ROSTER;
+        reportingEmployees: typeof SOURCE_TO_PAY_ROSTER;
         reportingPeople: {
           person: PersonProfile;
-          reportingEmployees: typeof DIGITAL_EMPLOYEES_ROSTER;
+          reportingEmployees: typeof SOURCE_TO_PAY_ROSTER;
         }[];
       }> = [];
 
@@ -189,10 +163,10 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
       const matchesPerson = (p: PersonProfile) =>
         !query ||
         p.name.toLowerCase().includes(query) ||
-        p.role.toLowerCase().includes(query) ||
+        describeAccess(p).roleNames.toLowerCase().includes(query) ||
         p.scope.toLowerCase().includes(query);
 
-      const matchesEmp = (emp: (typeof DIGITAL_EMPLOYEES_ROSTER)[number]) =>
+      const matchesEmp = (emp: (typeof SOURCE_TO_PAY_ROSTER)[number]) =>
         !query ||
         emp.title.toLowerCase().includes(query) ||
         emp.brief.toLowerCase().includes(query) ||
@@ -220,7 +194,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
             })
             .filter(Boolean) as {
             person: PersonProfile;
-            reportingEmployees: typeof DIGITAL_EMPLOYEES_ROSTER;
+            reportingEmployees: typeof SOURCE_TO_PAY_ROSTER;
           }[];
 
           if (personMatches || matchingEmps.length > 0 || matchingSubPeople.length > 0) {
@@ -234,10 +208,10 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
         })
         .filter(Boolean) as Array<{
         person: PersonProfile;
-        reportingEmployees: typeof DIGITAL_EMPLOYEES_ROSTER;
+        reportingEmployees: typeof SOURCE_TO_PAY_ROSTER;
         reportingPeople: {
           person: PersonProfile;
-          reportingEmployees: typeof DIGITAL_EMPLOYEES_ROSTER;
+          reportingEmployees: typeof SOURCE_TO_PAY_ROSTER;
         }[];
       }>;
 
@@ -251,23 +225,10 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
     }).filter(
       (g) => g.peopleWithReports.length > 0 || g.unassignedEmployees.length > 0
     );
-  }, [processScope, selectedDept, searchQuery]);
+  }, [selectedDept, searchQuery]);
 
-  const totalEmployeesCount = useMemo(() => {
-    return DIGITAL_EMPLOYEES_ROSTER.filter((e) => {
-      if (processScope === 'all') return true;
-      if (e.process === 'all') return true;
-      return e.process === processScope;
-    }).length;
-  }, [processScope]);
-
-  const totalPeopleCount = useMemo(() => {
-    return PEOPLE.filter((p) => {
-      if (processScope === 'all') return true;
-      if (!p.lockedProcess) return true;
-      return p.lockedProcess === processScope;
-    }).length;
-  }, [processScope]);
+  const totalEmployeesCount = SOURCE_TO_PAY_ROSTER.length;
+  const totalPeopleCount = PEOPLE.length;
 
   return (
     <div className="space-y-5">
@@ -380,7 +341,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                       <button
                         type="button"
                         onClick={() => setSelectedPerson(person)}
-                        className="w-full text-left group flex flex-wrap items-center justify-between gap-3 p-3 wc-control hover:bg-[#F5F6F7] transition-colors cursor-pointer min-w-0"
+                        className="w-full text-left group flex flex-wrap items-center justify-between gap-3 p-3 wc-control hover:bg-[var(--wc-hover)] transition-colors cursor-pointer min-w-0"
                         style={{ border: '1px solid transparent' }}
                       >
                         <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -401,7 +362,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                               </span>
                               <span className="wc-badge-data inline-flex items-center gap-1">
                                 <User size={12} aria-hidden="true" />
-                                <span>{person.role}</span>
+                                <span>{describeAccess(person).roleNames}</span>
                               </span>
                             </div>
                             <div className="text-[13px] wc-wrap-anywhere mt-0.5" style={{ color: 'var(--wc-navy-muted)' }}>
@@ -431,7 +392,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => setSelectedPerson(sub.person)}
-                                  className="w-full text-left group flex flex-wrap items-center justify-between gap-3 p-3 wc-control hover:bg-[#F5F6F7] transition-colors cursor-pointer min-w-0"
+                                  className="w-full text-left group flex flex-wrap items-center justify-between gap-3 p-3 wc-control hover:bg-[var(--wc-hover)] transition-colors cursor-pointer min-w-0"
                                   style={{ border: '1px solid var(--wc-border)' }}
                                 >
                                   <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -452,7 +413,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                                         </span>
                                         <span className="wc-badge-data inline-flex items-center gap-1">
                                           <User size={12} aria-hidden="true" />
-                                          <span>{sub.person.role}</span>
+                                          <span>{describeAccess(sub.person).roleNames}</span>
                                         </span>
                                       </div>
                                       <div className="text-[13px] wc-wrap-anywhere mt-0.5" style={{ color: 'var(--wc-navy-muted)' }}>
@@ -482,7 +443,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                                             key={emp.id}
                                             type="button"
                                             onClick={() => onOpenEmployeeProfile(emp.id)}
-                                            className="w-full text-left group p-3.5 wc-tile-cream hover:bg-[#F5F6F7] transition-colors cursor-pointer flex flex-wrap items-center justify-between gap-3 min-w-0"
+                                            className="w-full text-left group p-3.5 wc-tile-cream hover:bg-[var(--wc-hover)] transition-colors cursor-pointer flex flex-wrap items-center justify-between gap-3 min-w-0"
                                           >
                                             <div className="space-y-1.5 min-w-0 flex-1">
                                               <div className="flex flex-wrap items-center gap-2">
@@ -563,7 +524,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                                   key={emp.id}
                                   type="button"
                                   onClick={() => onOpenEmployeeProfile(emp.id)}
-                                  className="w-full text-left group p-3.5 wc-tile-cream hover:bg-[#F5F6F7] transition-colors cursor-pointer flex flex-wrap items-center justify-between gap-3 min-w-0"
+                                  className="w-full text-left group p-3.5 wc-tile-cream hover:bg-[var(--wc-hover)] transition-colors cursor-pointer flex flex-wrap items-center justify-between gap-3 min-w-0"
                                 >
                                   <div className="space-y-1.5 min-w-0 flex-1">
                                     <div className="flex flex-wrap items-center gap-2">
@@ -591,13 +552,6 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                                           }}
                                         >
                                           Designed
-                                        </span>
-                                      )}
-
-                                      {emp.isShared && (
-                                        <span className="wc-badge-data inline-flex items-center gap-1">
-                                          <Share2 size={12} aria-hidden="true" />
-                                          <span>Shared</span>
                                         </span>
                                       )}
                                     </div>
@@ -646,7 +600,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                           key={emp.id}
                           type="button"
                           onClick={() => onOpenEmployeeProfile(emp.id)}
-                          className="w-full text-left p-3.5 wc-tile-cream hover:bg-[#F5F6F7] transition-colors cursor-pointer flex flex-wrap items-center justify-between gap-3"
+                          className="w-full text-left p-3.5 wc-tile-cream hover:bg-[var(--wc-hover)] transition-colors cursor-pointer flex flex-wrap items-center justify-between gap-3"
                         >
                           <div className="flex flex-wrap items-center gap-2 min-w-0">
                             <span className="text-[15px] font-medium wc-wrap-anywhere">{emp.title}</span>
@@ -711,8 +665,8 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                   <h3 className="font-display text-[20px] font-medium wc-wrap-anywhere">
                     {selectedPerson.name}
                   </h3>
-                  <div className="text-[13px] capitalize wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-                    {selectedPerson.role} · {getPersonDepartment(selectedPerson)}
+                  <div className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+                    {describeAccess(selectedPerson).roleNames} · {getPersonDepartment(selectedPerson)}
                   </div>
                 </div>
               </div>
@@ -732,7 +686,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                 <div className="text-[12px] font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
                   Scope of responsibility
                 </div>
-                <p className="font-medium leading-relaxed wc-wrap-anywhere">{selectedPerson.scope}</p>
+                <p className="font-medium leading-relaxed wc-wrap-anywhere">{personLineFor(selectedPerson)}</p>
               </div>
 
               <div className="space-y-1.5">
@@ -748,10 +702,10 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                 >
                   <div className="font-medium flex items-center gap-1.5">
                     <KeyRound size={15} style={{ color: 'var(--wc-navy-muted)' }} />
-                    <span>{selectedPerson.accessLevel}</span>
+                    <span>{describeAccess(selectedPerson).accessLevel}</span>
                   </div>
                   <div className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-                    {selectedPerson.permissions}
+                    {describeAccess(selectedPerson).sentences.permissions}
                   </div>
                 </div>
               </div>
@@ -762,7 +716,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                   <span>What this person sees</span>
                 </div>
                 <p className="wc-tile-cream p-3 text-[13px] leading-relaxed wc-wrap-anywhere">
-                  {selectedPerson.sees}
+                  {describeAccess(selectedPerson).sentences.sees}
                 </p>
               </div>
 
@@ -772,7 +726,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                   <span>What this person does</span>
                 </div>
                 <p className="wc-tile-cream p-3 text-[13px] leading-relaxed wc-wrap-anywhere">
-                  {selectedPerson.does}
+                  {describeAccess(selectedPerson).sentences.does.join(' ')}
                 </p>
               </div>
 
@@ -791,16 +745,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
               const reportingPeople = PEOPLE.filter(
                 (p) => p.reportsToPersonId === selectedPerson.id
               );
-              const reporting = DIGITAL_EMPLOYEES_ROSTER.filter((emp) => {
-                const rep = emp.reportsTo.toLowerCase();
-                const pName = selectedPerson.name.toLowerCase();
-                const pId = selectedPerson.id.toLowerCase();
-                return (
-                  rep.includes(pName) ||
-                  pName.includes(rep) ||
-                  (emp.reportsToPersonId && emp.reportsToPersonId.toLowerCase() === pId)
-                );
-              });
+              const reporting = SOURCE_TO_PAY_ROSTER.filter((emp) => holdsRole(selectedPerson, emp.runsUnderRoleId));
 
               if (reportingPeople.length === 0 && reporting.length === 0) return null;
 
@@ -817,12 +762,12 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                             key={sub.id}
                             type="button"
                             onClick={() => setSelectedPerson(sub)}
-                            className="w-full text-left p-3 wc-tile-cream hover:bg-[#F5F6F7] transition-colors cursor-pointer flex items-center justify-between gap-2 text-[13px]"
+                            className="w-full text-left p-3 wc-tile-cream hover:bg-[var(--wc-hover)] transition-colors cursor-pointer flex items-center justify-between gap-2 text-[13px]"
                           >
                             <div className="flex items-center gap-2 min-w-0">
                               <User size={15} className="shrink-0" style={{ color: 'var(--wc-navy-muted)' }} />
                               <span className="font-medium wc-wrap-anywhere">{sub.name}</span>
-                              <span className="wc-badge-data capitalize shrink-0">{sub.role}</span>
+                              <span className="wc-badge-data shrink-0">{describeAccess(sub).roleNames}</span>
                             </div>
                             <ChevronRight size={15} className="shrink-0" />
                           </button>
@@ -845,7 +790,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                               closeDrawer();
                               onOpenEmployeeProfile(emp.id);
                             }}
-                            className="w-full text-left p-3 wc-tile-cream hover:bg-[#F5F6F7] transition-colors cursor-pointer flex items-center justify-between gap-2 text-[13px]"
+                            className="w-full text-left p-3 wc-tile-cream hover:bg-[var(--wc-hover)] transition-colors cursor-pointer flex items-center justify-between gap-2 text-[13px]"
                           >
                             <div className="flex items-center gap-2 min-w-0">
                               <Bot size={15} className="shrink-0" style={{ color: 'var(--wc-navy-muted)' }} />

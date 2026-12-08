@@ -1,0 +1,206 @@
+import type { Permission, Role, RoleId } from '../../types/access';
+
+// Roles table and role and permission matrix (build spec, section 3, as amended by A6).
+// Stage, category and entity limits ("own cases", "for roles it owns", "own digital
+// employee") come from assignment scope and are enforced by can() in K2, not here.
+
+const READ: Permission[] = ['case.view', 'log.view', 'ask.use'];
+const DECIDE: Permission[] = ['case.claim', 'case.decide', 'case.takeover'];
+const APPROVE_FOR_OWNED_ROLES: Permission[] = ['config.approve', 'people.approve', 'agent.assign.approve'];
+/** A6: stop.all and stop.process are held by CFO, Controller and Admin only. */
+const STOP_ALL_LEVELS: Permission[] = ['stop.all', 'stop.process', 'stop.agent'];
+/**
+ * A6: every other deciding role stops only digital employees that run under a role the
+ * person holds (enforced by can() in K2).
+ */
+const STOP_OWN_AGENT: Permission[] = ['stop.agent'];
+
+/**
+ * CFO and Controller: decide own rows and escalations, stop at all levels, verify log. The
+ * approve permissions are added below to every role that owns a role (K1).
+ */
+const FINANCE_APPROVER: Permission[] = [...READ, ...DECIDE, ...STOP_ALL_LEVELS, 'log.verify'];
+/** Other deciding roles: decide own rows, stop own digital employee, view log for own cases. */
+const DECIDING: Permission[] = [...READ, ...DECIDE, ...STOP_OWN_AGENT];
+/** Buyer, Receiving clerk, and (A6) Requester and AP clerk: view in scope, log for own cases. */
+const NON_DECIDING: Permission[] = [...READ];
+
+const ROLE_TABLE: Role[] = [
+  {
+    id: 'cfo',
+    name: 'CFO',
+    permissions: FINANCE_APPROVER,
+    ownerRoleId: 'cfo', // sponsor
+    roleAboveId: null,
+    directoryGroup: 'SG-Finance-CFO',
+    decidesCases: true,
+  },
+  {
+    id: 'controller',
+    name: 'Controller',
+    permissions: FINANCE_APPROVER,
+    ownerRoleId: 'cfo',
+    roleAboveId: 'cfo',
+    directoryGroup: 'SG-Finance-Controllers',
+    decidesCases: true,
+  },
+  {
+    id: 'trade-compliance-lead',
+    name: 'Trade compliance lead',
+    permissions: DECIDING,
+    ownerRoleId: 'controller',
+    roleAboveId: 'controller',
+    directoryGroup: 'SG-TradeCompliance-Leads',
+    decidesCases: true,
+  },
+  {
+    id: 'ap-lead',
+    name: 'AP lead',
+    permissions: DECIDING,
+    ownerRoleId: 'controller',
+    roleAboveId: 'controller',
+    directoryGroup: 'SG-AP-Leads',
+    decidesCases: true,
+  },
+  {
+    id: 'category-manager',
+    name: 'Category manager',
+    permissions: DECIDING,
+    ownerRoleId: 'procurement-operations-lead',
+    roleAboveId: 'procurement-operations-lead',
+    directoryGroup: 'SG-Procurement-CategoryMgrs',
+    decidesCases: true,
+  },
+  {
+    id: 'supplier-master-lead',
+    name: 'Supplier master lead',
+    permissions: DECIDING,
+    ownerRoleId: 'controller',
+    roleAboveId: 'controller',
+    directoryGroup: 'SG-SupplierMaster-Leads',
+    decidesCases: true,
+  },
+  {
+    id: 'procurement-operations-lead',
+    name: 'Procurement operations lead',
+    permissions: DECIDING,
+    ownerRoleId: 'cfo',
+    roleAboveId: 'controller',
+    directoryGroup: 'SG-Procurement-OpsLeads',
+    decidesCases: true,
+  },
+  {
+    id: 'buyer',
+    name: 'Buyer',
+    permissions: NON_DECIDING,
+    ownerRoleId: 'procurement-operations-lead',
+    roleAboveId: 'procurement-operations-lead',
+    directoryGroup: 'SG-Procurement-Buyers',
+    decidesCases: false,
+  },
+  {
+    id: 'receiving-clerk',
+    name: 'Receiving clerk',
+    permissions: NON_DECIDING,
+    ownerRoleId: 'procurement-operations-lead',
+    roleAboveId: 'procurement-operations-lead',
+    directoryGroup: 'SG-Receiving',
+    decidesCases: false,
+  },
+  {
+    id: 'admin',
+    name: 'Admin',
+    // All, read-only for cases; never decides or approves; proposes configuration,
+    // people and agent assignments; stops at all levels; views and verifies the log.
+    permissions: [
+      ...READ,
+      'config.propose', 'people.propose', 'agent.assign.propose',
+      ...STOP_ALL_LEVELS,
+      'log.verify',
+      // Access spec section 8, K3: Admin views and manages Integrations.
+      'integrations.view', 'integrations.manage',
+    ],
+    ownerRoleId: 'cfo',
+    roleAboveId: 'cfo',
+    directoryGroup: 'SG-WFC-Admins',
+    decidesCases: false,
+  },
+  {
+    id: 'auditor',
+    name: 'Auditor',
+    // Access spec section 8, K3: the Auditor sees Integrations read-only.
+    permissions: [...READ, 'log.verify', 'integrations.view'],
+    ownerRoleId: 'cfo',
+    roleAboveId: null,
+    directoryGroup: 'SG-InternalAudit',
+    decidesCases: false,
+    readOnly: true,
+  },
+  // Interim ruling K2 (Lead), confirmed by the architect in the access spec, section 8, K2.
+  // Where the two differ, section 8 is built: directory group 'SG-WFC-Engineers' (the
+  // ruling proposed 'SG-Platform-Engineers'), role above CFO (ruling: none), and
+  // integrations.manage and log.view (for integration entries) besides integrations.view
+  // and ask.use. No case.view: the role sees no cases. Holder: Sam Okafor.
+  {
+    id: 'platform-engineer',
+    name: 'Platform engineer',
+    permissions: ['integrations.view', 'integrations.manage', 'log.view', 'ask.use'],
+    ownerRoleId: 'cfo',
+    roleAboveId: 'cfo',
+    directoryGroup: 'SG-WFC-Engineers',
+    decidesCases: false,
+  },
+  // Defined with no holder and no directory group: shown as gaps.
+  {
+    id: 'requester',
+    name: 'Requester',
+    permissions: NON_DECIDING,
+    ownerRoleId: 'cfo',
+    roleAboveId: 'controller',
+    directoryGroup: null,
+    decidesCases: false,
+  },
+  {
+    id: 'budget-owner',
+    name: 'Budget owner',
+    permissions: DECIDING,
+    ownerRoleId: 'cfo',
+    roleAboveId: 'controller',
+    directoryGroup: null,
+    decidesCases: true,
+  },
+  {
+    id: 'ap-clerk',
+    name: 'AP clerk',
+    permissions: NON_DECIDING,
+    ownerRoleId: 'cfo',
+    roleAboveId: 'controller',
+    directoryGroup: null,
+    decidesCases: false,
+  },
+];
+
+/** True when at least one role names `roleId` as its owner. */
+function ownsARole(roleId: RoleId): boolean {
+  return ROLE_TABLE.some((r) => r.ownerRoleId === roleId);
+}
+
+/**
+ * The Roles table with the permissions that follow from ownership:
+ * - Interim ruling K1 (Lead), confirmed and generalised by the architect (access spec,
+ *   section 8, K1): every role that owns at least one role holds config.approve,
+ *   people.approve and agent.assign.approve; can() limits each to the roles it owns. Derived
+ *   from ownerRoleId so a new owner never lacks them. Today: CFO, Controller and
+ *   Procurement operations lead.
+ * - Access spec section 8, K3: every role that owns a role holds integrations.view, because
+ *   tool-access changes arrive for its approval. It is read-only there.
+ */
+export const ROLES: Role[] = ROLE_TABLE.map((role) =>
+  ownsARole(role.id)
+    ? { ...role, permissions: [...role.permissions, ...APPROVE_FOR_OWNED_ROLES, 'integrations.view'] }
+    : role,
+);
+
+export const ROLES_BY_ID: Record<RoleId, Role> = Object.fromEntries(
+  ROLES.map((role) => [role.id, role]),
+) as Record<RoleId, Role>;

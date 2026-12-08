@@ -1,20 +1,19 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Activity, AlertTriangle, ArrowUpRight, CheckCircle2, Share2 } from 'lucide-react';
+import { Activity, AlertTriangle, ArrowUpRight, CheckCircle2 } from 'lucide-react';
 import { DepartmentFilter, DepartmentFilterRow } from '../components/DepartmentFilterRow';
 import {
   FLOWS,
   SUPERVISOR_INCIDENTS,
   SUPERVISOR_RULES,
 } from '../data/mockData';
-import { DemoFaults, DigitalEmployeeRecord, ProcessScope, ProposalDecision } from '../types/console';
+import { Department, DigitalEmployeeRecord, ProposalDecision } from '../types/console';
+import { ROLES_BY_ID } from '../data/access/roles';
 import { formatProcessLabel, pluralize } from '../utils/format';
 
 interface SupervisorPageProps {
   cycleRan: boolean;
   emergencyStop: boolean;
-  faults: DemoFaults;
   proposalDecisions: ProposalDecision[];
-  processScope: ProcessScope;
   tourTargetId?: string;
   onOpenEmployeeProfile: (employeeIdOrTitle: string) => void;
 }
@@ -22,9 +21,7 @@ interface SupervisorPageProps {
 export const SupervisorPage: React.FC<SupervisorPageProps> = ({
   cycleRan,
   emergencyStop,
-  faults,
   proposalDecisions,
-  processScope,
   tourTargetId,
   onOpenEmployeeProfile,
 }) => {
@@ -36,62 +33,31 @@ export const SupervisorPage: React.FC<SupervisorPageProps> = ({
     }
   }, [tourTargetId]);
 
-  const matchesProcess = (p: string) =>
-    processScope === 'all' || p === 'all' || p === processScope;
+  const matchesProcess = (p: string) => p === 'source-to-pay';
   const matchesDept = (d: string) => departmentFilter === 'All' || d === departmentFilter;
 
   const activeIncidents = useMemo(() => {
-    return SUPERVISOR_INCIDENTS.filter((inc) => {
-      if (inc.triggeredByFault && !faults[inc.triggeredByFault]) return false;
-      return matchesProcess(inc.process) && matchesDept(inc.department);
-    });
-  }, [faults, processScope, departmentFilter]);
-
-  const inventoryEmployees = useMemo(
-    () =>
-      processScope === 'all' || processScope === 'inventory'
-        ? FLOWS.inventory.activeEmployees.filter((e) => matchesDept(e.department))
-        : [],
-    [processScope, departmentFilter]
-  );
+    return SUPERVISOR_INCIDENTS.filter(
+      (inc) => matchesProcess(inc.process) && matchesDept(inc.department)
+    );
+  }, [departmentFilter]);
 
   const s2pEmployees = useMemo(
-    () =>
-      processScope === 'all' || processScope === 'source-to-pay'
-        ? FLOWS['source-to-pay'].activeEmployees.filter((e) => matchesDept(e.department))
-        : [],
-    [processScope, departmentFilter]
+    () => FLOWS['source-to-pay'].activeEmployees.filter((e) => matchesDept(e.department)),
+    [departmentFilter]
   );
 
-  const tcEmployees = useMemo(
-    () =>
-      processScope === 'all' || processScope === 'trade-compliance'
-        ? FLOWS['trade-compliance'].activeEmployees.filter((e) => matchesDept(e.department))
-        : [],
-    [processScope, departmentFilter]
+  const designedEmployees = useMemo(
+    () => FLOWS['source-to-pay'].designedEmployees.filter((d) => matchesDept(d.department)),
+    [departmentFilter]
   );
-
-  const designedEmployees = useMemo(() => {
-    const raw = [
-      ...(processScope === 'all' || processScope === 'inventory'
-        ? FLOWS.inventory.designedEmployees
-        : []),
-      ...(processScope === 'all' || processScope === 'source-to-pay'
-        ? FLOWS['source-to-pay'].designedEmployees
-        : []),
-      ...(processScope === 'all' || processScope === 'trade-compliance'
-        ? FLOWS['trade-compliance'].designedEmployees
-        : []),
-    ].filter((d) => matchesDept(d.department));
-    return Array.from(new Map(raw.map((d) => [d.id, d])).values());
-  }, [processScope, departmentFilter]);
 
   const filteredProposals = useMemo(
     () =>
       proposalDecisions.filter(
         (item) => matchesProcess(item.process) && matchesDept(item.department)
       ),
-    [proposalDecisions, processScope, departmentFilter]
+    [proposalDecisions, departmentFilter]
   );
 
   const filteredRules = useMemo(
@@ -99,13 +65,22 @@ export const SupervisorPage: React.FC<SupervisorPageProps> = ({
       SUPERVISOR_RULES.filter(
         (rule) => matchesProcess(rule.process) && matchesDept(rule.department)
       ),
-    [processScope, departmentFilter]
+    [departmentFilter]
   );
+
+  // A department gets a chip only when a digital employee, rule or incident sits behind it.
+  const departmentsWithData = useMemo(() => {
+    const flow = FLOWS['source-to-pay'];
+    return new Set<Department>([
+      ...flow.activeEmployees.map((e) => e.department),
+      ...flow.designedEmployees.map((d) => d.department),
+      ...SUPERVISOR_RULES.filter((r) => matchesProcess(r.process)).map((r) => r.department),
+      ...SUPERVISOR_INCIDENTS.filter((i) => matchesProcess(i.process)).map((i) => i.department),
+    ]);
+  }, []);
 
   const getEmployeeStatus = (emp: DigitalEmployeeRecord) => {
     if (emergencyStop) return 'Stopped';
-    if (faults.depotRunFailure && emp.id === 'emp-depot') return 'Failed run';
-    if (faults.dataFeedDelay && emp.id === 'emp-sentry') return 'Waiting feed';
     if (
       emp.id === 'emp-onboarding-assistant' &&
       activeIncidents.some((inc) => inc.id === 'inc-s2p-bank')
@@ -117,11 +92,7 @@ export const SupervisorPage: React.FC<SupervisorPageProps> = ({
 
   const renderEmployeeCard = (emp: DigitalEmployeeRecord) => {
     const status = getEmployeeStatus(emp);
-    const problem =
-      status === 'Failed run' ||
-      status === 'Attention' ||
-      status === 'Stopped' ||
-      status === 'Waiting feed';
+    const problem = status === 'Attention' || status === 'Stopped';
     const profileTarget = emp.profileId ?? emp.name;
 
     return (
@@ -139,26 +110,15 @@ export const SupervisorPage: React.FC<SupervisorPageProps> = ({
               >
                 {emp.name}
               </button>
-              {emp.isShared && (
-                <span className="wc-badge-data shrink-0 inline-flex items-center gap-1">
-                  <Share2 size={12} aria-hidden="true" />
-                  <span>Shared</span>
-                </span>
-              )}
             </div>
             <span className="wc-badge shrink-0">
-              <span
-                className="wc-dot"
-                style={{
-                  backgroundColor: problem ? 'var(--wc-brick)' : 'var(--wc-sage)',
-                }}
-              />
-              <span style={{ color: 'var(--wc-navy)' }}>{status}</span>
+              <span className={`wc-dot ${problem ? 'wc-dot-brick' : 'wc-dot-sage'}`} />
+              <span>{status}</span>
             </span>
           </div>
           <div className="text-[13px] font-medium wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
             {emp.department}
-            {emp.reportsTo ? ` · Reports to ${emp.reportsTo}` : ''}
+            {` · Runs under ${ROLES_BY_ID[emp.runsUnderRoleId].name}`}
           </div>
           <p className="text-[15px] leading-relaxed wc-wrap-anywhere">{emp.healthNote}</p>
         </div>
@@ -181,17 +141,17 @@ export const SupervisorPage: React.FC<SupervisorPageProps> = ({
     );
   };
 
-  const totalEmployeesShown = new Set([
-    ...inventoryEmployees.map((e) => e.id),
-    ...s2pEmployees.map((e) => e.id),
-    ...tcEmployees.map((e) => e.id),
-  ]).size;
+  const totalEmployeesShown = s2pEmployees.length;
 
   return (
     <div id="supervisor-region" className="space-y-5">
       {/* Secondary Department Filter Chip Row */}
       <section className="wc-card px-5 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
-        <DepartmentFilterRow value={departmentFilter} onChange={setDepartmentFilter} />
+        <DepartmentFilterRow
+          value={departmentFilter}
+          onChange={setDepartmentFilter}
+          available={departmentsWithData}
+        />
         <span className="text-[13px] font-medium tabular-nums" style={{ color: 'var(--wc-navy-muted)' }}>
           {pluralize(totalEmployeesShown, 'live digital employee')} ·{' '}
           {pluralize(designedEmployees.length, 'designed role')} ·{' '}
@@ -225,10 +185,7 @@ export const SupervisorPage: React.FC<SupervisorPageProps> = ({
             </div>
           </div>
           <span className="wc-badge shrink-0">
-            <span
-              className="wc-dot"
-              style={{ backgroundColor: activeIncidents.length > 0 ? 'var(--wc-brick)' : 'var(--wc-sage)' }}
-            />
+            <span className={`wc-dot ${activeIncidents.length > 0 ? 'wc-dot-brick' : 'wc-dot-sage'}`} />
             <span>{cycleRan ? 'Cycle checked · Monitored by Supervisor' : 'Monitored by Supervisor'}</span>
           </span>
         </div>
@@ -256,11 +213,8 @@ export const SupervisorPage: React.FC<SupervisorPageProps> = ({
                   </div>
                 </div>
                 <span className="wc-badge shrink-0">
-                  <span
-                    className="wc-dot"
-                    style={{ backgroundColor: inc.severity === 'High' ? 'var(--wc-brick)' : 'var(--wc-tan)' }}
-                  />
-                  <span style={{ color: 'var(--wc-navy)' }}>
+                  <span className={`wc-dot ${inc.severity === 'High' ? 'wc-dot-brick' : 'wc-dot-tan'}`} />
+                  <span>
                     {inc.severity}
                   </span>
                 </span>
@@ -286,65 +240,11 @@ export const SupervisorPage: React.FC<SupervisorPageProps> = ({
               color: 'var(--wc-navy-muted)',
             }}
           >
-            No digital employees match the selected process and department filter.
-          </div>
-        ) : processScope === 'all' ? (
-          <div className="space-y-6">
-            {inventoryEmployees.length > 0 && (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between border-b pb-1.5" style={{ borderColor: 'var(--wc-border)' }}>
-                  <h4 className="text-[13px] font-medium uppercase tracking-wide" style={{ color: 'var(--wc-navy-muted)' }}>
-                    Inventory
-                  </h4>
-                  <span className="text-[13px] font-medium tabular-nums" style={{ color: 'var(--wc-navy-muted)' }}>
-                    {inventoryEmployees.length}
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-                  {inventoryEmployees.map(renderEmployeeCard)}
-                </div>
-              </div>
-            )}
-
-            {s2pEmployees.length > 0 && (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between border-b pb-1.5" style={{ borderColor: 'var(--wc-border)' }}>
-                  <h4 className="text-[13px] font-medium uppercase tracking-wide" style={{ color: 'var(--wc-navy-muted)' }}>
-                    Source to Pay
-                  </h4>
-                  <span className="text-[13px] font-medium tabular-nums" style={{ color: 'var(--wc-navy-muted)' }}>
-                    {s2pEmployees.length}
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-                  {s2pEmployees.map(renderEmployeeCard)}
-                </div>
-              </div>
-            )}
-
-            {tcEmployees.length > 0 && (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between border-b pb-1.5" style={{ borderColor: 'var(--wc-border)' }}>
-                  <h4 className="text-[13px] font-medium uppercase tracking-wide" style={{ color: 'var(--wc-navy-muted)' }}>
-                    Trade compliance
-                  </h4>
-                  <span className="text-[13px] font-medium tabular-nums" style={{ color: 'var(--wc-navy-muted)' }}>
-                    {tcEmployees.length}
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-                  {tcEmployees.map(renderEmployeeCard)}
-                </div>
-              </div>
-            )}
+            No digital employees match the selected department filter.
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-            {Array.from(
-              new Map(
-                [...inventoryEmployees, ...s2pEmployees, ...tcEmployees].map((e) => [e.id, e])
-              ).values()
-            ).map(renderEmployeeCard)}
+            {s2pEmployees.map(renderEmployeeCard)}
           </div>
         )}
       </section>
@@ -356,7 +256,7 @@ export const SupervisorPage: React.FC<SupervisorPageProps> = ({
             Designed roster (not onboarded yet)
           </h3>
           <p className="text-[13px] mt-0.5 wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-            Scoped digital employees across Inventory, Source to Pay, and Trade compliance awaiting build and governance approval.
+            Scoped Source to Pay digital employees awaiting build and governance approval.
           </p>
         </div>
 
@@ -407,7 +307,7 @@ export const SupervisorPage: React.FC<SupervisorPageProps> = ({
                     </div>
                     <div className="text-[13px] font-medium wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
                       {formatProcessLabel(des.flowId)} · {des.department}
-                      {des.reportsTo ? ` · Reports to ${des.reportsTo}` : ''}
+                      {` · Runs under ${ROLES_BY_ID[des.runsUnderRoleId].name}`}
                     </div>
                     <p className="text-[15px] leading-relaxed wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
                       {des.plannedJob}
@@ -484,15 +384,13 @@ export const SupervisorPage: React.FC<SupervisorPageProps> = ({
                 </div>
                 <span className="wc-badge shrink-0">
                   <span
-                    className="wc-dot"
-                    style={{
-                      backgroundColor:
-                        item.decision === 'Approved'
-                          ? 'var(--wc-sage)'
-                          : item.decision === 'Rejected'
-                            ? 'var(--wc-brick)'
-                            : 'var(--wc-tan)',
-                    }}
+                    className={`wc-dot ${
+                      item.decision === 'Approved'
+                        ? 'wc-dot-sage'
+                        : item.decision === 'Rejected'
+                          ? 'wc-dot-brick'
+                          : 'wc-dot-tan'
+                    }`}
                   />
                   <span>{item.decision}</span>
                 </span>
@@ -506,7 +404,11 @@ export const SupervisorPage: React.FC<SupervisorPageProps> = ({
       <section className="wc-card p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className="font-display text-[20px] font-medium">Supervisor rules</h3>
-          <DepartmentFilterRow value={departmentFilter} onChange={setDepartmentFilter} />
+          <DepartmentFilterRow
+          value={departmentFilter}
+          onChange={setDepartmentFilter}
+          available={departmentsWithData}
+        />
         </div>
         <div className="wc-table-wrap">
           <table className="wc-table">
