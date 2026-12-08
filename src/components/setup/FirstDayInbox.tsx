@@ -27,8 +27,6 @@ interface FirstDayInboxProps {
   onOpenCase: (caseId: string) => void;
   /** "Switch to the Auditor": signs in as the Auditor and opens Logs. */
   onSwitchToAuditor: (() => void) | null;
-  /** Back to the daily story (Tue 17 Nov) in the Inbox. */
-  onLeaveFirstDay: () => void;
   /** INT-11: other cases waiting for this person's decision, raised today (an "Ask the owner" request, a joiner). */
   otherDecisions?: readonly { id: string; title: string; raised: string }[];
   /** First-day cases a person has already decided (status Resolved), so the headline no longer says they wait. */
@@ -38,7 +36,7 @@ interface FirstDayInboxProps {
 const article = (word: string) => (/^[AEIOU]/.test(word) ? 'an' : 'a');
 
 /** The Inbox on the first day live (Iris UI-13, o9a): the first case in the AP lead queue and the "First cycle" card. */
-export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, decisionIds, onTakeCase, onOpenCase, onSwitchToAuditor, onLeaveFirstDay, otherDecisions = [], decidedIds = [] }) => {
+export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, decisionIds, onTakeCase, onOpenCase, onSwitchToAuditor, otherDecisions = [], decidedIds = [] }) => {
   const raised = firstDayCases(setup);
   const all = raised.filter((c) => !decidedIds.includes(c.id));
   const mine = all.filter((c) => decisionIds.includes(c.id));
@@ -210,9 +208,6 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, d
             </section>
           )}
 
-          <button type="button" onClick={onLeaveFirstDay} className={`justify-self-start wc-btn-secondary ${SETUP_BUTTON} cursor-pointer`}>
-            Back to the daily story
-          </button>
         </div>
       </div>
     </div>

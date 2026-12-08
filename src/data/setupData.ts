@@ -372,7 +372,8 @@ export function setupInProgress(state: Pick<SetupState, 'running' | 'stage'>): b
  * they got it; null when the console is not in set-up (every seeded person).
  */
 export function setupSignInIds(state: Pick<SetupState, 'running' | 'stage' | 'accounts'>): string[] | null {
-  return setupInProgress(state) ? state.accounts.map((a) => a.personId) : null;
+  // After go-live of a new organisation the same people exist: those set-up confirmed.
+  return state.running ? state.accounts.map((a) => a.personId) : null;
 }
 
 /** The console roles a person holds: during set-up, from the mapping and People; otherwise the seeded assignments. */
