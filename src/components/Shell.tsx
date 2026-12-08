@@ -20,15 +20,19 @@ import {
   X,
 } from 'lucide-react';
 import { ROUTE_PATHS, ROUTE_TITLES, PEOPLE } from '../data/mockData';
+import { findSetupStage, SetupStageId } from '../data/setupData';
+import { personLine } from '../utils/personLine';
 import { PersonProfile, RouteId, TourTrackConfig, TourTrackId } from '../types/console';
 
 interface ShellProps {
   currentRoute: RouteId;
+  /** Set-up stage open at #/setup/<stage>; null or absent on the stage list. */
+  setupStageId?: SetupStageId | null;
   onNavigate: (route: RouteId) => void;
   currentUser: PersonProfile;
   businessDay: number;
   inboxCount: number;
-  /** Open Source to Pay cases (not resolved). */
+  /** Source to Pay cases whose status is "Needs a person". */
   caseCount: number;
   /** Open Supervisor incidents in Source to Pay. */
   supervisorCount: number;
@@ -69,8 +73,12 @@ const OVERSIGHT_ITEMS: SubNavItem[] = [
 const S2P_CRUMB = 'Source to Pay';
 
 /** Breadcrumb segments for the top bar; the last one is the current page. */
-function breadcrumbFor(route: RouteId): string[] {
+function breadcrumbFor(route: RouteId, setupStageId?: SetupStageId | null): string[] {
   switch (route) {
+    case 'setup': {
+      const stage = setupStageId ? findSetupStage(setupStageId) : undefined;
+      return stage ? [ROUTE_TITLES.setup, stage.name] : [ROUTE_TITLES.setup];
+    }
     case 's2p-flow':
       return [S2P_CRUMB, 'Flow'];
     case 's2p-cases':
@@ -88,10 +96,15 @@ function breadcrumbFor(route: RouteId): string[] {
   }
 }
 
-/** Role and scope line for a person, from PersonProfile until access data supplies it. */
+/** Role and scope line for a person: the role once, then the scope. */
 function roleAndScope(person: PersonProfile): string {
-  return `${person.role} · ${person.scope}`;
+  return personLine(person.role, person.scope);
 }
+
+/** Pages that sit under a menu item without being one: the item stays highlighted. */
+const NAV_PARENT: Partial<Record<RouteId, RouteId>> = {
+  'employee-profile': 's2p-employees',
+};
 
 const PILL_CLASS =
   'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12.5px] whitespace-nowrap shrink-0';
@@ -119,6 +132,7 @@ const Initials: React.FC<{ person: PersonProfile; size: number }> = ({ person, s
 
 export const Shell: React.FC<ShellProps> = ({
   currentRoute,
+  setupStageId,
   onNavigate,
   currentUser,
   inboxCount,
@@ -140,6 +154,28 @@ export const Shell: React.FC<ShellProps> = ({
   const personMenuRef = useRef<HTMLDivElement | null>(null);
   const personPillRef = useRef<HTMLButtonElement | null>(null);
   const personItemRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const menuButtonRef = useRef<HTMLButtonElement | null>(null);
+  const drawerCloseRef = useRef<HTMLButtonElement | null>(null);
+  const drawerWasOpen = useRef(false);
+
+  // Mobile nav drawer: focus moves into it on open, Escape closes it, focus returns to the menu button.
+  useEffect(() => {
+    if (!mobileMenuOpen) {
+      if (drawerWasOpen.current) menuButtonRef.current?.focus();
+      drawerWasOpen.current = false;
+      return;
+    }
+    drawerWasOpen.current = true;
+    drawerCloseRef.current?.focus();
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [mobileMenuOpen]);
 
   useEffect(() => {
     if (!tourMenuOpen) return;
@@ -248,7 +284,8 @@ export const Shell: React.FC<ShellProps> = ({
     badge?: React.ReactNode,
     nested?: boolean
   ) => {
-    const active = currentRoute === route;
+    const exact = currentRoute === route;
+    const active = exact || NAV_PARENT[currentRoute] === route;
     return (
       <a
         key={route}
@@ -265,7 +302,7 @@ export const Shell: React.FC<ShellProps> = ({
           color: active ? 'var(--wc-primary)' : 'var(--wc-ink)',
           fontWeight: active ? 600 : 400,
         }}
-        aria-current={active ? 'page' : undefined}
+        aria-current={exact ? 'page' : active ? 'true' : undefined}
       >
         <span className="shrink-0 opacity-80" aria-hidden="true">
           {icon}
@@ -335,7 +372,7 @@ export const Shell: React.FC<ShellProps> = ({
             className="flex items-center gap-2.5 px-1.5 py-1.5 text-[14.5px] font-semibold"
             style={{ color: 'var(--wc-ink)' }}
           >
-            <Receipt size={ICON_SIZE} className="shrink-0" style={{ color: 'var(--wc-primary)' }} aria-hidden="true" />
+            <Receipt size={ICON_SIZE} className="shrink-0" style={{ color: 'var(--wc-ink)' }} aria-hidden="true" />
             <span className="truncate">Source to Pay</span>
           </div>
           {/* Four pages indented on a vertical guide line */}
@@ -348,7 +385,7 @@ export const Shell: React.FC<ShellProps> = ({
                 item.id,
                 item.label,
                 item.icon,
-                item.id === 's2p-cases' ? renderBadge(caseCount, false, 'open') : undefined,
+                item.id === 's2p-cases' ? renderBadge(caseCount, false, 'need a person') : undefined,
                 true
               )
             )}
@@ -398,7 +435,8 @@ export const Shell: React.FC<ShellProps> = ({
     </div>
   );
 
-  const crumbs = breadcrumbFor(currentRoute);
+  const crumbs = breadcrumbFor(currentRoute, setupStageId);
+  const crumbText = crumbs.join(' / ');
 
   return (
     <div
@@ -424,10 +462,13 @@ export const Shell: React.FC<ShellProps> = ({
           />
           <aside
             aria-label="Console navigation"
+            role="dialog"
+            aria-modal="true"
             className="relative z-50 w-[264px] max-w-[85vw] h-full flex flex-col"
             style={{ backgroundColor: 'var(--wc-card)', borderRight: '1px solid var(--wc-line)' }}
           >
             <button
+              ref={drawerCloseRef}
               type="button"
               onClick={() => setMobileMenuOpen(false)}
               aria-label="Close navigation"
@@ -444,25 +485,32 @@ export const Shell: React.FC<ShellProps> = ({
       {/* Main content */}
       <div className="flex-1 min-w-0 flex flex-col px-4 sm:px-6 xl:px-8">
         {/* Top bar: breadcrumb left, four pills right */}
-        <header className="min-h-[52px] py-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <div className="flex items-center gap-2.5 min-w-0">
+        {/* From lg up the bar stays on one line: the breadcrumb truncates before the pills wrap. */}
+        <header className="min-h-[52px] py-2.5 flex flex-wrap lg:flex-nowrap items-center justify-between gap-x-4 gap-y-2">
+          <div className="flex items-center gap-2.5 min-w-0 lg:flex-1">
             <button
+              ref={menuButtonRef}
               type="button"
+              aria-expanded={mobileMenuOpen}
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Open navigation"
               className="lg:hidden p-1.5 wc-btn-outline cursor-pointer shrink-0"
             >
               <Menu size={18} />
             </button>
-            <nav aria-label="Breadcrumb" className="min-w-0">
-              <ol className="flex flex-wrap items-center gap-x-2 text-[13.5px]" style={{ color: 'var(--wc-muted)' }}>
+            <nav aria-label="Breadcrumb" className="min-w-0" title={crumbText}>
+              {/* From lg up the crumbs run as one line of text that ends in an ellipsis when it does not fit. */}
+              <ol
+                className="flex flex-wrap items-center gap-x-2 min-w-0 text-[13.5px] lg:block lg:truncate"
+                style={{ color: 'var(--wc-muted)' }}
+              >
                 {crumbs.map((crumb, i) => {
                   const last = i === crumbs.length - 1;
                   return (
-                    <li key={`${crumb}-${i}`} className="flex items-center gap-2 min-w-0">
+                    <li key={`${crumb}-${i}`} className="flex items-center gap-2 min-w-0 lg:inline">
                       {last ? (
                         <h1
-                          className="text-[13.5px] font-semibold truncate"
+                          className="text-[13.5px] font-semibold truncate lg:inline"
                           style={{ color: 'var(--wc-ink)' }}
                           aria-current="page"
                         >
@@ -471,7 +519,7 @@ export const Shell: React.FC<ShellProps> = ({
                       ) : (
                         <>
                           <span>{crumb}</span>
-                          <span aria-hidden="true">/</span>
+                          <span aria-hidden="true" className="lg:mx-2">/</span>
                         </>
                       )}
                     </li>
@@ -481,7 +529,7 @@ export const Shell: React.FC<ShellProps> = ({
             </nav>
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-0">
+          <div className="flex flex-wrap lg:flex-nowrap items-center justify-end gap-1.5 min-w-0 lg:shrink-0">
             <span className={PILL_CLASS} style={{ ...PILL_STYLE, color: 'var(--wc-muted)' }}>
               Demo · fictional company, illustrative figures
             </span>

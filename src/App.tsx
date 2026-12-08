@@ -6,7 +6,7 @@
  * - Ground & Cards: Porcelain and cobalt (src/styles/tokens.css): porcelain ground, white cards with a 1px line; cobalt only for action and selection.
  * - Badges & Status: Soft-tone chips (ok = good/Live/Connected/Approved, amber = needs a person/Degraded/In review/Propose, bad = problems/Disabled/Error); neutral chip for plain data.
  * - Job Titles: Plain job titles with no internal codenames (Supervisor, Onboarding specialist, Exceptions analyst, Trade compliance analyst).
- * - Screens & Overlays Audited: SignInPage, HomePage, InboxPage, CasesPage, DigitalEmployeesPage, BriefPage, AskPage, SourceToPayFlowPage (By stage + Whole map + StepDetailPanel + WorkflowBuilder + Publish/History), SupervisorPage, GovernancePage, IntegrationsPage (Connectors + MCP servers + Access + Health & logs + Drawers/Modals), ChangeRequestsPage, LogsPage, ArchitecturePage, DemoDrawer, TourOverlay.
+ * - Screens & Overlays Audited: HomePage, InboxPage, CasesPage, DigitalEmployeesPage, BriefPage, AskPage, SourceToPayFlowPage (By stage + Whole map + StepDetailPanel + WorkflowBuilder + Publish/History), SupervisorPage, GovernancePage, IntegrationsPage (Connectors + MCP servers + Access + Health & logs + Drawers/Modals), ChangeRequestsPage, LogsPage, ArchitecturePage, DemoDrawer, TourOverlay.
  */
 
 import { useEffect, useMemo, useState } from 'react';
@@ -52,7 +52,6 @@ import { HomePage } from './pages/HomePage';
 import { InboxPage } from './pages/InboxPage';
 import { IntegrationsPage, IntegrationsTabId } from './pages/IntegrationsPage';
 import { LogsPage } from './pages/LogsPage';
-import { SignInPage } from './pages/SignInPage';
 import { SourceToPayFlowPage } from './pages/SourceToPayFlowPage';
 import { SupervisorPage } from './pages/SupervisorPage';
 import { SetupDirectoryPage } from './pages/setup/SetupDirectoryPage';
@@ -86,6 +85,7 @@ import {
   ToolCallLogEntry,
   TourTrackId,
 } from './types/console';
+import { countNeedsAPerson } from './utils/caseCounts';
 import { formatProcessLabel } from './utils/format';
 import { getDecisionsForUser } from './utils/inboxDecisions';
 
@@ -847,8 +847,8 @@ export default function App() {
     [cycleRan, cases, currentUser]
   );
 
-  const openCaseCount = useMemo(
-    () => cases.filter((c) => c.flowId === 'source-to-pay' && c.status !== 'Resolved').length,
+  const needsAPersonCaseCount = useMemo(
+    () => countNeedsAPerson(cases, 'source-to-pay'),
     [cases]
   );
 
@@ -862,8 +862,6 @@ export default function App() {
 
   const renderPage = () => {
     switch (currentRoute) {
-      case 'sign-in':
-        return <SignInPage currentUser={currentUser} onSelectUser={handleSelectUser} />;
       case 'home':
         return (
           <HomePage
@@ -1047,11 +1045,12 @@ export default function App() {
     <>
       <Shell
         currentRoute={currentRoute}
+        setupStageId={setupStageId}
         onNavigate={navigate}
         currentUser={currentUser}
         businessDay={businessDay}
         inboxCount={setup.running ? 0 : inboxCount}
-        caseCount={setup.running ? 0 : openCaseCount}
+        caseCount={setup.running ? 0 : needsAPersonCaseCount}
         supervisorCount={setup.running ? 0 : supervisorIncidentCount}
         emergencyStop={emergencyStop}
         tourTracks={TOUR_TRACKS}

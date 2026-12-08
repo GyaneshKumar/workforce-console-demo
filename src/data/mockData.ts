@@ -1198,7 +1198,6 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
 ];
 
 export const ROUTE_TITLES: Record<RouteId, string> = {
-  'sign-in': 'Who is signing in?',
   home: 'Home',
   inbox: 'Inbox',
   ask: 'Ask',
@@ -1219,7 +1218,6 @@ export const ROUTE_TITLES: Record<RouteId, string> = {
 };
 
 export const ROUTE_PATHS: Record<RouteId, string> = {
-  'sign-in': '#/sign-in',
   home: '#/home',
   inbox: '#/inbox',
   ask: '#/ask',

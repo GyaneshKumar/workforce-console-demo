@@ -10,7 +10,6 @@ export type Department =
   | 'Oversight';
 
 export type RouteId =
-  | 'sign-in'
   | 'home'
   | 'inbox'
   | 'ask'
