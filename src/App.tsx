@@ -85,7 +85,7 @@ import { dayZeroLogEntries, dayZeroView, firstDayView, firstDayWaitingCount, isD
 import { SetupInbox } from './components/setup/SetupInbox';
 import { SetupCaseOpener } from './components/setup/SetupCaseLink';
 import { SetupCasePage } from './pages/setup/SetupCasePage';
-import { openSetupInboxItems, setupInboxCount, setupInboxFor, setupInformationFor, setupItemWith } from './domain/setupInbox';
+import { isSetupCaseId, openSetupInboxItems, setupCasesFor, setupInboxCount, setupInboxFor, setupInformationFor, setupItemWith } from './domain/setupInbox';
 import { isSetupTourMove, runSetupTourMove, tourActionDone, TOUR_DECISION_ACTIONS } from './data/setupTourMoves';
 import { openCaseFromRow, runTourUiOps, setupInboxRow, waitFor } from './components/tourDriver';
 import { DigitalEmployeeJoiningPage } from './pages/setup/DigitalEmployeeJoiningPage';
@@ -1975,6 +1975,10 @@ export default function App() {
     return { ...activeTourTrack, steps, completionBody };
   }, [activeTourTrack, viewCases, lifecycle.now, setup, goLiveLogCheck]);
 
+  // Set-up cases on the Cases page: the same selector as the set-up Inbox, plus the decided ones.
+  const setupCaseRows = useMemo(() => setupCasesFor(setup, currentUser.id, goLiveLogCheck), [setup, currentUser.id, goLiveLogCheck]);
+  const openCaseFromCases = (caseId: string) => (isSetupCaseId(setup, caseId, goLiveLogCheck) ? openSetupCase(caseId) : openCasePage(caseId));
+
   const needsAPersonCaseCount = useMemo(
     () => countNeedsAPerson(listedCases(casesVisibleTo(currentUser, viewCases, 'source-to-pay')), 'source-to-pay'),
     [viewCases, currentUser]
@@ -2008,6 +2012,18 @@ export default function App() {
       return <FirstDayPage view={firstDayView(currentRoute, setup, currentUser.id)} onOpenCase={openCasePage} onOpenInbox={() => navigate('inbox')} />;
     }
     if (!dayZero || !isDayZeroPage(currentRoute)) return null;
+    if (currentRoute === 's2p-cases' && !openCaseId && setupCaseRows.length > 0) {
+      return (
+        <CasesPage
+          flowId="source-to-pay"
+          currentUser={currentUser}
+          cases={[]}
+          setupCases={setupCaseRows}
+          tourTargetId={activeTourTargetId}
+          onOpenCase={openCaseFromCases}
+        />
+      );
+    }
     if (currentRoute === 'logs') {
       return (
         <LogsPage
@@ -2160,8 +2176,9 @@ export default function App() {
             flowId="source-to-pay"
             currentUser={currentUser}
             cases={viewCases}
+            setupCases={setupCaseRows}
             tourTargetId={activeTourTargetId}
-            onOpenCase={openCasePage}
+            onOpenCase={openCaseFromCases}
           />
         );
       case 's2p-employees':
@@ -2357,7 +2374,7 @@ export default function App() {
         businessDay={businessDay}
         // IN-01: one Inbox, so one badge: set-up items and daily items, on every screen. Cases and Supervisor show real counts too.
         inboxCount={setupInboxCount(setup, currentUser.id, goLiveLogCheck) + (dayZero ? 0 : inboxCount)}
-        caseCount={dayZero ? 0 : needsAPersonCaseCount}
+        caseCount={(dayZero ? 0 : needsAPersonCaseCount) + setupCaseRows.filter((c) => c.status === 'Needs a person').length}
         supervisorCount={dayZero || firstDayOn ? 0 : supervisorIncidentCount}
         emergencyStop={workforceStopped}
         tourTracks={TOUR_TRACKS}

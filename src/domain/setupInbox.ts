@@ -45,6 +45,7 @@ import {
   reviewPolicyRefusal,
   sendAccessRequestRefusal,
   setupMapping,
+  settledConflicts,
   SETUP_BOOTSTRAP,
   SETUP_ERP_CONNECTION,
   SETUP_POLICY_REQUEST,
@@ -438,4 +439,141 @@ export function setupWhyLine(item: SetupInboxItem): string {
     default:
       return 'It is waiting for a role you hold.';
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Set-up cases on the Cases page. One selector, read by the Inbox count and the Cases list alike:
+// every set-up item that counts in a person's Inbox (a decision or a request) is an open case in
+// their Cases list, with the same id, title and owner; once decided it stays there as Resolved.
+// Information-only items are not cases and are left out. Who sees an open case is the Inbox's own
+// rule (`setupInboxFor`, from the set-up refusal functions); a decided case is seen by whoever
+// decided it and by whoever raised it.
+
+/** A set-up case already decided: who raised it, who decided it, and its title. */
+interface DecidedSetupCase {
+  id: string;
+  title: string;
+  stageLine: string;
+  raisedById: string | null;
+  decidedByIds: string[];
+}
+
+function decidedSetupCases(state: SetupState): DecidedSetupCase[] {
+  if (!state.running) return [];
+  const out: DecidedSetupCase[] = [];
+  const add = (id: string, title: string, stageLine: string, raisedById: string | null, decidedBy: (string | null | undefined)[]) => {
+    const decidedByIds = [...new Set(decidedBy.filter((p): p is string => typeof p === 'string' && p.length > 0))];
+    if (decidedByIds.length > 0) out.push({ id, title, stageLine, raisedById, decidedByIds });
+  };
+  const s2 = 'Set-up stage 2 · Roles and scope';
+  const sentKeys = Object.keys(state.roles.conflicts);
+  sentKeys.forEach((key, i) => {
+    const d = state.roles.conflicts[key];
+    if (!d?.sentToDecider || !d.outcome) return;
+    const name = settledConflicts(state).find((c) => c.decision === d)?.conflict.name ?? setupMapping(state).conflicts.find((c) => c.key === key)?.name ?? d.personKey;
+    add(`CON-${String(i + 1).padStart(4, '0')}`, `Which of the two roles does ${name} keep?`, s2, ADMIN, [d.decidedById]);
+  });
+  if (state.roles.mapping === 'approved') add('MAP-0001', 'Approve the roles, their owners and covers?', s2, ADMIN, [state.roles.mappingApprovedById]);
+  if (state.systems.erpApprovedById) {
+    const names = sentSystemNames(state);
+    add('SYS-0001', names.length > 1 ? `Approve read access to ${joinAnd(names)}?` : `Approve read access to ${SETUP_SYSTEMS[0].name}?`, 'Set-up stage 3 · Systems', ADMIN, [state.systems.erpApprovedById]);
+  }
+  if (state.data.snapshotAgreedById) add('DAT-0001', 'Accept the data as it is, with these gaps?', 'Set-up stage 4 · Data in step', ADMIN, [state.data.snapshotAgreedById]);
+  if (state.policy.approvedById) {
+    add(SETUP_POLICY_REQUEST.id, 'Approve approval policy version 1?', 'Set-up stage 5 · Process and policy', state.policy.loadedById ?? ADMIN, [state.policy.reviewedById, state.policy.approvedById]);
+  }
+  for (const roleId of accessRequestRoleIds(state)) {
+    const r = state.people.requests[roleId];
+    if (r?.status === 'approved') add(r.id, `Who holds the ${roleName(roleId)} role?`, 'Set-up stage 6 · People', r.sentById, [r.decidedById]);
+  }
+  if (state.digital.screeningApprovedById) add('SYS-0002', `Approve read access to ${SETUP_SYSTEMS[2].name}?`, 'Set-up stage 7 · Digital employees', ADMIN, [state.digital.screeningApprovedById]);
+  for (const a of state.digital.assignments) {
+    const name = catalogueEntry(a.employeeId)?.name ?? a.employeeId;
+    if (a.status === 'approved' || a.status === 'declined') add(a.id, `Let the ${name} work under ${roleName(a.roleId)}?`, 'Set-up stage 7 · Digital employees', a.proposedById, [a.decidedById]);
+    if (a.moveUp && a.moveUp.status !== 'waiting') add(a.moveUp.id, `Move the ${name} up from "proposes only"?`, 'Set-up stage 7 · Digital employees', a.moveUp.proposedById, [a.moveUp.decidedById]);
+  }
+  const s8 = 'Set-up stage 8 · Go-live';
+  if (state.goLive.dryRunById) add('DRY-0001', 'Run the dry run on May invoices?', s8, null, [state.goLive.dryRunById]);
+  if (state.goLive.stopTest.resumedById) add('STP-0001', 'Stop all digital employees, as a rehearsal?', s8, null, [state.goLive.stopTest.stoppedById, state.goLive.stopTest.resumedById]);
+  const gaps = goLiveRoleGaps(state);
+  for (const g of state.goLive.acceptedGaps) {
+    const i = gaps.indexOf(g.roleId);
+    if (i >= 0) add(`GAP-${String(i + 1).padStart(4, '0')}`, `Accept the ${roleName(g.roleId)} gap and go live without it?`, s8, ADMIN, [g.byId]);
+  }
+  if (state.goLive.cfoSignedById) add('GOL-0001', 'Sign go-live?', s8, ADMIN, [state.goLive.controllerSignedById, state.goLive.cfoSignedById]);
+  if (state.goLive.carriedOutById) add('GOL-0002', 'Carry out the signed go-live?', s8, state.goLive.cfoSignedById, [state.goLive.carriedOutById]);
+  if (state.goLive.observedById) add('OBS-0001', 'Record your observation of go-live?', s8, state.goLive.carriedOutById, [state.goLive.observedById]);
+  return out;
+}
+
+/** The case row of an open set-up Inbox item: its routed record when it has one, else a request row. Waiting on this person. */
+function openSetupCaseRow(item: SetupInboxItem): OperationalCase {
+  const owner = setupItemWith(item);
+  const base: OperationalCase = item.record ?? {
+    id: item.id,
+    flowId: 'source-to-pay',
+    process: 'source-to-pay',
+    department: 'Oversight',
+    title: item.question,
+    scope: `Set-up · ${item.sentLine}`,
+    type: 'Set-up request',
+    status: 'Needs a person',
+    severity: 'Medium',
+    assignedTo: owner,
+    digitalEmployee: '',
+    summary: item.question,
+    proposedAction: 'Nothing changes until it is done.',
+    updatedAt: '',
+    needsDecision: true,
+    decidesText: owner,
+    timeLimitAt: null,
+    businessDeadline: null,
+    relatedIds: [],
+    listed: true,
+  };
+  return { ...base, id: item.id, title: item.question, status: 'Needs a person', assignedTo: owner, listed: true };
+}
+
+function resolvedSetupCaseRow(d: DecidedSetupCase): OperationalCase {
+  return {
+    id: d.id,
+    flowId: 'source-to-pay',
+    process: 'source-to-pay',
+    department: 'Oversight',
+    title: d.title,
+    scope: d.stageLine,
+    stageLine: d.stageLine,
+    type: 'Set-up',
+    status: 'Resolved',
+    severity: 'Medium',
+    assignedTo: d.decidedByIds.map(personName).join(', '),
+    digitalEmployee: '',
+    summary: d.title,
+    proposedAction: '',
+    updatedAt: '',
+    needsDecision: false,
+    decidesText: `Decided by ${joinAnd(d.decidedByIds.map(personName))}`,
+    timeLimitAt: null,
+    businessDeadline: null,
+    relatedIds: [],
+    listed: true,
+  };
+}
+
+/**
+ * The set-up cases `personId` sees on the Cases page: every set-up case in their Inbox now (open,
+ * "Needs a person"), then each decided set-up case they raised or decided (Resolved). Open first.
+ */
+export function setupCasesFor(state: SetupState, personId: string, log: LogChainCheck = null): OperationalCase[] {
+  const open = setupInboxFor(state, personId, log).map(openSetupCaseRow);
+  const openIds = new Set(openSetupInboxItems(state, log).map((i) => i.id));
+  const resolved = decidedSetupCases(state)
+    .filter((d) => !openIds.has(d.id) && (d.raisedById === personId || d.decidedByIds.includes(personId)))
+    .map(resolvedSetupCaseRow);
+  return [...open, ...resolved];
+}
+
+/** True when `caseId` is a set-up case (open or decided), so it opens at #/setup/case/<id>. */
+export function isSetupCaseId(state: SetupState, caseId: string, log: LogChainCheck = null): boolean {
+  return openSetupInboxItems(state, log).some((i) => i.id === caseId) || decidedSetupCases(state).some((d) => d.id === caseId);
 }
