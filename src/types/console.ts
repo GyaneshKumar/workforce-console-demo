@@ -27,9 +27,7 @@ export type RouteId =
   | 'directory'
   | 'governance'
   | 'integrations'
-  | 'change-requests'
   | 'logs'
-  | 'architecture'
   | 'employee-profile'
   | 'setup';
 

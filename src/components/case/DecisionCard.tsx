@@ -236,7 +236,7 @@ export const DecisionCard: React.FC<DecisionCardProps> = ({
           <p id={callBackHelpId} className="text-[13px]" style={{ color: 'var(--wc-muted)' }}>
             {CALL_BACK_HELP}
           </p>
-          <div className="grid grid-cols-[minmax(0,1fr)_112px] gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_140px] gap-2">
             <label htmlFor={spokeToId} className="font-semibold">
               Who you spoke to
               <input
@@ -253,9 +253,8 @@ export const DecisionCard: React.FC<DecisionCardProps> = ({
               Time of call
               <input
                 id={timeId}
-                type="text"
-                inputMode="numeric"
-                placeholder="HH:MM"
+                type="time"
+                required
                 value={callBack.time}
                 onChange={(e) => setCallBack((cb) => ({ ...cb, time: e.target.value }))}
                 autoComplete="off"

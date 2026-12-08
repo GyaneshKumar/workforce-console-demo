@@ -7,6 +7,7 @@ import {
   McpServerRecord,
 } from '../../types/console';
 import { AccessLevelPill, McpStatusBadge } from './IntegrationsShared';
+import { useModalFocus } from '../useModalFocus';
 
 interface McpServerDrawerProps {
   server: McpServerRecord | null;
@@ -57,6 +58,8 @@ export const McpServerDrawer: React.FC<McpServerDrawerProps> = ({
     return () => document.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
+  const dialogRef = useModalFocus<HTMLDivElement>(Boolean(server));
+
   if (!server) return null;
 
   const confirmAction = () => {
@@ -69,6 +72,7 @@ export const McpServerDrawer: React.FC<McpServerDrawerProps> = ({
 
   return (
     <div
+      ref={dialogRef}
       className="fixed inset-0 z-50 flex justify-end"
       role="dialog"
       aria-modal="true"

@@ -32,6 +32,7 @@ import { DocumentCard } from '../components/case/DocumentCard';
 import { StepLine } from '../components/case/StepLine';
 import type { PendingDecision } from '../components/case/usePendingDecision';
 import { actingRoleOf, mayTakeOver, outsideOwnRow, outsideOwnRowPhrase } from '../access/decision';
+import { handleTabListKeyDown } from '../utils/tabListKeys';
 
 interface CasePageProps {
   caseId: string;
@@ -593,7 +594,7 @@ export const CasePage: React.FC<CasePageProps> = ({
           )}
 
           <section className="wc-card min-w-0">
-            <div role="tablist" aria-label="Case records" className="flex flex-wrap gap-x-6 px-[22px] border-b" style={{ borderColor: 'var(--wc-line)' }}>
+            <div role="tablist" onKeyDown={handleTabListKeyDown} aria-label="Case records" className="flex flex-wrap gap-x-6 px-[22px] border-b" style={{ borderColor: 'var(--wc-line)' }}>
               {tabs.map((t) => {
                 const active = t.id === tab;
                 return (

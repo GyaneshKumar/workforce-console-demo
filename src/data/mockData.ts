@@ -1458,9 +1458,7 @@ export const ROUTE_TITLES: Record<RouteId, string> = {
   directory: 'People and access',
   governance: 'Governance',
   integrations: 'Integrations',
-  'change-requests': 'Change requests',
   logs: 'Logs',
-  architecture: 'Architecture',
   'employee-profile': 'Digital employee profile',
   setup: 'Set up Norvik Technologies',
 };
@@ -1478,9 +1476,7 @@ export const ROUTE_PATHS: Record<RouteId, string> = {
   directory: '#/oversight/directory',
   governance: '#/oversight/governance',
   integrations: '#/oversight/integrations',
-  'change-requests': '#/oversight/change-requests',
   logs: '#/oversight/logs',
-  architecture: '#/architecture',
   'employee-profile': '#/employees',
   setup: '#/setup',
 };

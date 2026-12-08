@@ -14,6 +14,7 @@ import { PersonPanel } from '../components/people/PersonPanel';
 import { ConflictRulesTab, DigitalEmployeesTab, RolesTab, sourceToPayEmployees } from '../components/people/ReferenceTabs';
 import { scopeChips } from '../components/people/peopleFormat';
 import { directoryRecordOf, personNameOf, type PeopleAccess } from '../components/people/usePeopleAccess';
+import { handleTabListKeyDown } from '../utils/tabListKeys';
 
 const muted = { color: 'var(--wc-muted)' } as const;
 
@@ -146,7 +147,7 @@ export const PeopleAccessPage: React.FC<Props> = ({ viewer, access, initialPerso
 
       <IdentityCard viewer={viewer} access={access} onSelectPerson={(id) => select(id)} />
 
-      <div role="tablist" aria-label="People and access" className="flex flex-wrap gap-6" style={{ borderBottom: '1px solid var(--wc-line)' }}>
+      <div role="tablist" onKeyDown={handleTabListKeyDown} aria-label="People and access" className="flex flex-wrap gap-6" style={{ borderBottom: '1px solid var(--wc-line)' }}>
         {tabs.map((t) => {
           const on = tab === t.id;
           return (

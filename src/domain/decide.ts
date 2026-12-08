@@ -39,8 +39,13 @@ export interface CallBack {
 }
 
 /** True when both call-back fields are filled. */
+/** A call time as the time field gives it: 24-hour "HH:MM". */
+export function isCallTime(time: string): boolean {
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(time.trim());
+}
+
 export function callBackFilled(c: CallBack | undefined): c is CallBack {
-  return Boolean(c && c.spokeTo.trim() && c.time.trim());
+  return Boolean(c && c.spokeTo.trim() && isCallTime(c.time));
 }
 
 /** The person deciding and the role they decide in. */

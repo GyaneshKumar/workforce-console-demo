@@ -328,7 +328,7 @@ const KIND_TO_OUTCOME: Record<OutcomeKind, CaseOutcome> = {
 
 /** A call-back outcome's availability apart from the call-back fields, which the card checks. */
 function availableOnceCalledBack(o: OutcomeDef, state: CaseState) {
-  return o.availableWhen({ ...state, callBack: { spokeTo: 'filled', time: 'filled' } });
+  return o.availableWhen({ ...state, callBack: { spokeTo: 'filled', time: '00:00' } });
 }
 
 /** The case type's own choices, in its order; unavailable ones say what opens them. */

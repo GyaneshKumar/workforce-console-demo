@@ -7,6 +7,7 @@ import {
   McpToolItem,
   McpTransport,
 } from '../../types/console';
+import { useModalFocus } from '../useModalFocus';
 
 interface RegisterMcpModalProps {
   open: boolean;
@@ -55,6 +56,8 @@ export const RegisterMcpModal: React.FC<RegisterMcpModalProps> = ({
   const [sodNote, setSodNote] = useState<string>(
     'Confirmed no conflicting proposal and release permissions.'
   );
+
+  const dialogRef = useModalFocus<HTMLDivElement>(open, onClose);
 
   if (!open) return null;
 
@@ -126,6 +129,7 @@ export const RegisterMcpModal: React.FC<RegisterMcpModalProps> = ({
 
   return (
     <div
+      ref={dialogRef}
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"

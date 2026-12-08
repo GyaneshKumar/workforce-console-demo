@@ -19,6 +19,7 @@ import {
 } from '../components/integrations/IntegrationsShared';
 import { LiveSandboxPanel } from '../components/integrations/LiveSandboxPanel';
 import { McpServerDrawer } from '../components/integrations/McpServerDrawer';
+import { useModalFocus } from '../components/useModalFocus';
 import { RegisterMcpModal } from '../components/integrations/RegisterMcpModal';
 import { holdsRole } from '../access/can';
 import { toolAccessConflicts } from '../access/toolConflicts';
@@ -42,6 +43,7 @@ import {
   ToolCallLogEntry,
 } from '../types/console';
 import { pluralize, formatProcessLabel } from '../utils/format';
+import { handleTabListKeyDown } from '../utils/tabListKeys';
 
 export type IntegrationsTabId = 'native' | 'connectors' | 'mcp' | 'access' | 'health';
 
@@ -215,6 +217,16 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
   const selectedMcpServer =
     mcpServers.find((s) => s.id === selectedMcpId) ?? null;
 
+  // Focus into each panel on open, Tab kept inside, Escape closes, focus back on close (UI-15).
+  const nativePanelRef = useModalFocus<HTMLDivElement>(Boolean(selectedNativeConnector), () =>
+    setSelectedNativeId(null)
+  );
+  const connectorPanelRef = useModalFocus<HTMLDivElement>(Boolean(selectedConnector), () => {
+    setSelectedConnectorId(null);
+    setConfirmDisableConnId(null);
+  });
+  const accessEditorRef = useModalFocus<HTMLDivElement>(Boolean(editingCell), () => setEditingCell(null));
+
   const handleRunTestConnection = (conn: SystemConnector) => {
     const nowTime = new Date().toLocaleTimeString([], {
       hour: '2-digit',
@@ -324,6 +336,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
           <div
             className="inline-flex flex-wrap p-1 wc-control gap-1"
             role="tablist"
+            onKeyDown={handleTabListKeyDown}
             aria-label="Integrations sections"
             style={{ backgroundColor: 'transparent', border: '1px solid var(--wc-border)' }}
           >
@@ -570,7 +583,17 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
                     className="cursor-pointer transition-colors wc-row-clickable"
                   >
                     <td className="py-3.5 pr-4 font-medium wc-sticky-col min-w-[180px] whitespace-nowrap">
-                      {conn.name}
+                      {/* The row opens on click; the name is the keyboard way in (UI-15). */}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedConnectorId(conn.id);
+                        }}
+                        className="font-medium text-left cursor-pointer hover:underline underline-offset-2"
+                      >
+                        {conn.name}
+                      </button>
                     </td>
                     <td className="py-3.5 pr-4 min-w-[110px] whitespace-nowrap">{conn.kind}</td>
                     <td className="py-3.5 pr-4 min-w-[160px]">{conn.environment}</td>
@@ -642,7 +665,16 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
                         className="cursor-pointer transition-colors wc-row-clickable"
                       >
                         <td className="py-3.5 pr-4 font-medium wc-sticky-col min-w-[180px] whitespace-nowrap align-top">
-                          {srv.name}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedMcpId(srv.id);
+                            }}
+                            className="font-medium text-left cursor-pointer hover:underline underline-offset-2"
+                          >
+                            {srv.name}
+                          </button>
                         </td>
                         <td className="py-3.5 pr-4 min-w-[240px] max-w-[340px] align-top">
                           <div className="line-clamp-2" title={srv.purpose}>
@@ -1049,6 +1081,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
       {/* NATIVE CONNECTOR RIGHT-SIDE DETAIL PANEL */}
       {selectedNativeConnector && (
         <div
+          ref={nativePanelRef}
           className="fixed inset-0 z-50 flex justify-end"
           role="dialog"
           aria-modal="true"
@@ -1198,6 +1231,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
       {/* CONNECTOR RIGHT-SIDE DETAIL PANEL */}
       {selectedConnector && (
         <div
+          ref={connectorPanelRef}
           className="fixed inset-0 z-50 flex justify-end"
           role="dialog"
           aria-modal="true"
@@ -1387,6 +1421,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
       {/* ACCESS MATRIX CELL EDITOR MODAL WITH SEGREGATION-OF-DUTIES CHECK */}
       {editingCell && (
         <div
+          ref={accessEditorRef}
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"

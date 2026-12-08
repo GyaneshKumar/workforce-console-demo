@@ -97,7 +97,7 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
     <aside
       ref={asideRef}
       aria-label="Node and connector properties"
-      className="w-full lg:w-[316px] shrink-0 p-4 space-y-4 border-t lg:border-t-0 lg:border-l overflow-y-auto max-h-[580px]"
+      className="w-full xl:w-[316px] shrink-0 p-4 space-y-4 border-t xl:border-t-0 xl:border-l overflow-y-auto max-h-[580px]"
       style={{
         backgroundColor: 'var(--wc-card)',
         borderColor: 'var(--wc-border)',
@@ -647,18 +647,34 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
                     Escalate to
                   </span>
                   <select
-                    value={selectedNode.escalateTo ?? 'Claire Bennett'}
+                    value={selectedNode.escalateTo ?? 'Controller'}
                     onChange={(e) =>
                       onUpdateNode(selectedNode.id, { escalateTo: e.target.value })
                     }
                     className="w-full px-2 py-1.5 text-[13px] wc-control"
                     style={inputStyle}
                   >
-                    {PEOPLE.map((p) => (
-                      <option key={p.id} value={p.name}>
-                        {p.name} ({p.role})
-                      </option>
-                    ))}
+                    {/* Seeded escalations name a role; keep any other seeded value selectable so the
+                        field shows what is stored rather than the first person in the list. */}
+                    {selectedNode.escalateTo &&
+                      !directoryNames.includes(selectedNode.escalateTo) &&
+                      !PERSON_ROLES.includes(selectedNode.escalateTo) && (
+                        <option value={selectedNode.escalateTo}>{selectedNode.escalateTo}</option>
+                      )}
+                    <optgroup label="Roles">
+                      {PERSON_ROLES.map((r) => (
+                        <option key={r} value={r}>
+                          {r}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="People in Directory">
+                      {PEOPLE.map((p) => (
+                        <option key={p.id} value={p.name}>
+                          {p.name} ({p.role})
+                        </option>
+                      ))}
+                    </optgroup>
                   </select>
                 </label>
 

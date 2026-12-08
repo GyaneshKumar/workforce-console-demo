@@ -306,7 +306,7 @@ export const AskPage: React.FC<AskPageProps> = ({
               <button
                 type="button"
                 onClick={() => setInputValue('')}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-[13px] text-gray-400 hover:text-gray-600"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[13px] text-[var(--wc-muted)] hover:text-[var(--wc-ink)] cursor-pointer"
                 aria-label="Clear input"
               >
                 ×
@@ -329,6 +329,7 @@ export const AskPage: React.FC<AskPageProps> = ({
         <button
           type="button"
           onClick={() => setBuilderOpen((prev) => !prev)}
+          aria-expanded={builderOpen}
           className="w-full flex items-center justify-between text-left cursor-pointer"
         >
           <div>
@@ -339,7 +340,7 @@ export const AskPage: React.FC<AskPageProps> = ({
               Pick a subject; the answer uses only what you may see
             </p>
           </div>
-          <span className="p-1 rounded text-gray-500">
+          <span className="p-1 rounded" style={{ color: 'var(--wc-muted)' }} aria-hidden="true">
             {builderOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
           </span>
         </button>

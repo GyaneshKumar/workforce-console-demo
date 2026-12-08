@@ -49,7 +49,7 @@ export const S2PEditorPalette: React.FC<S2PEditorPaletteProps> = ({
           <svg width="24" height="20" viewBox="0 0 24 20" aria-hidden="true">
             <polygon
               points="12,1 23,10 12,19 1,10"
-              fill="#FFFFFF"
+              style={{ fill: 'var(--wc-card)' }}
               stroke="var(--wc-ink)"
               strokeWidth="1.5"
             />

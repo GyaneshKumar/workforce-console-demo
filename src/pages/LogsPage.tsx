@@ -7,6 +7,7 @@ import type { ChainedLogEntry, LogEntry, OperationalCase, PersonProfile } from '
 import { clockTime } from '../utils/caseView';
 import { demoNow } from '../utils/demoClock';
 import { ACTIVITY_KIND_LABELS, activityKindOf, type ActivityKind, type LogRowView } from '../utils/logRows';
+import { handleTabListKeyDown } from '../utils/tabListKeys';
 
 /** What "Verify chain" reports after recomputing every entry. */
 export interface LogChainResult {
@@ -172,7 +173,7 @@ export const LogsPage: React.FC<LogsPageProps> = ({ viewer, entries, cases, tour
   const highlightStyle = tourTargetId === 'logs-region' ? { outline: '3px solid var(--wc-primary)', outlineOffset: '4px' } : undefined;
 
   return (
-    <div id="logs-region" style={highlightStyle} className="max-w-[1240px]">
+    <div id="logs-region" className="max-w-[1240px]">
       {/* The page brings its own h1 (I7), with the filter pills and actions on the same line. */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-display text-[34px] leading-tight wc-wrap-anywhere" style={{ color: 'var(--wc-ink)' }}>
@@ -231,7 +232,7 @@ export const LogsPage: React.FC<LogsPageProps> = ({ viewer, entries, cases, tour
       )}
 
       <div className="mt-4 flex flex-wrap items-end justify-between gap-3" style={{ borderBottom: '1px solid var(--wc-line)' }}>
-        <div role="tablist" aria-label="Log" className="flex gap-6">
+        <div role="tablist" onKeyDown={handleTabListKeyDown} aria-label="Log" className="flex gap-6">
           {TABS.map((t) => {
             const on = tab === t.id;
             return (
@@ -280,8 +281,14 @@ export const LogsPage: React.FC<LogsPageProps> = ({ viewer, entries, cases, tour
                   </td>
                 </tr>
               ) : (
-                shown.map((r) => (
-                  <tr key={r.id} style={{ borderTop: '1px solid var(--wc-line)' }}>
+                shown.map((r, i) => (
+                  // CFO tour step 10 points at the newest line, not the whole page, so its card sits
+                  // beside the log instead of over it (UI-15).
+                  <tr
+                    key={r.id}
+                    data-tour={i === 0 ? 'logs-region' : undefined}
+                    style={{ borderTop: '1px solid var(--wc-line)', ...(i === 0 ? highlightStyle : undefined) }}
+                  >
                     <td className="px-6 py-3.5 align-top whitespace-nowrap tabular-nums" style={muted}>
                       {r.when}
                     </td>

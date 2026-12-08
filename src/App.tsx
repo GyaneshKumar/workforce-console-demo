@@ -6,7 +6,7 @@
  * - Ground & Cards: Porcelain and cobalt (src/styles/tokens.css): porcelain ground, white cards with a 1px line; cobalt only for action and selection.
  * - Badges & Status: Soft-tone chips (ok = good/Live/Connected/Approved, amber = needs a person/Degraded/In review/Propose, bad = problems/Disabled/Error); neutral chip for plain data.
  * - Job Titles: Plain job titles with no internal codenames (Supervisor, Onboarding specialist, Exceptions analyst, Trade compliance analyst).
- * - Screens & Overlays Audited: HomePage, InboxPage, CasesPage, DigitalEmployeesPage, BriefPage, AskPage, SourceToPayFlowPage (By stage + Whole map + StepDetailPanel + WorkflowBuilder + Publish/History), SupervisorPage, GovernancePage, IntegrationsPage (Connectors + MCP servers + Access + Health & logs + Drawers/Modals), ChangeRequestsPage, LogsPage, ArchitecturePage, DemoDrawer, TourOverlay.
+ * - Screens & Overlays Audited: HomePage, InboxPage, CasesPage, DigitalEmployeesPage, BriefPage, AskPage, SourceToPayFlowPage (By stage + Whole map + StepDetailPanel + WorkflowBuilder + Publish/History), SupervisorPage, GovernancePage, IntegrationsPage (Connectors + MCP servers + Access + Health & logs + Drawers/Modals), LogsPage, DemoDrawer, TourOverlay.
  */
 
 import { useCallback, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
@@ -48,13 +48,11 @@ import {
   savedVersionsMatchProcess,
   WorkflowProposal,
 } from './data/s2pStageWorkflows';
-import { ArchitecturePage } from './pages/ArchitecturePage';
 import { AskPage } from './pages/AskPage';
 import { BriefPage } from './pages/BriefPage';
 import { CasesPage } from './pages/CasesPage';
 import { CasePage } from './pages/CasePage';
 import { ROLES_BY_ID } from './data/access/roles';
-import { ChangeRequestsPage } from './pages/ChangeRequestsPage';
 import { DigitalEmployeesPage } from './pages/DigitalEmployeesPage';
 import { PeopleAccessPage } from './pages/PeopleAccessPage';
 import { usePeopleAccess } from './components/people/usePeopleAccess';
@@ -243,8 +241,8 @@ function parseHashLocation(): HashLocation {
   const entry = (Object.entries(ROUTE_PATHS) as [RouteId, string][]).find(
     ([, path]) => path === cleanHash
   );
-  // Change requests left the menu (a configuration change is a case): its address opens Home.
-  return entry && entry[0] !== 'change-requests' && entry[0] !== 'architecture'
+  // Change requests and Architecture are deleted (D1): their old addresses are unknown and open Home.
+  return entry
     ? { route: entry[0], employeeId: null, redirectHome: false }
     : { route: 'home', employeeId: null, redirectHome: true };
 }
@@ -433,9 +431,6 @@ export default function App() {
     let targetRoute = route;
     if (targetRoute === 's2p-ask') {
       targetRoute = 'ask';
-    }
-    if (targetRoute === 'change-requests') {
-      targetRoute = 'home';
     }
     if (targetRoute !== 'integrations') {
       setIntegrationsTab('native');
@@ -1459,12 +1454,6 @@ export default function App() {
             onOpenEmployeeProfile={openEmployeeProfile}
           />
         );
-      case 'change-requests':
-        return (
-          <ChangeRequestsPage
-            tourTargetId={activeTourTargetId}
-          />
-        );
       case 'logs':
         return (
           <LogsPage
@@ -1475,8 +1464,6 @@ export default function App() {
             tourTargetId={activeTourTargetId}
           />
         );
-      case 'architecture':
-        return <ArchitecturePage tourTargetId={activeTourTargetId} />;
       case 'setup':
         return renderSetupPage();
       case 'employee-profile':
