@@ -266,9 +266,9 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
       exitDraftWithoutSaving();
       setSelectedStageIndex(2);
       setViewMode('By stage');
-    } else if (tourTargetId === 'tour-s2p-step-6-1') {
+    } else if (tourTargetId === 'tour-s2p-step-5-2') {
       exitDraftWithoutSaving();
-      setSelectedStageIndex(6);
+      setSelectedStageIndex(5);
       setViewMode('By stage');
     } else if (tourTargetId === 'tour-s2p-edit-btn') {
       exitDraftWithoutSaving();
@@ -277,11 +277,11 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
     } else if (tourTargetId === 'tour-s2p-editor-palette' && isAdmin) {
       openStage6DraftAndSelect('6.1');
     } else if (tourTargetId === 'tour-s2p-decision-props' && isAdmin) {
-      openStage6DraftAndSelect('6.2');
+      openStage6DraftAndSelect('6.1');
     } else if (tourTargetId === 'tour-s2p-approval-props' && isAdmin) {
-      openStage6DraftAndSelect('6.3');
+      openStage6DraftAndSelect('6.2');
     } else if (tourTargetId === 'tour-s2p-save-version' && isAdmin) {
-      openStage6DraftAndSelect('6.3');
+      openStage6DraftAndSelect('6.2');
     } else if (!tourTargetId && prev && adminEditorTargets.has(prev)) {
       // Tour closed, escaped, or finished on closing card — discard draft without saving
       exitDraftWithoutSaving();

@@ -335,7 +335,7 @@ export const ByStageDiagram: React.FC<ByStageDiagramProps> = ({
               let tourAttr: string | undefined;
               if (enableS2PTourAnchors) {
                 if (step.id === '2.7') tourAttr = 'tour-s2p-step-2-7';
-                else if (step.id === '6.1') tourAttr = 'tour-s2p-step-6-1';
+                else if (step.id === '5.2') tourAttr = 'tour-s2p-step-5-2';
               }
               if (enableTCTourAnchors) {
                 if (step.id === '2.2') tourAttr = 'tour-tc-step-2-2';

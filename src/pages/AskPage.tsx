@@ -218,7 +218,7 @@ export const AskPage: React.FC<AskPageProps> = ({
     const query = `${builderSubject} · ${builderScope} · ${builderTimeframe}`;
 
     const process: AskProcess = 'Source to Pay';
-    const answer = `Deterministic procurement query for ${builderSubject} in ${builderScope} (${builderTimeframe}): Source 2.7 shows supplier Tembusu Microdevices cleared sanctions; Pay 6.1 shows 148 matched invoices and 1 duty hold.`;
+    const answer = `Deterministic procurement query for ${builderSubject} in ${builderScope} (${builderTimeframe}): Source and onboard 2.7 shows supplier Tembusu Microdevices cleared sanctions; Invoice 5.2 shows 148 matched invoices and Invoice 5.4 shows 1 duty difference.`;
 
     const userMessage: ChatMessage = {
       id: `u-${Date.now()}`,
@@ -482,8 +482,8 @@ export const AskPage: React.FC<AskPageProps> = ({
                 <option value="Plant North">Plant North</option>
                 <option value="Plant Central">Plant Central</option>
                 <option value="Plant South">Plant South</option>
-                <option value="Source 2.7">Source 2.7</option>
-                <option value="Pay 6.1">Pay 6.1</option>
+                <option value="Source and onboard 2.7">Source and onboard 2.7</option>
+                <option value="Invoice 5.2">Invoice 5.2</option>
               </select>
             </label>
 

@@ -61,7 +61,7 @@ function getCaseDecisionSpec(operationalCase: OperationalCase): CaseDecisionSpec
 
     case 'S2P-6104':
       return {
-        docsHeading: 'Onboarding verification pack (Source 2.7)',
+        docsHeading: 'Onboarding verification pack (Source and onboard 2.7)',
         documents: [
           {
             label: 'Supplier entity',
@@ -90,7 +90,7 @@ function getCaseDecisionSpec(operationalCase: OperationalCase): CaseDecisionSpec
         ],
         evidenceTitle: 'Second-source onboarding summary',
         evidenceBody:
-          'Sanctions, tax, duplicate-vendor, insurance, beneficial ownership, and Malaysia country-of-origin checks cleared. Bank-letter callback remains held under Source 2.7 dual control until verified.',
+          'Sanctions, tax, duplicate-vendor, insurance, beneficial ownership, and Malaysia country-of-origin checks cleared. Bank-letter callback remains held under Source and onboard 2.7 dual control until verified.',
         draftedBy: 'Onboarding specialist',
         whoDecides: 'Rafael Costa, Supplier master lead',
         approveLabel: 'Approve supplier',

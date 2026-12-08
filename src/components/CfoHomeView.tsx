@@ -1,4 +1,6 @@
 import React from 'react';
+import { S2P_STAGE_NAMES } from '../data/s2pFlowData';
+import { S2PStageName } from '../data/s2pStory';
 import { ArrowRight } from 'lucide-react';
 import {
   CFO_END_TO_END_STORY,
@@ -19,7 +21,7 @@ import { getDecisionsForUser } from '../utils/inboxDecisions';
 
 export interface S2PMoveSummary {
   moveNumber: number;
-  name: 'Need' | 'Source' | 'Order' | 'Receive' | 'Invoice' | 'Pay';
+  name: S2PStageName;
   live: boolean;
   status: string;
 }
@@ -39,8 +41,8 @@ export function selectTopSixEmployees(employees: DigitalEmployeeRecord[]): Digit
 }
 
 const CASE_DECISION_META: Record<string, { amount: string; stepLabel: string }> = {
-  'S2P-6104': { amount: '$42,000 · illustrative', stepLabel: 'Source 2.7' },
-  'S2P-6105': { amount: '$10,500 · illustrative', stepLabel: 'Pay 6.1' },
+  'S2P-6104': { amount: '$42,000 · illustrative', stepLabel: 'Source and onboard 2.7' },
+  'S2P-6105': { amount: '$10,500 · illustrative', stepLabel: 'Invoice 5.4' },
   'S2P-3102': { amount: '$42,000 · illustrative', stepLabel: 'Order 3.1' },
 };
 
@@ -55,7 +57,7 @@ export function buildS2PSixMoves(cycleRan: boolean, seedWeekHistory = false): S2
     },
     {
       moveNumber: 2,
-      name: 'Source',
+      name: S2P_STAGE_NAMES[1],
       live: true,
       status: cycleRan
         ? '2.7 live · 3 cleared'
@@ -78,18 +80,18 @@ export function buildS2PSixMoves(cycleRan: boolean, seedWeekHistory = false): S2
     {
       moveNumber: 5,
       name: 'Invoice',
-      live: false,
-      status: activeRun ? 'Manual · 4-doc pack' : 'Not onboarded yet',
+      live: true,
+      status: cycleRan
+        ? '5.2 live · 7 matched'
+        : seedWeekHistory
+          ? '5.2 live · week active'
+          : '5.2 live',
     },
     {
       moveNumber: 6,
       name: 'Pay',
-      live: true,
-      status: cycleRan
-        ? '6.1 live · 7 matched'
-        : seedWeekHistory
-          ? '6.1 live · week active'
-          : '6.1 live',
+      live: false,
+      status: activeRun ? 'Manual · payment run' : 'Not onboarded yet',
     },
   ];
 }
