@@ -1196,7 +1196,7 @@ export const ROUTE_TITLES: Record<RouteId, string> = {
   's2p-brief': 'Source to Pay · Brief',
   's2p-ask': 'Source to Pay · Ask',
   supervisor: 'Supervisor',
-  directory: 'Directory',
+  directory: 'People and access',
   governance: 'Governance',
   integrations: 'Integrations',
   'change-requests': 'Change requests',

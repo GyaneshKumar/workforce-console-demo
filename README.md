@@ -31,7 +31,7 @@ Other scripts:
 
 - **Tour** (top bar) runs two guided walkthroughs: Source to Pay (recommended), and Admin: change a workflow.
 - **Demo controls** has **Reset demo**. Press it before every run, because it restores the open decisions and signs Elena back in.
-- **Switch signed-in person** (bottom of the sidebar) swaps Elena (CFO) for Morgan Ellis (Admin). Only an admin can edit the Source to Pay workflow.
+- **Switch person** (top bar) lists the Source to Pay people with their role and scope; pick one to sign in as them, for example Morgan Ellis (Admin). Only an admin can edit the Source to Pay workflow.
 
 ## Live sandbox (optional)
 
