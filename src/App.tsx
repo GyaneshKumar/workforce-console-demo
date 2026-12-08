@@ -105,11 +105,12 @@ import {
   startSetup,
   completeDirectoryStage,
   SetupStep,
-  testDirectoryConnection,
   isSetupTourAction,
   runSetupTourAction,
 } from './data/setupData';
 import { SetupTourResetPrompt } from './components/setup/SetupTourResetPrompt';
+import { choosePath, completeIamDirectoryStage, connectForTour, syncRefusal } from './data/setup/directoryConfig';
+import { useDirectoryConnection } from './data/setup/useDirectoryConnection';
 import {
   AccessLevel,
   InboxDecision,
@@ -298,6 +299,10 @@ export default function App() {
     initialLocation.route === 'setup' ? startSetup() : SETUP_INITIAL
   );
   const [selectedDirectoryPersonId, setSelectedDirectoryPersonId] = useState<string | null>(null);
+  // K14: stage 1's connection details, kept across a refresh; each save, test and step is logged.
+  const directoryConnection = useDirectoryConnection((log) =>
+    appendChangeLog({ process: 'source-to-pay', department: 'Oversight', event: log.event, tab: 'Activity', timestamp: log.timestamp, outcome: log.outcome }),
+  );
   const [currentUser, setCurrentUser] = useState<PersonProfile>(() =>
     initialLocation.route === 'setup' ? (findSetupAdmin() ?? PEOPLE[0]) : PEOPLE[0]
   );
@@ -525,6 +530,7 @@ export default function App() {
   /** "Start as a new organisation": fresh set-up state, signed in as the Admin, on the stage list. */
   const handleStartSetup = () => {
     setSetup(startSetup());
+    directoryConnection.reset();
     const admin = findSetupAdmin();
     if (admin) setCurrentUser(admin);
     setDemoDrawerOpen(false);
@@ -536,6 +542,7 @@ export default function App() {
   /** UI-14: the onboarding tour, from an empty console, as the Admin, on the stage list. */
   const startOnboardingTour = () => {
     setSetup(startSetup());
+    directoryConnection.reset();
     const admin = findSetupAdmin();
     if (admin) setCurrentUser(admin);
     setDemoDrawerOpen(false);
@@ -634,6 +641,10 @@ export default function App() {
   const runTourAction = (action: TourStepAction, step: (typeof activeTourTrack.steps)[number]) => {
     // UI-14: the onboarding tour's set-up actions, through the same set-up functions as the screens.
     if (isSetupTourAction(action)) {
+      // K14: Next on the connection step fills the example values, saves and tests them, then syncs.
+      if (action === 'setup-sync-directory' && setup.directory.syncCount === 0) {
+        directoryConnection.apply(connectForTour(directoryConnection.state));
+      }
       applySetupStep(runSetupTourAction(setup, action, goLiveLogCheck));
       return;
     }
@@ -780,6 +791,7 @@ export default function App() {
     peopleAccess.reset();
     void resetLedger(demoResetEntry(), LOG_ENTRIES_BASE);
     setSetup(SETUP_INITIAL);
+    directoryConnection.reset();
     setSetupStageId(null);
     setIntegrationsTab('native');
     setS2pWorkflowVersions(createBaselineS2PVersions());
@@ -1137,6 +1149,12 @@ export default function App() {
   };
 
   const handleDirectorySync = () => {
+    // K14: the sync reads the saved connection and refuses until its test has passed.
+    const why = syncRefusal(directoryConnection.state);
+    if (why) {
+      setDemoToast(why);
+      return;
+    }
     const { next, log } = runDirectorySync(setup);
     setSetup(next);
     appendChangeLog({
@@ -1209,10 +1227,26 @@ export default function App() {
         <SetupDirectoryPage
           setup={setup}
           statusOf={setupStatusOf}
-          onChooseSource={(source) =>
-            setSetup((prev) => ({ ...prev, directory: { ...prev.directory, source } }))
-          }
-          onTestConnection={() => setSetup(testDirectoryConnection)}
+          connection={directoryConnection}
+          onChoosePath={(path) => {
+            directoryConnection.apply(choosePath(directoryConnection.state, path));
+            // Switching path clears what the stage received: the sync starts again.
+            setSetup((prev) => ({
+              ...prev,
+              directory: { source: path === 'entra' ? 'directory-groups' : 'iam-roles', connectionTest: 'not-run', syncCount: 0 },
+            }));
+          }}
+          onCompleteIam={() => {
+            if (setupStatusOf('directory') === 'current') {
+              const step = completeIamDirectoryStage(setup, directoryConnection.state);
+              if (!step.ok) {
+                setDemoToast(step.reason);
+                return;
+              }
+              applySetupStep(step);
+            }
+            openSetupStage('roles-and-scope');
+          }}
           onSyncNow={handleDirectorySync}
           onMapRoles={() => {
             if (setupStatusOf('directory') === 'current') applySetupStep(completeDirectoryStage(setup));
