@@ -345,7 +345,7 @@ describe('stop control (A6)', () => {
 
   it('nobody else can stop everything or a process', () => {
     for (const id of S2P_PERSONA_IDS) {
-      const expected = ['elena-marsh', 'claire-bennett', 'morgan-ellis'].includes(id);
+      const expected = ['elena-marsh', 'claire-bennett', 'morgan-ellis', 'yusuf-demir'].includes(id);
       expect(can({ id }, 'stop.all').allowed, id).toBe(expected);
       expect(can({ id }, 'stop.process').allowed, id).toBe(expected);
     }

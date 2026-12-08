@@ -679,9 +679,6 @@ export function s2pStagesAsFlowStages(): FlowStage[] {
   }));
 }
 
-/** Invoices the Exceptions analyst matches and schedules in today's run (the 08:12 run log, step 5.2). */
-export const S2P_MATCHED_TODAY = 7;
-
 /** Codes of the live steps of one stage (1-based stage index), in order. */
 export function s2pLiveStepCodes(stageIndex: number): string[] {
   return ALL_S2P_STEPS.filter((s) => s.stageIndex === stageIndex && s.live).map((s) => s.code);
@@ -714,7 +711,8 @@ export function s2pNotLiveStepsLabel(): string {
  */
 export function s2pRunSummary(): string {
   return [
-    `${S2P_MATCHED_TODAY} invoices matched today`,
+    // Section 13.2: no "matched today" figure; the weekly figure is the one shown.
+    `${STORY.weeklyInvoices.touchless} of ${STORY.weeklyInvoices.total} invoices matched without a person this week`,
     `1 duty difference of ${DUTY} waiting on the Trade compliance lead`,
     `${RUN.held} invoices held for ${RUN.heldReason}`,
   ].join(' · ');

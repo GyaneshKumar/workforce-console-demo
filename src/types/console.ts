@@ -1,3 +1,5 @@
+import type { CaseType, RoleId, S2PStage } from './access';
+
 /** The demo runs one process, Source to Pay. */
 export type FlowId = 'source-to-pay';
 
@@ -124,6 +126,39 @@ export interface OperationalCase {
   summary: string;
   proposedAction: string;
   updatedAt: string;
+  // R5 (rohan-s2p-process.md section 3.4). Optional so older rows still type-check; names
+  // follow the architect's CaseAccessFields (src/types/access.ts) where they overlap.
+  caseType?: CaseType;
+  stage?: S2PStage;
+  /** "Stage line" column, word for word, e.g. "Invoice 5.4 · PO-4471". */
+  stageLine?: string;
+  /** USD. Undefined: the case has no amount and the amount cell is empty. */
+  amount?: number;
+  /** Purchasing category, e.g. 'Semiconductors'. Left out on process-scoped case types. */
+  category?: string;
+  entity?: string;
+  /** ISO local time, e.g. "2026-11-17T08:22". */
+  raisedAt?: string;
+  raisedBy?: { kind: 'digital' | 'person'; id: string; runningUnderRoleId?: RoleId };
+  /** "Raised by" column, word for word: "Trade compliance analyst", "Nadia Reyes (Buyer)". */
+  raisedByLabel?: string;
+  /** False: nothing waits on a person, `decidingRoleId` is null. */
+  needsDecision?: boolean;
+  /** From the authority table (`findDecidingRow`), never typed by hand. */
+  decidingRoleId?: RoleId | null;
+  secondApproval?: { roleId: RoleId; personId?: string; at?: string };
+  informedRoleIds?: RoleId[];
+  /** "Decides" column, word for word. */
+  decidesText?: string;
+  /** A claim is a field, not a status. `at` is "HH:MM"; left out where the story gives no time. */
+  claimedBy?: { personId: string; at?: string };
+  /** ISO local time; null when no person is waited on. */
+  timeLimitAt?: string | null;
+  /** "Business deadline" column; null where it says none. */
+  businessDeadline?: string | null;
+  relatedIds?: string[];
+  /** False for closed history cases, reachable only from Related and left out of every count. */
+  listed?: boolean;
 }
 
 export interface InboxDecision {
