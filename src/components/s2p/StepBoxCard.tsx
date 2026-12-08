@@ -78,7 +78,6 @@ export const StepBoxCard: React.FC<StepBoxCardProps> = ({
           : Cog;
 
   const showPendingPersonCount =
-    step.actorKind === 'person' &&
     (isDone || isFailed || isBlocked) &&
     typeof step.pendingDecisionsAfterRun === 'number' &&
     step.pendingDecisionsAfterRun > 0;
@@ -117,6 +116,9 @@ export const StepBoxCard: React.FC<StepBoxCardProps> = ({
           </span>
 
           <div className="flex items-center gap-1 flex-wrap">
+            {step.control && (
+              <span className="wc-chip wc-chip-neutral leading-none">Control</span>
+            )}
             {step.live && step.actorKind === 'digital' && (
               <span className="wc-badge leading-none">
                 <span className="wc-dot wc-dot-sage" aria-hidden="true" />

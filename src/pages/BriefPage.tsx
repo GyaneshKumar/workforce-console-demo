@@ -41,7 +41,7 @@ export const BriefPage: React.FC<BriefPageProps> = ({
             Weekly brief
           </h2>
           <p className="text-[13px] mt-1 wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-            Norvik Technologies operational digest across Source 2.7 and Pay 6.1.{' '}
+            Norvik Technologies operational digest across Source and onboard, Invoice 5.2 and Invoice 5.4.{' '}
             {cycleRan ? 'Latest operational cycle included.' : 'Weekly baseline digest.'}
           </p>
         </div>

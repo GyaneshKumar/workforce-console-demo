@@ -25,7 +25,7 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     ],
     writes: [
       'Purchase requisitions and draft POs within policy',
-      'Three-way and four-way match proposals for AP release',
+      'Three-way match proposals for AP release',
       'Payment batch proposals awaiting Treasury release',
     ],
     authMethod: 'OAuth 2.0 client credentials via SAP BTP Cloud Connector',

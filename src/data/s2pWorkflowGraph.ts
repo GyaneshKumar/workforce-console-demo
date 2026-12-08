@@ -6,6 +6,7 @@ import {
   S2PStage,
   S2PStep,
 } from './s2pFlowData';
+import { money, S2P_STORY } from './s2pStory';
 
 export type BuilderNodeKind =
   | 'digital'
@@ -101,12 +102,14 @@ export const PALETTE_DIGITAL_ROLES = [
 
 export const PALETTE_PERSON_ROLES = [
   'Requester',
+  'Budget owner',
+  'Buyer',
   'Approver',
   'Category manager',
   'Procurement operations lead',
   'Supplier master lead',
   'Trade compliance lead',
-  'Compliance officer',
+  'Receiving clerk',
   'AP lead',
   'Controller',
 ] as const;
@@ -123,22 +126,32 @@ const SYSTEM_DEFAULTS: Record<string, string> = {
   '1.2': 'Norvik ERP',
   '1.3': 'Norvik ERP',
   '2.1': 'Norvik ERP',
-  '2.2': 'Supplier Portal',
+  '2.2': 'Norvik ERP',
   '2.3': 'Supplier Portal',
-  '2.4': 'Registry & Trade Sync',
-  '2.4-tc': 'Trade & Sanctions Registry',
-  '2.5': 'e-sign',
+  '2.4': 'Supplier Portal',
+  '2.5': 'Registry & Sanctions Screening',
   '2.6': 'e-sign',
   '2.7': 'Norvik ERP',
+  '2.8': 'Registry & Sanctions Screening',
+  '2.9': 'Norvik ERP',
   '3.1': 'Norvik ERP',
+  '3.2': 'Norvik ERP',
   '4.1': 'Norvik ERP',
   '5.1': 'Supplier Portal',
   '5.2': 'Norvik ERP',
+  '5.3': 'Norvik ERP',
+  '5.4': 'Customs & Trade Registry',
   '6.1': 'Norvik ERP',
-  '6.1-tc': 'Customs & Trade Registry',
-  '6.2': 'Bank Sync',
+  '6.2': 'Norvik ERP',
   '6.3': 'Bank Sync',
   '6.4': 'Bank Sync',
+};
+
+/** When a person is needed at a step a digital employee performs. */
+const NEEDS_PERSON_WHEN: Record<string, string> = {
+  '2.9': 'Always: Supplier master lead, then Controller as second approver',
+  '5.2': `Difference outside ${S2P_STORY.tolerance}, or a receipt is missing`,
+  '5.4': `Duty difference above ${money(1_000)}`,
 };
 
 export function createSeededV0Graph(): {
@@ -201,20 +214,19 @@ export function createSeededV0Graph(): {
           produces: step.produces,
           mayDoAlone: step.authorityDetail,
           needsPersonWhen:
-            step.id === '2.7'
-              ? 'Bank mismatch, unverified beneficial owner, or origin anomaly'
-              : step.id === '6.1'
-                ? 'Four-way variance > $25 / 1% or customs duty difference vs landed cost model'
-                : step.actorKind === 'digital'
-                  ? 'Value exceeds policy limit or exception raised'
-                  : 'Always handled by assigned role',
+            NEEDS_PERSON_WHEN[step.id] ??
+            (step.actorKind === 'digital'
+              ? 'Value exceeds policy limit or exception raised'
+              : 'Always handled by assigned role'),
           status: step.live ? 'Live' : 'Not onboarded',
           owner:
             step.stageIndex === 2
               ? 'Supplier master lead'
-              : step.stageIndex >= 5
+              : step.stageIndex === 5
                 ? 'AP lead'
-                : 'Procurement operations lead',
+                : step.stageIndex === 6
+                  ? 'Controller'
+                  : 'Procurement operations lead',
           plainSentence: step.plainSentence,
           workings: step.workings,
           countBeforeRun: step.countBeforeRun,
@@ -268,10 +280,10 @@ export function createSeededV0Graph(): {
   const allSteps = S2P_STAGES.flatMap((s) => s.steps);
   const crossStageLabels: Record<string, string> = {
     '1.3': 'approved requisition',
-    '2.7': 'approved supplier',
-    '3.1': 'PO-4471 ($42,000 illustrative)',
-    '4.1': 'lot L-2211 (HTS 8542.39)',
-    '5.2': 'invoice & customs entry',
+    '2.9': 'active supplier',
+    '3.2': 'issued purchase order',
+    '4.1': 'goods receipt',
+    '5.4': 'matched invoices',
   };
 
   allSteps.forEach((step, idx) => {

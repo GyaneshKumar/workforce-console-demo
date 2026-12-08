@@ -1,10 +1,13 @@
 import {
+  S2P_STAGE_NAMES,
   S2P_STAGES,
+  S2P_STEP_CODES,
   S2PActorKind,
   S2PBackArrow,
   S2PStage,
   S2PStep,
 } from './s2pFlowData';
+import { money, S2P_STORY } from './s2pStory';
 
 export type S2PNodeKind = 'process' | 'decision' | 'approval' | 'invoke-digital';
 
@@ -40,11 +43,13 @@ export interface S2PStageNode {
   y: number;
   isStageStart?: boolean;
   live: boolean;
+  /** A control point, labelled "Control" on the whole map. */
+  control?: boolean;
   tourAnchorId?: string;
   // Process step fields
   performedBy?: S2PPerformedBy;
   performerName?: string;
-  // Invoke digital employee fields
+  // Invoke digital employee fields. On a person step, the digital employee designed for it.
   digitalEmployee?: string;
   action?: string;
   onFailure?: string;
@@ -115,31 +120,95 @@ export const STAGE_BOX_H_WORKINGS = 240;
 export const STAGE_DIAMOND_W = 228;
 export const STAGE_DIAMOND_H = 144;
 
+/** Owner (a seeded person) and service level of each seeded step, for the editor. */
 const STEP_DEFAULT_OWNERS: Record<string, { owner: string; sla: number }> = {
   '1.1': { owner: 'Owen Carter', sla: 4 },
-  '1.2': { owner: 'Owen Carter', sla: 2 },
+  '1.2': { owner: 'Nadia Reyes', sla: 4 },
   '1.3': { owner: 'Owen Carter', sla: 24 },
   '2.1': { owner: 'Hannah Brooks', sla: 12 },
-  '2.2': { owner: 'Rafael Costa', sla: 2 },
+  '2.2': { owner: 'Hannah Brooks', sla: 24 },
   '2.3': { owner: 'Rafael Costa', sla: 48 },
-  '2.4': { owner: 'Rafael Costa', sla: 4 },
-  '2.4-tc': { owner: 'Priya Raman', sla: 4 },
-  '2.5': { owner: 'Owen Carter', sla: 12 },
+  '2.4': { owner: 'Rafael Costa', sla: 72 },
+  '2.5': { owner: 'Rafael Costa', sla: 4 },
   '2.6': { owner: 'Hannah Brooks', sla: 48 },
-  '2.7': { owner: 'Rafael Costa', sla: 8 },
-  '3.1': { owner: 'Owen Carter', sla: 4 },
+  '2.7': { owner: 'Rafael Costa', sla: 24 },
+  '2.8': { owner: 'Rafael Costa', sla: 24 },
+  '2.9': { owner: 'Rafael Costa', sla: 24 },
+  '3.1': { owner: 'Owen Carter', sla: 24 },
+  '3.2': { owner: 'Nadia Reyes', sla: 8 },
   '4.1': { owner: 'Tom Gallagher', sla: 8 },
-  '5.1': { owner: 'David Patel', sla: 24 },
+  '5.1': { owner: 'David Patel', sla: 4 },
   '5.2': { owner: 'David Patel', sla: 4 },
+  '5.3': { owner: 'David Patel', sla: 24 },
+  '5.4': { owner: 'Priya Raman', sla: 24 },
+  '6.1': { owner: 'David Patel', sla: 24 },
+  '6.2': { owner: 'Claire Bennett', sla: 24 },
+  '6.3': { owner: 'Claire Bennett', sla: 4 },
+  '6.4': { owner: 'Claire Bennett', sla: 24 },
+};
+
+/** Approval details of the seeded decision steps where the performer also decides. */
+const STEP_APPROVALS: Record<
+  string,
+  { approvalLimit: string; triggerCondition: string; escalateTo: string; onRejectPath: string }
+> = {
+  '1.3': {
+    approvalLimit: 'By amount band',
+    triggerCondition: 'every requisition, routed by amount band',
+    escalateTo: 'Procurement operations lead',
+    onRejectPath: 'Return to Requester',
+  },
+  '2.2': {
+    approvalLimit: 'Category award',
+    triggerCondition: 'a new supplier or a new price',
+    escalateTo: 'Procurement operations lead',
+    onRejectPath: 'Return to Sourcing analyst',
+  },
+  '2.7': {
+    approvalLimit: 'Supplier activation',
+    triggerCondition: 'checks passed and bank verified by call-back',
+    escalateTo: 'Controller',
+    onRejectPath: 'Send back for documents',
+  },
+  '5.3': {
+    approvalLimit: 'Match exceptions',
+    triggerCondition: `difference not ${S2P_STORY.tolerance}`,
+    escalateTo: 'Controller',
+    onRejectPath: 'Hold the invoice',
+  },
+  '6.2': {
+    approvalLimit: `CFO as second approver above ${money(1_000_000)}`,
+    triggerCondition: 'every payment run',
+    escalateTo: 'CFO',
+    onRejectPath: 'Return to AP lead',
+  },
+};
+
+/** Tour anchors on the seeded stage diagrams (Source to Pay tour). */
+const STEP_TOUR_ANCHORS: Record<string, string> = {
+  '2.7': 'tour-s2p-step-2-7',
+  '5.2': 'tour-s2p-step-5-2',
+};
+
+/** Editor action shown on each seeded digital employee step. */
+const STEP_ACTIONS: Record<string, string> = {
+  '2.1': 'Compare quotes',
+  '2.3': 'Collect supplier documents',
+  '2.5': 'Run onboarding compliance checks',
+  '2.8': 'Re-screen active suppliers',
+  '2.9': 'Prepare bank detail change',
+  '5.1': 'Capture invoice and stop duplicates',
+  '5.2': 'Run three-way match',
+  '5.4': 'Run landed cost check',
 };
 
 function stepToStageNode(step: S2PStep, idx: number): S2PStageNode {
   const x = 28 + idx * (STAGE_BOX_W + 132);
   const y = 44;
   const meta = STEP_DEFAULT_OWNERS[step.id] ?? { owner: 'Owen Carter', sla: 8 };
+  const approval = STEP_APPROVALS[step.id];
 
-  let nodeKind: S2PNodeKind = 'process';
-  let performedBy: S2PPerformedBy =
+  const performedBy: S2PPerformedBy =
     step.actorKind === 'digital'
       ? 'Digital employee'
       : step.actorKind === 'person'
@@ -148,14 +217,11 @@ function stepToStageNode(step: S2PStep, idx: number): S2PStageNode {
           ? 'External'
           : 'System job';
 
-  if (step.id === '1.3') {
-    nodeKind = 'approval';
-  } else if (
-    step.actorKind === 'digital' &&
-    (step.id === '2.4' || step.id === '2.4-tc' || step.id === '2.7')
-  ) {
-    nodeKind = 'invoke-digital';
-  }
+  const nodeKind: S2PNodeKind = approval
+    ? 'approval'
+    : step.actorKind === 'digital'
+      ? 'invoke-digital'
+      : 'process';
 
   const base: S2PStageNode = {
     id: step.id,
@@ -170,9 +236,11 @@ function stepToStageNode(step: S2PStep, idx: number): S2PStageNode {
     y,
     isStageStart: idx === 0,
     live: step.live,
-    tourAnchorId: step.id === '2.7' ? 'tour-s2p-step-2-7' : undefined,
+    control: step.control,
+    tourAnchorId: STEP_TOUR_ANCHORS[step.id],
     performedBy,
     performerName: step.jobTitle,
+    digitalEmployee: step.digitalEmployee,
     secondaryRole: step.secondaryRole,
     reads: step.reads,
     produces: step.produces,
@@ -188,195 +256,24 @@ function stepToStageNode(step: S2PStep, idx: number): S2PStageNode {
   };
 
   if (nodeKind === 'invoke-digital') {
-    base.digitalEmployee = step.jobTitle;
-    base.action =
-      step.id === '2.4'
-        ? 'Run onboarding compliance checks'
-        : step.id === '2.4-tc'
-          ? 'Screen supplier ownership & origin'
-          : 'Onboard supplier with payment block';
-    base.onFailure = 'Escalate hold to Supplier master lead & Trade compliance lead';
+    base.action = STEP_ACTIONS[step.id] ?? step.title;
+    base.onFailure = 'Send to the person who decides';
   }
 
-  if (nodeKind === 'approval') {
-    base.approver = 'Owen Carter';
-    base.approvalLimit = '$50,000';
-    base.triggerCondition = 'only if amount > $500';
-    base.escalateTo = 'Claire Bennett';
+  if (approval) {
+    base.approver = step.jobTitle;
+    base.approvalLimit = approval.approvalLimit;
+    base.triggerCondition = approval.triggerCondition;
+    base.escalateTo = approval.escalateTo;
     base.escalateAfterHours = 24;
-    base.onRejectPath = 'Return to Requester';
+    base.onRejectPath = approval.onRejectPath;
   }
 
   return base;
 }
 
-function buildDefaultStage6(): S2PStageWorkflow {
-  return {
-    stageIndex: 6,
-    name: 'Pay',
-    resultBeforeRun: 'Ran today 08:20 · 1 duty hold',
-    resultAfterRun: 'Invoice released · $10,500 illustrative duty routed · Release path ready',
-    incomingChip: 'From stage 5: validated invoice & customs entry',
-    nodes: [
-      {
-        id: '6.1',
-        code: '6.1',
-        stageIndex: 6,
-        nodeKind: 'invoke-digital',
-        title: 'Four-way match',
-        description:
-          'Matches PO-4471 ($42,000 illustrative), receipt L-2211 (10,000 units), invoice ($42,000 illustrative), and customs entry against landed cost model.',
-        owner: 'David Patel',
-        slaHours: 4,
-        x: 32,
-        y: 120,
-        isStageStart: true,
-        live: true,
-        tourAnchorId: 'tour-s2p-step-6-1',
-        digitalEmployee: 'Exceptions analyst',
-        action: 'Run four-way match',
-        onFailure: 'Route variance packet to Trade compliance analyst & AP lead',
-        performedBy: 'Digital employee',
-        performerName: 'Exceptions analyst',
-        secondaryRole: 'Exceptions analyst · AP lead David Patel approves',
-        reads: 'PO-4471 ($42,000 illustrative), receipt L-2211 (10,000 units), invoice ($42,000 illustrative), customs entry',
-        produces: 'Released supplier invoice + duty variance packet',
-        authorityLabel: 'May do alone',
-        authorityDetail:
-          'Exceptions analyst releases matching 3 lines ($42,000 illustrative); routes customs duty variance above $25 or 1% to Decision gate.',
-        workings:
-          'Live rule: PO, receipt, and invoice match ($42k illustrative); $10,500 illustrative customs duty difference triggers Yes branch.',
-        countBeforeRun: '0 invoices matched',
-        countAfterRun: '7 matched · $10,500 duty flagged',
-        doneHeadline: '4-way match · duty exception',
-        postRunPhase: 'failed',
-      },
-      {
-        id: '6.2',
-        code: '6.2',
-        stageIndex: 6,
-        nodeKind: 'decision',
-        title: 'Duty variance > $25 or 1%?',
-        description:
-          'Evaluates customs entry duty difference against the $25 or 1% PO landed cost tolerance.',
-        owner: 'Priya Raman',
-        slaHours: 2,
-        x: 356,
-        y: 120,
-        live: true,
-        condition: {
-          field: 'Duty variance $',
-          operator: '>',
-          value: '25',
-          secondaryClause: 'or Variance % > 1%',
-        },
-        yesLabel: 'Yes',
-        noLabel: 'No',
-        reads: 'Duty variance packet from four-way match',
-        produces: 'Routed Yes (broker correction) or No (payment release) path',
-        authorityLabel: 'May do alone',
-        authorityDetail: 'Deterministic threshold check: > $25 or 1% routes to AP lead approval.',
-        workings: '$10,500 illustrative variance > $25 threshold -> takes Yes branch.',
-        countBeforeRun: 'Ready',
-        countAfterRun: '1 routed to Yes · 7 to No',
-        doneHeadline: 'Yes: $10,500 > $25',
-        postRunPhase: 'done',
-      },
-      {
-        id: '6.3',
-        code: '6.3',
-        stageIndex: 6,
-        nodeKind: 'approval',
-        title: 'AP lead approves broker correction',
-        description:
-          'AP lead reviews wafer-origin evidence drafted by Trade compliance analyst and approves or rejects the customs broker correction.',
-        owner: 'David Patel',
-        slaHours: 24,
-        x: 688,
-        y: 28,
-        live: true,
-        approver: 'David Patel',
-        approvalLimit: '$25,000',
-        triggerCondition: 'duty variance > $25 or 1%',
-        escalateTo: 'Claire Bennett',
-        escalateAfterHours: 24,
-        onRejectPath: 'Return to Trade compliance analyst',
-        performedBy: 'Person',
-        performerName: 'David Patel',
-        secondaryRole: 'David Patel (AP lead) · Escalates to Claire Bennett after 24h',
-        reads: 'Wafer-origin evidence request, proposed broker correction, customs entry',
-        produces: 'Approved broker correction or rejection back to Trade compliance',
-        authorityLabel: 'Decision made here',
-        authorityDetail: 'David Patel (AP lead) decides broker corrections; escalates to Claire Bennett after 24 hours.',
-        workings: 'Trigger: duty variance > $25 or 1%. Escalates to Claire Bennett (Controller) if undecided after 24h.',
-        countBeforeRun: '0 pending decisions',
-        countAfterRun: '1 pending decision ($10,500)',
-        doneHeadline: '1 pending decision',
-        postRunPhase: 'done',
-        pendingDecisionsAfterRun: 1,
-      },
-      {
-        id: '6.4',
-        code: '6.4',
-        stageIndex: 6,
-        nodeKind: 'process',
-        title: 'Release payment',
-        description:
-          'Dispatches clean matched invoices within tolerance for scheduled bank clearing and ledger sync.',
-        owner: 'Claire Bennett',
-        slaHours: 4,
-        x: 688,
-        y: 230,
-        live: true,
-        performedBy: 'System job',
-        performerName: 'System job',
-        secondaryRole: 'System job · Bank Sync',
-        reads: 'Cleared four-way match batch within tolerance',
-        produces: 'Released bank settlement instruction',
-        authorityLabel: 'May do alone',
-        authorityDetail: 'Automated release only for invoices passing four-way match within $25 / 1% tolerance.',
-        workings: 'Executes automatically when Decision routes to No (within tolerance).',
-        countBeforeRun: '0 released today',
-        countAfterRun: '7 within-tolerance released',
-        doneHeadline: '7 released',
-        postRunPhase: 'done',
-      },
-    ],
-    connectors: [
-      {
-        id: 'c-6.1-6.2',
-        sourceId: '6.1',
-        targetId: '6.2',
-        sourceBranch: 'out',
-        label: 'duty check',
-        condition: 'four-way match complete',
-      },
-      {
-        id: 'c-6.2-6.3',
-        sourceId: '6.2',
-        targetId: '6.3',
-        sourceBranch: 'yes',
-        label: 'Yes',
-        condition: 'duty variance > $25 or 1%',
-      },
-      {
-        id: 'c-6.2-6.4',
-        sourceId: '6.2',
-        targetId: '6.4',
-        sourceBranch: 'no',
-        label: 'No',
-        condition: 'within $25 / 1% tolerance',
-      },
-    ],
-  };
-}
-
 export function createDefaultS2PStageWorkflows(): S2PStageWorkflow[] {
   return S2P_STAGES.map((stage) => {
-    if (stage.index === 6) {
-      return buildDefaultStage6();
-    }
-
     const nodes = stage.steps.map((step, idx) => stepToStageNode(step, idx));
     const connectors: S2PStageConnector[] = [];
 
@@ -393,6 +290,9 @@ export function createDefaultS2PStageWorkflows(): S2PStageWorkflow[] {
       }
     });
 
+    // A back arrow may end in an earlier stage (5.3 to 4.1). It is kept on the stage it
+    // starts from: the stage diagram draws only arrows between its own steps, the whole map
+    // draws them all.
     stage.backArrows.forEach((back) => {
       connectors.push({
         id: `c-${back.id}`,
@@ -414,6 +314,31 @@ export function createDefaultS2PStageWorkflows(): S2PStageWorkflow[] {
       nodes,
       connectors,
     };
+  });
+}
+
+/**
+ * True when saved workflow versions (from browser storage) fit the current process: six
+ * stages named as in `S2P_STAGE_NAMES`, and every seeded node id (any id not made in the
+ * editor, which starts with "node-") is a current step code. Versions saved before the
+ * stages were rewritten fail this and the page falls back to the seeded version.
+ */
+export function savedVersionsMatchProcess(versions: unknown): versions is S2PWorkflowVersion[] {
+  if (!Array.isArray(versions) || versions.length === 0) return false;
+  const codes = new Set(S2P_STEP_CODES);
+  return versions.every((version: unknown) => {
+    if (!version || typeof version !== 'object') return false;
+    const workflows = (version as { workflows?: unknown }).workflows;
+    if (!Array.isArray(workflows) || workflows.length !== S2P_STAGE_NAMES.length) return false;
+    return workflows.every((wf: unknown, i: number) => {
+      if (!wf || typeof wf !== 'object') return false;
+      const { name, nodes, connectors } = wf as { name?: unknown; nodes?: unknown; connectors?: unknown };
+      if (name !== S2P_STAGE_NAMES[i] || !Array.isArray(nodes) || !Array.isArray(connectors)) return false;
+      return nodes.every((node: unknown) => {
+        const id = node && typeof node === 'object' ? (node as { id?: unknown }).id : undefined;
+        return typeof id === 'string' && (id.startsWith('node-') || codes.has(id));
+      });
+    });
   });
 }
 
@@ -552,12 +477,14 @@ export function nodeToS2PStep(node: S2PStageNode, connectors: S2PStageConnector[
     title: node.title,
     actorKind,
     jobTitle,
+    digitalEmployee: node.nodeKind === 'invoke-digital' ? jobTitle : node.digitalEmployee,
     secondaryRole:
       node.secondaryRole ??
       (node.nodeKind === 'approval'
         ? `Limit: ${node.approvalLimit || 'Policy limit'} · On reject: ${node.onRejectPath || 'Return'}`
         : `Owner: ${node.owner} · SLA ${node.slaHours}h`),
     live: node.live,
+    control: node.control,
     forwardHandOff: fwdConn?.label,
     plainSentence: node.description,
     reads: node.reads || 'Upstream stage context',

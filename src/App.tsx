@@ -38,6 +38,7 @@ import {
   createDefaultS2PStageWorkflows,
   S2PStageWorkflow,
   S2PWorkflowVersion,
+  savedVersionsMatchProcess,
 } from './data/s2pStageWorkflows';
 import { ArchitecturePage } from './pages/ArchitecturePage';
 import { AskPage } from './pages/AskPage';
@@ -109,8 +110,8 @@ function loadInitialS2PVersions(): S2PWorkflowVersion[] {
   try {
     const raw = localStorage.getItem(S2P_VERSIONS_STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as S2PWorkflowVersion[];
-      if (Array.isArray(parsed) && parsed.length > 0 && Array.isArray(parsed[0]?.workflows)) {
+      const parsed: unknown = JSON.parse(raw);
+      if (savedVersionsMatchProcess(parsed)) {
         return parsed;
       }
     }

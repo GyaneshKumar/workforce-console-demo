@@ -13,7 +13,7 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     title: 'Trade compliance analyst',
     department: 'Trade compliance',
     process: 'source-to-pay',
-    steps: ['Source to Pay 2.4', 'Source to Pay 6.1'],
+    steps: ['Source to Pay 5.4'],
     reportsTo: 'Priya Raman',
     reportsToRole: 'Trade compliance lead',
     reportsToPersonId: 'priya-raman',
@@ -23,16 +23,16 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
       "Screens new suppliers' owners against restricted-party lists.",
       'Collects and checks origin declarations.',
       'Proposes tariff codes for new parts with evidence.',
-      'Matches customs entries against the PO landed cost.',
+      'Checks the duty on each entry summary against the landed cost (landed cost check).',
       'Re-checks suppliers and parts when rules or lists change.',
     ],
     decisionTiers: {
       actsWithinPolicy: ['Requests missing declarations', 'Re-screens on list updates'],
-      recommendsPersonApproves: ['Tariff code', 'Broker correction', 'Supplier hold'],
+      recommendsPersonApproves: ['Tariff code', 'Refund claim', 'Supplier hold'],
       peopleDecide: ['Disclosure', 'Licence questions', 'Blocking a supplier'],
     },
     systems: {
-      reads: ['Supplier master', 'POs', 'Receipts', 'Customs entries', 'Restricted-party and tariff lists'],
+      reads: ['Supplier master', 'POs', 'Receipts', 'Entry summaries', 'Restricted-party and tariff lists'],
       writes: ['Origin and tariff fields after approval', 'Hold requests'],
     },
     neverDoes: [
@@ -46,7 +46,7 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
       { label: 'Days to clear a new supplier', value: '1.4 days', trend: 'Est. illustrative' },
     ],
     healthStatus: 'Healthy',
-    healthNote: 'Live on Source to Pay 2.4 and 6.1; flagged the lot L-2211 origin conflict and caught the $10,500 duty difference.',
+    healthNote: 'Live on Source to Pay 5.4, the landed cost check; found the $10,500 duty difference on lot L-2211.',
   },
 
   // 2. Procurement: Sourcing analyst
@@ -110,7 +110,7 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     title: 'Onboarding specialist',
     department: 'Procurement',
     process: 'source-to-pay',
-    steps: ['Source to Pay 2.2', 'Source to Pay 2.4', 'Source to Pay 2.7'],
+    steps: ['Source to Pay 2.3', 'Source to Pay 2.5', 'Source to Pay 2.8', 'Source to Pay 2.9'],
     reportsTo: 'Rafael Costa',
     reportsToRole: 'Supplier master lead',
     reportsToPersonId: 'rafael-costa',
@@ -155,7 +155,7 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
       { label: 'Onboarding cycle time', value: '1.8 days', trend: 'Est. illustrative' },
     ],
     healthStatus: 'Attention',
-    healthNote: 'Live on Source 2.7; cleared 3 supplier packs today and placed payment block on Tembusu Microdevices pending bank callback verification.',
+    healthNote: 'Live on Source and onboard 2.3, 2.5, 2.8 and 2.9; 3 new suppliers in onboarding and 1 bank change waiting on the Supplier master lead.',
   },
 
   // 4. Procurement: Buying assistant
@@ -165,7 +165,7 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     title: 'Buying assistant',
     department: 'Procurement',
     process: 'source-to-pay',
-    steps: ['Source to Pay 1.2', 'Source to Pay 3.1'],
+    steps: ['Source to Pay 3.1'],
     reportsTo: 'Owen Carter',
     reportsToRole: 'Procurement operations lead',
     reportsToPersonId: 'owen-carter',
@@ -209,7 +209,7 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
       { label: 'Admin effort saved', value: '$18,000/yr', trend: 'Est. illustrative' },
     ],
     healthStatus: 'Healthy',
-    healthNote: 'Designed capability staged for Source to Pay Steps 1.2 and 3.1.',
+    healthNote: 'Designed capability staged for Source to Pay Step 3.1.',
   },
 
   // 5. Accounts payable: Exceptions analyst
@@ -219,16 +219,16 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     title: 'Exceptions analyst',
     department: 'Accounts payable',
     process: 'source-to-pay',
-    steps: ['Source to Pay 6.1'],
+    steps: ['Source to Pay 5.1', 'Source to Pay 5.2'],
     reportsTo: 'David Patel',
     reportsToRole: 'AP lead',
     reportsToPersonId: 'david-patel',
     state: 'Live',
-    brief: 'Executes automated four-way matching across purchase orders, dock receipts, supplier invoices, and customs entries.',
+    brief: 'Captures supplier invoices, stops duplicates and runs the three-way match across purchase orders, goods receipts and supplier invoices.',
     responsibilities: [
-      'Executes deterministic four-way match across PO price, goods receipt, invoice lines, and customs entries.',
+      'Executes the deterministic three-way match across PO price, goods receipt and invoice lines.',
       'Releases clean supplier invoices within the $25 / 1% price and quantity tolerance band.',
-      'Detects customs duty variances against the landed cost model (e.g. $10,500 additional duty on lot L-2211) and routes to Trade compliance.',
+      'Stops an invoice that was already received before it reaches a payment run.',
       'Halts invoice payments with missing goods receipts, pricing variances, or duplicate invoice numbers.',
       'Prepares detailed exception packets for Accounts Payable lead review and approval.',
     ],
@@ -236,22 +236,22 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
       actsWithinPolicy: [
         'Auto-clears matches within $25 / 1% tolerance up to $15,000 threshold',
         'Releases clean supplier invoice lines when PO, receipt, and invoice match',
-        'Holds invoices with missing receipts or unmodelled customs duty',
+        'Holds invoices with missing receipts',
       ],
       recommendsPersonApproves: [
         'Recommends variance posting approval for minor freight discrepancies under $150',
-        'Routes $10,500 customs duty differences to Priya Raman and David Patel',
+        'Routes match exceptions outside tolerance to David Patel',
         'Proposes credit note offsets for billed quantity variances',
       ],
       peopleDecide: [
         'Approval of price variances exceeding $25 or 1%',
-        'Release of payment holds caused by customs duty disputes',
+        'Release of invoices held for a missing or short receipt',
         'Writing off unresolved supplier billing differences',
       ],
     },
     systems: {
-      reads: ['Purchase orders', 'Goods receipts', 'Supplier invoices', 'Customs broker entries', 'AP tolerance policy'],
-      writes: ['Cleared match vouchers', 'AP exception tickets', 'Duty variance routing packets'],
+      reads: ['Purchase orders', 'Goods receipts', 'Supplier invoices', 'AP tolerance policy'],
+      writes: ['Cleared match vouchers', 'AP exception tickets', 'Duplicate invoice stops'],
     },
     neverDoes: [
       'Disburse funds or release treasury payment files to the bank',
@@ -261,10 +261,10 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     measures: [
       { label: 'Straight-through match rate', value: '88.6%', trend: 'Est. illustrative' },
       { label: 'Tolerance policy compliance', value: '100%', trend: 'Est. illustrative' },
-      { label: 'Customs variances routed before pay', value: '100%', trend: 'Est. illustrative' },
+      { label: 'Duplicate invoices stopped before pay', value: '100%', trend: 'Est. illustrative' },
     ],
     healthStatus: 'Healthy',
-    healthNote: 'Live on Source to Pay Step 6.1; cleared 7 four-way matches ($66,610 illustrative) and routed lot L-2211 duty difference ($10,500 illustrative) to Trade compliance and AP lead.',
+    healthNote: 'Live on Source to Pay 5.1 and 5.2; 148 invoices matched without a person this week and 1 duplicate stopped.',
   },
 
   // 6. Finance: Payments & close analyst
@@ -274,14 +274,14 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     title: 'Payments & close analyst',
     department: 'Finance',
     process: 'source-to-pay',
-    steps: ['Source to Pay 6.2'],
+    steps: ['Source to Pay 6.1'],
     reportsTo: 'Claire Bennett',
     reportsToRole: 'Controller',
     reportsToPersonId: 'claire-bennett',
     state: 'Designed',
-    brief: 'Assembles twice-weekly payment proposal batches from cleared four-way matches while strictly enforcing bank and duty holds.',
+    brief: 'Prepares the weekly payment proposal from matched invoices while strictly enforcing bank holds.',
     responsibilities: [
-      'Compiles scheduled payment proposal runs exclusively from verified four-way matches.',
+      'Compiles scheduled payment proposals exclusively from matched invoices.',
       'Excludes vendors with unresolved bank verification, tax holds, or compliance blocks.',
       'Prioritises disbursements to capture supplier early-payment discounts.',
       'Enforces dual-control segregation of duties between payment batch drafting and bank release.',
@@ -289,7 +289,7 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     ],
     decisionTiers: {
       actsWithinPolicy: [
-        'Compiles payment proposal batches from cleared 6.1 four-way matches',
+        'Compiles payment proposals from invoices matched at 5.2',
         'Enforces exclusions for any vendor with an active bank verification hold',
         'Calculates early-settlement discounts based on agreed contractual terms',
       ],
@@ -305,7 +305,7 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
       ],
     },
     systems: {
-      reads: ['Cleared four-way matches', 'Supplier bank hold flags', 'Treasury cash schedules', 'Discount calendars'],
+      reads: ['Matched invoices', 'Supplier bank hold flags', 'Treasury cash schedules', 'Discount calendars'],
       writes: ['Draft payment batch files', 'AP accrual ledgers', 'Discount capture summaries'],
     },
     neverDoes: [
@@ -319,7 +319,7 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
       { label: 'Dual-control segregation compliance', value: '100%', trend: 'Est. illustrative' },
     ],
     healthStatus: 'Healthy',
-    healthNote: 'Designed capability staged for Source to Pay Step 6.2; enforces dual control with Controller Claire Bennett.',
+    healthNote: 'Designed capability staged for Source to Pay Step 6.1; the Controller releases the run at 6.2.',
   },
 
   // 7. Oversight: Supervisor
@@ -397,10 +397,10 @@ interface OperationalMeta {
 const OPERATIONAL_META: Record<string, OperationalMeta> = {
   'emp-trade-compliance-analyst': {
     roleByFlow: {
-      'source-to-pay': 'Trade & customs compliance (2.4 & 6.1)',
+      'source-to-pay': 'Landed cost check (Invoice 5.4)',
     },
     stageByFlow: {
-      'source-to-pay': 'Source 2.4 & Pay 6.1',
+      'source-to-pay': 'Invoice · Step 5.4',
     },
     runsBase: { 'source-to-pay': 3 },
     runsAfter: { 'source-to-pay': 3 },
@@ -411,11 +411,11 @@ const OPERATIONAL_META: Record<string, OperationalMeta> = {
     },
     autonomy: 'Acts within its limits',
     dailyLimit: 'Requests missing declarations and re-screens watchlists; cannot release goods or approve > $1,000 duty corrections',
-    escalationThreshold: 'Origin mismatch (lot L-2211), tariff reclassification, or broker correction > $1,000 ($10,500 illustrative)',
+    escalationThreshold: 'Duty difference above $1,000 on an entry summary (lot L-2211: $10,500)',
   },
   'emp-onboarding-assistant': {
-    roleByFlow: { 'source-to-pay': 'Supplier onboarding (Source 2.2, 2.4, 2.7)' },
-    stageByFlow: { 'source-to-pay': 'Source · Steps 2.2, 2.4, 2.7' },
+    roleByFlow: { 'source-to-pay': 'Supplier onboarding (Source and onboard 2.3, 2.5, 2.8, 2.9)' },
+    stageByFlow: { 'source-to-pay': 'Source and onboard · Steps 2.3, 2.5, 2.8, 2.9' },
     runsBase: { 'source-to-pay': 4 },
     runsAfter: { 'source-to-pay': 4 },
     releasedAfter: { 'source-to-pay': 3 },
@@ -426,8 +426,8 @@ const OPERATIONAL_META: Record<string, OperationalMeta> = {
     escalationThreshold: 'Bank verification pending, origin conflict, or unverified beneficial owner',
   },
   'emp-match-assistant': {
-    roleByFlow: { 'source-to-pay': 'Four-way match (Pay 6.1)' },
-    stageByFlow: { 'source-to-pay': 'Pay · Step 6.1' },
+    roleByFlow: { 'source-to-pay': 'Invoice capture and three-way match (Invoice 5.1, 5.2)' },
+    stageByFlow: { 'source-to-pay': 'Invoice · Steps 5.1, 5.2' },
     runsBase: { 'source-to-pay': 9 },
     runsAfter: { 'source-to-pay': 9 },
     releasedAfter: { 'source-to-pay': 7 },
@@ -435,21 +435,21 @@ const OPERATIONAL_META: Record<string, OperationalMeta> = {
     whoWorkGoesTo: { 'source-to-pay': 'David Patel (AP lead) & Priya Raman' },
     autonomy: 'Acts within its limits',
     dailyLimit: 'Auto-clears clean matches up to $15,000 within $25 / 1% tolerance',
-    escalationThreshold: 'Price/qty variance > $25, missing receipt, or unmodelled customs duty',
+    escalationThreshold: 'Price or quantity difference outside tolerance, or a missing receipt',
   },
   'emp-sourcing-analyst': {
-    roleByFlow: { 'source-to-pay': 'Second-source benchmarking (Source 2.1)' },
-    stageByFlow: { 'source-to-pay': 'Source · Step 2.1' },
+    roleByFlow: { 'source-to-pay': 'Second-source benchmarking (Source and onboard 2.1)' },
+    stageByFlow: { 'source-to-pay': 'Source and onboard · Step 2.1' },
     projectedNote: 'Est. 3.2 days faster sourcing turnaround (illustrative)',
   },
   'emp-buying-assistant': {
-    roleByFlow: { 'source-to-pay': 'Requisition & PO drafting (1.2, 3.1)' },
-    stageByFlow: { 'source-to-pay': 'Need 1.2 & Order 3.1' },
+    roleByFlow: { 'source-to-pay': 'Purchase order drafting (Order 3.1)' },
+    stageByFlow: { 'source-to-pay': 'Order · Step 3.1' },
     projectedNote: 'Est. ~$18,000/yr admin effort saved (illustrative)',
   },
   'emp-payment-assistant': {
-    roleByFlow: { 'source-to-pay': 'Payment batching (Pay 6.2)' },
-    stageByFlow: { 'source-to-pay': 'Pay · Step 6.2' },
+    roleByFlow: { 'source-to-pay': 'Payment proposal (Pay 6.1)' },
+    stageByFlow: { 'source-to-pay': 'Pay · Step 6.1' },
     projectedNote: 'Est. ~$48,000/yr early-pay discount capture (illustrative)',
   },
 };
