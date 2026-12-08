@@ -93,7 +93,7 @@ export const CFO_NEEDS_DECISION: CfoDecisionItem[] = [
   },
   {
     id: 'cfo-dec-2',
-    question: 'Approve a $10,500 broker correction on PO-4471 / Lot L-2211?',
+    question: 'Claim back the $10,500 duty difference on the entry summary for PO-4471 / lot L-2211?',
     amount: '$10,500 · illustrative',
     proposedBy: 'Trade compliance analyst',
     stepLabel: 'Invoice 5.4',

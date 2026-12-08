@@ -270,6 +270,8 @@ export interface TourStep {
   route: RouteId;
   targetId: string;
   targetLabel: string;
+  /** Who is signed in for this step; omitted: the track's persona. */
+  personaId?: string;
 }
 
 export type TourTrackId = 'source-to-pay' | 'admin-workflow' | 'new-organisation';
