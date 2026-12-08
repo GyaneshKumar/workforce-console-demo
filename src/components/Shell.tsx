@@ -19,7 +19,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { ROUTE_PATHS, ROUTE_TITLES, SOURCE_TO_PAY_PEOPLE } from '../data/mockData';
+import { ROUTE_PATHS, ROUTE_TITLES, PEOPLE } from '../data/mockData';
 import { PersonProfile, RouteId, TourTrackConfig, TourTrackId } from '../types/console';
 
 interface ShellProps {
@@ -164,7 +164,7 @@ export const Shell: React.FC<ShellProps> = ({
   // Switch person list: focus the signed-in person on open, close on a click outside.
   useEffect(() => {
     if (!personMenuOpen) return;
-    const currentIndex = SOURCE_TO_PAY_PEOPLE.findIndex((p) => p.id === currentUser.id);
+    const currentIndex = PEOPLE.findIndex((p) => p.id === currentUser.id);
     personItemRefs.current[Math.max(0, currentIndex)]?.focus();
     const handlePointerDown = (e: MouseEvent) => {
       if (personMenuRef.current && !personMenuRef.current.contains(e.target as Node)) {
@@ -614,7 +614,7 @@ export const Shell: React.FC<ShellProps> = ({
                     boxShadow: 'var(--wc-shadow-hover)',
                   }}
                 >
-                  {SOURCE_TO_PAY_PEOPLE.map((person, i) => {
+                  {PEOPLE.map((person, i) => {
                     const isCurrent = person.id === currentUser.id;
                     return (
                       <button
