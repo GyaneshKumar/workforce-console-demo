@@ -2,19 +2,17 @@ import React, { useMemo, useState } from 'react';
 import { CheckCircle2, Download, ShieldCheck } from 'lucide-react';
 import { DepartmentFilter, DepartmentFilterRow } from '../components/DepartmentFilterRow';
 import { LOG_ENTRIES_BASE, LOG_ENTRIES_POST_CYCLE } from '../data/mockData';
-import { LogEntry, ProcessScope } from '../types/console';
+import { LogEntry } from '../types/console';
 import { pluralize } from '../utils/format';
 
 interface LogsPageProps {
   cycleRan: boolean;
-  processScope: ProcessScope;
   extraLogs?: LogEntry[];
   tourTargetId?: string;
 }
 
 export const LogsPage: React.FC<LogsPageProps> = ({
   cycleRan,
-  processScope,
   extraLogs,
   tourTargetId,
 }) => {
@@ -32,7 +30,7 @@ export const LogsPage: React.FC<LogsPageProps> = ({
   const filteredEntries = useMemo(() => {
     return sourceEntries
       .filter((e) => e.tab === tab)
-      .filter((e) => (processScope === 'all' ? true : e.process === processScope))
+      .filter((e) => e.process === 'source-to-pay')
       .filter((e) => (departmentFilter === 'All' ? true : e.department === departmentFilter))
       .filter((e) => (actorFilter === 'All actors' ? true : e.actorType === actorFilter))
       .filter((e) =>
@@ -40,13 +38,12 @@ export const LogsPage: React.FC<LogsPageProps> = ({
           ? `${e.actor} ${e.event} ${e.outcome} ${e.flow}`.toLowerCase().includes(search.toLowerCase())
           : true
       );
-  }, [sourceEntries, tab, processScope, departmentFilter, actorFilter, search]);
+  }, [sourceEntries, tab, departmentFilter, actorFilter, search]);
 
   const handleExport = () => {
     const payload = JSON.stringify(
       {
         exportedAt: new Date().toISOString(),
-        processScope,
         departmentFilter,
         tab,
         logIntact: true,

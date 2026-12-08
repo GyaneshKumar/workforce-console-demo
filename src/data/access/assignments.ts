@@ -35,7 +35,8 @@ export const ROLE_ASSIGNMENTS: RoleAssignment[] = [
     scope: { stages: 'all', categories: 'all', entities: [NORVIK_US] },
     source: 'directory',
   },
-  // Trade compliance lead: all stages, trade matters
+  // Trade compliance lead (A7): all stages, all categories, one entity. Reached by case type
+  // through the authority table; her profile text may still say "trade matters".
   {
     personId: 'priya-raman',
     roleId: 'trade-compliance-lead',

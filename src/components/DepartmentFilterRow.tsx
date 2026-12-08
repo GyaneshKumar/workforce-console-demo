@@ -6,6 +6,8 @@ export type DepartmentFilter = 'All' | Department;
 interface DepartmentFilterRowProps {
   value: DepartmentFilter;
   onChange: (next: DepartmentFilter) => void;
+  /** When given, only these departments get a chip (besides All). Order follows DEPARTMENTS. */
+  available?: ReadonlySet<Department>;
 }
 
 const DEPARTMENTS: DepartmentFilter[] = [
@@ -18,13 +20,20 @@ const DEPARTMENTS: DepartmentFilter[] = [
   'Oversight',
 ];
 
-export const DepartmentFilterRow: React.FC<DepartmentFilterRowProps> = ({ value, onChange }) => {
+export const DepartmentFilterRow: React.FC<DepartmentFilterRowProps> = ({
+  value,
+  onChange,
+  available,
+}) => {
+  const shown = available
+    ? DEPARTMENTS.filter((dept) => dept === 'All' || available.has(dept))
+    : DEPARTMENTS;
   return (
     <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Department filter">
       <span className="text-[13px] font-medium mr-1" style={{ color: 'var(--wc-navy-muted)' }}>
         Department:
       </span>
-      {DEPARTMENTS.map((dept) => {
+      {shown.map((dept) => {
         const active = value === dept;
         return (
           <button

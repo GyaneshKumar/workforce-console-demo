@@ -1,20 +1,25 @@
 import type { Permission, Role, RoleId } from '../../types/access';
 
-// Roles table and role and permission matrix (build spec, section 3).
-// Stage, category and entity limits ("own process", "own cases", "for roles it owns")
-// come from assignment scope and are enforced by can() in K2, not here.
+// Roles table and role and permission matrix (build spec, section 3, as amended by A6).
+// Stage, category and entity limits ("own cases", "for roles it owns", "own digital
+// employee") come from assignment scope and are enforced by can() in K2, not here.
 
 const READ: Permission[] = ['case.view', 'log.view', 'ask.use'];
 const DECIDE: Permission[] = ['case.claim', 'case.decide', 'case.takeover'];
 const APPROVE_FOR_OWNED_ROLES: Permission[] = ['config.approve', 'people.approve', 'agent.assign.approve'];
+/** A6: stop.all and stop.process are held by CFO, Controller and Admin only. */
 const STOP_ALL_LEVELS: Permission[] = ['stop.all', 'stop.process', 'stop.agent'];
-const STOP_OWN: Permission[] = ['stop.process', 'stop.agent'];
+/**
+ * A6: every other deciding role stops only digital employees that run under a role the
+ * person holds (enforced by can() in K2).
+ */
+const STOP_OWN_AGENT: Permission[] = ['stop.agent'];
 
 /** CFO and Controller: decide own rows and escalations, approve for roles they own, stop at all levels, verify log. */
 const FINANCE_APPROVER: Permission[] = [...READ, ...DECIDE, ...APPROVE_FOR_OWNED_ROLES, ...STOP_ALL_LEVELS, 'log.verify'];
-/** Other deciding roles: decide own rows, stop own process or own digital employee, view log for own cases. */
-const DECIDING: Permission[] = [...READ, ...DECIDE, ...STOP_OWN];
-/** Buyer, Receiving clerk (and the unheld non-deciding roles): view in scope, log for own cases. */
+/** Other deciding roles: decide own rows, stop own digital employee, view log for own cases. */
+const DECIDING: Permission[] = [...READ, ...DECIDE, ...STOP_OWN_AGENT];
+/** Buyer, Receiving clerk, and (A6) Requester and AP clerk: view in scope, log for own cases. */
 const NON_DECIDING: Permission[] = [...READ];
 
 export const ROLES: Role[] = [

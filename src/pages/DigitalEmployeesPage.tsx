@@ -1,13 +1,12 @@
 import React from 'react';
-import { ArrowUpRight, Bot, Share2, ShieldAlert } from 'lucide-react';
+import { ArrowUpRight, Bot, ShieldAlert } from 'lucide-react';
 import { FLOWS } from '../data/mockData';
-import { DemoFaults, FlowId } from '../types/console';
+import { FlowId } from '../types/console';
 
 interface DigitalEmployeesPageProps {
   flowId: FlowId;
   cycleRan: boolean;
   emergencyStop: boolean;
-  faults: DemoFaults;
   tourTargetId?: string;
   onOpenEmployeeProfile: (employeeIdOrTitle: string) => void;
 }
@@ -16,7 +15,6 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
   flowId,
   cycleRan,
   emergencyStop,
-  faults,
   tourTargetId,
   onOpenEmployeeProfile,
 }) => {
@@ -31,7 +29,7 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
     (sum, e) => sum + e.sentToPeopleAfterCycle,
     0
   );
-  const failedRunsCount = flowId === 'inventory' && faults.depotRunFailure ? 1 : 0;
+  const failedRunsCount = 0;
 
   const highlightStyle =
     tourTargetId === 'employees-region'
@@ -112,7 +110,7 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
         <div className="space-y-3">
           {flow.activeEmployees.map((emp) => {
             const runs = cycleRan ? emp.runsTodayAfterCycle : emp.runsTodayBase;
-            const isFault = flowId === 'inventory' && faults.depotRunFailure && emp.id === 'emp-depot';
+            const isFault = false;
             const rowStatus = emergencyStop ? 'Stopped' : isFault ? 'Failed run' : emp.status;
             const profileTarget = emp.profileId ?? emp.name;
             return (
@@ -134,12 +132,6 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
                     >
                       {emp.name}
                     </button>
-                    {emp.isShared && (
-                      <span className="wc-badge-data shrink-0 inline-flex items-center gap-1">
-                        <Share2 size={12} aria-hidden="true" />
-                        <span>Shared</span>
-                      </span>
-                    )}
                     <span className="text-[13px] font-medium wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
                       · {emp.role}
                     </span>

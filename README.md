@@ -1,6 +1,6 @@
 # Workforce Console (demo)
 
-An interactive demo of a CFO's console for a digital workforce across three areas: procurement (Source to Pay), inventory and trade compliance. Everything runs in the browser on seeded data for **Norvik Technologies, a fictional company**. No real client data goes in this repo.
+An interactive demo of a CFO's console for a digital workforce in one process: Source to Pay (procurement through payment, with trade compliance as a role inside it). Everything runs in the browser on seeded data for **Norvik Technologies, a fictional company**. No real client data goes in this repo.
 
 ## Run it locally
 
@@ -29,7 +29,7 @@ Other scripts:
 
 ## Find your way around the demo
 
-- **Tour** (top bar) runs guided walkthroughs: the full story, Source to Pay, Inventory, Trade compliance, and Admin: change a workflow.
+- **Tour** (top bar) runs two guided walkthroughs: Source to Pay (recommended), and Admin: change a workflow.
 - **Demo controls** has **Reset demo**. Press it before every run, because it restores the open decisions and signs Elena back in.
 - **Switch signed-in person** (bottom of the sidebar) swaps Elena (CFO) for Morgan Ellis (Admin). Only an admin can edit the Source to Pay workflow.
 
@@ -73,7 +73,7 @@ What the seed contains: seven active suppliers (SUP-1041 to SUP-1047) with ficti
 
 GitHub is the master copy. `main` should always run and should always be demo-ready.
 
-1. Create a branch from `main`, for example `fix/inventory-tour-copy`.
+1. Create a branch from `main`, for example `fix/tour-copy`.
 2. Make your change and run `npm run lint` and `npm run build`.
 3. Open a pull request into `main` that says what changed and why, with a screenshot for any visual change.
 4. Gyanesh reviews and merges. Don't push straight to `main`.

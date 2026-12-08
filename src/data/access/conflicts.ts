@@ -1,4 +1,4 @@
-import type { ConflictPair } from '../../types/access';
+import type { AcceptedConflictPair, ConflictPair } from '../../types/access';
 
 // Conflict pairs (build spec, section 3; rule R7).
 
@@ -12,14 +12,13 @@ export const CONFLICT_PAIRS: ConflictPair[] = [
   { a: 'category-manager', b: 'supplier-master-lead', reason: 'The person who chooses a supplier must not also activate it in the supplier master.' },
 ];
 
-/**
- * Accepted and compensated: flagged, not blocked. The control is the changed-bank-account
- * rule (a second approver on bank changes and on first payments to a changed account).
- */
-export const ACCEPTED_CONFLICT_PAIRS: ConflictPair[] = [
+/** Accepted and compensated (A5): flagged, not blocked. Each entry names its compensating control. */
+export const ACCEPTED_CONFLICT_PAIRS: AcceptedConflictPair[] = [
   {
     a: 'supplier-master-lead',
     b: 'controller',
     reason: 'Accepted and compensated conflict: flagged, not blocked. Control: the changed-bank-account rule.',
+    compensatingControl:
+      'A payment run holding a first payment to a changed bank account needs the CFO as second approver.',
   },
 ];

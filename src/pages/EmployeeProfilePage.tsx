@@ -8,7 +8,6 @@ import {
   HelpCircle,
   Layers,
   Lock,
-  Share2,
   ShieldCheck,
   TrendingUp,
   User,
@@ -97,13 +96,6 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
               </span>
             )}
 
-            {profile.isShared && (
-              <span className="wc-badge-data inline-flex items-center gap-1">
-                <Share2 size={12} aria-hidden="true" />
-                <span>Shared across processes</span>
-              </span>
-            )}
-
             {profile.healthStatus && isLive && (
               <span className="wc-badge">
                 <span
@@ -148,14 +140,16 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
             <span className="wc-badge-data">{profile.department}</span>
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
-              Process:
-            </span>
-            <span className="wc-badge-data">
-              {formatProcessLabel(profile.process)}
-            </span>
-          </div>
+          {profile.process && (
+            <div className="flex items-center gap-2">
+              <span className="font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
+                Process:
+              </span>
+              <span className="wc-badge-data">
+                {formatProcessLabel(profile.process)}
+              </span>
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-medium mr-0.5" style={{ color: 'var(--wc-navy-muted)' }}>

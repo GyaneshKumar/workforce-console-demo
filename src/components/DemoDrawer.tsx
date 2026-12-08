@@ -1,7 +1,7 @@
 import React from 'react';
-import { Calendar, Database, RotateCcw, ShieldAlert, X } from 'lucide-react';
+import { Calendar, Database, RotateCcw, X } from 'lucide-react';
 import { BUSINESS_DAYS } from '../data/mockData';
-import { DataSource, DemoFaults, LlmMode } from '../types/console';
+import { DataSource, LlmMode } from '../types/console';
 
 interface DemoDrawerProps {
   open: boolean;
@@ -10,12 +10,10 @@ interface DemoDrawerProps {
   cycleRan: boolean;
   llmMode: LlmMode;
   dataSource: DataSource;
-  faults: DemoFaults;
   onGoToDay2: () => void;
   onRunCycle: () => void;
   onSetLlmMode: (mode: LlmMode) => void;
   onSetDataSource: (source: DataSource) => void;
-  onToggleFault: (key: keyof DemoFaults) => void;
   onResetDemo: () => void;
 }
 
@@ -26,12 +24,10 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
   cycleRan,
   llmMode,
   dataSource,
-  faults,
   onGoToDay2,
   onRunCycle,
   onSetLlmMode,
   onSetDataSource,
-  onToggleFault,
   onResetDemo,
 }) => {
   if (!open) return null;
@@ -62,7 +58,7 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
           <div className="min-w-0">
             <h2 className="font-display text-[20px] font-medium wc-wrap-anywhere">Demo controls</h2>
             <p className="text-[13px] mt-0.5 wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-              Step the business day, language model mode, or fault switches.
+              Step the business day, language model mode, or data source.
             </p>
           </div>
           <button
@@ -86,7 +82,7 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
           </div>
           <p className="text-[15px] leading-relaxed wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
             {cycleRan
-              ? 'Today’s operational cycle has completed across Inventory and Source to Pay.'
+              ? 'Today’s operational cycle has completed across Source to Pay.'
               : 'No cycle has run yet on this business day.'}
           </p>
           <div className="flex flex-wrap gap-2">
@@ -114,7 +110,7 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
         <section className="space-y-2.5 min-w-0">
           <div className="text-[15px] font-medium">Language model</div>
           <p className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-            Controls how Inventory enquiries assistant and Daily briefing assistant draft explanations and daily briefs.
+            Controls how Ask answers questions. Off: Ask answers nothing and points to the query builder. Recorded: Ask replies with seeded answers. Live: no model is connected in this demo, so Ask says so and replies with the seeded answer.
           </p>
           <div
             className="grid grid-cols-3 gap-1.5 p-1.5 wc-control"
@@ -171,74 +167,6 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
                   }}
                 >
                   {source}
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* Fault Switches */}
-        <section className="space-y-3">
-          <div className="text-[15px] font-medium flex items-center gap-2">
-            <ShieldAlert size={18} />
-            <span>Fault switches</span>
-          </div>
-          <div className="space-y-2.5">
-            {(
-              [
-                {
-                  key: 'dataFeedDelay' as const,
-                  label: 'Plant South ERP feed delay',
-                  detail: 'Holds Inventory data quality analyst Stage 1 sign-off and alerts Supervisor.',
-                },
-                {
-                  key: 'supervisorEscalation' as const,
-                  label: 'Supervisor escalation threshold test',
-                  detail: 'Raises a Supervisor policy review incident banner.',
-                },
-                {
-                  key: 'depotRunFailure' as const,
-                  label: 'Replenishment planner failed run',
-                  detail: 'Increments Failed runs and marks Replenishment planner Attention.',
-                },
-              ] as const
-            ).map((item) => {
-              const enabled = faults[item.key];
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  role="switch"
-                  aria-checked={enabled}
-                  onClick={() => onToggleFault(item.key)}
-                  className="w-full text-left p-4 flex items-start justify-between gap-3 cursor-pointer transition-colors"
-                  style={{
-                    borderRadius: 'var(--wc-radius-tile)',
-                    backgroundColor: 'var(--wc-card)',
-                    border: enabled ? '1px solid var(--wc-primary)' : '1px solid var(--wc-border)',
-                  }}
-                >
-                  <div className="min-w-0">
-                    <div className="text-[15px] font-medium flex items-center gap-2">
-                      {enabled && <span className="wc-dot wc-dot-brick" />}
-                      <span className="wc-wrap-anywhere">{item.label}</span>
-                    </div>
-                    <div className="text-[13px] mt-0.5 wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-                      {item.detail}
-                    </div>
-                  </div>
-                  <span
-                    className="shrink-0 w-10 h-6 rounded-full p-0.5 transition-colors flex items-center"
-                    style={{
-                      backgroundColor: enabled ? 'var(--wc-primary)' : 'var(--wc-border-strong)',
-                      justifyContent: enabled ? 'flex-end' : 'flex-start',
-                    }}
-                  >
-                    <span
-                      className="w-5 h-5 rounded-full"
-                      style={{ backgroundColor: 'var(--wc-card)' }}
-                    />
-                  </span>
                 </button>
               );
             })}
