@@ -91,3 +91,24 @@ export function newestFirst(a: ChainedLogEntry, b: ChainedLogEntry): number {
 export function toLogRows(entries: readonly ChainedLogEntry[]): LogRowView[] {
   return [...entries].sort(newestFirst).map(toLogRow);
 }
+
+/**
+ * What an Activity entry is about, for the Type filter inside the Activity tab (Iris, 8
+ * December, tours and Logs: the tabs stay, Type is a filter inside Activity beside the actor
+ * filter). From the entry's own facts: a case, a stop or resume, the set-up month, or other.
+ */
+export type ActivityKind = 'cases' | 'stop-control' | 'onboarding' | 'other';
+
+export const ACTIVITY_KIND_LABELS: Record<ActivityKind, string> = {
+  cases: 'Cases',
+  'stop-control': 'Stop control',
+  onboarding: 'Onboarding',
+  other: 'Other activity',
+};
+
+export function activityKindOf(row: Pick<LogRowView, 'type' | 'entry'>): ActivityKind {
+  if (row.entry.stop) return 'stop-control';
+  if (row.entry.caseId) return 'cases';
+  if (row.type === 'onboarding') return 'onboarding';
+  return 'other';
+}

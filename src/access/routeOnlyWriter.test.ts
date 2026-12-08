@@ -141,6 +141,9 @@ const LISTED = new Set([
   'utils/caseView.ts timeLimitAt: received.timeLimitAt',
   // The case page's step line, a view of the role deciding now; not written to the case.
   'pages/CasePage.tsx decidingRoleId: currentRoleId',
+  // K10: an access request is not a case. An exception to a conflict rule is decided by the
+  // Controller (access spec K10, accessRequestDecider); can() is told so through the resource.
+  'access/directorySync.ts decidingRoleId: req.deciderRoleId }',
 ]);
 
 /** A listed write: the write starts with one of the listed entries. */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { chainEntries } from '../audit/ledger';
 import type { LogDraft } from '../types/console';
-import { toLogRows } from './logRows';
+import { activityKindOf, toLogRows } from './logRows';
 
 const draft = (id: string, at: string, extra: Partial<LogDraft> = {}): LogDraft => ({
   id,
@@ -58,5 +58,18 @@ describe('Log dates (answer I9)', () => {
     expect(digital.asRole).toBe('running under AP lead');
     expect(job.asRole).toBe('scheduled');
     expect(person.checksum).toBe(person.entry.hash.slice(0, 12));
+  });
+});
+
+describe('Type filter inside Activity (Iris, 8 December, tours and Logs)', () => {
+  it('reads what an entry is about from its own facts', async () => {
+    const rows = await rowsOf([
+      draft('case', '2026-11-17T09:00', { caseId: 'S2P-6105' }),
+      draft('stop', '2026-11-17T09:01', { stop: { action: 'stop', level: 'all', target: 'Source to Pay', reason: 'Test' } }),
+      draft('setup', '2026-06-01T10:12'),
+      draft('other', '2026-11-17T09:02'),
+    ]);
+    const kinds = Object.fromEntries(rows.map((r) => [r.id, activityKindOf(r)]));
+    expect(kinds).toEqual({ case: 'cases', stop: 'stop-control', setup: 'onboarding', other: 'other' });
   });
 });
