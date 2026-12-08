@@ -5,13 +5,17 @@ import { personName, SETUP_BOOTSTRAP } from '../../data/setupData';
 interface SetupTourResetPromptProps {
   onResetAndStart: () => void;
   onCancel: () => void;
+  /** SU-07: set-up was left at this stage; the tour can continue from it. Null: start again only. */
+  continueStage?: number | null;
+  onContinue?: () => void;
 }
 
 /**
  * UI-14: the onboarding tour starts from an empty console, so starting it from a demo that has
  * already been used asks to reset first. Escape or Cancel leaves the demo as it is.
  */
-export const SetupTourResetPrompt: React.FC<SetupTourResetPromptProps> = ({ onResetAndStart, onCancel }) => {
+export const SetupTourResetPrompt: React.FC<SetupTourResetPromptProps> = ({ onResetAndStart, onCancel, continueStage = null, onContinue }) => {
+  const canContinue = continueStage !== null && onContinue !== undefined;
   const cardRef = useRef<HTMLDivElement | null>(null);
   const primaryRef = useRef<HTMLButtonElement | null>(null);
 
@@ -59,21 +63,32 @@ export const SetupTourResetPrompt: React.FC<SetupTourResetPromptProps> = ({ onRe
         style={{ backgroundColor: 'var(--wc-card)', border: '1px solid var(--wc-line-strong)', boxShadow: 'var(--wc-shadow-hover)' }}
       >
         <h2 id="setup-tour-reset-title" className="font-display text-[20px] leading-snug" style={{ color: 'var(--wc-ink)' }}>
-          Reset the demo first?
+          {canContinue ? `Continue from stage ${continueStage}?` : 'Reset the demo first?'}
         </h2>
         <p id="setup-tour-reset-body" className="mt-2 text-[14px] leading-relaxed" style={{ color: 'var(--wc-ink)' }}>
+          {canContinue && `Set-up stands at stage ${continueStage}, as it was left. Continue the tour from there, or start again. `}
           Set up a new organisation starts from an empty console. This demo has already been used, so Reset demo clears what
           was done and the log, then the tour starts as {personName(SETUP_BOOTSTRAP.firstAdminId)}, the first administrator.
         </p>
         <div className="mt-4 flex flex-wrap items-center gap-2">
+          {canContinue && (
+            <button
+              ref={primaryRef}
+              type="button"
+              onClick={onContinue}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-semibold wc-btn-primary cursor-pointer whitespace-nowrap"
+            >
+              Continue from stage {continueStage}
+            </button>
+          )}
           <button
-            ref={primaryRef}
+            ref={canContinue ? undefined : primaryRef}
             type="button"
             onClick={onResetAndStart}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-semibold wc-btn-primary cursor-pointer whitespace-nowrap"
+            className={`inline-flex items-center gap-1.5 px-4 py-2 text-[13px] whitespace-nowrap cursor-pointer ${canContinue ? 'font-medium wc-btn-secondary' : 'font-semibold wc-btn-primary'}`}
           >
             <RotateCcw size={14} aria-hidden="true" />
-            Reset demo and start
+            {canContinue ? 'Start again' : 'Reset demo and start'}
           </button>
           <button
             type="button"

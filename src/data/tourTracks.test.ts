@@ -110,8 +110,11 @@ describe('Every tour', () => {
 
   it('points every step at an element that exists on a screen', () => {
     for (const { track: t, step } of steps) {
+      // A step may name its target by the heading of its card (`targetHeadings`), as on a case page.
       const present =
-        src.includes(`data-tour="${step.targetId}"`) || src.includes(`id="${step.targetId}"`);
+        src.includes(`data-tour="${step.targetId}"`) ||
+        src.includes(`id="${step.targetId}"`) ||
+        (step.targetHeadings ?? []).some((h) => new RegExp(`>\\s*${h}\\s*</h[123]>`).test(src));
       expect(present, `${t.id} step ${step.stepNumber}: ${step.targetId}`).toBe(true);
     }
   });

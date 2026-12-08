@@ -15,6 +15,11 @@ interface TourOverlayProps {
    * (Iris, 8 December, tours and Logs; the same card for every tour).
    */
   onBackToHome: () => void;
+  /**
+   * IN-01: the element a step highlights when the step itself cannot name it (the new row of an
+   * Inbox item); null falls back to `targetId` and `targetHeadings`.
+   */
+  resolveTarget?: (step: TourStep) => HTMLElement | null;
 }
 
 
@@ -31,7 +36,9 @@ interface RectBox {
  * The element a step highlights: the one with `data-tour="<targetId>"`, else the element with
  * that id, else the card around the first heading found with one of `targetHeadings`.
  */
-function findTarget(step: Pick<TourStep, 'targetId' | 'targetHeadings'>): HTMLElement | null {
+function findTarget(step: TourStep, resolve?: (step: TourStep) => HTMLElement | null): HTMLElement | null {
+  const resolved = resolve?.(step);
+  if (resolved) return resolved;
   const byTour = document.querySelector<HTMLElement>(`[data-tour="${step.targetId}"]`);
   if (byTour) return byTour;
   const byId = document.getElementById(step.targetId);
@@ -45,8 +52,8 @@ function findTarget(step: Pick<TourStep, 'targetId' | 'targetHeadings'>): HTMLEl
   return null;
 }
 
-function measureTarget(step: Pick<TourStep, 'targetId' | 'targetHeadings'>): RectBox | null {
-  const el = findTarget(step);
+function measureTarget(step: TourStep, resolve?: (step: TourStep) => HTMLElement | null): RectBox | null {
+  const el = findTarget(step, resolve);
   if (!el) return null;
   const rect = el.getBoundingClientRect();
   if (rect.width === 0 && rect.height === 0) return null;
@@ -85,7 +92,12 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
   onPickAnotherTour,
   onClose,
   onBackToHome,
+  resolveTarget,
 }) => {
+  const resolveRef = useRef(resolveTarget);
+  useEffect(() => {
+    resolveRef.current = resolveTarget;
+  });
   const steps = track.steps;
   const total = steps.length;
   const isComplete = stepIndex >= total;
@@ -118,13 +130,16 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
     const updateMeasurement = () => {
       if (cancelled) return;
       setViewport({ vw: window.innerWidth, vh: window.innerHeight });
-      setRawRect(measureTarget(step));
+      setRawRect(measureTarget(step, resolveRef.current));
     };
 
     const tryFindAndScroll = () => {
       if (cancelled) return;
-      const el = findTarget(step);
-      if (!el) return;
+      const el = findTarget(step, resolveRef.current);
+      if (!el) {
+        setRawRect(null);
+        return;
+      }
 
       if (observedEl !== el) {
         resizeObserver?.disconnect();
@@ -161,6 +176,9 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
     tryFindAndScroll();
     const retryDelays = [40, 120, 260, 460, 700];
     const timers = retryDelays.map((ms) => window.setTimeout(tryFindAndScroll, ms));
+    // SU-07: the page changes under a step while the presenter works by hand (a row appears, a
+    // case opens), so the highlight follows the element as it is now.
+    const follow = window.setInterval(tryFindAndScroll, 400);
 
     const handleScrollOrResize = () => updateMeasurement();
     window.addEventListener('scroll', handleScrollOrResize, true);
@@ -169,13 +187,15 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
     return () => {
       cancelled = true;
       timers.forEach((t) => window.clearTimeout(t));
+      window.clearInterval(follow);
       resizeObserver?.disconnect();
       window.removeEventListener('scroll', handleScrollOrResize, true);
       window.removeEventListener('resize', handleScrollOrResize);
     };
   }, [open, isComplete, step, stepIndex]);
 
-  // Measure rendered card size so anchoring never overflows or overlaps the spotlight
+  // Measure rendered card size so anchoring never overflows or overlaps the spotlight. After every
+  // render: the card's width changes with where it is placed, and its height with the width.
   useLayoutEffect(() => {
     if (!open || !cardRef.current) return;
     const rect = cardRef.current.getBoundingClientRect();
@@ -186,7 +206,7 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
           : prev
       );
     }
-  }, [open, stepIndex, isComplete, viewport.vw, viewport.vh]);
+  });
 
   // If centered element leaves slightly too little vertical clearance above/below on 720px screens,
   // gently nudge scroll once so the spotlighted box and tour card never overlap.
@@ -581,8 +601,13 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
                 className="px-2.5 py-1.5 text-[13px] font-medium wc-control cursor-pointer hover:underline"
                 style={{ color: 'var(--wc-muted)' }}
               >
-                End tour
+                {track.selfGuided ? 'Leave tour' : 'End tour'}
               </button>
+              {track.selfGuided && (
+                <span className="text-[12.5px] whitespace-nowrap" style={{ color: 'var(--wc-muted)' }}>
+                  Do it yourself, or
+                </span>
+              )}
               <button
                 ref={primaryRef}
                 type="button"

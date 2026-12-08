@@ -9,7 +9,7 @@
  * - Screens & Overlays Audited: HomePage, InboxPage, CasesPage, DigitalEmployeesPage, BriefPage, AskPage, SourceToPayFlowPage (By stage + Whole map + StepDetailPanel + WorkflowBuilder + Publish/History), SupervisorPage, GovernancePage, IntegrationsPage (Connectors + MCP servers + Access + Health & logs + Drawers/Modals), LogsPage, DemoDrawer, TourOverlay.
  */
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { usePendingDecision, type PendingDecision } from './components/case/usePendingDecision';
 import { useCaseLifecycle } from './components/case/useCaseLifecycle';
 import { dayAndTime } from './domain/caseLifecycle';
@@ -80,7 +80,9 @@ import { FirstDayInbox } from './components/setup/FirstDayInbox';
 import { SetupInbox } from './components/setup/SetupInbox';
 import { SetupCaseOpener } from './components/setup/SetupCaseLink';
 import { SetupCasePage } from './pages/setup/SetupCasePage';
-import { setupInboxCount, setupInboxFor } from './domain/setupInbox';
+import { openSetupInboxItems, setupInboxCount, setupInboxFor } from './domain/setupInbox';
+import { isSetupTourMove, runSetupTourMove, tourActionDone } from './data/setupTourMoves';
+import { openCaseFromRow, runTourUiOps, setupInboxRow, waitFor } from './components/tourDriver';
 import {
   findSetupStage,
   claimFirstCase,
@@ -109,6 +111,8 @@ import {
   SetupStep,
   isSetupTourAction,
   runSetupTourAction,
+  SETUP_TOUR_SEND_BACK,
+  GAP_REASON_SUGGESTION,
 } from './data/setupData';
 import { SetupTourResetPrompt } from './components/setup/SetupTourResetPrompt';
 import { choosePath, completeIamDirectoryStage, connectForTour, syncRefusal } from './data/setup/directoryConfig';
@@ -130,6 +134,7 @@ import {
   FlowId,
   ToolCallLogEntry,
   TourStepAction,
+  TourTrackConfig,
   TourTrackId,
 } from './types/console';
 import { countNeedsAPerson } from './utils/caseCounts';
@@ -580,6 +585,36 @@ export default function App() {
     navigate('setup');
   };
 
+  /**
+   * SU-07: where the set-up tour picks up after it was left: the first step whose action is not
+   * done yet (from its Inbox row when it is a case), or null when set-up has not started or is done.
+   */
+  const setupTourContinueIndex = (): number | null => {
+    if (!setup.running || setup.stage === 0 || setup.goLive.carriedOutById) return null;
+    const track = TOUR_TRACKS.find((t) => t.id === 'new-organisation');
+    if (!track) return null;
+    const i = track.steps.findIndex((step) => {
+      const a = step.action;
+      if (!a || !(isSetupTourAction(a) || isSetupTourMove(a))) return false;
+      return !tourActionDone(setup, a, step.personaId ?? track.personaId, goLiveLogCheck);
+    });
+    if (i < 0) return null;
+    return track.steps[i].inbox?.at === 'case' && track.steps[i - 1]?.inbox?.at === 'inbox' ? i - 1 : i;
+  };
+
+  /** SU-07: "Continue from stage N": the tour opens where set-up stands, nothing reset. */
+  const continueOnboardingTour = () => {
+    const track = TOUR_TRACKS.find((t) => t.id === 'new-organisation');
+    const index = setupTourContinueIndex();
+    setSetupTourPromptOpen(false);
+    if (!track || index === null) return;
+    setDemoDrawerOpen(false);
+    setActiveTourId(track.id);
+    setTourMenuOpen(false);
+    setTourOpen(true);
+    goToTourStep(index, track);
+  };
+
   /** The demo has been used: set-up started, the day moved on, a case changed or the log written to. */
   const demoIsUsed = () => {
     const seededIds = new Set(LOG_ENTRIES_BASE.map((e) => e.id));
@@ -639,6 +674,8 @@ export default function App() {
   };
 
   const handleCloseTour = () => {
+    tourDriverRef.current += 1;
+    tourBusyRef.current = false;
     setTourOpen(false);
     if (activeTourTrack.steps[tourStepIndex]?.demoControlsOpen) setDemoDrawerOpen(false);
     if (activeTourId === 'admin-workflow') {
@@ -673,10 +710,15 @@ export default function App() {
         directoryConnection.apply(connected);
         // K15: the sync finds the groups the saved group search names.
         const prefix = connected.next.saved.entra.groupPrefix;
-        applySetupStep(runSetupTourAction({ ...setup, directory: { ...setup.directory, groupPrefix: prefix } }, action, goLiveLogCheck));
+        applyTourSetupStep(runSetupTourAction({ ...setup, directory: { ...setup.directory, groupPrefix: prefix } }, action, goLiveLogCheck));
         return;
       }
-      applySetupStep(runSetupTourAction(setup, action, goLiveLogCheck));
+      applyTourSetupStep(runSetupTourAction(setup, action, goLiveLogCheck));
+      return;
+    }
+    // SU-07: the set-up tour's own moves, as the person signed in for the step.
+    if (isSetupTourMove(action)) {
+      applyTourSetupStep(runSetupTourMove(setup, action, currentUser.id, goLiveLogCheck));
       return;
     }
     // "A new person joins": the same People and access actions as the buttons, as the signed-in person.
@@ -736,31 +778,231 @@ export default function App() {
     );
   };
 
-  const handleTourStepChange = (nextIndex: number) => {
-    const steps = activeTourTrack.steps;
+  /* ---------- SU-07 and IN-01: the self-guided tour runner ---------- */
+
+  type TourStepOf = (typeof activeTourTrack.steps)[number];
+  /** The words Next types on a case page, from the set-up data. */
+  const TOUR_TEXTS = { '@send-back-reason': SETUP_TOUR_SEND_BACK.reason, '@gap-reason': GAP_REASON_SUGGESTION };
+  /** The set-up state a tour action just produced, so the next step lands where that state says. */
+  const tourNextSetupRef = useRef<SetupState | null>(null);
+  const applyTourSetupStep = (step: SetupStep) => {
+    if (!step.ok) return;
+    tourNextSetupRef.current = step.next;
+    applySetupStep(step);
+  };
+  /** The latest state, for the visible presses that run across renders. */
+  const tourLatestRef = useRef({ setup, personId: currentUser.id, log: goLiveLogCheck });
+  tourLatestRef.current = { setup, personId: currentUser.id, log: goLiveLogCheck };
+  /** Bumped when the tour moves or ends: visible presses still running stop. */
+  const tourDriverRef = useRef(0);
+  const tourBusyRef = useRef(false);
+
+  /** IN-01: the set-up Inbox item a step is about, in `personId`'s Inbox, or undefined. */
+  const tourInboxItem = (step: TourStepOf, personId: string, state: SetupState = setup) => {
+    const inbox = step.inbox;
+    if (!inbox) return undefined;
+    return setupInboxFor(state, personId, goLiveLogCheck).find(
+      (i) => i.kind === inbox.kind && (inbox.roleId === undefined || i.roleId === inbox.roleId),
+    );
+  };
+  /** The step's kind of item is not an Inbox case yet on this build: the step shows its set-up screen and Next does the action. */
+  const tourUsesFallback = (step: TourStepOf, state: SetupState = setup) => {
+    const inbox = step.inbox;
+    if (!inbox?.fallback) return false;
+    return !openSetupInboxItems(state, goLiveLogCheck).some((i) => i.kind === inbox.kind);
+  };
+  const joinerActionDone = (action: TourStepAction): boolean | null => {
+    const mine = peopleAccess.state.requests.filter((r) => r.personId === JOINER_TOUR_PERSON_ID);
+    if (action === 'joiner-sync') return mine.length > 0;
+    if (action === 'joiner-try-conflict') return peopleAccess.state.blocked.some((b) => b.personId === JOINER_TOUR_PERSON_ID && b.roleId === JOINER_TOUR_BLOCKED_ROLE_ID);
+    if (action === 'joiner-approve') return mine.some((r) => r.roleId === JOINER_TOUR_ROLE_ID && r.status === 'approved');
+    return null;
+  };
+  /**
+   * SU-07: whether a step of a self-guided track is done, by hand or by Next; null when the step
+   * has nothing to do. The tour moves on when this turns true.
+   */
+  const tourStepDone = (step: TourStepOf): boolean | null => {
+    const person = currentUser.id;
+    const actionDone = (action: TourStepAction) =>
+      isSetupTourAction(action) || isSetupTourMove(action) ? tourActionDone(setup, action, person, goLiveLogCheck) : joinerActionDone(action);
+    if (step.inbox) {
+      if (tourUsesFallback(step)) return step.action ? actionDone(step.action) : null;
+      const item = tourInboxItem(step, person);
+      if (step.inbox.at === 'row') return null;
+      if (step.inbox.at === 'inbox') return item ? currentRoute === 'setup' && setupCaseId === item.id : null;
+      return !item;
+    }
+    return step.action ? actionDone(step.action) : null;
+  };
+
+  /** Shows a step: its person, its screen (the Inbox or the case for an Inbox step). Runs no action. */
+  const goToTourStep = (nextIndex: number, track: TourTrackConfig = activeTourTrack) => {
+    // A new step stops the presses of the step before.
+    tourDriverRef.current += 1;
+    tourBusyRef.current = false;
+    const steps = track.steps;
     const bounded = Math.max(0, Math.min(steps.length, nextIndex));
-    const leaving = steps[tourStepIndex];
-    if (bounded === tourStepIndex + 1 && leaving?.action) runTourAction(leaving.action, leaving);
+    const state = tourNextSetupRef.current ?? setup;
+    tourNextSetupRef.current = null;
     setTourStepIndex(bounded);
     setDemoDrawerOpen(Boolean(steps[bounded]?.demoControlsOpen));
-    if (bounded < steps.length) {
-      const stepPerson = PEOPLE.find((p) => p.id === (steps[bounded].personaId ?? activeTourTrack.personaId));
-      if (stepPerson && stepPerson.id !== currentUser.id) {
-        setCurrentUser(stepPerson);
-        setDemoToast(`Now signed in as ${stepPerson.name} (${setupInProgress(setup) ? setupPersonLabel(setup, stepPerson.id) : stepPerson.role})`);
-      }
-      const targetRoute = steps[bounded].route;
-      if (targetRoute === 'integrations') {
-        setIntegrationsTab('native');
-      }
-      const caseId = steps[bounded].caseId;
-      const setupStageOfStep = steps[bounded].setupStageId;
-      const personOfStep = steps[bounded].personId;
-      if (personOfStep) setSelectedDirectoryPersonId(personOfStep);
-      if (caseId) openCasePage(caseId);
-      else if (targetRoute === 'setup' && setupStageOfStep) openSetupStage(setupStageOfStep);
-      else navigate(targetRoute);
+    if (bounded >= steps.length) return;
+    const step = steps[bounded];
+    const stepPerson = PEOPLE.find((p) => p.id === (step.personaId ?? track.personaId));
+    if (stepPerson && stepPerson.id !== currentUser.id) {
+      setCurrentUser(stepPerson);
+      setDemoToast(`Now ${stepPerson.name}, ${setupInProgress(state) ? setupPersonLabel(state, stepPerson.id) : stepPerson.role}`);
     }
+    const personId = stepPerson?.id ?? currentUser.id;
+    // IN-01: a switch of person lands on that person's Inbox; the case opens from its row.
+    if (step.inbox) {
+      const fallback = step.inbox.fallback;
+      if (fallback && tourUsesFallback(step, state)) {
+        if (fallback.route === 'setup' && fallback.setupStageId) openSetupStage(fallback.setupStageId);
+        else navigate(fallback.route);
+        return;
+      }
+      const item = tourInboxItem(step, personId, state);
+      if (step.inbox.at === 'case' && item) openSetupCase(item.id);
+      else navigate('inbox');
+      return;
+    }
+    const targetRoute = step.route;
+    if (targetRoute === 'integrations') {
+      setIntegrationsTab('native');
+    }
+    const caseId = step.caseId;
+    const setupStageOfStep = step.setupStageId;
+    const personOfStep = step.personId;
+    if (personOfStep) setSelectedDirectoryPersonId(personOfStep);
+    if (caseId) openCasePage(caseId);
+    else if (targetRoute === 'setup' && setupStageOfStep) openSetupStage(setupStageOfStep);
+    else navigate(targetRoute);
+  };
+
+  /**
+   * IN-01, the one join-up between the tour and the Inbox: Next on an Inbox step does what a
+   * person does. On the Inbox it presses "Open the case" on the row; on the case page it chooses
+   * and confirms with the page's own controls (`step.inbox.ops`), and the page returns to the
+   * Inbox. The tour then notices the step is done and moves on. Only while the step's kind of
+   * item is not an Inbox case yet does Next run the step's set-up action instead.
+   */
+  const tourDecide = async (step: TourStepOf) => {
+    const inbox = step.inbox;
+    if (!inbox) return;
+    const item = tourInboxItem(step, currentUser.id);
+    if (inbox.at === 'row' || !item || tourUsesFallback(step)) {
+      if (step.action) runTourAction(step.action, step);
+      goToTourStep(tourStepIndex + 1);
+      return;
+    }
+    if (tourBusyRef.current) return;
+    tourBusyRef.current = true;
+    const token = ++tourDriverRef.current;
+    const cancelled = () => tourDriverRef.current !== token;
+    const onCase = (id: string) => window.location.hash === `${ROUTE_PATHS.setup}/case/${encodeURIComponent(id)}`;
+    try {
+      if (inbox.at === 'inbox') {
+        if (!(await openCaseFromRow(item.id)) && !cancelled()) openSetupCase(item.id);
+        return;
+      }
+      let id: string | undefined = item.id;
+      while (id && !cancelled()) {
+        const caseId: string = id;
+        if (!onCase(caseId)) {
+          if (!(await openCaseFromRow(caseId)) && !cancelled()) openSetupCase(caseId);
+          await waitFor(() => onCase(caseId), 1500);
+        }
+        const why = await runTourUiOps(inbox.ops ?? [], 'main', cancelled, TOUR_TEXTS);
+        if (why) {
+          if (!cancelled()) setDemoToast(`Make this decision on the case page: the tour could not. ${why}`);
+          return;
+        }
+        if (!inbox.all) return;
+        await waitFor(() => !findOpen(caseId), 2500);
+        const nextItem = tourInboxItem(step, tourLatestRef.current.personId, tourLatestRef.current.setup);
+        id = nextItem?.id;
+        if (id) await waitFor(() => setupInboxRow(id ?? ''), 1500);
+      }
+    } finally {
+      if (tourDriverRef.current === token) tourBusyRef.current = false;
+    }
+  };
+  const findOpen = (caseId: string) =>
+    setupInboxFor(tourLatestRef.current.setup, tourLatestRef.current.personId, tourLatestRef.current.log).some((i) => i.id === caseId);
+
+  /** SU-07: Next presses a page's own controls (`step.uiOps`), as a person would; the tour moves on when it notices. */
+  const tourPress = async (step: TourStepOf) => {
+    if (tourBusyRef.current || !step.uiOps) return;
+    tourBusyRef.current = true;
+    const token = ++tourDriverRef.current;
+    try {
+      const why = await runTourUiOps(step.uiOps, step.uiRoot ?? 'main', () => tourDriverRef.current !== token);
+      if (why && tourDriverRef.current === token) setDemoToast(`Do this step on the page: the tour could not. ${why}`);
+    } finally {
+      if (tourDriverRef.current === token) tourBusyRef.current = false;
+    }
+  };
+
+  const handleTourStepChange = (nextIndex: number) => {
+    const leaving = activeTourTrack.steps[tourStepIndex];
+    const forward = nextIndex === tourStepIndex + 1 && leaving !== undefined;
+    if (!forward || !leaving) {
+      tourBusyRef.current = false;
+      goToTourStep(nextIndex);
+      return;
+    }
+    if (activeTourTrack.selfGuided) {
+      // Done by hand already: Next only moves on.
+      if (tourStepDone(leaving) === true) {
+        goToTourStep(nextIndex);
+        return;
+      }
+      if (leaving.inbox) {
+        void tourDecide(leaving);
+        return;
+      }
+      if (leaving.uiOps) {
+        void tourPress(leaving);
+        return;
+      }
+    }
+    if (leaving.action) runTourAction(leaving.action, leaving);
+    goToTourStep(nextIndex);
+  };
+
+  // SU-07: the tour notices a step done by hand (or by Next's visible presses) and moves on. Only
+  // a change from not done to done counts, so Back to a done step stays there.
+  const tourEntryRef = useRef<{ key: string; done: boolean } | null>(null);
+  const openTourStep = tourOpen ? activeTourTrack.steps[tourStepIndex] : undefined;
+  const openTourStepDone = openTourStep && activeTourTrack.selfGuided ? tourStepDone(openTourStep) : null;
+  useEffect(() => {
+    if (!openTourStep || !activeTourTrack.selfGuided) {
+      tourEntryRef.current = null;
+      return;
+    }
+    const key = `${activeTourTrack.id}:${tourStepIndex}`;
+    if (tourEntryRef.current?.key !== key) {
+      tourEntryRef.current = { key, done: openTourStepDone === true };
+      return;
+    }
+    if (!tourEntryRef.current.done && openTourStepDone === true) {
+      tourEntryRef.current.done = true;
+      goToTourStep(tourStepIndex + 1);
+    }
+  });
+
+  /** The element an Inbox step highlights: the item's row on the Inbox, or the fallback screen's target. */
+  const resolveTourTarget = (step: TourStepOf): HTMLElement | null => {
+    if (!step.inbox) return null;
+    if (step.inbox.fallback && tourUsesFallback(step)) {
+      return document.querySelector<HTMLElement>(`[data-tour="${step.inbox.fallback.targetId}"]`);
+    }
+    // A request sent back: the owner's reason and the change asked for, in the red band.
+    if (step.inbox.at === 'case') return step.inbox.kind === 'sent-back' ? document.querySelector<HTMLElement>('main [role="note"]') : null;
+    const item = tourInboxItem(step, currentUser.id);
+    return item ? setupInboxRow(item.id) : null;
   };
 
   /**
@@ -1241,8 +1483,12 @@ export default function App() {
   };
 
   /** UI-14: what the set-up screen opens on during the onboarding tour's current step. */
-  const setupTourView =
-    tourOpen && activeTourId === 'new-organisation' ? (activeTourTrack.steps[tourStepIndex]?.setupView ?? null) : null;
+  const setupTourView = (() => {
+    if (!tourOpen || activeTourId !== 'new-organisation') return null;
+    const step = activeTourTrack.steps[tourStepIndex];
+    if (step?.inbox?.fallback && tourUsesFallback(step)) return step.inbox.fallback.setupView ?? null;
+    return step?.setupView ?? null;
+  })();
 
   const renderSetupPage = () => {
     if (setupCaseId) {
@@ -1648,6 +1894,7 @@ export default function App() {
         track={activeTourTrack}
         stepIndex={tourStepIndex}
         onStepChange={handleTourStepChange}
+        resolveTarget={resolveTourTarget}
         onPickAnotherTour={handlePickAnotherTour}
         onClose={handleCloseTour}
         // Iris, 8 Dec (tours and Logs): the CFO tour's closing card offers Back to Home and Take another tour.
@@ -1656,6 +1903,8 @@ export default function App() {
 
       {setupTourPromptOpen && (
         <SetupTourResetPrompt
+          continueStage={setupTourContinueIndex() !== null ? setup.stage + 1 : null}
+          onContinue={continueOnboardingTour}
           onResetAndStart={() => {
             handleResetDemo();
             startOnboardingTour();

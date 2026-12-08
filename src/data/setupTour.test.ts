@@ -22,6 +22,7 @@ import {
   startSetup,
 } from './setupData';
 import { tourChangesDemo } from '../utils/tourKeys';
+import { isSetupTourMove, runTourStepAction } from './setupTourMoves';
 
 const track = TOUR_TRACKS.find((t) => t.id === 'new-organisation');
 if (!track) throw new Error('missing onboarding track');
@@ -33,15 +34,16 @@ function walk(): { states: SetupState[]; logs: SetupLogDraft[] } {
   let s = startSetup();
   const states: SetupState[] = [];
   const logs: SetupLogDraft[] = [];
-  for (const step of steps) {
+  steps.forEach((step, i) => {
     states.push(s);
-    if (step.action && isSetupTourAction(step.action)) {
-      const r = runSetupTourAction(s, step.action);
+    // SU-07: a case step's action is what the case page does, as the person signed in.
+    if (step.action && (isSetupTourAction(step.action) || isSetupTourMove(step.action))) {
+      const r = runTourStepAction(s, step.action, personaOf(i));
       if (!r.ok) throw new Error(`step ${step.stepNumber} (${step.action}): ${r.reason}`);
       s = r.next;
       logs.push(r.log, ...(r.more ?? []));
     }
-  }
+  });
   states.push(s);
   return { states, logs };
 }
@@ -63,7 +65,8 @@ describe('Onboarding tour track (UI-14, K12)', () => {
     const { states } = walk();
     steps.forEach((step, i) => {
       if (!step.action) return;
-      expect(isSetupTourAction(step.action), `${step.stepNumber}`).toBe(true);
+      expect(isSetupTourAction(step.action) || isSetupTourMove(step.action), `${step.stepNumber}`).toBe(true);
+      // The tour's own moves run as the signed-in person; walk() fails when one is refused.
       if (!isSetupTourAction(step.action)) return;
       const role = SETUP_TOUR_ACTION_ROLES[step.action];
       if (!role) return;
@@ -137,7 +140,8 @@ describe('Onboarding tour track (UI-14, K12)', () => {
 
   it('opens the role owner case and the move-up on the Digital employees screen', () => {
     const { states } = walk();
-    const at = (view: string) => steps.findIndex((s) => s.setupView === view);
+    // While assignments and the move-up are not Inbox cases yet, their steps show the stage screen.
+    const at = (view: string) => steps.findIndex((s) => (s.inbox?.fallback?.setupView ?? s.setupView) === view);
     expect(setupTourCaseId(states[at('assignment')], 'assignment')).toBe('ASG-0001');
     expect(setupTourCaseId(states[at('move-up')], 'move-up')).toBe('MUP-0001');
   });
