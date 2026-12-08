@@ -1032,7 +1032,7 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
               </div>
             </div>
 
-            <div className="text-[14px] font-medium leading-snug line-clamp-2">
+            <div className="text-[14px] font-medium leading-snug break-words">
               {node.title}
             </div>
 

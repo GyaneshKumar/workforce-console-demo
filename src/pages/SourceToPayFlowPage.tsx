@@ -8,6 +8,7 @@ import {
   Save,
   X,
 } from 'lucide-react';
+import { PartTimeline } from '../components/s2p/PartTimeline';
 import { StepDetailPanel } from '../components/s2p/StepDetailPanel';
 import { WholeMapCanvas } from '../components/s2p/WholeMapCanvas';
 import { S2PEditorPalette } from '../components/s2p/editor/S2PEditorPalette';
@@ -32,7 +33,9 @@ import {
   validateStageWorkflow,
   workflowsToS2PStages,
 } from '../data/s2pStageWorkflows';
-import { PersonProfile, RouteId } from '../types/console';
+import { hashOpensPartTimeline, partStageRows } from '../data/s2pPartTimeline';
+import { S2P_HISTORY_CASES } from '../data/s2pCases';
+import { OperationalCase, PersonProfile, RouteId } from '../types/console';
 import { pluralize } from '../utils/format';
 import { canUseControl } from '../access/screens';
 
@@ -48,6 +51,9 @@ interface SourceToPayFlowPageProps {
   onSaveStageWorkflow: (stageIndex: number, stageWorkflow: S2PStageWorkflow) => S2PWorkflowVersion | null;
   onNavigate: (route: RouteId) => void;
   onOpenEmployeeProfile: (employeeIdOrTitle: string) => void;
+  /** Live cases, for the part timeline's open row (R10). */
+  cases: OperationalCase[];
+  onOpenCase: (caseId: string) => void;
 }
 
 function cloneSingleStage(stage: S2PStageWorkflow): S2PStageWorkflow {
@@ -159,7 +165,37 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
   onSaveStageWorkflow,
   onNavigate,
   onOpenEmployeeProfile,
+  cases,
+  onOpenCase,
 }) => {
+  // "Follow the part end to end" (R10): opened from Home by the address, closed here.
+  const [partOpen, setPartOpen] = useState<boolean>(() => hashOpensPartTimeline(window.location.hash));
+  const [partStageIndex, setPartStageIndex] = useState<number | null>(null);
+  const partRows = useMemo(
+    () => partStageRows(currentUser, cases, S2P_HISTORY_CASES),
+    [currentUser, cases]
+  );
+  useEffect(() => {
+    const onHashChange = () => {
+      if (hashOpensPartTimeline(window.location.hash)) setPartOpen(true);
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+  // The stage strip sits above the panel: show both, so a row and its stage are seen together.
+  const stagesRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (partOpen) stagesRef.current?.scrollIntoView({ block: 'start' });
+  }, [partOpen]);
+  const closePart = () => {
+    setPartOpen(false);
+    setPartStageIndex(null);
+    const [path] = window.location.hash.split('?');
+    if (path !== window.location.hash) {
+      window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}${path}`);
+    }
+  };
+
   // A workflow change is a configuration change (R11): config.propose, from the access library.
   const editAccess = canUseControl(currentUser, 'editFlow');
   const canEditFlow = editAccess.allowed;
@@ -873,10 +909,11 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
       </section>
 
       {/* Row of SIX stage cards — neutral white; selected shown by 2px navy outline & bold title */}
-      <section aria-label="Six stages" data-tour="tour-s2p-stages" className="space-y-2.5">
+      <section ref={stagesRef} aria-label="Six stages" data-tour="tour-s2p-stages" className="space-y-2.5 scroll-mt-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
           {stages.map((stage) => {
             const isSelected = viewMode === 'By stage' && selectedStageIndex === stage.index;
+            const isFollowed = partOpen && partStageIndex === stage.index;
             const resultText = getStageResultText(stage.index);
             const stagePhases = stage.steps.map((st) => stepPhases[st.id] ?? 'idle');
             const hasFailed = stagePhases.includes('failed');
@@ -904,12 +941,14 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
                 className="text-left p-4 wc-control transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed flex flex-col justify-between gap-2 min-w-0"
                 style={{
                   borderRadius: '18px',
-                  backgroundColor: 'var(--wc-card)',
                   color: 'var(--wc-navy)',
                   border: isSelected
                     ? '2px solid var(--wc-primary)'
                     : '1px solid var(--wc-border)',
-                  boxShadow: 'var(--wc-shadow-card)',
+                  boxShadow: isFollowed
+                    ? '0 0 0 3px var(--wc-primary-soft), var(--wc-shadow-card)'
+                    : 'var(--wc-shadow-card)',
+                  backgroundColor: isFollowed ? 'var(--wc-primary-soft)' : 'var(--wc-card)',
                 }}
               >
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
@@ -960,6 +999,15 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
           {S2P_STAGE_STRIP_NOTE}
         </p>
       </section>
+
+      {partOpen && (
+        <PartTimeline
+          rows={partRows}
+          onHighlightStage={setPartStageIndex}
+          onOpenCase={onOpenCase}
+          onClose={closePart}
+        />
+      )}
 
       {/* Main Diagram Area: Inline Editor / View-Only Stage Canvas OR Whole map */}
       {viewMode === 'By stage' && displayedStageWorkflow ? (
