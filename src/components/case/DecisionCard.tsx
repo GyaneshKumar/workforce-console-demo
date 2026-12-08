@@ -2,6 +2,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import {
   canSubmitDecision,
   decisionButtonLabel,
+  labelInSentence,
   reasonHint,
   type DecisionChoice,
 } from '../../utils/caseView';
@@ -12,10 +13,12 @@ export type DecisionCardMode =
   /** The person may not decide: the reason comes from can(). */
   | { kind: 'read-only'; reason: string }
   /** The case is no longer waiting on a person. */
-  | { kind: 'closed'; status: string; line?: string };
+  | { kind: 'closed'; status: string; line?: string; subLine?: string };
 
 interface DecisionCardProps {
   mode: DecisionCardMode;
+  /** Above the choices, from the case type: "Whatever you choose, ...". */
+  intro?: string;
   choices: DecisionChoice[];
   /** "Priya Raman (Trade compliance lead)". */
   recordedAs: string;
@@ -61,6 +64,7 @@ const UndoBar: React.FC<{ pending: PendingDecision; onUndo: () => void }> = ({ p
 /** The sticky "Your decision" card (iris-ui-ux.md section 4, item 4). */
 export const DecisionCard: React.FC<DecisionCardProps> = ({
   mode,
+  intro,
   choices,
   recordedAs,
   pending,
@@ -81,6 +85,7 @@ export const DecisionCard: React.FC<DecisionCardProps> = ({
         {mode.kind === 'closed' ? (
           <>
             <p className="mt-2 text-[14.5px] font-semibold">{mode.status}</p>
+            {mode.subLine && <p className="mt-0.5 text-[13.5px]">{mode.subLine}</p>}
             {mode.line && (
               <p className="mt-1 text-[13px]" style={{ color: 'var(--wc-muted)' }}>
                 {mode.line}
@@ -101,13 +106,38 @@ export const DecisionCard: React.FC<DecisionCardProps> = ({
       <h2 id={`${groupName}-h`} className="wc-label" style={{ color: 'var(--wc-primary)' }}>
         Your decision
       </h2>
+      {intro && <p className="mt-2 text-[14.5px]">{intro}</p>}
       <fieldset className="grid gap-2 mt-3 text-[13.5px]" disabled={pending !== null}>
         <legend className="sr-only">Choose an outcome</legend>
         {choices.map((choice) => {
-          const checked = selected?.outcome === choice.outcome;
+          const checked = selected?.id === choice.id;
+          if (choice.unavailable) {
+            // Not available yet: dashed and grey, says what opens it, and has no radio, so it
+            // cannot be reached by mouse or keyboard (iris-ui-ux.md section 4, item 4).
+            return (
+              <div
+                key={choice.id}
+                className="rounded-[10px] px-3 py-2.5 block"
+                style={{ border: '1px dashed var(--wc-line-strong)', backgroundColor: 'var(--wc-ground)' }}
+                aria-disabled="true"
+              >
+                <span className="flex items-center justify-between gap-3">
+                  <b className="font-semibold" style={{ color: 'var(--wc-muted)' }}>
+                    {choice.label}
+                  </b>
+                  <span className="text-[12.5px] shrink-0" style={{ color: 'var(--wc-muted)' }}>
+                    {choice.unavailable.tag}
+                  </span>
+                </span>
+                <span className="block mt-0.5" style={{ color: 'var(--wc-muted)' }}>
+                  {choice.effect}
+                </span>
+              </div>
+            );
+          }
           return (
             <label
-              key={choice.outcome}
+              key={choice.id}
               className="rounded-[10px] px-3 py-2.5 cursor-pointer block"
               style={{
                 border: `1px solid ${checked ? 'var(--wc-primary)' : 'var(--wc-line-strong)'}`,
@@ -119,7 +149,7 @@ export const DecisionCard: React.FC<DecisionCardProps> = ({
                 <input
                   type="radio"
                   name={groupName}
-                  value={choice.outcome}
+                  value={choice.id}
                   checked={checked}
                   onChange={() => setSelected(choice)}
                   className="w-4 h-4 shrink-0 cursor-pointer"
@@ -137,7 +167,7 @@ export const DecisionCard: React.FC<DecisionCardProps> = ({
       <label htmlFor={reasonId} className="block mt-3.5 text-[13.5px] font-semibold">
         Reason{' '}
         <span className="font-normal" style={{ color: 'var(--wc-muted)' }}>
-          · {selected ? (selected.reasonRequired ? `required to ${selected.label.toLowerCase()}` : 'optional') : reasonHint(choices)}
+          · {selected ? (selected.reasonRequired ? `required to ${labelInSentence(selected.label)}` : 'optional') : reasonHint(choices)}
         </span>
       </label>
       <textarea

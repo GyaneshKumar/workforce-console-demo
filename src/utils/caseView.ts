@@ -2,9 +2,22 @@ import { NoCaseRaisedError, findDecidingRow, ownerDecidingRoleId } from '../data
 import { ROLES_BY_ID } from '../data/access/roles';
 import { ROUTING_ROWS } from '../data/access/routing';
 import { getCaseDetail } from '../data/caseDetails';
+import { NORVIK_US } from '../data/access/assignments';
+import { S2P_CASE_TIME_LIMIT_HOURS, caseTypeLabel, withHolderNames, type NamedPerson } from '../data/s2pCases';
+import {
+  decide,
+  receiveEvidence,
+  type CaseState,
+  type CaseTypeDef,
+  type DecideResult,
+  type DecisionActor,
+  type FollowOnCase,
+  type OutcomeKind,
+} from '../domain/decide';
 import type { AccessResource, CaseOutcome, CaseStatusName, RoleId } from '../types/access';
-import type { CaseDetail, CaseFacts } from '../types/caseDetail';
-import type { CaseDecisionOutcome, FlowId, OperationalCase } from '../types/console';
+import { getDigitalEmployeeProfile } from '../data/employeeRoster';
+import type { CaseActivityLine, CaseDetail, CaseDocumentRow, CaseFacts } from '../types/caseDetail';
+import type { CaseDecisionOutcome, FlowId, LogEntry, OperationalCase } from '../types/console';
 
 // Pure logic behind the case page (iris-ui-ux.md section 4, prompt UI-03).
 
@@ -144,11 +157,19 @@ export function neighbours(ids: readonly string[], id: string): { previous: stri
 // ---- Decision choices (generic until case types bring their own, UI-04) ----
 
 export interface DecisionChoice {
+  /** Unique on the case: the case type's outcome id, or the generic outcome. */
+  id: string;
   outcome: CaseOutcome;
   label: string;
+  /** The decision button once chosen; the label when left out. */
+  buttonLabel?: string;
   /** What will happen, shown before the person presses. */
   effect: string;
   reasonRequired: boolean;
+  /** Set while the choice cannot be chosen: the tag and what opens it. */
+  unavailable?: { tag: string; why: string };
+  /** The case type's outcome id, passed to decide(); left out on generic choices. */
+  typeOutcomeId?: string;
 }
 
 const OUTCOME_ORDER: readonly CaseOutcome[] = ['approve', 'send-back', 'reject'];
@@ -166,18 +187,21 @@ export function genericChoices(
   const Proposer = proposer.charAt(0).toUpperCase() + proposer.slice(1);
   const all: Record<CaseOutcome, DecisionChoice> = {
     approve: {
+      id: 'approve',
       outcome: 'approve',
       label: 'Approve',
       effect: `${Proposer} carries out the proposal. ${proposedAction}`.trim(),
       reasonRequired: false,
     },
     'send-back': {
+      id: 'send-back',
       outcome: 'send-back',
       label: 'Send back',
       effect: `The case goes back to ${proposer} with your reason. It returns to you when it is ready.`,
       reasonRequired: true,
     },
     reject: {
+      id: 'reject',
       outcome: 'reject',
       label: 'Reject',
       effect: `The proposal is not carried out. The case is returned to ${proposer} with your reason.`,
@@ -196,19 +220,24 @@ export const NO_CHOICE_LABEL = 'Choose an outcome to continue';
 
 /** The decision button's text: the action once a choice is made. */
 export function decisionButtonLabel(choice: DecisionChoice | null): string {
-  return choice ? choice.label : NO_CHOICE_LABEL;
+  return choice ? (choice.buttonLabel ?? choice.label) : NO_CHOICE_LABEL;
 }
 
-/** The reason line under the choices: when the reason is required. */
+/** A choice label inside a sentence: "accept China origin" (only the first letter is lowered). */
+export function labelInSentence(label: string): string {
+  return label.charAt(0).toLowerCase() + label.slice(1);
+}
+
+/** The reason line under the choices: when the reason is required (available choices only). */
 export function reasonHint(choices: readonly DecisionChoice[]): string {
-  const needing = choices.filter((c) => c.reasonRequired).map((c) => c.label.toLowerCase());
+  const needing = choices.filter((c) => c.reasonRequired && !c.unavailable).map((c) => labelInSentence(c.label));
   if (needing.length === 0) return 'optional';
   return `required to ${needing.join(' or ')}`;
 }
 
 /** True when the decision may be submitted. */
 export function canSubmitDecision(choice: DecisionChoice | null, reason: string): boolean {
-  if (!choice) return false;
+  if (!choice || choice.unavailable) return false;
   return !choice.reasonRequired || reason.trim().length > 0;
 }
 
@@ -275,4 +304,219 @@ export function stepLine(input: {
   ];
   const states = stepStates(input.status, input.laterSteps ? 5 : 3);
   return steps.map((s, i) => ({ ...s, state: states[i] }));
+}
+
+// ---- Case types with their own outcomes (prompt R6) ----
+
+/**
+ * Selector: the case type's evidence is on the case. The case record wins over the seed in
+ * caseDetails.ts. Prompt R7's "Tembusu evidence received" reads and sets this through
+ * `isEvidenceReceived` and `withEvidenceReceived`.
+ */
+export function isEvidenceReceived(record: Pick<OperationalCase, 'id' | 'evidenceComplete'>): boolean {
+  return record.evidenceComplete ?? getCaseDetail(record.id)?.evidence?.complete ?? false;
+}
+
+/** The Documents tab rows: once the evidence is on the case, it replaces the outstanding row. */
+export function caseDocuments(record: Pick<OperationalCase, 'id' | 'evidenceComplete'>): CaseDocumentRow[] {
+  const detail = getCaseDetail(record.id);
+  const documents = detail?.documents ?? [];
+  const evidence = detail?.evidence;
+  if (!evidence || !isEvidenceReceived(record)) return documents;
+  return [...documents.filter((d) => !d.outstanding), evidence.received];
+}
+
+/** What the case type's rules need to know about a case record. */
+export function caseTypeState(record: OperationalCase): CaseState {
+  return {
+    caseType: record.caseType ?? getCaseDetail(record.id)?.facts.caseType,
+    status: record.status,
+    evidenceComplete: isEvidenceReceived(record),
+    documentCount: caseDocuments(record).filter((d) => !d.outstanding).length,
+  };
+}
+
+const KIND_TO_OUTCOME: Record<OutcomeKind, CaseOutcome> = {
+  'carry-out': 'approve',
+  'send-back': 'send-back',
+  return: 'reject',
+};
+
+/** The case type's own choices, in its order; unavailable ones say what opens them. */
+export function caseTypeChoices(def: CaseTypeDef, state: CaseState): DecisionChoice[] {
+  return def.outcomes.flatMap((o) => {
+    const available = o.availableWhen(state);
+    if (available.hidden) return [];
+    const choice: DecisionChoice = {
+      id: o.id,
+      typeOutcomeId: o.id,
+      outcome: KIND_TO_OUTCOME[o.kind],
+      label: o.label,
+      buttonLabel: o.buttonLabel,
+      effect: o.sentence(state),
+      reasonRequired: o.reasonRequired,
+      ...(available.ok ? {} : { unavailable: { tag: o.unavailableTag ?? 'Not available', why: available.why ?? '' } }),
+    };
+    return [choice];
+  });
+}
+
+/** "S2P-6110": one above the highest numbered case id. */
+export function nextFreeCaseId(cases: readonly Pick<OperationalCase, 'id'>[]): string {
+  const numbers = cases.map((c) => Number(/^S2P-(\d+)$/.exec(c.id)?.[1] ?? NaN)).filter((v) => !Number.isNaN(v));
+  return `S2P-${Math.max(0, ...numbers) + 1}`;
+}
+
+/** The case record a decision raises: open for a person, routed by the authority table. */
+export function followOnRecord(
+  spec: FollowOnCase,
+  cases: readonly Pick<OperationalCase, 'id'>[],
+  raisedAtIso: string,
+  people: readonly NamedPerson[],
+): OperationalCase {
+  const decidingRoleId = findDecidingRow(spec.caseType, spec.amount ?? 0).decidingRoleId as RoleId;
+  const record: OperationalCase = {
+    id: nextFreeCaseId(cases),
+    flowId: 'source-to-pay',
+    process: 'source-to-pay',
+    department: spec.department,
+    title: spec.title,
+    scope: spec.stageLine,
+    type: caseTypeLabel(spec.caseType),
+    status: 'Needs a person',
+    severity: 'Medium',
+    assignedTo: ROLES_BY_ID[decidingRoleId].name,
+    digitalEmployee: spec.raisedByLabel,
+    summary: spec.summary,
+    proposedAction: spec.proposedAction,
+    updatedAt: clockTime(raisedAtIso),
+    caseType: spec.caseType,
+    stage: spec.stage,
+    stageLine: spec.stageLine,
+    ...(spec.amount === undefined ? {} : { amount: spec.amount }),
+    entity: NORVIK_US,
+    raisedAt: raisedAtIso,
+    raisedBy: spec.raisedBy,
+    raisedByLabel: spec.raisedByLabel,
+    needsDecision: true,
+    decidingRoleId,
+    informedRoleIds: [...(ROUTING_ROWS.find((r) => r.caseType === spec.caseType)?.informedRoleIds ?? [])],
+    decidesText: ROLES_BY_ID[decidingRoleId].name,
+    timeLimitAt: addHours(raisedAtIso, S2P_CASE_TIME_LIMIT_HOURS),
+    businessDeadline: null,
+    relatedIds: [],
+    listed: true,
+  };
+  return withHolderNames(record, people);
+}
+
+export type CaseDecisionApplied =
+  | { ok: true; cases: OperationalCase[]; result: Extract<DecideResult, { ok: true }>; followOnId?: string }
+  | { ok: false; why: string };
+
+/**
+ * Applies a case type decision to the cases: new status, Activity lines, and any follow-on
+ * case. Pure; App calls it when the 10-second undo has passed.
+ */
+export function applyCaseTypeDecision(
+  cases: readonly OperationalCase[],
+  caseId: string,
+  outcomeId: string,
+  actor: DecisionActor,
+  reason: string,
+  nowIso: string,
+  people: readonly NamedPerson[],
+): CaseDecisionApplied {
+  const target = cases.find((c) => c.id === caseId);
+  if (!target) return { ok: false, why: 'This case no longer exists.' };
+  const result = decide(caseTypeState(target), outcomeId, actor, reason, clockTime(nowIso));
+  if (!result.ok) return result;
+  const next = cases.map((c) =>
+    c.id === caseId
+      ? {
+          ...c,
+          status: result.status,
+          updatedAt: clockTime(nowIso),
+          addedActivity: [...result.activity, ...(c.addedActivity ?? [])],
+        }
+      : c,
+  );
+  if (!result.followOn) return { ok: true, cases: next, result };
+  const followOn = followOnRecord(result.followOn, cases, nowIso, people);
+  return { ok: true, cases: [...next, followOn], result, followOnId: followOn.id };
+}
+
+/**
+ * The R7 setter: the case's evidence arrives at `atIso`. The case returns to Needs a person
+ * with a new time limit and one Activity line. Returns the cases unchanged when the case has
+ * nothing to receive, so pressing twice writes one line.
+ */
+export function withEvidenceReceived(
+  cases: readonly OperationalCase[],
+  caseId: string,
+  atIso: string,
+): OperationalCase[] {
+  return cases.map((c) => {
+    if (c.id !== caseId) return c;
+    const received = receiveEvidence(caseTypeState(c), atIso);
+    if (!received) return c;
+    return {
+      ...c,
+      status: received.status,
+      evidenceComplete: true,
+      timeLimitAt: received.timeLimitAt,
+      updatedAt: clockTime(atIso),
+      addedActivity: [...received.activity, ...(c.addedActivity ?? [])],
+    };
+  });
+}
+
+/**
+ * Logs rows for a case type's Activity lines, newest first: every line names its actor and
+ * the role it acted in, as on the case page.
+ */
+export function activityLogEntries(
+  target: Pick<OperationalCase, 'id' | 'process' | 'department'>,
+  lines: readonly CaseActivityLine[],
+  timestamp: string,
+  people: readonly NamedPerson[],
+  /** Outcome shown on a person's line: 'Approved', 'Sent back', 'Returned'. */
+  personOutcome: LogEntry['outcome'] = 'Completed',
+): LogEntry[] {
+  const stamp = Date.now();
+  return lines.map((line, i) => {
+    const event = `${target.id} · ${line.text.charAt(0).toUpperCase()}${line.text.slice(1)}`;
+    const checksum = `chk-${Math.abs(event.split('').reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) | 0, 13))
+      .toString(16)
+      .slice(0, 4)
+      .padStart(4, '0')}`;
+    const base = {
+      id: `log-case-${target.id}-${stamp}-${i}`,
+      tab: 'Activity' as const,
+      timestamp,
+      flow: 'Source to Pay',
+      process: target.process,
+      department: target.department,
+      event,
+      checksum,
+    };
+    const actor = line.actor;
+    if (!actor) return { ...base, actor: 'Source to Pay', actorType: 'System', outcome: 'Completed' };
+    if (actor.kind === 'digital') {
+      return {
+        ...base,
+        actor: getDigitalEmployeeProfile(actor.employeeId)?.name ?? actor.employeeId,
+        actorType: 'Digital',
+        actorRole: `running under ${ROLES_BY_ID[actor.runningUnderRoleId].name}`,
+        outcome: 'Completed',
+      };
+    }
+    return {
+      ...base,
+      actor: people.find((p) => p.id === actor.personId)?.name ?? actor.personId,
+      actorType: 'Person',
+      actorRole: ROLES_BY_ID[actor.roleId].name,
+      outcome: personOutcome,
+    };
+  });
 }

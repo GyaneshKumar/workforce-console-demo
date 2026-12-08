@@ -11,18 +11,23 @@ import type { CaseActor, RichText } from '../types/caseDetail';
 import type { OperationalCase, PersonProfile } from '../types/console';
 import {
   caseContext,
+  caseDocuments,
   caseListOrder,
+  caseTypeChoices,
+  caseTypeState,
   clockTime,
   evidenceSummary,
   genericChoices,
   handlerOutcome,
   hoursLeft,
+  isEvidenceReceived,
   neighbours,
   outcomesFor,
   stepLine,
   timeLeftText,
 } from '../utils/caseView';
 import { casesVisibleTo } from '../utils/visibleCases';
+import { caseTypeDef } from '../domain/decide';
 import { ActivityList, type ActivityRow } from '../components/case/ActivityList';
 import { DecisionCard, type DecisionCardMode } from '../components/case/DecisionCard';
 import { DocumentCard } from '../components/case/DocumentCard';
@@ -52,7 +57,8 @@ function roleWithHolders(roleId: RoleId): string {
   return names.length > 0 ? `${roleName(roleId)} · ${names.join(', ')}` : roleName(roleId);
 }
 
-function actorText(actor: CaseActor): { actor: string; role: string } {
+function actorText(actor: CaseActor | undefined): { actor?: string; role?: string } {
+  if (!actor) return {};
   if (actor.kind === 'digital') {
     return {
       actor: getDigitalEmployeeProfile(actor.employeeId)?.name ?? actor.employeeId,
@@ -151,6 +157,11 @@ export const CasePage: React.FC<CasePageProps> = ({
   const decidingRoleId = routed.decidingRoleId;
   const pendingHere = pending?.caseId === record.id ? pending : null;
   const writtenHere = written.filter((w) => w.caseId === record.id);
+  // R6: a case type with its own outcomes (the duty case); others keep the generic choices.
+  const typeDef = caseTypeDef(facts.caseType);
+  const typeState = caseTypeState(record);
+  const evidenceReceived = isEvidenceReceived(record);
+  const documents = caseDocuments(record);
 
   // ---- Header chips ----
   const severityTone = record.severity === 'High' ? 'wc-chip-bad' : record.severity === 'Medium' ? 'wc-chip-amber' : 'wc-chip-neutral';
@@ -168,7 +179,7 @@ export const CasePage: React.FC<CasePageProps> = ({
   const steps = stepLine({
     status: record.status,
     raisedDetail: raisedDetail || undefined,
-    evidenceDetail: evidenceSummary(detail?.documents),
+    evidenceDetail: evidenceSummary(documents),
     decidingRoleId,
     laterSteps: detail?.laterSteps,
   });
@@ -195,8 +206,18 @@ export const CasePage: React.FC<CasePageProps> = ({
   const decidingRoleHeld = decidingRoleId ? holdsRole(currentUser, decidingRoleId) : false;
   const claimedByOther = facts.claimedBy && facts.claimedBy.personId !== currentUser.id ? facts.claimedBy : null;
   const lastWritten = writtenHere[0];
+  // The newest decision line a person wrote on a case type case, as one sentence.
+  const lastPersonLine = record.addedActivity?.find((l) => l.actor?.kind === 'person');
   let mode: DecisionCardMode;
-  if (!waitingOnPerson) {
+  if (!waitingOnPerson && typeDef) {
+    const who = lastPersonLine ? actorText(lastPersonLine.actor) : null;
+    mode = {
+      kind: 'closed',
+      status: record.status,
+      subLine: record.status === 'Sent back' ? typeDef.sentBackLine : undefined,
+      line: who && lastPersonLine ? `${who.actor} (${who.role}) ${lastPersonLine.text}` : undefined,
+    };
+  } else if (!waitingOnPerson) {
     mode = {
       kind: 'closed',
       status: record.status,
@@ -207,7 +228,11 @@ export const CasePage: React.FC<CasePageProps> = ({
           : undefined,
     };
   } else if (!decide.allowed) {
-    mode = { kind: 'read-only', reason: decide.reason };
+    // R6 step 7: on a case type case the panel names the deciding role.
+    mode = {
+      kind: 'read-only',
+      reason: typeDef && decidingRoleId ? `${roleName(decidingRoleId)} decides this case.` : decide.reason,
+    };
   } else if (claimedByOther) {
     const claimedAt = claimedByOther.at ? ` at ${claimedByOther.at}` : '';
     mode = { kind: 'read-only', reason: `Claimed by ${personName(claimedByOther.personId) ?? 'another person'}${claimedAt}. Only they can decide it while it is claimed.` };
@@ -219,7 +244,9 @@ export const CasePage: React.FC<CasePageProps> = ({
   const proposer = record.digitalEmployee
     ? `the ${record.digitalEmployee}`
     : (facts.raisedBy?.kind === 'person' ? personName(facts.raisedBy.id) : undefined) ?? record.raisedByLabel ?? 'the person who raised it';
-  const choices = genericChoices(outcomesFor(facts.caseType), proposer, record.proposedAction);
+  const choices = typeDef
+    ? caseTypeChoices(typeDef, typeState)
+    : genericChoices(outcomesFor(facts.caseType), proposer, record.proposedAction);
 
   // ---- Who is involved ----
   const involved: [string, React.ReactNode][] = [];
@@ -240,7 +267,15 @@ export const CasePage: React.FC<CasePageProps> = ({
   }
 
   // ---- Tabs ----
-  const writtenRows: ActivityRow[] = writtenHere.map((w, i) => ({
+  // A case type writes its own Activity lines (record.addedActivity); others show the decision.
+  const added = record.addedActivity ?? [];
+  const addedRows: ActivityRow[] = added.map((line, i) => ({
+    key: `a-${added.length - i}`,
+    at: line.at,
+    ...actorText(line.actor),
+    text: line.text,
+  }));
+  const writtenRows: ActivityRow[] = (typeDef ? [] : writtenHere).map((w, i) => ({
     key: `w-${i}-${w.writtenAt}`,
     at: w.writtenAt,
     actor: w.person.name,
@@ -253,8 +288,7 @@ export const CasePage: React.FC<CasePageProps> = ({
     ...actorText(line.actor),
     text: line.text,
   }));
-  const activityRows = [...writtenRows, ...seededRows];
-  const documents = detail?.documents ?? [];
+  const activityRows = [...addedRows, ...writtenRows, ...seededRows];
   const related = detail?.related ?? [];
   const notes = detail?.notes ?? [];
   const tabs: { id: TabId; label: string; count: number }[] = [
@@ -306,6 +340,16 @@ export const CasePage: React.FC<CasePageProps> = ({
         <div className="pt-1.5">{navButtons}</div>
       </div>
 
+      {detail?.evidence && evidenceReceived && waitingOnPerson && (
+        <p
+          role="status"
+          className="px-4 py-3 rounded-[10px] text-[14.5px] font-semibold"
+          style={{ backgroundColor: 'var(--wc-ok-soft)', color: 'var(--wc-ok)' }}
+        >
+          {detail.evidence.backWithYou}
+        </p>
+      )}
+
       {/* 2. Step line */}
       <StepLine steps={steps} />
 
@@ -348,12 +392,22 @@ export const CasePage: React.FC<CasePageProps> = ({
                 </li>
               ))}
             </ol>
-            {reasons?.notYetKnown && waitingOnPerson && (
+            {reasons?.notYetKnown &&
+              !evidenceReceived &&
+              (record.status === 'Needs a person' || record.status === 'Sent back') && (
               <div
                 className="mt-3.5 px-3 py-2.5 rounded-[9px] text-[13.5px]"
                 style={{ backgroundColor: 'var(--wc-accent-soft)', color: 'var(--wc-accent-ink)' }}
               >
                 <b className="font-semibold">Not yet known.</b> {reasons.notYetKnown}
+              </div>
+            )}
+            {detail?.evidence && evidenceReceived && (
+              <div
+                className="mt-3.5 px-3 py-2.5 rounded-[9px] text-[13.5px]"
+                style={{ backgroundColor: 'var(--wc-ok-soft)', color: 'var(--wc-ok)' }}
+              >
+                <b className="font-semibold">Now known.</b> {detail.evidence.nowKnown}
               </div>
             )}
             {(authorityChip || runsUnder) && (
@@ -457,6 +511,7 @@ export const CasePage: React.FC<CasePageProps> = ({
           <DecisionCard
             key={record.id}
             mode={mode}
+            intro={typeDef?.intro}
             choices={choices}
             recordedAs={`${currentUser.name} (${deciderRoleName})`}
             pending={pendingHere}
@@ -464,6 +519,9 @@ export const CasePage: React.FC<CasePageProps> = ({
               onDecide({
                 caseId: record.id,
                 decision: handlerOutcome(choice.outcome),
+                ...(choice.typeOutcomeId && decidingRoleId
+                  ? { outcomeId: choice.typeOutcomeId, roleId: decidingRoleId }
+                  : {}),
                 label: choice.label,
                 reason,
                 person: currentUser,
