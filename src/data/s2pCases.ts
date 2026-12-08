@@ -23,11 +23,13 @@ const PO = STORY.po4471;
 const DUTY = PO.entrySummary.duty;
 const RUN = STORY.paymentRun;
 /** Section 4.6: PO-4502, 6,000 connectors at $5.30. */
-const PO_4502 = { number: 'PO-4502', supplier: 'Corvane Electronics', quantity: 6_000, part: 'NVK-CN-1140', unitPrice: 5.3, amount: 31_800 };
+const PO_4502 = STORY.po4502;
 /** Section 3.4: the two invoices waiting for the Plant South dock receipt, together. */
-const PO_4478_WAITING = { number: 'PO-4478', amount: 3_420 };
+const PO_4478_WAITING = { number: STORY.waitingForReceipt.po, amount: STORY.waitingForReceipt.amount };
 /** Section 4.4: the duplicate stopped before payment. */
-const DUPLICATE = { supplier: 'Marlow Industrial Supply', invoice: 'MIS-20817', amount: 8_900, po: 'PO-4455' };
+const DUPLICATE = STORY.duplicateInvoice;
+const BANK = STORY.bankChange;
+const KESTREL = STORY.supplierActivation;
 
 const roleName = (id: RoleId) => ROLES_BY_ID[id].name;
 const at = (hhmm: string, day = '2026-11-17') => `${day}T${hhmm}`;
@@ -165,7 +167,7 @@ const SEMICONDUCTORS = PURCHASING_CATEGORIES[0];
 export const S2P_SEEDED_CASES: readonly OperationalCase[] = [
   seedCase({
     id: 'S2P-6109',
-    title: 'Change the bank details for Orrin Plastics?',
+    title: `Change the bank details for ${BANK.supplier}?`,
     caseType: 'supplier-bank-change',
     stage: 'source',
     stageLine: 'Source and onboard 2.9',
@@ -178,8 +180,7 @@ export const S2P_SEEDED_CASES: readonly OperationalCase[] = [
     needsDecision: true,
     businessDeadline: "Before Friday's run",
     summary: `A bank change asked for by email shortly before a payment run is the most common pattern in payment fraud. The ${RUN.held} invoices are held from Friday's run until this is decided.`,
-    proposedAction:
-      'You confirm you spoke to Orrin Plastics on the number in the supplier record. The change then goes to the Controller as second approver.',
+    proposedAction: `You confirm you spoke to ${BANK.supplier} on the number in the supplier record. The change then goes to the Controller as second approver.`,
   }),
   seedCase({
     id: 'S2P-6105',
@@ -208,7 +209,7 @@ export const S2P_SEEDED_CASES: readonly OperationalCase[] = [
   }),
   seedCase({
     id: 'S2P-6104',
-    title: 'Activate the new supplier Kestrel Components?',
+    title: `Activate the new supplier ${KESTREL.supplier}?`,
     caseType: 'supplier-activation',
     stage: 'source',
     stageLine: 'Source and onboard 2.7',
@@ -221,8 +222,8 @@ export const S2P_SEEDED_CASES: readonly OperationalCase[] = [
     severity: 'Medium',
     needsDecision: true,
     businessDeadline: 'First order waiting',
-    summary: `First order waiting: a requisition for ${money(12_600)} cannot become a purchase order until Kestrel Components is active.`,
-    proposedAction: 'Kestrel Components becomes an active supplier in the ERP and can receive purchase orders and payments.',
+    summary: `First order waiting: a requisition for ${money(KESTREL.firstOrderAmount)} cannot become a purchase order until ${KESTREL.supplier} is active.`,
+    proposedAction: `${KESTREL.supplier} becomes an active supplier in the ERP and can receive purchase orders and payments.`,
   }),
   seedCase({
     id: 'S2P-3102',
@@ -231,7 +232,7 @@ export const S2P_SEEDED_CASES: readonly OperationalCase[] = [
     stage: 'order',
     stageLine: 'Order 3.1',
     department: 'Procurement',
-    raisedBy: { kind: 'person', id: 'nadia-reyes' },
+    raisedBy: { kind: 'person', id: PO_4502.buyerId },
     raisedByLabel: 'Nadia Reyes (Buyer)',
     raisedAt: at('10:30'),
     amount: PO_4502.amount,
@@ -242,7 +243,7 @@ export const S2P_SEEDED_CASES: readonly OperationalCase[] = [
     // Section 3.4 gives no claim time for Owen Carter.
     claimedBy: { personId: 'owen-carter' },
     businessDeadline: null,
-    summary: `${PO_4502.number} · ${PO_4502.supplier} · ${PO_4502.quantity.toLocaleString('en-US')} × ${PO_4502.part} connectors at ${money(PO_4502.unitPrice)} · ${money(PO_4502.amount)}. Above the ${money(STORY.buyerLimit)} buyer limit, so the Procurement operations lead decides.`,
+    summary: `${PO_4502.number} · ${PO_4502.supplier} · ${PO_4502.quantity.toLocaleString('en-US')} × ${PO_4502.part} ${PO_4502.partName} at ${money(PO_4502.unitPrice)} · ${money(PO_4502.amount)}. Above the ${money(STORY.buyerLimit)} buyer limit, so the Procurement operations lead decides.`,
     proposedAction: `${PO_4502.number} is issued to ${PO_4502.supplier} for ${money(PO_4502.amount)}.`,
     updatedAt: '10:30',
   }),
@@ -304,7 +305,7 @@ export const S2P_SEEDED_CASES: readonly OperationalCase[] = [
     businessDeadline: null,
     summary:
       'An exact duplicate is stopped without a person. If only some of the details had matched, the case would have gone to the AP lead.',
-    proposedAction: `The second invoice was not posted. ${DUPLICATE.supplier} was told that ${DUPLICATE.invoice} is already scheduled for 9 Dec.`,
+    proposedAction: `The second invoice was not posted. ${DUPLICATE.supplier} was told that ${DUPLICATE.invoice} is already scheduled for ${DUPLICATE.dueOn}.`,
   }),
 ];
 

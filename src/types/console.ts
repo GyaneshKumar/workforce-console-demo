@@ -186,6 +186,8 @@ export interface OperationalCase {
   evidenceComplete?: boolean;
   /** R6: activity written after the seed by decisions and evidence, newest first. */
   addedActivity?: CaseActivityLine[];
+  /** R8: the call-back a person confirmed on a bank change or a supplier activation. */
+  callBack?: { personId: string; roleId: RoleId; spokeTo: string; time: string };
 }
 
 export interface InboxDecision {
@@ -200,7 +202,6 @@ export interface InboxDecision {
   timestamp: string;
 }
 
-export type CaseDecisionOutcome = 'approved' | 'rejected' | 'sent-back';
 
 export interface HandledAutoItem {
   id: string;

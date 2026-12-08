@@ -144,6 +144,61 @@ export interface S2PStory {
   lastFilingDate: string;
   /** Section 4.2: Tembusu's origin evidence arrives on this case at this demo time. */
   evidenceArrival: { caseId: string; at: string };
+  /** Section 4.3: the bank detail change (S2P-6109). */
+  bankChange: BankChangeStory;
+  /** Section 4.5: the new supplier waiting for activation (S2P-6104). */
+  supplierActivation: SupplierActivationStory;
+  /** Section 4.6: the purchase order above the buyer limit (S2P-3102). */
+  po4502: Po4502Story;
+  /** Section 4.4: the duplicate invoice stopped before payment (S2P-6108). */
+  duplicateInvoice: DuplicateInvoiceStory;
+  /** Sections 3.4 and 4.7: the two invoices waiting for the Plant South dock receipt (S2P-6106). */
+  waitingForReceipt: { po: string; invoices: number; amount: number; dock: string; askedAt: string };
+  /** Five working days after Tue 17 Nov: the day a Sent back case returns (R6, R8). */
+  sentBackReturnDay: string;
+}
+
+export interface BankChangeStory {
+  caseId: string;
+  supplier: string;
+  /** "Mon 16 Nov": the request arrived by email. */
+  requestedOn: string;
+}
+
+export interface SupplierActivationStory {
+  caseId: string;
+  supplier: string;
+  /** USD, the requisition waiting to become the first purchase order. */
+  firstOrderAmount: number;
+  awardedOn: string;
+  insuranceValidTo: string;
+}
+
+export interface Po4502Story {
+  caseId: string;
+  number: string;
+  supplier: string;
+  quantity: number;
+  part: string;
+  partName: string;
+  /** USD a unit. */
+  unitPrice: number;
+  /** USD. */
+  amount: number;
+  requisitionApprovedOn: string;
+  /** The Buyer who prepared it (section 3.2). */
+  buyerId: string;
+}
+
+export interface DuplicateInvoiceStory {
+  caseId: string;
+  supplier: string;
+  invoice: string;
+  amount: number;
+  po: string;
+  receivedAt: string;
+  postedOn: string;
+  dueOn: string;
 }
 
 /**
@@ -432,6 +487,40 @@ export const S2P_STORY = {
 
   // 4.2 The evidence arriving during the tour ("Tembusu evidence received" in Demo controls)
   evidenceArrival: { caseId: 'S2P-6105', at: '2026-11-17T14:10' },
+
+  // 4.3 to 4.7 The other case types (prompt R8)
+  bankChange: { caseId: 'S2P-6109', supplier: 'Orrin Plastics', requestedOn: 'Mon 16 Nov' },
+  supplierActivation: {
+    caseId: 'S2P-6104',
+    supplier: 'Kestrel Components',
+    firstOrderAmount: 12_600,
+    awardedOn: 'Thu 12 Nov',
+    insuranceValidTo: '30 Jun 2027',
+  },
+  po4502: {
+    caseId: 'S2P-3102',
+    number: 'PO-4502',
+    supplier: 'Corvane Electronics',
+    quantity: 6_000,
+    part: 'NVK-CN-1140',
+    partName: 'connectors',
+    unitPrice: 5.3,
+    amount: 31_800,
+    requisitionApprovedOn: 'Fri 13 Nov',
+    buyerId: 'nadia-reyes',
+  },
+  duplicateInvoice: {
+    caseId: 'S2P-6108',
+    supplier: 'Marlow Industrial Supply',
+    invoice: 'MIS-20817',
+    amount: 8_900,
+    po: 'PO-4455',
+    receivedAt: 'Tue 17 Nov 07:52',
+    postedOn: 'Mon 9 Nov',
+    dueOn: '9 Dec',
+  },
+  waitingForReceipt: { po: 'PO-4478', invoices: WEEKLY_INVOICES.waitingForReceipt, amount: 3_420, dock: 'Plant South dock', askedAt: '08:05' },
+  sentBackReturnDay: 'Tue 24 Nov',
 } as const satisfies S2PStory;
 
 export type S2PStoryData = typeof S2P_STORY;

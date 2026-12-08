@@ -491,7 +491,7 @@ export default function App() {
     handleDecideCase(
       {
         caseId,
-        decision: action === 'wait-for-evidence' ? 'sent-back' : 'approved',
+        kind: action === 'wait-for-evidence' ? 'send-back' : 'carry-out',
         outcomeId,
         roleId,
         label: outcomeId,
@@ -707,16 +707,19 @@ export default function App() {
   const handleDecideCase = (pending: PendingDecision, options: { claimFirst?: boolean } = {}) => {
     const target = cases.find((c) => c.id === pending.caseId);
     if (!target) return;
-    const result = lifecycle.decideNow(pending.caseId, pending.person, pending.outcomeId, pending.reason, options);
+    const result = lifecycle.decideNow(pending.caseId, pending.person, pending.outcomeId, pending.reason, {
+      ...options,
+      ...(pending.callBack ? { callBack: pending.callBack } : {}),
+    });
     if (!result || !result.ok) return;
     const raised = result.cases.find((c) => c.id === result.followOnId);
     if (raised) setDemoToast(`${raised.id} raised for the ${raised.decidesText ?? raised.assignedTo}`);
 
     // The demo clock, in the style of the seeded rows.
     const timeShort = clockTime(lifecycle.now);
-    const { decision, reason } = pending;
-    const approved = decision === 'approved';
-    const sentBack = decision === 'sent-back';
+    const { kind, reason } = pending;
+    const approved = kind === 'carry-out';
+    const sentBack = kind === 'send-back';
     const outcomeWord = approved ? 'Approved' : sentBack ? 'Sent back' : 'Rejected';
     // The Logs sentence names the real person and the role they decided in (R8).
     const outcomeText = result.events[0]?.logEvent ?? outcomeWord;
@@ -755,7 +758,7 @@ export default function App() {
   const writeCaseDecision = (pending: PendingDecision) => handleDecideCase(pending);
   /** Pressing a decision: refused at once with a plain reason, or held for the 10-second undo. */
   const startCaseDecision = (pending: Omit<PendingDecision, 'writeAt'>) => {
-    const check = lifecycle.check(pending.caseId, pending.person, pending.outcomeId, pending.reason);
+    const check = lifecycle.check(pending.caseId, pending.person, pending.outcomeId, pending.reason, pending.callBack);
     if (!check.ok) {
       setDemoToast(check.why);
       return;
