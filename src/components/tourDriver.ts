@@ -7,7 +7,7 @@ import type { TourUiOp } from '../types/console';
 const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
 
 /** The pause between two presses, so the presenter sees each one. */
-export const TOUR_PRESS_PAUSE_MS = 380;
+export const TOUR_PRESS_PAUSE_MS = 260;
 
 /** Waits until `find` returns something, or gives up after `timeoutMs`. */
 export async function waitFor<T>(find: () => T | null | undefined | false, timeoutMs = 2500): Promise<T | null> {
@@ -79,7 +79,8 @@ export async function runTourUiOps(
   isCancelled: () => boolean = () => false,
   texts: Readonly<Record<string, string>> = {},
 ): Promise<string | null> {
-  for (const op of ops) {
+  for (let i = 0; i < ops.length; i += 1) {
+    const op = ops[i];
     if (isCancelled()) return 'The tour was left.';
     const root = await waitFor(() => document.querySelector(rootSelector));
     if (!root) return 'The page is not showing.';
@@ -94,7 +95,8 @@ export async function runTourUiOps(
     if ('fill' in op) setNativeValue(el as HTMLTextAreaElement, op.fill.startsWith('@') ? (texts[op.fill] ?? '') : op.fill);
     else if ('select' in op) setNativeValue(el as HTMLSelectElement, op.select);
     else el.click();
-    await sleep(TOUR_PRESS_PAUSE_MS);
+    // No pause after the last press: the step is done and the card can move on at once.
+    if (i < ops.length - 1) await sleep(TOUR_PRESS_PAUSE_MS);
   }
   return null;
 }
@@ -102,7 +104,12 @@ export async function runTourUiOps(
 /** The Inbox row of a set-up case: the list item holding the link to it. */
 export function setupInboxRow(caseId: string): HTMLElement | null {
   const link = document.querySelector<HTMLElement>(`main a[href="#/setup/case/${encodeURIComponent(caseId)}"]`);
-  return link?.closest<HTMLElement>('li') ?? null;
+  if (link) return link.closest<HTMLElement>('li');
+  // A decision row has no link: its "Open the case" button names the case for screen readers.
+  const button = [...document.querySelectorAll<HTMLButtonElement>('main li button')].find(
+    (b) => visibleText(b).startsWith('Open the case') && textOf(b.querySelector('.sr-only') ?? b).endsWith(caseId),
+  );
+  return button?.closest<HTMLElement>('li') ?? null;
 }
 
 /** Presses "Open the case" on the row of `caseId`, as a person would. False when the row is not showing. */
@@ -114,4 +121,74 @@ export async function openCaseFromRow(caseId: string): Promise<boolean> {
   await sleep(TOUR_PRESS_PAUSE_MS);
   button.click();
   return true;
+}
+
+/**
+ * The step the tour is carrying out after a Next, so Next can say it is working and a press while
+ * it works is refused visibly, never lost. `start` gives a token, or null while another step is
+ * still being carried out; `finish` ends that work only if it is still the current one; `cancel`
+ * (a new card, the tour left) ends any work so its presses stop.
+ */
+export interface TourWork {
+  /** What the tour is doing now, shown under Next, or null when Next is available. */
+  readonly line: string | null;
+  start(line: string): number | null;
+  isCurrent(token: number): boolean;
+  finish(token: number): void;
+  cancel(): void;
+}
+
+export function createTourWork(onChange: (line: string | null) => void): TourWork {
+  let token = 0;
+  let line: string | null = null;
+  const set = (next: string | null) => {
+    if (next === line) return;
+    line = next;
+    onChange(next);
+  };
+  return {
+    get line() {
+      return line;
+    },
+    start(what) {
+      if (line !== null) return null;
+      token += 1;
+      set(what);
+      return token;
+    },
+    isCurrent(t) {
+      return t === token && line !== null;
+    },
+    finish(t) {
+      if (t === token) set(null);
+    },
+    cancel() {
+      token += 1;
+      set(null);
+    },
+  };
+}
+
+/**
+ * The Save buttons of rows edited on a page but not saved ("Not saved" under the button), with the
+ * row each names for screen readers. Next presses these before it sends, so it never sends over an edit.
+ */
+export function unsavedRowSaves(root: ParentNode = document): { button: HTMLButtonElement; row: string }[] {
+  return [...root.querySelectorAll<HTMLButtonElement>('main button:not([disabled])')]
+    .filter((b) => visibleText(b) === 'Save' && textOf(b.parentElement ?? b).includes('Not saved'))
+    .map((button) => ({ button, row: textOf(button.querySelector('.sr-only') ?? button) }));
+}
+
+/** Presses each unsaved row's Save, as a person would. Returns the rows still not saved. */
+export async function saveUnsavedRows(isCancelled: () => boolean = () => false): Promise<{ saved: string[]; left: string[] }> {
+  const first = unsavedRowSaves();
+  for (const { button } of first) {
+    if (isCancelled()) break;
+    button.scrollIntoView({ block: 'center', behavior: 'auto' });
+    button.focus({ preventScroll: true });
+    button.click();
+    await sleep(TOUR_PRESS_PAUSE_MS);
+  }
+  const left = unsavedRowSaves().map((r) => r.row);
+  return { saved: first.map((r) => r.row).filter((r) => !left.includes(r)), left };
 }

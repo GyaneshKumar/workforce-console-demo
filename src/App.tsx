@@ -88,7 +88,7 @@ import { SetupCasePage } from './pages/setup/SetupCasePage';
 import { isSetupCaseId, openSetupInboxItems, setupCasesFor, inboxWaitingCount, setupInboxCount, setupInboxFor, setupInformationFor, setupItemWith } from './domain/setupInbox';
 import { tourAllProgressText } from './data/setupTourProgress';
 import { isSetupTourMove, runSetupTourMove, tourActionDone, TOUR_DECISION_ACTIONS } from './data/setupTourMoves';
-import { openCaseFromRow, runTourUiOps, setupInboxRow, waitFor } from './components/tourDriver';
+import { createTourWork, openCaseFromRow, runTourUiOps, saveUnsavedRows, setupInboxRow, unsavedRowSaves, waitFor, type TourWork } from './components/tourDriver';
 import { DigitalEmployeeJoiningPage } from './pages/setup/DigitalEmployeeJoiningPage';
 import { WelcomePage } from './pages/WelcomePage';
 import { PeopleChangesPage } from './pages/organisation/PeopleChangesPage';
@@ -135,6 +135,7 @@ import {
   SETUP_STAGES,
   completeDirectoryStage,
   SetupStep,
+  type SetupTourAction,
   isSetupTourAction,
   runSetupTourAction,
   SETUP_TOUR_SEND_BACK,
@@ -685,6 +686,8 @@ export default function App() {
   /** EO-02: shown once to each person with a role, the first time they sign in after go-live. */
   const [welcomeFirst, setWelcomeFirst] = useState<boolean>(false);
   const handleSelectUser = (person: PersonProfile) => {
+    // A switch of person stops what Next was carrying out; the tour holds its step (see tourPersonaAway).
+    if (tourOpen) tourWork.cancel();
     setCurrentUser(person);
     if (setup.running && setup.goLive.carriedOutById && !(setup.welcomed ?? []).includes(person.id) && welcomeAssignments(setup, person.id).length > 0) {
       setSetup((prev) => ({ ...prev, welcomed: [...(prev.welcomed ?? []), person.id] }));
@@ -1049,8 +1052,7 @@ export default function App() {
   };
 
   const handleCloseTour = () => {
-    tourDriverRef.current += 1;
-    tourBusyRef.current = false;
+    tourWork.cancel();
     setTourOpen(false);
     // OP-01 rule 4: leaving the set-up tour midway offers to keep setting up or to go back.
     if (activeTourId === 'new-organisation' && setup.running && tourStepIndex < activeTourTrack.steps.length - 1) setLeaveSetupTourOpen(true);
@@ -1176,8 +1178,10 @@ export default function App() {
   const tourLatestRef = useRef({ setup, personId: currentUser.id, log: goLiveLogCheck });
   tourLatestRef.current = { setup, personId: currentUser.id, log: goLiveLogCheck };
   /** Bumped when the tour moves or ends: visible presses still running stop. */
-  const tourDriverRef = useRef(0);
-  const tourBusyRef = useRef(false);
+  const [tourWorking, setTourWorking] = useState<string | null>(null);
+  const tourWorkRef = useRef<TourWork | null>(null);
+  if (tourWorkRef.current === null) tourWorkRef.current = createTourWork(setTourWorking);
+  const tourWork = tourWorkRef.current;
 
   /** IN-01: the set-up Inbox item a step is about, in `personId`'s Inbox, or undefined. */
   const tourInboxItem = (step: TourStepOf, personId: string, state: SetupState = setup) => {
@@ -1209,14 +1213,15 @@ export default function App() {
    * has nothing to do. The tour moves on when this turns true.
    */
   const tourStepDone = (step: TourStepOf): boolean | null => {
-    const person = currentUser.id;
+    // The step's own person, so switching person by hand never makes another person's work look done.
+    const person = step.personaId ?? activeTourTrack.personaId ?? currentUser.id;
     const actionDone = (action: TourStepAction) =>
       isSetupTourAction(action) || isSetupTourMove(action) ? tourActionDone(setup, action, person, goLiveLogCheck) : joinerActionDone(action);
     if (step.inbox) {
       if (tourUsesFallback(step)) return step.action ? actionDone(step.action) : null;
       const item = tourInboxItem(step, person);
       if (step.inbox.at === 'row') return null;
-      if (step.inbox.at === 'inbox') return item ? currentRoute === 'setup' && setupCaseId === item.id : null;
+      if (step.inbox.at === 'inbox') return item ? currentUser.id === person && currentRoute === 'setup' && setupCaseId === item.id : null;
       return !item;
     }
     return step.action ? actionDone(step.action) : null;
@@ -1225,8 +1230,7 @@ export default function App() {
   /** Shows a step: its person, its screen (the Inbox or the case for an Inbox step). Runs no action. */
   const goToTourStep = (nextIndex: number, track: TourTrackConfig = activeTourTrack) => {
     // A new step stops the presses of the step before.
-    tourDriverRef.current += 1;
-    tourBusyRef.current = false;
+    tourWork.cancel();
     const steps = track.steps;
     const bounded = Math.max(0, Math.min(steps.length, nextIndex));
     // INT-11: the joiner's approval, pressed on the case page, is written at once when the tour moves on.
@@ -1283,6 +1287,22 @@ export default function App() {
     else navigate(targetRoute);
   };
 
+  /** The step's person when someone else is signed in (switched by hand), else null. */
+  const tourPersonaAway = (step: TourStepOf | undefined) => {
+    if (!step) return null;
+    const id = step.personaId ?? activeTourTrack.personaId;
+    if (!id || id === currentUser.id) return null;
+    return PEOPLE.find((p) => p.id === id) ?? null;
+  };
+  /** What the tour says it is doing while it carries out a step, under the disabled Next. */
+  const tourWorkingLine = (step: TourStepOf): string => {
+    const who = currentUser.name;
+    if (step.inbox?.at === 'inbox') return `Opening the case from ${who}'s Inbox.`;
+    if (step.inbox?.all) return `Deciding each case in ${who}'s Inbox on its case page, one after another.`;
+    if (step.inbox) return `Deciding on the case page as ${who}.`;
+    return `Pressing the page's own controls as ${who}.`;
+  };
+
   /**
    * IN-01, the one join-up between the tour and the Inbox: Next on an Inbox step does what a
    * person does. On the Inbox it presses "Open the case" on the row; on the case page it chooses
@@ -1301,10 +1321,9 @@ export default function App() {
       goToTourStep(tourStepIndex + 1);
       return;
     }
-    if (tourBusyRef.current) return;
-    tourBusyRef.current = true;
-    const token = ++tourDriverRef.current;
-    const cancelled = () => tourDriverRef.current !== token;
+    const token = tourWork.start(tourWorkingLine(step));
+    if (token === null) return;
+    const cancelled = () => !tourWork.isCurrent(token);
     const onCase = (id: string) => window.location.hash === `${ROUTE_PATHS.setup}/case/${encodeURIComponent(id)}`;
     try {
       if (inbox.at === 'inbox') {
@@ -1330,7 +1349,7 @@ export default function App() {
         if (id) await waitFor(() => setupInboxRow(id ?? ''), 1500);
       }
     } finally {
-      if (tourDriverRef.current === token) tourBusyRef.current = false;
+      tourWork.finish(token);
     }
   };
   /** INT-11: the open case of the joiner's access request ("A new person joins"), once the sync raised it. */
@@ -1349,14 +1368,14 @@ export default function App() {
 
   /** SU-07: Next presses a page's own controls (`step.uiOps`), as a person would; the tour moves on when it notices. */
   const tourPress = async (step: TourStepOf) => {
-    if (tourBusyRef.current || !step.uiOps) return;
-    tourBusyRef.current = true;
-    const token = ++tourDriverRef.current;
+    if (!step.uiOps) return;
+    const token = tourWork.start(tourWorkingLine(step));
+    if (token === null) return;
     try {
-      const why = await runTourUiOps(step.uiOps, step.uiRoot ?? 'main', () => tourDriverRef.current !== token);
-      if (why && tourDriverRef.current === token) setDemoToast(`Do this step on the page: the tour could not. ${why}`);
+      const why = await runTourUiOps(step.uiOps, step.uiRoot ?? 'main', () => !tourWork.isCurrent(token));
+      if (why && tourWork.isCurrent(token)) setDemoToast(`Do this step on the page: the tour could not. ${why}`);
     } finally {
-      if (tourDriverRef.current === token) tourBusyRef.current = false;
+      tourWork.finish(token);
     }
   };
 
@@ -1364,8 +1383,15 @@ export default function App() {
     const leaving = activeTourTrack.steps[tourStepIndex];
     const forward = nextIndex === tourStepIndex + 1 && leaving !== undefined;
     if (!forward || !leaving) {
-      tourBusyRef.current = false;
       goToTourStep(nextIndex);
+      return;
+    }
+    // A Next while the tour is still carrying out this step is refused: Next shows "Working…".
+    if (tourWork.line !== null) return;
+    // [decide] Switched to someone else mid-step: the tour holds the step, and Next first switches
+    // back to the step's person (the card says so), so no one's work is skipped.
+    if (activeTourTrack.selfGuided && tourPersonaAway(leaving) && tourStepDone(leaving) !== true) {
+      goToTourStep(tourStepIndex);
       return;
     }
     if (activeTourTrack.selfGuided) {
@@ -1383,16 +1409,42 @@ export default function App() {
         return;
       }
     }
+    // [decide] An edit on the page that is not saved yet: Next saves it with the row's own Save
+    // first and says so, then sends; if it cannot be saved, nothing is sent.
+    if (leaving.action === 'setup-load-policy' && unsavedRowSaves().length > 0) {
+      void tourSaveThenSend(leaving.action, nextIndex);
+      return;
+    }
     if (leaving.action) runTourAction(leaving.action, leaving);
     goToTourStep(nextIndex);
+  };
+  const tourSaveThenSend = async (action: SetupTourAction, nextIndex: number) => {
+    const rows = unsavedRowSaves().map((r) => r.row);
+    const token = tourWork.start(`Saving your edit to ${rows.join(', ')} first, then sending.`);
+    if (token === null) return;
+    try {
+      const { left } = await saveUnsavedRows(() => !tourWork.isCurrent(token));
+      if (!tourWork.isCurrent(token)) return;
+      if (left.length > 0) {
+        setDemoToast(`Not sent: your edit to ${left.join(', ')} could not be saved. Fix it or put it back, then press Next.`);
+        return;
+      }
+      applyTourSetupStep(runSetupTourAction(tourLatestRef.current.setup, action, goLiveLogCheck));
+    } finally {
+      tourWork.finish(token);
+    }
+    goToTourStep(nextIndex);
+    // After the step's own "Now <person>" line, so the presenter reads which edit was kept.
+    setDemoToast(`Next saved your edit to ${rows.join(', ')} before sending the policy for review.`);
   };
 
   // SU-07: the tour notices a step done by hand (or by Next's visible presses) and moves on. Only
   // a change from not done to done counts, so Back to a done step stays there.
   const tourEntryRef = useRef<{ key: string; done: boolean } | null>(null);
   const openTourStep = tourOpen ? activeTourTrack.steps[tourStepIndex] : undefined;
-  const openTourStepDone = openTourStep && activeTourTrack.selfGuided ? tourStepDone(openTourStep) : null;
   useEffect(() => {
+    // Read after the render, so a decision held for its undo (set later in render order) counts.
+    const openTourStepDone = openTourStep && activeTourTrack.selfGuided ? tourStepDone(openTourStep) : null;
     if (!openTourStep || !activeTourTrack.selfGuided) {
       tourEntryRef.current = null;
       return;
@@ -1407,6 +1459,11 @@ export default function App() {
       goToTourStep(tourStepIndex + 1);
     }
   });
+
+  const tourAwayPerson = tourOpen && activeTourTrack.selfGuided ? tourPersonaAway(openTourStep) : null;
+  const tourAwayNotice = tourAwayPerson
+    ? `You switched to ${currentUser.name}. This step is ${tourAwayPerson.name}'s: Next switches back to ${tourAwayPerson.name} and carries on from here.`
+    : null;
 
   /** The element an Inbox step highlights: the item's row on the Inbox, or the fallback screen's target. */
   const resolveTourTarget = (step: TourStepOf): HTMLElement | null => {
@@ -2625,6 +2682,8 @@ export default function App() {
         track={tourTrackShown}
         stepIndex={tourStepIndex}
         onStepChange={handleTourStepChange}
+        working={tourOpen ? tourWorking : null}
+        notice={tourAwayNotice}
         resolveTarget={resolveTourTarget}
         onPickAnotherTour={handlePickAnotherTour}
         onClose={handleCloseTour}
