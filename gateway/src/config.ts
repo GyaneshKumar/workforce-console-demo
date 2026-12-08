@@ -23,6 +23,10 @@ export interface GatewayConfig {
   };
   /** Restores the demo snapshot (POST /api/live/reset). Off when unset. */
   demoResetCommand: string | null;
+  /** Bearer token the MCP endpoint requires. Open (localhost only) when unset. */
+  mcpToken: string | null;
+  /** Interface to listen on. Localhost unless hosting puts a proxy in front. */
+  host: string;
 }
 
 export function readConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig {
@@ -40,6 +44,8 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig 
       publicUrl: env.ODOO_PUBLIC_URL?.replace(/\/+$/, '') || null,
     },
     demoResetCommand: env.DEMO_RESET_CMD || null,
+    mcpToken: env.MCP_TOKEN || null,
+    host: env.GATEWAY_HOST || '127.0.0.1',
   };
 }
 

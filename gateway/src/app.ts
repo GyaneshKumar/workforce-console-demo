@@ -3,6 +3,7 @@ import { CallLog } from './callLog.ts';
 import type { GatewayConfig } from './config.ts';
 import { ConnectorRegistry } from './connectors.ts';
 import { createLiveRouter } from './live/router.ts';
+import { createMcpRouter } from './mcp.ts';
 import type { LiveStore } from './live/store.ts';
 
 export const GATEWAY_VERSION = '0.1.0';
@@ -39,6 +40,7 @@ export function createApp(config: GatewayConfig, opts: { fetchImpl?: typeof fetc
     resetCommand: config.demoResetCommand,
   });
   app.use('/api/live', live.router);
+  app.use('/mcp', createMcpRouter(() => registry.odooClient(), live.store, config.odoo.publicUrl ?? config.odoo.url, config.mcpToken));
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: { code: 'not_found', message: 'No such gateway route.' } });

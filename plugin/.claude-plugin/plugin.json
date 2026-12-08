@@ -1,0 +1,7 @@
+{
+  "name": "digital-workforce-s2p",
+  "version": "0.1.0",
+  "description": "Digital Workforce for Source-to-Pay: six digital employees that work in your ERP within policy and bring every exception to the right person, with the evidence and a recommendation.",
+  "author": { "name": "GrowthArc" },
+  "keywords": ["procurement", "accounts-payable", "source-to-pay", "three-way-match", "finance"]
+}

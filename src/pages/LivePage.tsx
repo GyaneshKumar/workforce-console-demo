@@ -416,7 +416,7 @@ export const LivePage: React.FC<{ currentUserName: string }> = ({ currentUserNam
         <Kpi label="Touchless rate" value={`${k.touchlessPct}%`} note={`${k.billsLast90d} approved bills, last 90 days`} />
         <Kpi label="Waiting for a person" value={String(k.openExceptions)} note={`${mine.length} for ${person?.roleName ?? 'you'}`} />
         <Kpi label="Approved, not yet paid" value={usd(k.approvedUnpaid)} note={`${k.approvedUnpaidCount} bills · ${usd(k.dueNext7d)} due in 7 days`} />
-        <Kpi label="Spend, last 90 days" value={usd(k.spend90d)} note={`${k.suppliers} active suppliers`} />
+        <Kpi label="Spend, last 90 days" value={usd(k.spend90d)} note={`${k.suppliers} suppliers on record`} />
         <Kpi label="Work in Odoo now" value={`${k.draftBills} bills`} note={`${k.openOrders} open orders · ${k.purchaseRequests} requests`} />
         <Kpi label="Hours returned" value={`${k.hoursReturned} h`} note={`${k.doneByAgent} items done within policy · illustrative`} />
       </section>
