@@ -591,8 +591,12 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
             ) : (
               <button
                 type="button"
+                disabled={working !== null}
+                aria-describedby={working !== null ? 'tour-step-working' : undefined}
                 onClick={() => onStepChange(Math.max(0, stepIndex - 1))}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[13px] font-medium wc-btn-secondary cursor-pointer"
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-[13px] font-medium ${
+                  working !== null ? 'wc-btn-unavailable cursor-wait' : 'wc-btn-secondary cursor-pointer'
+                }`}
               >
                 <ArrowLeft size={15} aria-hidden="true" />
                 <span>Back</span>
@@ -635,7 +639,7 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
           )}
           {working !== null && (
             <p id="tour-step-working" role="status" className="text-[12.5px] leading-snug" style={{ color: 'var(--wc-muted)' }}>
-              {working} Next is available when this is done.
+              {working} Back and Next are available when this is done.
             </p>
           )}
         </div>

@@ -5,6 +5,8 @@ import {
   firstDayCases,
   setupClockLabel,
   setupDayLabel,
+  setupGoLiveDayLabel,
+  FIRST_DAY_LABEL,
   setupPersonLabel,
   setupRecommendations,
   workingAssignments,
@@ -237,6 +239,8 @@ const FIRST_DAY_SECTIONS: Record<DayZeroPageId, { people?: boolean; employees?: 
 
 export function firstDayView(page: DayZeroPageId, setup: SetupState, viewerId: string): FirstDayView {
   const date = setupDayLabel(setup);
+  // The go-live day is one value, whatever day the set-up clock reads now.
+  const goLiveDay = setupGoLiveDayLabel(setup) ?? FIRST_DAY_LABEL;
   const sections = FIRST_DAY_SECTIONS[page];
   const people = setup.accounts.flatMap((a) => {
     const p = PEOPLE.find((x) => x.id === a.personId);
@@ -249,7 +253,7 @@ export function firstDayView(page: DayZeroPageId, setup: SetupState, viewerId: s
     const state = live ? 'Live since go-live, proposes only' : digitalRowState(setup, rec).kind === 'designed' ? 'Designed, not assigned' : 'Not assigned';
     return { id: rec.employeeId, name, state, live };
   });
-  const cases = firstDayCases(setup).map((c) => ({ id: c.id, title: c.question, line: `${c.kind} · raised ${date}, ${c.raisedAt}` }));
+  const cases = firstDayCases(setup).map((c) => ({ id: c.id, title: c.question, line: `${c.kind} · raised ${goLiveDay}, ${c.raisedAt}` }));
   const figures = firstCycleFigures(setup);
   const shown = {
     people: sections.people ? people : [],
@@ -265,8 +269,8 @@ export function firstDayView(page: DayZeroPageId, setup: SetupState, viewerId: s
     page,
     dateLabel: date,
     title: page === 'home' ? (viewer ? `Good morning, ${viewer.name.split(' ')[0]}` : SETUP_ORGANISATION_NAME) : PAGE_COPY[page].title,
-    status: `${SETUP_ORGANISATION_NAME} went live on ${date}: ${liveCount} digital employee${liveCount === 1 ? '' : 's'} assigned in set-up, ${cases.length} case${cases.length === 1 ? '' : 's'} raised since go-live.`,
-    empty: hasContent ? null : `Nothing yet since go-live on ${date}.`,
+    status: `${SETUP_ORGANISATION_NAME} went live on ${goLiveDay}: ${liveCount} digital employee${liveCount === 1 ? '' : 's'} assigned in set-up, ${cases.length} case${cases.length === 1 ? '' : 's'} raised since go-live.`,
+    empty: hasContent ? null : `Nothing yet since go-live on ${goLiveDay}.`,
     ...shown,
   };
 }

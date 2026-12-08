@@ -890,7 +890,7 @@ export const AssignmentCaseView: React.FC<{
           ? `Withdrawn by ${personName(assignment.proposedById)}`
           : decided && assignment.decidedById
             ? `${statusWord[assignment.status]} by ${personName(assignment.decidedById)}`
-            : `Owner of the ${rec.roleName} role`,
+            : `Owner of the ${rec.roleName} role${isDecider ? '' : ' decides'}`,
       state: decided ? 'done' : 'current',
     },
     { label: 'Starts', detail: 'In "proposes only", at go-live', state: 'later' },

@@ -32,7 +32,8 @@ import { DEFAULT_TIME_LIMIT_HOURS, ROUTING_ROWS } from './access/routing';
 import { DIGITAL_EMPLOYEES_ROSTER } from './employeeRoster';
 import { isS2POngoingStep, S2P_BRANCH_STAGE_INDEX, S2P_STAGES, S2P_STAGE_STRIP_NOTE, S2PStage, S2PStep } from './s2pFlowData';
 import { money, S2P_STORY } from './s2pStory';
-import { FIRST_DAY_DUPLICATE } from './firstDayCase';
+import { FIRST_DAY_DUPLICATE, GO_LIVE_DAY_ISO } from './firstDayCase';
+import { dayLong, dayShort, dayShortWeekdayLongMonth } from '../utils/dayLabel';
 import { CONFLICT_PAIRS } from './access/conflicts';
 import { acceptedConflict, blockingConflict } from '../access/directorySync';
 import { ROLES, ROLES_BY_ID } from './access/roles';
@@ -742,7 +743,7 @@ const SETUP_STAGE_DAYS: readonly string[] = [
 ];
 export function setupClockLabel(state: Pick<SetupState, 'running' | 'stage' | 'goLive'>): string {
   if (!state.running) return SETUP_DATE_LABEL;
-  if (state.goLive.carriedOutById) return 'Monday 15 June';
+  if (state.goLive.carriedOutById) return FIRST_DAY_LABEL;
   if (state.stage >= 7 && state.goLive.controllerSignedById) return 'Thursday 11 June';
   return SETUP_STAGE_DAYS[Math.min(state.stage, SETUP_STAGE_DAYS.length - 1)];
 }
@@ -3208,10 +3209,38 @@ export function escalationRoleId(deciderRoleId: RoleId): RoleId | null {
   return ROLES_BY_ID[deciderRoleId].roleAboveId;
 }
 
-/** "23h left, then CFO". */
-export function requestTimerText(deciderRoleId: RoleId): string {
-  const above = escalationRoleId(deciderRoleId);
-  return `${SETUP_REQUEST_HOURS_LEFT}h left${above ? `, then ${roleName(above)}` : ''}`;
+/**
+ * Kiran section 10.3 c: where a set-up decision goes when nobody answers in time. The role above
+ * the decider, skipping any role nobody holds yet (each such gap is a request to the Admin), and
+ * never the role the request is trying to fill. At the top it stays with the sponsor.
+ */
+export function setupEscalation(
+  deciderRoleId: RoleId,
+  opts: { state?: SetupState; concernedRoleId?: RoleId | null } = {},
+): { roleId: RoleId | null; skipped: RoleId[] } {
+  const skipped: RoleId[] = [];
+  let above = escalationRoleId(deciderRoleId);
+  const unheld = (r: RoleId) => r === opts.concernedRoleId || (opts.state?.running === true && setupRoleHolderIds(opts.state, r).length === 0);
+  while (above && unheld(above)) {
+    skipped.push(above);
+    above = escalationRoleId(above);
+  }
+  return { roleId: above, skipped };
+}
+
+/** "23h left, then CFO"; with no holder above, the role after it or the sponsor, and why. */
+export function requestTimerText(deciderRoleId: RoleId, opts: { state?: SetupState; concernedRoleId?: RoleId | null } = {}): string {
+  const { roleId, skipped } = setupEscalation(deciderRoleId, opts);
+  const hours = `${SETUP_REQUEST_HOURS_LEFT}h left`;
+  if (skipped.length === 0) return roleId ? `${hours}, then ${roleName(roleId)}` : hours;
+  const gaps = skipped.filter((r) => r !== opts.concernedRoleId);
+  const why = [
+    opts.concernedRoleId && skipped.includes(opts.concernedRoleId) ? `This request is what fills the ${roleName(opts.concernedRoleId)} role.` : '',
+    gaps.length ? `No one holds ${joinAnd(gaps.map(roleName))} yet: a request goes to the ${roleName(GO_LIVE_CARRIER_ROLE_ID)}.` : '',
+  ].filter(Boolean).join(' ');
+  return roleId
+    ? `${hours}, then ${roleName(roleId)}. ${why}`
+    : `${hours}, then it stays with the sponsor, ${personName(SETUP_BOOTSTRAP.sponsorId)}. ${why}`;
 }
 
 /**
@@ -5041,11 +5070,11 @@ export function declineMoveUp(state: SetupState, personId: string, moveUpId: str
 /* ---------- After go-live: the first month-end, and the move-up approved ---------- */
 
 /** The day the demo date moves to once the first month-end has passed. */
-export const MONTH_END_PASSED_DAY = 'Wed 1 Jul';
-/** "Wednesday 1 July", for headings. */
-export const MONTH_END_PASSED_LABEL = 'Wednesday 1 July';
 /** The set-up clock once the first month-end has passed, ISO local: the move-up's log time. */
 export const MONTH_END_PASSED_CLOCK = '2026-07-01T09:05';
+export const MONTH_END_PASSED_DAY = dayShort(MONTH_END_PASSED_CLOCK);
+/** "Wednesday 1 July", for headings. */
+export const MONTH_END_PASSED_LABEL = dayLong(MONTH_END_PASSED_CLOCK);
 
 export function monthEndRefusal(state: SetupState): string | null {
   if (!state.goLive.firstCycleRan) return 'The first month-end comes after the first cycle has run.';
@@ -5142,14 +5171,19 @@ export function approveMoveUp(state: SetupState, personId: string, moveUpId: str
 
 export const GO_LIVE_PREP_DAY = 'Wed 10 Jun';
 export const GO_LIVE_SIGN_DAY = 'Thu 11 Jun';
-export const FIRST_DAY_LOG_DAY = 'Mon 15 Jun';
-/** Heading date on the first-day Inbox. */
-export const FIRST_DAY_LABEL = 'Monday 15 June';
+/** The go-live day ("Mon 15 Jun"), from the one go-live date. */
+export const FIRST_DAY_LOG_DAY = dayShort(GO_LIVE_DAY_ISO);
+/** Heading date on the first-day Inbox ("Monday 15 June"). */
+export const FIRST_DAY_LABEL = dayLong(GO_LIVE_DAY_ISO);
+/** The day the new organisation went live, once it has: the same value on every screen. */
+export function setupGoLiveDayLabel(state: Pick<SetupState, 'goLive'>): string | null {
+  return state.goLive.carriedOutById ? FIRST_DAY_LABEL : null;
+}
 /** The set-up clock's day as a heading: the first day live, or Wednesday 1 July once the first month-end has passed. */
 export function setupDayLabel(state: Pick<SetupState, 'goLive'>): string {
   return state.goLive.monthEndPassed ? MONTH_END_PASSED_LABEL : FIRST_DAY_LABEL;
 }
-export const GO_LIVE_STARTS = 'Mon 15 June, 08:00';
+export const GO_LIVE_STARTS = `${dayShortWeekdayLongMonth(GO_LIVE_DAY_ISO)}, 08:00`;
 export const FIRST_CYCLE_AT = '08:00';
 
 export const GO_LIVE_TIMES = {
@@ -5611,7 +5645,7 @@ function firstDayCase(routed: Routed) {
 }
 
 /** The first day live, Mon 15 June, as an ISO date. */
-const FIRST_DAY_DATE = '2026-06-15';
+const FIRST_DAY_DATE = GO_LIVE_DAY_ISO;
 
 /** The first finding of the first cycle: a duplicate invoice stopped before the payment proposal. Placeholder figures (D5). */
 export const FIRST_DAY_CASE = firstDayCase(

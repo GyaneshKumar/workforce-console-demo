@@ -399,7 +399,7 @@ export const PeopleRequestView: React.FC<PeopleRequestViewProps> = ({ setup, per
         {request && (
           <CaseMeta
             kind={`Access request · ${request.id}${request.round > 1 ? ` · round ${request.round}` : ''}`}
-            timer={request.status === 'waiting' ? requestTimerText(accessRequestDeciderRoleId(roleId)) : null}
+            timer={request.status === 'waiting' ? requestTimerText(accessRequestDeciderRoleId(roleId), { state: setup, concernedRoleId: roleId }) : null}
             raisedBy={`Raised by ${personWithRole(request.sentById)}`}
           />
         )}
