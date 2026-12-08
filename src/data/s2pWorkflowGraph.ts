@@ -142,7 +142,7 @@ const SYSTEM_DEFAULTS: Record<string, string> = {
   '5.1': 'Supplier Portal',
   '5.2': 'Norvik ERP',
   '5.3': 'Norvik ERP',
-  '5.4': 'Customs & Trade Registry',
+  '5.4': 'Customs broker feed (entry summaries)',
   '6.1': 'Norvik ERP',
   '6.2': 'Norvik ERP',
   '6.3': 'Bank Sync',

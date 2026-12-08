@@ -1022,7 +1022,7 @@ const WorkflowBuilderInner: React.FC<WorkflowBuilderProps> = ({
                     }}
                     className="text-left px-3 py-2 text-[13px] font-medium wc-btn-outline cursor-pointer"
                   >
-                    {sys.label} — {sys.detail}
+                    {sys.label} · {sys.detail}
                   </button>
                 ))}
             </div>

@@ -9,7 +9,7 @@
  * - Screens & Overlays Audited: HomePage, InboxPage, CasesPage, DigitalEmployeesPage, BriefPage, AskPage, SourceToPayFlowPage (By stage + Whole map + StepDetailPanel + WorkflowBuilder + Publish/History), SupervisorPage, GovernancePage, IntegrationsPage (Connectors + MCP servers + Access + Health & logs + Drawers/Modals), ChangeRequestsPage, LogsPage, ArchitecturePage, DemoDrawer, TourOverlay.
  */
 
-import { useCallback, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import { usePendingDecision, type PendingDecision } from './components/case/usePendingDecision';
 import { useCaseLifecycle } from './components/case/useCaseLifecycle';
 import { dayAndTime } from './domain/caseLifecycle';
@@ -130,7 +130,7 @@ import { casesVisibleTo } from './utils/visibleCases';
 import { casesInView, listedCases } from './utils/casesInView';
 import { activityLogEntries, caseContext, clockTime, withEvidenceReceived } from './utils/caseView';
 import { S2P_STORY } from './data/s2pStory';
-import { demoNow, setDemoNow } from './utils/demoClock';
+import { demoNow, setDemoNow, setFirstDayClock } from './utils/demoClock';
 import { appendLogs, initLedger, resetLedger, useLedger, verifyStoredLedger } from './audit/ledgerStore';
 import { isoFromDateLabel, logDayLabel } from './audit/ledger';
 import { isEmployeeStopped, isProcessStopped, NO_STOPS, requestStop, withoutStoppedWork, type Stops, type StopTarget } from './access/stops';
@@ -308,6 +308,9 @@ export default function App() {
   // QA: one set of cases for Home, Inbox, Cases and both badges, in the mode the console is in.
   const firstDayCaseIds = setup.goLive.firstDayShown ? firstDayCases(setup).map((c) => c.id).join(',') : null;
   const viewCases = useMemo(() => casesInView(cases, firstDayCaseIds === null ? null : firstDayCaseIds.split(',').filter(Boolean)), [cases, firstDayCaseIds]);
+  // R9: on the first day after go-live the demo clock reads the set-up date (Mon 15 June).
+  const firstDayShown = setup.goLive.firstDayShown;
+  useLayoutEffect(() => setFirstDayClock(firstDayShown), [firstDayShown]);
   const [inboxDecisions, setInboxDecisions] = useState<InboxDecision[]>(INBOX_DECISIONS_INITIAL);
   const [proposalDecisions, setProposalDecisions] = useState<ProposalDecision[]>(
     PROPOSAL_DECISIONS_POST_CYCLE
@@ -1170,6 +1173,9 @@ export default function App() {
     }
     for (const log of logs) {
       appendChangeLog({ process: 'source-to-pay', department: 'Oversight', event: log.event, tab: 'Activity', timestamp: log.timestamp, actor: log.actor });
+      // R9: on the first day the clock follows the set-up date (the first month-end moves it to Tue 30 Jun).
+      const at = log.timestamp ? isoFromDateLabel(log.timestamp, demoNow()) : undefined;
+      if (at) setDemoNow(at);
     }
   };
 

@@ -418,7 +418,7 @@ export type ConnectorKind =
   | 'ticketing'
   | 'data warehouse';
 
-export type ConnectorEnvironment = 'Production (illustrative)' | 'Sandbox';
+export type ConnectorEnvironment = 'Production' | 'Sandbox';
 
 export type ConnectorAuthMethod = 'service account' | 'OAuth' | 'API key stored in vault';
 

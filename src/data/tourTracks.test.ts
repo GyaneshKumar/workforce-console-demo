@@ -116,7 +116,7 @@ describe('Every tour', () => {
   });
 
   it('uses the wording rules in all tour copy', () => {
-    const banned = /—|–|\bagent\b|\bbot\b|\bLLM\b|use case|four-way|on behalf of|\bI\b/i;
+    const banned = /—|–|\bagent\b|\bbot\b|\bLLM\b|use case|(four|4)[-\s]way|on\s+behalf\s+of|\bI\b/i;
     for (const t of TOUR_TRACKS) {
       const copy = [t.name, t.description, t.completionTitle, t.completionBody,
         ...t.steps.flatMap((s) => [s.title, s.body, s.targetLabel])];

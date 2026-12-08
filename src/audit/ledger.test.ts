@@ -95,8 +95,8 @@ describe('K7 ledger: dates (I9)', () => {
     for (const row of LOG_ENTRIES_POST_CYCLE) expect(row.at, row.id).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
   });
 
-  it('no seeded row says four-way match', () => {
-    expect(JSON.stringify(LOG_ENTRIES_POST_CYCLE).toLowerCase()).not.toContain('four-way');
+  it('no seeded row names the old match with four documents', () => {
+    expect(JSON.stringify(LOG_ENTRIES_POST_CYCLE)).not.toMatch(/(four|4)[-\s]way/i);
   });
 });
 

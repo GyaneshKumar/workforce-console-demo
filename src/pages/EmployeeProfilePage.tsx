@@ -265,7 +265,7 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
       <section className="wc-card p-5 sm:p-6 space-y-3">
         <h3 className="font-display text-[20px] font-medium flex items-center gap-2">
           <Layers size={18} style={{ color: 'var(--wc-navy-muted)' }} />
-          <span>Responsibilities</span>
+          <span>What it covers</span>
         </h3>
         <ul className="space-y-2 text-[15px]">
           {profile.responsibilities.map((resp, i) => (
@@ -332,7 +332,7 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
               style={{ borderBottom: '1px solid var(--wc-border)' }}
             >
               <Lock size={16} style={{ color: 'var(--wc-navy)' }} className="shrink-0" />
-              <h4 className="text-[13px] font-semibold">People decide</h4>
+              <h4 className="text-[13px] font-semibold">What stays with people</h4>
             </div>
             <ul className="space-y-2 text-[13px]">
               {profile.decisionTiers.peopleDecide.map((item, i) => (

@@ -16,3 +16,10 @@ export const FIRST_DAY_DUPLICATE = {
   receivedAt: 'Mon 15 Jun 08:14',
   paidOn: 'Thu 28 May',
 } as const;
+
+/**
+ * R9: the demo clock on the first day after go-live (Mon 15 June), after the first case was
+ * raised (08:14) and taken (08:20). Decisions on the first day are written at this time, and
+ * Home's header shows this date, so first-day mode reads the set-up date throughout.
+ */
+export const FIRST_DAY_CLOCK = '2026-06-15T08:30';

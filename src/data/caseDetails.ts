@@ -187,7 +187,7 @@ const BANK_CHANGE_CASE: CaseDetail = {
         callBack: true,
       },
     ],
-    line: `A bank change asked for by email shortly before a payment run is the most common pattern in payment fraud. The ${run.held} invoices are held from Friday's run until this is decided.`,
+    line: `A bank change asked for by email shortly before a payment run is the most common pattern in payment fraud. The ${run.held} invoices are held out of Friday's run until this is decided.`,
     authorityLabel: 'bank detail change',
   },
   activity: [
