@@ -178,6 +178,8 @@ export interface OperationalCase {
   /** "Business deadline" column; null where it says none. */
   businessDeadline?: string | null;
   relatedIds?: string[];
+  /** The case whose decision raised this one: "S2P-6105" for the supplier claim S2P-6110. */
+  raisedFromId?: string;
   /** False for closed history cases, reachable only from Related and left out of every count. */
   listed?: boolean;
   /** R6: the case type's evidence is on the case. Undefined: the seed in caseDetails.ts. */

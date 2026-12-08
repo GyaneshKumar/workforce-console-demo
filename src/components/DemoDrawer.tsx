@@ -1,5 +1,5 @@
-import React from 'react';
-import { Building2, Calendar, Database, FileCheck2, RotateCcw, X } from 'lucide-react';
+import React, { useEffect } from 'react';
+import { Building2, Calendar, Clock, Database, FileCheck2, RotateCcw, X } from 'lucide-react';
 import { BUSINESS_DAYS } from '../data/mockData';
 import { DataSource, LlmMode } from '../types/console';
 import type { EvidenceControl } from '../utils/evidenceControl';
@@ -20,6 +20,10 @@ interface DemoDrawerProps {
   /** "Tembusu evidence received" (R7). */
   evidence: EvidenceControl;
   onEvidenceReceived: () => void;
+  /** The demo clock, as "Tue 17 Nov, 11:30" (K6). */
+  clockLabel: string;
+  /** K6 "Move time forward": the demo clock moves on 24 hours; time limits that pass escalate. */
+  onMoveTimeForward: () => void;
 }
 
 export const DemoDrawer: React.FC<DemoDrawerProps> = ({
@@ -37,7 +41,19 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
   onStartSetup,
   evidence,
   onEvidenceReceived,
+  clockLabel,
+  onMoveTimeForward,
 }) => {
+  // Escape closes the drawer, as on every other dialog.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const dayMeta = BUSINESS_DAYS[businessDay] ?? BUSINESS_DAYS[1];
@@ -102,6 +118,27 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
               {evidence.why}
             </p>
           )}
+        </section>
+
+        {/* The demo clock (K6): time limits pass and cases move to the role above */}
+        <section className="space-y-2.5 min-w-0" data-tour="tour-demo-clock">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[15px] font-medium flex items-center gap-2">
+              <Clock size={18} />
+              <span>Demo clock</span>
+            </span>
+            <span className="text-[13px] font-medium tabular-nums">{clockLabel}</span>
+          </div>
+          <p className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+            Moves the clock on 24 hours. A case whose time limit passes moves to the role above.
+          </p>
+          <button
+            type="button"
+            onClick={onMoveTimeForward}
+            className="px-4 py-2 text-[13px] font-medium wc-btn-secondary cursor-pointer"
+          >
+            Move time forward 24 hours
+          </button>
         </section>
 
         {/* Business Day */}

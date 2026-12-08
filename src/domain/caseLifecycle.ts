@@ -26,7 +26,7 @@ import { S2P_STORY } from '../data/s2pStory';
 import type { RoleId } from '../types/access';
 import type { CaseActivityLine, CaseActor } from '../types/caseDetail';
 import type { LogEntry, OperationalCase } from '../types/console';
-import { caseTypeState, followOnRecord, clockTime } from '../utils/caseView';
+import { caseTypeState, raiseFollowOn, clockTime } from '../utils/caseView';
 import { decide, genericCaseTypeDef, caseTypeDef } from './decide';
 
 export interface NamedPerson {
@@ -300,9 +300,16 @@ export function decideCase(
   let all = update(cases, caseId, next);
   let followOnId: string | undefined;
   if (result.followOn) {
-    const followOn = followOnRecord(result.followOn, cases, nowIso, people);
-    all = [...all, followOn];
-    followOnId = followOn.id;
+    const raised = raiseFollowOn(all, caseId, result.followOn, nowIso, people, actor);
+    all = raised.cases;
+    followOnId = raised.followOn.id;
+    events.push({
+      caseId: followOnId,
+      atIso: nowIso,
+      actor: personActor(person.id, gate.roleId),
+      logEvent: `${followOnId} · ${raised.line}`,
+      outcome: 'Completed',
+    });
   }
   return { ok: true, cases: all, events, ...(followOnId ? { followOnId } : {}) };
 }

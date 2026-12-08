@@ -127,15 +127,26 @@ function seedCase(input: SeedInput): OperationalCase {
 
 /** Case type as a short label on older screens (the `type` field). */
 export function caseTypeLabel(caseType: CaseType): string {
-  const labels: Partial<Record<CaseType, string>> = {
+  // Every case type has a display name, so no slug ("supplier-claim") reaches a screen.
+  const labels: Record<CaseType, string> = {
     'duty-correction': 'Duty refund claim',
     'supplier-bank-change': 'Bank detail change',
     'supplier-activation': 'Supplier activation',
     'po-above-buyer-cap': 'Purchase order approval',
     'invoice-match-exception': 'Invoice match exception',
     'duplicate-invoice': 'Duplicate invoice',
+    'supplier-claim': 'Supplier claim',
+    'sourcing-recommendation': 'Sourcing recommendation',
+    'supplier-award': 'Supplier award',
+    'invoice-without-po': 'Invoice without a purchase order',
+    'payment-run-release': 'Payment run release',
+    'config-change': 'Configuration change',
+    'access-request': 'Access request',
+    'agent-assignment': 'Digital employee assignment',
+    'agent-move-up': 'Digital employee move-up',
+    'go-live': 'Go-live of a stage',
   };
-  return labels[caseType] ?? caseType;
+  return labels[caseType];
 }
 
 /** A digital employee as a raiser: the role it runs under comes from the roster (K3). */

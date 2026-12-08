@@ -3,7 +3,7 @@ import { PEOPLE, POST_CYCLE_CASES, TOUR_TRACKS } from '../data/mockData';
 import { caseFilterCounts, casesToDecideFor, homeDecisionsHeadline, timeLeftLabel } from '../data/s2pCases';
 import { S2P_STORY } from '../data/s2pStory';
 import { applyCaseTypeDecision, caseDocuments, withEvidenceReceived } from './caseView';
-import { demoNow, resetDemoClock, setDemoNow } from './demoClock';
+import { demoNow, resetDemoClock, setDemoNow, subscribeDemoClock } from './demoClock';
 import { evidenceControl } from './evidenceControl';
 
 // Prompt R7: "Tembusu evidence received" in Demo controls, the demo clock, and the new tour.
@@ -85,6 +85,20 @@ describe('demo clock', () => {
     resetDemoClock();
     expect(demoNow()).toBe('2026-11-17T11:30');
   });
+
+  it('is one store: subscribers hear every move and the reset, so every screen reads the same time', () => {
+    let heard = 0;
+    const stop = subscribeDemoClock(() => {
+      heard += 1;
+    });
+    setDemoNow(AT);
+    setDemoNow('2026-11-18T14:10');
+    expect(timeLeftLabel(duty(POST_CYCLE_CASES))).toBe('-6h');
+    resetDemoClock();
+    stop();
+    setDemoNow(AT);
+    expect(heard).toBe(3);
+  });
 });
 
 describe('CFO tour (section 5)', () => {
@@ -131,6 +145,14 @@ describe('CFO tour (section 5)', () => {
     expect(track.steps.map((s) => s.demoControlsOpen ?? false).indexOf(true)).toBe(5);
     expect(track.steps.map((s) => s.action ?? null)).toEqual([
       null, null, null, null, 'wait-for-evidence', 'evidence-received', 'file-refund-claim', null, null, null,
+    ]);
+  });
+
+  it('points its Home steps at the CFO Home: stage strip, decisions, suggested next step', () => {
+    expect(track.steps.filter((s) => s.route === 'home').map((s) => [s.stepNumber, s.targetId])).toEqual([
+      [1, 'tour-home-stages'],
+      [2, 'tour-home-decisions'],
+      [9, 'tour-home-next-step'],
     ]);
   });
 

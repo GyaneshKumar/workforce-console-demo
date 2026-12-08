@@ -31,6 +31,11 @@ interface DecisionCardProps {
   onUndo: () => void;
   onTake: () => void;
   onTakeOver: (reason: string) => void;
+  /**
+   * The tour's pre-filled choice and reason (CFO tour step 5): shown in the card, chosen and in
+   * the reason box, so the presenter sees them before Next files the decision.
+   */
+  prefill?: { choiceId: string; reason: string } | null;
 }
 
 /** K5: "Take over this case", then a required reason and a confirm step. Escape cancels. */
@@ -155,9 +160,21 @@ export const DecisionCard: React.FC<DecisionCardProps> = ({
   onUndo,
   onTake,
   onTakeOver,
+  prefill = null,
 }) => {
-  const [selected, setSelected] = useState<DecisionChoice | null>(null);
+  const [chosen, setSelected] = useState<DecisionChoice | null>(null);
+  // A choice that is no longer offered, or no longer available, is not chosen.
+  const selected = chosen && choices.some((c) => c.id === chosen.id && !c.unavailable) ? chosen : null;
   const [reason, setReason] = useState('');
+  // A new prefill replaces the choice and the reason once; the presenter may still change them.
+  const prefillKey = prefill ? `${prefill.choiceId}\u0000${prefill.reason}` : null;
+  const [appliedPrefill, setAppliedPrefill] = useState<string | null>(null);
+  if (prefill && prefillKey !== appliedPrefill) {
+    setAppliedPrefill(prefillKey);
+    const choice = choices.find((c) => c.id === prefill.choiceId && !c.unavailable);
+    if (choice) setSelected(choice);
+    setReason(prefill.reason);
+  }
   const groupName = useId();
   const reasonId = useId();
 

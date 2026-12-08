@@ -108,6 +108,11 @@ describe('the duty case on the seeded cases', () => {
     expect(casesToDecideFor(person('david-patel'), r.cases).map((c) => c.id)).toEqual(['S2P-6110']);
     const followOn = r.cases.find((c) => c.id === 'S2P-6110')!;
     expect(followOn).toMatchObject({ status: 'Needs a person', decidingRoleId: 'ap-lead', raisedByLabel: 'Trade compliance analyst' });
+    // QA: a display name, never the slug; an Activity line saying where it came from; Related both ways.
+    expect(followOn.type).toBe('Supplier claim');
+    expect(followOn.addedActivity?.map((l) => l.text)).toEqual(['Raised from S2P-6105 by Priya Raman (Trade compliance lead).']);
+    expect(followOn.raisedFromId).toBe('S2P-6105');
+    expect(r.cases.find((c) => c.id === 'S2P-6105')?.relatedIds).toContain('S2P-6110');
   });
 
   it('evidence received, then filing: Waiting for refund, counted under In progress', () => {

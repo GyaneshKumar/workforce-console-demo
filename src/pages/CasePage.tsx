@@ -7,7 +7,7 @@ import { PEOPLE } from '../data/mockData';
 import { getDigitalEmployeeProfile } from '../data/employeeRoster';
 import { money } from '../data/s2pStory';
 import type { RoleId } from '../types/access';
-import type { CaseActor, RichText } from '../types/caseDetail';
+import type { CaseActor, CaseRelatedRecord, RichText } from '../types/caseDetail';
 import type { OperationalCase, PersonProfile } from '../types/console';
 import {
   caseContext,
@@ -50,6 +50,8 @@ interface CasePageProps {
   onTakeOverCase: (caseId: string, reason: string) => void;
   onOpenCase: (caseId: string) => void;
   onBackToCases: () => void;
+  /** The tour step's pre-filled choice and reason for this case (CFO tour step 5). */
+  decisionPrefill?: { choiceId: string; reason: string } | null;
 }
 
 type TabId = 'activity' | 'documents' | 'related' | 'notes';
@@ -107,6 +109,7 @@ export const CasePage: React.FC<CasePageProps> = ({
   onTakeOverCase,
   onOpenCase,
   onBackToCases,
+  decisionPrefill = null,
 }) => {
   const [tab, setTab] = useState<TabId>('activity');
   const record = cases.find((c) => c.id === caseId);
@@ -235,10 +238,10 @@ export const CasePage: React.FC<CasePageProps> = ({
             : undefined,
     };
   } else if (!decide.allowed) {
-    // R6 step 7: on a case type case the panel names the deciding role.
+    // R6 step 7: the panel names the deciding role, in can()'s wording on every case (QA).
     mode = {
       kind: 'read-only',
-      reason: typeDef && currentRoleId ? `${roleName(currentRoleId)} decides this case.` : decide.reason,
+      reason: decide.reason,
       takeOver: takeOverOffered,
     };
   } else if (claimedByOther) {
@@ -338,7 +341,15 @@ export const CasePage: React.FC<CasePageProps> = ({
     text: line.text,
   }));
   const activityRows = [...addedRows, ...seededRows];
-  const related = detail?.related ?? [];
+  // A case a decision raised, and the case that raised it, are listed first and open on press.
+  const linked: (CaseRelatedRecord & { caseId?: string })[] = cases
+    .filter((c) => c.raisedFromId === record.id || c.id === record.raisedFromId)
+    .map((c) => ({
+      caseId: c.id,
+      title: `${c.id} · ${c.type}`,
+      lines: [c.title, c.raisedFromId === record.id ? `Raised from this case · ${c.status}` : `Raised this case · ${c.status}`],
+    }));
+  const related: (CaseRelatedRecord & { caseId?: string })[] = [...linked, ...(detail?.related ?? [])];
   const notes = detail?.notes ?? [];
   const tabs: { id: TabId; label: string; count: number }[] = [
     { id: 'activity', label: 'Activity', count: activityRows.length },
@@ -526,7 +537,18 @@ export const CasePage: React.FC<CasePageProps> = ({
                   <ul className="grid gap-2.5 text-[14.5px]">
                     {related.map((r) => (
                       <li key={r.title}>
-                        <span className="font-semibold">{r.title}</span>
+                        {r.caseId ? (
+                          <button
+                            type="button"
+                            onClick={() => r.caseId && onOpenCase(r.caseId)}
+                            className="font-semibold hover:underline underline-offset-4 cursor-pointer text-left"
+                            style={{ color: 'var(--wc-primary)' }}
+                          >
+                            {r.title}
+                          </button>
+                        ) : (
+                          <span className="font-semibold">{r.title}</span>
+                        )}
                         {r.lines.map((l) => (
                           <span key={l} className="block text-[13px]" style={{ color: 'var(--wc-muted)' }}>
                             {l}
@@ -560,30 +582,34 @@ export const CasePage: React.FC<CasePageProps> = ({
           className="grid gap-4 min-w-0 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto lg:p-1 lg:-m-1"
           aria-label="Decision"
         >
-          <DecisionCard
-            key={record.id}
-            mode={mode}
-            intro={typeDef?.intro}
-            choices={choices}
-            recordedAs={`${currentUser.name} (${deciderRoleName})`}
-            pending={pendingHere}
-            reasonNote={outside ? `Reason required on every outcome: ${outsideOwnRowPhrase(outside)}.` : undefined}
-            onTake={() => onTakeCase(record.id)}
-            onTakeOver={(reason) => onTakeOverCase(record.id, reason)}
-            onSubmit={(choice, reason) =>
-              onDecide({
-                caseId: record.id,
-                decision: handlerOutcome(choice.outcome),
-                outcomeId: choice.typeOutcomeId ?? choice.id,
-                ...(currentRoleId ? { roleId: currentRoleId } : {}),
-                label: choice.label,
-                reason,
-                person: currentUser,
-                roleName: deciderRoleName,
-              })
-            }
-            onUndo={onUndo}
-          />
+          <div data-tour="tour-case-decision" className="min-w-0">
+            <DecisionCard
+              // A new state (Sent back, back with you) starts a fresh card: no stale choice or reason.
+              key={`${record.id}:${record.status}`}
+              prefill={decisionPrefill}
+              mode={mode}
+              intro={typeDef?.intro}
+              choices={choices}
+              recordedAs={`${currentUser.name} (${deciderRoleName})`}
+              pending={pendingHere}
+              reasonNote={outside ? `Reason required on every outcome: ${outsideOwnRowPhrase(outside)}.` : undefined}
+              onTake={() => onTakeCase(record.id)}
+              onTakeOver={(reason) => onTakeOverCase(record.id, reason)}
+              onSubmit={(choice, reason) =>
+                onDecide({
+                  caseId: record.id,
+                  decision: handlerOutcome(choice.outcome),
+                  outcomeId: choice.typeOutcomeId ?? choice.id,
+                  ...(currentRoleId ? { roleId: currentRoleId } : {}),
+                  label: choice.label,
+                  reason,
+                  person: currentUser,
+                  roleName: deciderRoleName,
+                })
+              }
+              onUndo={onUndo}
+            />
+          </div>
 
           {involved.length > 0 && (
             <section className="wc-card wc-card-pad min-w-0">
@@ -605,7 +631,18 @@ export const CasePage: React.FC<CasePageProps> = ({
               <ul className="grid gap-2 mt-2.5 text-[13.5px]">
                 {related.map((r) => (
                   <li key={r.title}>
-                    <span className="font-semibold">{r.title}</span>
+                    {r.caseId ? (
+                          <button
+                            type="button"
+                            onClick={() => r.caseId && onOpenCase(r.caseId)}
+                            className="font-semibold hover:underline underline-offset-4 cursor-pointer text-left"
+                            style={{ color: 'var(--wc-primary)' }}
+                          >
+                            {r.title}
+                          </button>
+                        ) : (
+                          <span className="font-semibold">{r.title}</span>
+                        )}
                     {r.lines.map((l) => (
                       <span key={l} className="block" style={{ color: 'var(--wc-muted)' }}>
                         {l}

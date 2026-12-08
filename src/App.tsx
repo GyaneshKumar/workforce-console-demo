@@ -12,6 +12,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { usePendingDecision, type PendingDecision } from './components/case/usePendingDecision';
 import { useCaseLifecycle } from './components/case/useCaseLifecycle';
+import { dayAndTime } from './domain/caseLifecycle';
 import { DemoDrawer } from './components/DemoDrawer';
 import { Shell } from './components/Shell';
 import { TourOverlay } from './components/TourOverlay';
@@ -762,6 +763,9 @@ export default function App() {
     caseDecisions.start(pending);
   };
   const caseDecisions = usePendingDecision(writeCaseDecision);
+  // The open tour step's pre-filled decision, for the case it shows (CFO tour step 5).
+  const tourStep = tourOpen ? activeTourTrack.steps[tourStepIndex] : undefined;
+  const tourPrefill = tourStep?.prefill && tourStep.caseId === openCaseId ? tourStep.prefill : null;
 
   /**
    * R7 "Tembusu evidence received" in Demo controls (rohan-s2p-process.md section 4.2): the
@@ -1092,6 +1096,7 @@ export default function App() {
             onTakeOverCase={(id, reason) => lifecycle.takeOver(id, currentUser, reason)}
             onOpenCase={openCasePage}
             onBackToCases={() => navigate('s2p-cases')}
+            decisionPrefill={tourPrefill}
           />
         ) : (
           <CasesPage
@@ -1253,6 +1258,8 @@ export default function App() {
         onStartSetup={handleStartSetup}
         evidence={evidence}
         onEvidenceReceived={() => handleEvidenceReceived(evidence.caseId, evidence.at)}
+        clockLabel={dayAndTime(lifecycle.now)}
+        onMoveTimeForward={() => lifecycle.moveTimeForward(24)}
       />
 
       <TourOverlay

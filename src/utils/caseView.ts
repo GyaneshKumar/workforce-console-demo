@@ -443,6 +443,34 @@ export function followOnRecord(
   return withHolderNames(record, people);
 }
 
+/**
+ * Adds the case a decision raises to `cases`: its first Activity line says where it came from
+ * ("Raised from S2P-6105 by Priya Raman (Trade compliance lead)."), and the two cases list each
+ * other under Related.
+ */
+export function raiseFollowOn(
+  cases: readonly OperationalCase[],
+  parentId: string,
+  spec: FollowOnCase,
+  nowIso: string,
+  people: readonly NamedPerson[],
+  by: DecisionActor,
+): { cases: OperationalCase[]; followOn: OperationalCase; line: string } {
+  const base = followOnRecord(spec, cases, nowIso, people);
+  const who = `${people.find((p) => p.id === by.personId)?.name ?? by.personId} (${ROLES_BY_ID[by.roleId].name})`;
+  const line = `Raised from ${parentId} by ${who}.`;
+  const followOn: OperationalCase = {
+    ...base,
+    raisedFromId: parentId,
+    relatedIds: [parentId],
+    addedActivity: [{ at: clockTime(nowIso), text: line }],
+  };
+  const linked = cases.map((c) =>
+    c.id === parentId ? { ...c, relatedIds: [...(c.relatedIds ?? []), followOn.id] } : c,
+  );
+  return { cases: [...linked, followOn], followOn, line };
+}
+
 export type CaseDecisionApplied =
   | { ok: true; cases: OperationalCase[]; result: Extract<DecideResult, { ok: true }>; followOnId?: string }
   | { ok: false; why: string };
@@ -475,8 +503,8 @@ export function applyCaseTypeDecision(
       : c,
   );
   if (!result.followOn) return { ok: true, cases: next, result };
-  const followOn = followOnRecord(result.followOn, cases, nowIso, people);
-  return { ok: true, cases: [...next, followOn], result, followOnId: followOn.id };
+  const raised = raiseFollowOn(next, caseId, result.followOn, nowIso, people, actor);
+  return { ok: true, cases: raised.cases, result, followOnId: raised.followOn.id };
 }
 
 /**

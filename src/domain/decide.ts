@@ -8,6 +8,7 @@ import { ROLES_BY_ID } from '../data/access/roles';
 import { PEOPLE } from '../data/mockData';
 import { S2P_STORY, money } from '../data/s2pStory';
 import { ROUTING_ROWS } from '../data/access/routing';
+import { addHoursIso, timeLimitHoursFor } from '../access/route';
 import type { CaseOutcome, CaseStatusName, CaseType, RoleId, S2PStage } from '../types/access';
 import type { CaseActivityLine } from '../types/caseDetail';
 import type { Department } from '../types/console';
@@ -327,29 +328,22 @@ export function decide(
 export interface EvidenceReceived {
   status: CaseStatusName;
   evidenceComplete: true;
-  /** A new 24-hour time limit from `atIso`. */
+  /** A new time limit from `atIso`: the routing row's hours for the case type, through route's table. */
   timeLimitAt: string;
   activity: CaseActivityLine[];
 }
 
-/** Hours added to an ISO local time "YYYY-MM-DDTHH:MM", read as UTC so no zone shifts it. */
-function addHoursIso(iso: string, hours: number): string {
-  const d = new Date(`${iso}:00Z`);
-  d.setUTCHours(d.getUTCHours() + hours);
-  return d.toISOString().slice(0, 16);
-}
-
 /**
  * The duty case when Tembusu's origin evidence arrives: back to Needs a person with a new
- * 24-hour time limit and one Activity line. Null when the case has nothing to receive.
+ * time limit (the routing row's hours, as route() sets it; 24 for a duty case) and one Activity line. Null when the case has nothing to receive.
  * `atIso` is the demo clock, "2026-11-17T14:10".
  */
 export function receiveEvidence(state: CaseState, atIso: string): EvidenceReceived | null {
-  if (!caseTypeDef(state.caseType) || state.evidenceComplete) return null;
+  if (!state.caseType || !caseTypeDef(state.caseType) || state.evidenceComplete) return null;
   return {
     status: 'Needs a person',
     evidenceComplete: true,
-    timeLimitAt: addHoursIso(atIso, 24),
+    timeLimitAt: addHoursIso(atIso, timeLimitHoursFor(state.caseType)),
     activity: [
       {
         at: atIso.slice(11, 16),

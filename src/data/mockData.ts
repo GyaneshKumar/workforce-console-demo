@@ -785,7 +785,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         title: 'Four decisions, none of them yours',
         body: 'Each decision sits with the role that has the authority. A case reaches the CFO only in her amount band or when the roles below miss the time limit.',
         route: 'home',
-        targetId: 'tour-home-team-decisions',
+        targetId: 'tour-home-decisions',
         targetHeadings: ['Decisions with your team'],
         targetLabel: 'Home · Decisions with your team',
       },
@@ -867,9 +867,10 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         body: 'One decision fewer, a refund due on the books, and every step in the log.',
         route: 'home',
         personaId: 'elena-marsh',
-        targetId: 'tour-home-team-decisions',
-        targetHeadings: ['Decisions with your team'],
-        targetLabel: 'Home · Decisions with your team',
+        // The Suggested next step card now reads the claim as filed and waiting for the refund.
+        targetId: 'tour-home-next-step',
+        targetHeadings: ['Suggested next step'],
+        targetLabel: 'Home · Suggested next step',
       },
       {
         stepNumber: 10,

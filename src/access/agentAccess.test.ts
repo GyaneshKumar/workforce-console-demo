@@ -13,7 +13,12 @@ import {
   agentPermissions,
   describeAgentLimits,
   NEVER_FOR_DIGITAL_EMPLOYEES,
+  SECOND_APPROVER_CONDITION,
 } from './agentAccess';
+import { AUTHORITY_ROWS } from '../data/access/authority';
+import type { AuthorityRow } from '../types/access';
+
+const byRow = (x: AuthorityRow, y: AuthorityRow) => AUTHORITY_ROWS.indexOf(x) - AUTHORITY_ROWS.indexOf(y);
 import { holdersOf } from './can';
 
 const byId = (id: string) => DIGITAL_EMPLOYEES_ROSTER.find((e) => e.id === id)!;
@@ -105,18 +110,56 @@ describe('K3: digital employees run under a role', () => {
     }
   });
 
+  const whatWho = (lines: { what: string; who: string }[]) => lines.map(({ what, who }) => ({ what, who }));
+
   it('limits come from the authority table', () => {
-    expect(describeAgentLimits(byId('emp-trade-compliance-analyst'))).toEqual({
-      own: [{ what: 'Duty corrections up to $1,000', who: 'Decides itself' }],
-      proposes: [
-        { what: 'Duty corrections above $1,000 up to $25,000', who: 'Trade compliance lead' },
-        { what: 'Duty corrections above $25,000 up to $100,000', who: 'Controller' },
-        { what: 'Duty corrections above $100,000', who: 'CFO' },
-      ],
-    });
-    expect(describeAgentLimits(byId('emp-buying-assistant')).proposes).toEqual([
+    const tca = describeAgentLimits(byId('emp-trade-compliance-analyst'));
+    expect(whatWho(tca.own)).toEqual([{ what: 'Duty corrections up to $1,000', who: 'Decides itself' }]);
+    expect(whatWho(tca.proposes)).toEqual([
+      { what: 'Duty corrections above $1,000 up to $25,000', who: 'Trade compliance lead' },
+      { what: 'Duty corrections above $25,000 up to $100,000', who: 'Controller, then Trade compliance lead, second approver' },
+      { what: 'Duty corrections above $100,000', who: 'CFO' },
+    ]);
+    expect(whatWho(describeAgentLimits(byId('emp-buying-assistant')).proposes)).toEqual([
       { what: 'Purchase orders above $25,000', who: 'Procurement operations lead' },
     ]);
+  });
+
+  it('QA: second approvers and their conditions are on the profiles', () => {
+    const onboarding = whatWho(describeAgentLimits(byId('emp-onboarding-assistant')).proposes);
+    expect(onboarding.find((l) => l.what.startsWith('Supplier bank'))?.who).toBe('Supplier master lead, then Controller, second approver');
+    const payments = whatWho(describeAgentLimits(byId('emp-payment-assistant')).proposes);
+    expect(payments).toHaveLength(2);
+    expect(payments[0].what).not.toBe(payments[1].what);
+    expect(payments[0].who).toBe('Controller, then CFO, second approver if the run holds a first payment to a changed bank account');
+    expect(payments[1].who).toBe('Controller, then CFO, second approver');
+  });
+
+  it('every limits row on every profile equals its authority row, second approver and condition included', () => {
+    for (const e of DIGITAL_EMPLOYEES_ROSTER) {
+      const { own, proposes } = describeAgentLimits(e);
+      const shown = [...own, ...proposes];
+      // Every row of the table for the case types it raises is on the profile, once.
+      const expected = AUTHORITY_ROWS.filter((r) => e.raisesCaseTypes.includes(r.caseType) && !r.noCaseRaised);
+      expect(shown.map((l) => l.row).sort(byRow), e.id).toEqual([...expected].sort(byRow));
+      expect(new Set(shown.map((l) => l.what)).size, `${e.id} rows read the same`).toBe(shown.length);
+      for (const line of shown) {
+        const r = line.row;
+        if (line.who === 'Decides itself') {
+          expect(r.decidingRoleId, e.id).toBe('digital-employee');
+          continue;
+        }
+        if (r.decidingRoleId !== 'digital-employee' && r.decidingRoleId !== 'owner-of-role-concerned') {
+          expect(line.who.startsWith(ROLES_BY_ID[r.decidingRoleId].name), `${e.id} ${line.what}`).toBe(true);
+        }
+        if (r.secondApproverRoleId) {
+          expect(line.who, `${e.id} ${line.what}`).toContain(`then ${ROLES_BY_ID[r.secondApproverRoleId].name}, second approver`);
+          expect(line.who.endsWith(SECOND_APPROVER_CONDITION[r.secondApproverWhen ?? 'always']), `${e.id} ${line.what}`).toBe(true);
+        } else {
+          expect(line.who, `${e.id} ${line.what}`).not.toContain('second approver');
+        }
+      }
+    }
   });
 
   it('roster records carry the role, mode and catalogue facts; run counts are unchanged', () => {

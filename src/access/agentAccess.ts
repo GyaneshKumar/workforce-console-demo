@@ -100,8 +100,13 @@ export function agentRoleOwner(employee: Pick<AgentFacts, 'runsUnderRoleId'>): R
 export interface AgentLimitLine {
   /** "Duty corrections up to $1,000". */
   what: string;
-  /** "Decides itself" or the deciding role's name. */
+  /**
+   * "Decides itself", or the deciding role's name with the row's second approver and its
+   * condition: "Controller, then CFO, second approver".
+   */
   who: string;
+  /** The authority row the line is built from. */
+  row: AuthorityRow;
 }
 
 function rowLine(row: AuthorityRow): string {
@@ -111,28 +116,39 @@ function rowLine(row: AuthorityRow): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** When the second approver is needed, from the row's `secondApproverWhen`. */
+export const SECOND_APPROVER_CONDITION: Record<NonNullable<AuthorityRow['secondApproverWhen']>, string> = {
+  always: '',
+  'changed-bank-account': ' if the run holds a first payment to a changed bank account',
+};
+
+/** Who decides a row a digital employee proposes in, with its second approver and condition. */
+export function rowDeciders(row: AuthorityRow): string {
+  const first = row.decidingRoleId === 'digital-employee'
+    ? 'A person in the role it runs under'
+    : row.decidingRoleId === 'owner-of-role-concerned'
+      ? 'Owner of the role concerned'
+      : ROLES_BY_ID[row.decidingRoleId].name;
+  if (!row.secondApproverRoleId) return first;
+  const when = SECOND_APPROVER_CONDITION[row.secondApproverWhen ?? 'always'];
+  return `${first}, then ${ROLES_BY_ID[row.secondApproverRoleId].name}, second approver${when}`;
+}
+
 /**
  * K3: the limits shown on the profile, from the authority table. `own`: bands it decides
  * itself (only when it acts within limits). `proposes`: bands where it prepares and a
- * person in the named role decides.
+ * person in the named role decides, with the row's second approver and its condition.
  */
 export function describeAgentLimits(
   employee: Pick<AgentFacts, 'raisesCaseTypes'> & Pick<DigitalEmployeeProfile, 'mode'>,
 ): { own: AgentLimitLine[]; proposes: AgentLimitLine[] } {
   const own = employee.mode === 'acts-within-limits'
-    ? agentOwnLimits(employee).map((r) => ({ what: rowLine(r), who: 'Decides itself' }))
+    ? agentOwnLimits(employee).map((row) => ({ what: rowLine(row), who: 'Decides itself', row }))
     : [];
   const proposes = [
     // In "proposes only" mode the bands it would decide itself go to the role it runs under.
     ...(employee.mode === 'proposes-only' ? agentOwnLimits(employee) : []),
     ...agentProposalRows(employee),
-  ].map((r) => ({
-    what: rowLine(r),
-    who: r.decidingRoleId === 'digital-employee'
-      ? 'A person in the role it runs under'
-      : r.decidingRoleId === 'owner-of-role-concerned'
-        ? 'Owner of the role concerned'
-        : ROLES_BY_ID[r.decidingRoleId].name,
-  }));
+  ].map((row) => ({ what: rowLine(row), who: rowDeciders(row), row }));
   return { own, proposes };
 }
