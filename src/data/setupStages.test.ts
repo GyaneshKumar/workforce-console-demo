@@ -81,8 +81,9 @@ describe('stage locking from Directory to Data in step', () => {
     expect(setupStageStatus(systems, 'data-in-step')).toBe('current');
     const data = ok(agreeOpeningSnapshot(systems, CLAIRE));
     expect(setupStageStatus(data, 'data-in-step')).toBe('done');
-    // Process and policy has no screen yet, so it stays locked.
-    expect(setupStageStatus(data, 'process-and-policy')).toBe('locked');
+    // Process and policy has its screen (UI-11), so it opens after Data in step; People has none yet.
+    expect(setupStageStatus(data, 'process-and-policy')).toBe('current');
+    expect(setupStageStatus(data, 'people')).toBe('locked');
     expect(data.stage).toBe(4);
   });
 

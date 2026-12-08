@@ -1,0 +1,213 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { describeAccess } from '../access/describe';
+import { ROLE_ASSIGNMENTS } from './access/assignments';
+import { AUTHORITY_ROWS } from './access/authority';
+import { ROLES_BY_ID } from './access/roles';
+import { ROUTING_ROWS } from './access/routing';
+import { S2P_STAGES } from './s2pFlowData';
+import { money } from './s2pStory';
+import {
+  agreeOpeningSnapshot,
+  approveMapping,
+  approvalPolicyRows,
+  approvePolicy,
+  canOpenSetupStage,
+  completeDirectoryStage,
+  completeSystemsStage,
+  decideConflict,
+  erpTestResultFrom,
+  isRoleGap,
+  loadPolicy,
+  policyDifferenceCount,
+  recordErpTest,
+  reviewPolicy,
+  roleHolderIds,
+  roleMapColumns,
+  roleMapColumnShown,
+  roleMapGaps,
+  roleMapStages,
+  routingTableRows,
+  runDirectorySync,
+  sendConflictToDecider,
+  sendMappingForApproval,
+  setupStageStatus,
+  setupStanding,
+  SetupState,
+  SetupStep,
+  startSetup,
+} from './setupData';
+
+const MORGAN = 'morgan-ellis';
+const CLAIRE = 'claire-bennett';
+const ELENA = 'elena-marsh';
+
+function ok(step: SetupStep): SetupState {
+  if (!step.ok) throw new Error(step.reason);
+  return step.next;
+}
+
+function afterData(): SetupState {
+  let s = ok(completeDirectoryStage(runDirectorySync(startSetup()).next));
+  s = ok(sendConflictToDecider(s, MORGAN));
+  s = ok(decideConflict(s, CLAIRE, 'keep-ap-lead', ''));
+  s = ok(sendMappingForApproval(s, MORGAN));
+  s = ok(approveMapping(s, ELENA));
+  s = ok(recordErpTest(s, erpTestResultFrom({ ok: false, reason: 'No gateway.' })));
+  s = ok(completeSystemsStage(s));
+  return ok(agreeOpeningSnapshot(s, CLAIRE));
+}
+
+describe('Process and policy: unlocking and the approval chain', () => {
+  it('opens after Data in step and not before', () => {
+    const data = afterData();
+    expect(canOpenSetupStage({ stage: 3 }, 'process-and-policy')).toBe(false);
+    expect(setupStageStatus(data, 'process-and-policy')).toBe('current');
+  });
+
+  it('is loaded by an Admin, reviewed by the Controller, approved by the CFO, and only in that order', () => {
+    const data = afterData();
+    expect(loadPolicy(data, CLAIRE).ok).toBe(false);
+    expect(reviewPolicy(data, CLAIRE).ok).toBe(false);
+    expect(approvePolicy(data, ELENA).ok).toBe(false);
+
+    const loaded = ok(loadPolicy(data, MORGAN));
+    expect(reviewPolicy(loaded, MORGAN)).toMatchObject({ ok: false });
+    expect(approvePolicy(loaded, ELENA)).toMatchObject({ ok: false });
+
+    const reviewed = ok(reviewPolicy(loaded, CLAIRE));
+    expect(approvePolicy(reviewed, MORGAN)).toMatchObject({ ok: false });
+    expect(approvePolicy(reviewed, CLAIRE)).toMatchObject({ ok: false });
+    expect(setupStageStatus(reviewed, 'process-and-policy')).toBe('current');
+
+    const step = approvePolicy(reviewed, ELENA);
+    const approved = ok(step);
+    expect(setupStageStatus(approved, 'process-and-policy')).toBe('done');
+    expect(approved.stage).toBe(5);
+    expect(approved.policy).toEqual({ loadedById: MORGAN, reviewedById: CLAIRE, approvedById: ELENA });
+    expect(setupStanding(approved).rulesApproved).toBe('Policy version 1');
+    if (step.ok) expect(step.log.event).toContain('Process and policy stage approved');
+  });
+
+  it('never lets the person who loaded the policy approve it', () => {
+    const data = afterData();
+    const loaded = { ...data, policy: { loadedById: ELENA, reviewedById: CLAIRE, approvedById: null } };
+    expect(approvePolicy(loaded, ELENA)).toEqual({ ok: false, reason: 'The person who loaded the policy cannot approve it.' });
+  });
+
+  it('starts empty again', () => {
+    expect(startSetup().policy).toEqual({ loadedById: null, reviewedById: null, approvedById: null });
+  });
+});
+
+describe('Approval policy and routing table', () => {
+  it('has one row per business decision, the same rows in both tables, read from the routing rows', () => {
+    const policy = approvalPolicyRows();
+    const routing = routingTableRows();
+    expect(policy.map((r) => r.caseType)).toEqual(routing.map((r) => r.caseType));
+    for (const r of policy) expect(ROUTING_ROWS.some((x) => x.caseType === r.caseType)).toBe(true);
+    expect(policy.some((r) => r.caseType === 'go-live' || r.caseType === 'config-change')).toBe(false);
+  });
+
+  it('takes who decides and the buyer limit from the authority table', () => {
+    const po = approvalPolicyRows().find((r) => r.caseType === 'po-above-buyer-cap')!;
+    const raised = AUTHORITY_ROWS.find((r) => r.caseType === 'po-above-buyer-cap' && !r.noCaseRaised)!;
+    expect(po.policy).toBe(`Above ${money(raised.min)}`);
+    expect(po.whoDecides[0].text).toBe(ROLES_BY_ID['procurement-operations-lead'].name);
+    expect(po.ifNoAnswer[0].text).toBe(ROLES_BY_ID[ROLES_BY_ID['procurement-operations-lead'].roleAboveId!].name);
+
+    const duty = approvalPolicyRows().find((r) => r.caseType === 'duty-correction')!;
+    // The band a digital employee decides within its limit is not a person's row.
+    expect(duty.whoDecides).toHaveLength(AUTHORITY_ROWS.filter((r) => r.caseType === 'duty-correction' && r.decidingRoleId !== 'digital-employee').length);
+    expect(duty.whoDecides.map((l) => l.text)).toContain('Controller, then Trade compliance lead as second approver');
+  });
+
+  it('gives a reason for every row that differs from the ERP', () => {
+    const rows = approvalPolicyRows();
+    for (const r of rows.filter((x) => x.differs)) expect(r.reason, r.caseType).toBeTruthy();
+    expect(policyDifferenceCount()).toEqual({ differs: rows.filter((r) => r.differs).length, total: rows.length });
+  });
+});
+
+describe('Role map', () => {
+  it('has one row per stage of the flow, with every step', () => {
+    const map = roleMapStages();
+    expect(map.map((s) => s.name)).toEqual(S2P_STAGES.map((s) => s.name));
+    expect(map.flatMap((s) => s.steps.map((t) => t.code))).toEqual(S2P_STAGES.flatMap((s) => s.steps.map((t) => t.code)));
+  });
+
+  it('marks Source and onboard as the branch, and Ongoing steps as off the path', () => {
+    const map = roleMapStages();
+    expect(map.filter((s) => s.branchNote).map((s) => s.name)).toEqual(['Source and onboard']);
+    const source = map.find((s) => s.name === 'Source and onboard')!;
+    expect(source.steps.filter((s) => s.ongoing).map((s) => s.code)).toEqual(['2.8', '2.9']);
+  });
+
+  it('gives every decision step a deciding role, and every digital employee the role it runs under', () => {
+    const steps = roleMapStages().flatMap((s) => s.steps);
+    for (const step of S2P_STAGES.flatMap((s) => s.steps)) {
+      const mapped = steps.find((s) => s.id === step.id)!;
+      if (step.authorityLabel === 'Decision made here') expect(mapped.decisions.length, step.code).toBeGreaterThan(0);
+      if (step.digitalEmployee) expect(mapped.digitalEmployee?.roleId, step.code).not.toBeNull();
+    }
+    const invoice = roleMapStages().find((s) => s.name === 'Invoice')!;
+    expect(invoice.digitalEmployees.map((d) => [d.name, d.roleId])).toEqual([
+      ['Exceptions analyst', 'ap-lead'],
+      ['Trade compliance analyst', 'trade-compliance-lead'],
+    ]);
+    const order = roleMapStages().find((s) => s.name === 'Order')!;
+    expect(order.workRoleIds).toEqual(['buyer']);
+    expect(order.deciders.map((d) => d.roleId)).toEqual(['procurement-operations-lead']);
+    const need = roleMapStages().find((s) => s.name === 'Need')!;
+    expect(need.deciders.map((d) => d.roleId)).toEqual(['budget-owner']);
+  });
+
+  it('names roles, never people: a person appears only as a holder of a role', () => {
+    const names = ROLE_ASSIGNMENTS.map((a) => a.personId);
+    for (const stage of roleMapStages()) {
+      for (const id of [...stage.roleIds, ...stage.workRoleIds, ...stage.deciders.map((d) => d.roleId)]) {
+        expect(ROLES_BY_ID[id], id).toBeDefined();
+        expect(names).not.toContain(id);
+      }
+    }
+  });
+
+  it('shows roles with no holder as gaps', () => {
+    expect(roleMapGaps()).toEqual(['requester', 'budget-owner']);
+  });
+
+  describe('changing a holder in the data', () => {
+    const added = { personId: 'owen-carter', roleId: 'budget-owner' as const, scope: { stages: 'all' as const, categories: 'all' as const, entities: 'all' as const }, source: 'directory' as const };
+    afterEach(() => {
+      const i = ROLE_ASSIGNMENTS.indexOf(added);
+      if (i >= 0) ROLE_ASSIGNMENTS.splice(i, 1);
+    });
+
+    it('changes the role map, People and access and the decider of the policy at once', () => {
+      expect(isRoleGap('budget-owner')).toBe(true);
+      ROLE_ASSIGNMENTS.push(added);
+      expect(isRoleGap('budget-owner')).toBe(false);
+      expect(roleMapGaps()).toEqual(['requester']);
+      expect(roleHolderIds('budget-owner')).toEqual(['owen-carter']);
+      // People and access reads the same assignments through describeAccess.
+      expect(describeAccess({ id: 'owen-carter' }).roleIds).toContain('budget-owner');
+      // The policy row names the role, so it is unchanged and still names no person.
+      const row = approvalPolicyRows().find((r) => r.caseType === 'invoice-without-po')!;
+      expect(row.whoDecides[0].text).toBe(ROLES_BY_ID['budget-owner'].name);
+    });
+  });
+
+  it('fills its columns as the stages complete', () => {
+    const at = (stage: number) => Object.fromEntries(roleMapColumns({ stage }).map((c) => [c.id, c.state]));
+    expect(at(1)).toEqual({ roles: 'in-progress', process: 'later', people: 'later', 'digital-employees': 'later' });
+    expect(at(4)).toEqual({ roles: 'filled', process: 'in-progress', people: 'later', 'digital-employees': 'later' });
+    // People has no screen yet, so its column is not in progress when Process and policy is approved.
+    expect(at(5)).toEqual({ roles: 'filled', process: 'filled', people: 'later', 'digital-employees': 'later' });
+    expect(at(7)).toEqual({ roles: 'filled', process: 'filled', people: 'filled', 'digital-employees': 'filled' });
+    expect(roleMapColumnShown({ stage: 4 }, 'process')).toBe(true);
+    expect(roleMapColumnShown({ stage: 3 }, 'process')).toBe(false);
+    expect(roleMapColumnShown({ stage: 5 }, 'people')).toBe(false);
+    expect(roleMapColumnShown({ stage: 6 }, 'people')).toBe(true);
+    expect(roleMapColumnShown({ stage: 6 }, 'digital-employees')).toBe(false);
+    expect(roleMapColumnShown({ stage: 7 }, 'digital-employees')).toBe(true);
+  });
+});
