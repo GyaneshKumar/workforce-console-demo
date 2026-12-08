@@ -1,4 +1,5 @@
 import type { CaseType, RoleId, S2PStage } from './access';
+import type { CaseActivityLine } from './caseDetail';
 
 /** The demo runs one process, Source to Pay. */
 export type FlowId = 'source-to-pay';
@@ -120,7 +121,7 @@ export interface DesignedEmployeeRecord {
   catalogueStatus: 'live' | 'designed';
 }
 
-export type CaseStatus = 'Needs a person' | 'In progress' | 'Sent back' | 'Returned' | 'Resolved';
+export type CaseStatus = 'Needs a person' | 'In progress' | 'Sent back' | 'Returned' | 'Waiting for refund' | 'Resolved';
 
 export interface OperationalCase {
   id: string;
@@ -170,6 +171,10 @@ export interface OperationalCase {
   relatedIds?: string[];
   /** False for closed history cases, reachable only from Related and left out of every count. */
   listed?: boolean;
+  /** R6: the case type's evidence is on the case. Undefined: the seed in caseDetails.ts. */
+  evidenceComplete?: boolean;
+  /** R6: activity written after the seed by decisions and evidence, newest first. */
+  addedActivity?: CaseActivityLine[];
 }
 
 export interface InboxDecision {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { S2P_STORY } from '../../data/s2pStory';
 import { clockTime } from '../../utils/caseView';
+import type { RoleId } from '../../types/access';
 import type { CaseDecisionOutcome, PersonProfile } from '../../types/console';
 
 /** Seconds a decision waits before it is written, so it can be undone (UI-03). */
@@ -10,6 +11,10 @@ export const UNDO_SECONDS = 10;
 export interface PendingDecision {
   caseId: string;
   decision: CaseDecisionOutcome;
+  /** The case type's outcome id (src/domain/decide.ts); left out on generic choices. */
+  outcomeId?: string;
+  /** The role the person decided in, by id, for the case type's Activity lines. */
+  roleId?: RoleId;
   /** The choice as pressed: "Send back". */
   label: string;
   reason: string;

@@ -45,6 +45,7 @@ import { AskPage } from './pages/AskPage';
 import { BriefPage } from './pages/BriefPage';
 import { CasesPage } from './pages/CasesPage';
 import { CasePage } from './pages/CasePage';
+import type { RoleId } from './types/access';
 import { ChangeRequestsPage } from './pages/ChangeRequestsPage';
 import { DigitalEmployeesPage } from './pages/DigitalEmployeesPage';
 import { DirectoryPage } from './pages/DirectoryPage';
@@ -96,7 +97,13 @@ import {
 } from './types/console';
 import { countNeedsAPerson } from './utils/caseCounts';
 import { casesVisibleTo } from './utils/visibleCases';
-import { clockTime, statusAfterDecision } from './utils/caseView';
+import {
+  activityLogEntries,
+  applyCaseTypeDecision,
+  clockTime,
+  statusAfterDecision,
+  withEvidenceReceived,
+} from './utils/caseView';
 import { S2P_STORY } from './data/s2pStory';
 import { formatProcessLabel } from './utils/format';
 import { getDecisionsForUser } from './utils/inboxDecisions';
@@ -244,7 +251,6 @@ export default function App() {
   const [proposalDecisions, setProposalDecisions] = useState<ProposalDecision[]>(
     PROPOSAL_DECISIONS_POST_CYCLE
   );
-  const [dutyDecisionOutcome, setDutyDecisionOutcome] = useState<'pending' | 'approved' | 'rejected'>('pending');
   const [openCaseId, setOpenCaseId] = useState<string | null>(initialLocation.caseId ?? null);
   const [demoToast, setDemoToast] = useState<string | null>(null);
   const [connectors, setConnectors] = useState<SystemConnector[]>(CONNECTORS_INITIAL);
@@ -490,7 +496,6 @@ export default function App() {
     setCases(POST_CYCLE_CASES);
     setInboxDecisions(INBOX_DECISIONS_INITIAL);
     setProposalDecisions(PROPOSAL_DECISIONS_POST_CYCLE);
-    setDutyDecisionOutcome('pending');
     caseDecisions.reset();
     setConnectors(CONNECTORS_INITIAL);
     setMcpServers(MCP_SERVERS_INITIAL);
@@ -641,7 +646,9 @@ export default function App() {
     decision: CaseDecisionOutcome,
     reason = '',
     actor: PersonProfile = currentUser,
-    actorRoleName: string = currentUser.role
+    actorRoleName: string = currentUser.role,
+    /** R6: the case type's outcome and the deciding role, for cases with their own outcomes. */
+    typeOutcome?: { outcomeId: string; roleId: RoleId }
   ) => {
     const target = cases.find((c) => c.id === caseId);
     if (!target) return;
@@ -649,24 +656,53 @@ export default function App() {
     // The demo clock (S2P_STORY.now, 11:30), in the style of the seeded rows.
     const timeShort = clockTime(S2P_STORY.now);
     const timeSec = `${timeShort}:00`;
-
-    setCases((prev) =>
-      prev.map((c) =>
-        c.id === caseId ? { ...c, status: statusAfterDecision(decision), updatedAt: timeShort } : c
-      )
-    );
-
-    const isDutyCase = caseId === 'S2P-6105';
     const approved = decision === 'approved';
-
     const sentBack = decision === 'sent-back';
-    if (isDutyCase && !sentBack) {
-      setDutyDecisionOutcome(approved ? 'approved' : 'rejected');
+    // A case type's decision reads as its own Activity line: "approved filing the refund claim."
+    let typeDecisionLine: string | null = null;
+
+    if (typeOutcome) {
+      // The case type decides the next state and the Activity lines (src/domain/decide.ts).
+      const applied = applyCaseTypeDecision(
+        cases,
+        caseId,
+        typeOutcome.outcomeId,
+        { personId: actor.id, roleId: typeOutcome.roleId },
+        reason,
+        S2P_STORY.now,
+        PEOPLE
+      );
+      if (!applied.ok) {
+        setDemoToast(applied.why);
+        return;
+      }
+      setCases(applied.cases);
+      typeDecisionLine = applied.result.activity.find((l) => l.actor?.kind === 'person')?.text ?? null;
+      setCustomLogs((prev) => [
+        ...activityLogEntries(
+          target,
+          applied.result.activity,
+          timeSec,
+          PEOPLE,
+          approved ? 'Approved' : sentBack ? 'Sent back' : 'Returned'
+        ),
+        ...prev,
+      ]);
+      const raised = applied.cases.find((c) => c.id === applied.followOnId);
+      if (raised) setDemoToast(`${raised.id} raised for the ${raised.decidesText ?? raised.assignedTo}`);
+    } else {
+      setCases((prev) =>
+        prev.map((c) =>
+          c.id === caseId ? { ...c, status: statusAfterDecision(decision), updatedAt: timeShort } : c
+        )
+      );
     }
 
     const outcomeWord = approved ? 'Approved' : sentBack ? 'Sent back' : 'Rejected';
     const reasonSuffix = reason ? `. Reason: ${reason}` : '';
-    const outcomeText = approved
+    const outcomeText = typeDecisionLine
+      ? `${typeDecisionLine.charAt(0).toUpperCase()}${typeDecisionLine.slice(1)}`
+      : approved
       ? `Approved: ${target.proposedAction.replace(/\.$/, '')}`
       : sentBack
         ? `Sent back to ${target.digitalEmployee}${reasonSuffix}`
@@ -676,7 +712,7 @@ export default function App() {
     const proposalText = `${outcomeWord} ${target.id} as ${actorRoleName}: ${target.title}`;
 
     const proposalReason =
-      reason || (approved ? target.proposedAction : `Returned to ${target.digitalEmployee} for revision.`);
+      reason || typeDecisionLine || (approved ? target.proposedAction : `Returned to ${target.digitalEmployee} for revision.`);
 
     const newInboxDecision: InboxDecision = {
       id: `dec-live-${Date.now()}`,
@@ -725,13 +761,34 @@ export default function App() {
       outcome: approved ? 'Approved' : sentBack ? 'Sent back' : 'Returned',
       checksum,
     };
-    setCustomLogs((prev) => [logEntry, ...prev]);
+    // A case type has already written one Logs row per Activity line.
+    if (!typeOutcome) setCustomLogs((prev) => [logEntry, ...prev]);
   };
 
   const writeCaseDecision = (pending: PendingDecision) => {
-    handleDecideCase(pending.caseId, pending.decision, pending.reason, pending.person, pending.roleName);
+    handleDecideCase(
+      pending.caseId,
+      pending.decision,
+      pending.reason,
+      pending.person,
+      pending.roleName,
+      pending.outcomeId && pending.roleId ? { outcomeId: pending.outcomeId, roleId: pending.roleId } : undefined
+    );
   };
   const caseDecisions = usePendingDecision(writeCaseDecision);
+
+  /**
+   * R6 setter for prompt R7 ("Tembusu evidence received" in Demo controls): the evidence for
+   * a case arrives at the demo time `atIso`. R7 adds the control, the clock, the toast and the
+   * Logs row. Read the state with `isEvidenceReceived()` from src/utils/caseView.ts.
+   */
+  const handleEvidenceReceived = (caseId: string, atIso: string) => {
+    setCases((prev) => withEvidenceReceived(prev, caseId, atIso));
+  };
+  // The duty case's outcome for the CFO Home story card, derived from the case state.
+  const dutyCase = cases.find((c) => c.caseType === 'duty-correction');
+  const dutyDecisionOutcome: 'pending' | 'approved' | 'rejected' =
+    dutyCase?.status === 'Waiting for refund' ? 'approved' : dutyCase?.status === 'Returned' ? 'rejected' : 'pending';
 
   const appendChangeLog = (params: {
     process: FlowId;
