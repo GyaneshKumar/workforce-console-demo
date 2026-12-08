@@ -383,8 +383,26 @@ function checkCaseDecision(
   // waived, category and entity still apply. The person can see the case, so the detailed
   // scope reason reveals nothing new.
   const dimensions = routedDimensionsFor(resource);
-  if (inRole.some((a) => covers(a, resource, dimensions))) return ALLOWED;
+  if (inRole.some((a) => covers(a, resource, dimensions))) return segregationOfDuties(person, permission, resource);
   return detailedOutOfScope(inRole, resource, dimensions, what, joinOr(inRole.map((a) => roleWithArticle(a.roleId))));
+}
+
+/**
+ * R7, after the role and scope checks pass: the person who raised or prepared a case never
+ * claims, decides or takes it over, and the first approver never gives the second approval.
+ */
+function segregationOfDuties(person: AccessPerson, permission: Permission, resource: AccessResource): AccessDecision {
+  const what = action(permission, resource);
+  if (resource.raisedByPersonId !== undefined && resource.raisedByPersonId === person.id) {
+    return deny(`You raised this case, so another person must ${what}.`);
+  }
+  if (resource.preparedByPersonId !== undefined && resource.preparedByPersonId === person.id) {
+    return deny(`You prepared this case, so another person must ${what}.`);
+  }
+  if (resource.firstApproverPersonId !== undefined && resource.firstApproverPersonId === person.id) {
+    return deny(`You gave the first approval, so another person must give the second.`);
+  }
+  return ALLOWED;
 }
 
 // ---- Owner approvals (R11, A2, K1, K4) ----

@@ -262,6 +262,17 @@ export interface AccessResource {
    */
   raisedByPersonId?: string;
   /**
+   * R7 (K5): the person who prepared the case for decision, when a person did (for example the
+   * AP lead preparing a payment run). Like the raiser, the preparer may never claim, decide or
+   * take over the case.
+   */
+  preparedByPersonId?: string;
+  /**
+   * R7 (K6): the person who gave the first approval on a case that needs a second approver
+   * (A8 `firstApproval.personId`). That person may not give the second approval.
+   */
+  firstApproverPersonId?: string;
+  /**
    * The role a configuration, people or digital employee assignment change concerns
    * (`concernsRoleId`, A2). Required by `config.approve`, `people.approve` and
    * `agent.assign.approve`: without it they are denied. K9 and K10 pass it.

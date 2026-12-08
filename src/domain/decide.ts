@@ -7,7 +7,8 @@
 import { ROLES_BY_ID } from '../data/access/roles';
 import { PEOPLE } from '../data/mockData';
 import { S2P_STORY, money } from '../data/s2pStory';
-import type { CaseStatusName, CaseType, RoleId, S2PStage } from '../types/access';
+import { ROUTING_ROWS } from '../data/access/routing';
+import type { CaseOutcome, CaseStatusName, CaseType, RoleId, S2PStage } from '../types/access';
 import type { CaseActivityLine } from '../types/caseDetail';
 import type { Department } from '../types/console';
 
@@ -19,6 +20,10 @@ export interface CaseState {
   evidenceComplete: boolean;
   /** Documents on the case, outstanding ones left out. */
   documentCount: number;
+  /** K6: the second approver's role, when the authority row asks for one (A8). */
+  secondApproverRoleId?: RoleId;
+  /** K6: set once the first approver has approved; the next approval is the second. */
+  firstApproval?: { personId: string; roleId: RoleId; at: string };
 }
 
 /** The person deciding and the role they decide in. */
@@ -192,6 +197,61 @@ const CASE_TYPES: Partial<Record<CaseType, CaseTypeDef>> = {
   'duty-correction': DUTY_REFUND_CLAIM,
 };
 
+// ---- Generic outcomes (R6), for case types without their own ----
+
+const GENERIC_OUTCOMES: Record<CaseOutcome, OutcomeDef> = {
+  approve: {
+    id: 'approve',
+    label: 'Approve',
+    buttonLabel: 'Approve',
+    kind: 'carry-out',
+    reasonRequired: false,
+    sentence: () => 'The digital employee carries out the proposal.',
+    availableWhen: () => ({ ok: true }),
+    resultState: 'In progress',
+    activity: (actor, reason, at) => [
+      { at, actor: { kind: 'person', ...actor }, text: reason.trim() ? `approved: ${clause(reason)}.` : 'approved.' },
+    ],
+  },
+  'send-back': {
+    id: 'send-back',
+    label: 'Send back',
+    buttonLabel: 'Send back',
+    kind: 'send-back',
+    reasonRequired: true,
+    sentence: () => 'The case goes back to whoever raised it, with five working days.',
+    availableWhen: () => ({ ok: true }),
+    resultState: 'Sent back',
+    activity: (actor, reason, at) => [
+      { at, actor: { kind: 'person', ...actor }, text: `sent the case back: ${clause(reason)}.` },
+    ],
+  },
+  reject: {
+    id: 'reject',
+    label: 'Reject',
+    buttonLabel: 'Reject',
+    kind: 'return',
+    reasonRequired: true,
+    sentence: () => 'The proposal is not carried out and the case is returned.',
+    availableWhen: () => ({ ok: true }),
+    resultState: 'Returned',
+    activity: (actor, reason, at) => [
+      { at, actor: { kind: 'person', ...actor }, text: `rejected the proposal: ${clause(reason)}.` },
+    ],
+  },
+};
+
+/**
+ * R6: Approve, Send back and Reject, limited to the outcomes the routing table allows for the
+ * case type (A1). Used by decide() for every case type that has no outcomes of its own.
+ */
+export function genericCaseTypeDef(caseType: CaseType | undefined): CaseTypeDef | undefined {
+  if (!caseType) return undefined;
+  const row = ROUTING_ROWS.find((r) => r.caseType === caseType);
+  if (!row) return undefined;
+  return { id: caseType, outcomes: row.outcomes.map((o) => GENERIC_OUTCOMES[o]) };
+}
+
 /** The case type's own outcomes, or undefined when the type still uses the generic choices. */
 export function caseTypeDef(caseType: CaseType | undefined): CaseTypeDef | undefined {
   return caseType ? CASE_TYPES[caseType] : undefined;
@@ -207,6 +267,11 @@ export type DecideResult =
       /** New Activity lines, newest first. */
       activity: CaseActivityLine[];
       followOn?: FollowOnCase;
+      /**
+       * K6: set when this approval is the first of two. The case stays Needs a person and moves
+       * to this role (A8); nothing is carried out yet.
+       */
+      secondApproverRoleId?: RoleId;
     }
   | { ok: false; why: string };
 
@@ -221,7 +286,7 @@ export function decide(
   reason: string,
   at: string,
 ): DecideResult {
-  const type = caseTypeDef(state.caseType);
+  const type = caseTypeDef(state.caseType) ?? genericCaseTypeDef(state.caseType);
   const outcome = type?.outcomes.find((o) => o.id === outcomeId);
   if (!type || !outcome) return { ok: false, why: 'This outcome does not belong to this case.' };
   if (state.status !== 'Needs a person') return { ok: false, why: 'This case is not waiting for a decision.' };
@@ -229,6 +294,24 @@ export function decide(
   if (!available.ok) return { ok: false, why: available.why ?? 'This outcome is not available yet.' };
   if (outcome.reasonRequired && reason.trim().length === 0) {
     return { ok: false, why: `Give a reason to ${outcome.label.toLowerCase()}.` };
+  }
+  // K6: the first of two approvals records the approval and hands the case to the second approver.
+  const second = state.secondApproverRoleId;
+  if (outcome.kind === 'carry-out' && second && !state.firstApproval) {
+    const why = reason.trim() ? `: ${clause(reason)}` : '';
+    return {
+      ok: true,
+      outcome,
+      status: 'Needs a person',
+      activity: [
+        {
+          at,
+          actor: { kind: 'person', ...actor },
+          text: `gave the first approval${why}. The case goes to the ${roleName(second)} as second approver.`,
+        },
+      ],
+      secondApproverRoleId: second,
+    };
   }
   return {
     ok: true,

@@ -454,6 +454,10 @@ export function caseAccessResource(c: OperationalCase): AccessResource {
     secondApproverRoleId: c.secondApproval?.roleId,
     informedRoleIds: c.informedRoleIds,
     raisedByPersonId: c.raisedBy?.kind === 'person' ? c.raisedBy.id : undefined,
+    ...(c.escalatedToRoleId ? { escalatedToRoleId: c.escalatedToRoleId } : {}),
+    ...(c.escalatedBecause ? { escalatedBecause: c.escalatedBecause } : {}),
+    ...(c.preparedByPersonId ? { preparedByPersonId: c.preparedByPersonId } : {}),
+    ...(c.firstApproval ? { firstApproverPersonId: c.firstApproval.personId } : {}),
   };
 }
 
@@ -565,11 +569,13 @@ function deciderLine(roleId: RoleId, people: readonly NamedPerson[]): string {
  */
 export function briefAttentionItems(cases: readonly OperationalCase[], people: readonly NamedPerson[]): string[] {
   return cases.filter(waitsForAPerson).flatMap((c) => {
-    const decidingRoleId = c.decidingRoleId;
+    // K6: the role that decides now, after escalation or take-over.
+    const decidingRoleId = c.decidingRoleId ? (c.escalatedToRoleId ?? c.decidingRoleId) : null;
     if (!decidingRoleId) return [];
     const claimer = c.claimedBy ? people.find((p) => p.id === c.claimedBy?.personId)?.name : undefined;
     const decider = claimer ? `${claimer} (${roleName(decidingRoleId)})` : deciderLine(decidingRoleId, people);
-    const second = c.secondApproval ? `, then ${deciderLine(c.secondApproval.roleId, people)} as second approver` : '';
+    const second =
+      c.secondApproval && !c.firstApproval ? `, then ${deciderLine(c.secondApproval.roleId, people)} as second approver` : '';
     const amount = c.amount !== undefined && !c.title.includes(money(c.amount)) ? ` · ${money(c.amount)}` : '';
     return [`${c.id} · ${c.title}${amount} · ${decider}${second}`];
   });

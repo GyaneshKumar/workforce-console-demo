@@ -11,9 +11,9 @@ export const UNDO_SECONDS = 10;
 export interface PendingDecision {
   caseId: string;
   decision: CaseDecisionOutcome;
-  /** The case type's outcome id (src/domain/decide.ts); left out on generic choices. */
-  outcomeId?: string;
-  /** The role the person decided in, by id, for the case type's Activity lines. */
+  /** The outcome id passed to decide() (src/domain/decide.ts): the case type's own, or approve, send-back, reject. */
+  outcomeId: string;
+  /** The role the person decides in now (the case's current deciding role). */
   roleId?: RoleId;
   /** The choice as pressed: "Send back". */
   label: string;
@@ -35,17 +35,23 @@ export interface WrittenDecision extends PendingDecision {
  * Lives in App, so leaving the case page does not lose or cancel it. Starting a second
  * decision writes the first at once.
  */
-export function usePendingDecision(write: (decision: PendingDecision) => void) {
+export function usePendingDecision(
+  write: (decision: PendingDecision) => void,
+  /** The demo clock, ISO local time; the story's 11:30 when left out. */
+  now: string = S2P_STORY.now,
+) {
   const [pending, setPending] = useState<PendingDecision | null>(null);
   const [written, setWritten] = useState<WrittenDecision[]>([]);
   const writeRef = useRef(write);
+  const nowRef = useRef(now);
   useEffect(() => {
     writeRef.current = write;
-  }, [write]);
+    nowRef.current = now;
+  }, [write, now]);
   const commit = useCallback((decision: PendingDecision) => {
     writeRef.current(decision);
     // The demo clock, not the real one.
-    const writtenAt = clockTime(S2P_STORY.now);
+    const writtenAt = clockTime(nowRef.current);
     setWritten((prev) => [{ ...decision, writtenAt }, ...prev]);
   }, []);
 

@@ -1,9 +1,9 @@
-import { NoCaseRaisedError, findDecidingRow, ownerDecidingRoleId } from '../data/access/authority';
+import { WithinDigitalEmployeeLimitError, addHoursIso, route } from '../access/route';
 import { ROLES_BY_ID } from '../data/access/roles';
 import { ROUTING_ROWS } from '../data/access/routing';
 import { getCaseDetail } from '../data/caseDetails';
 import { NORVIK_US } from '../data/access/assignments';
-import { S2P_CASE_TIME_LIMIT_HOURS, caseTypeLabel, withHolderNames, type NamedPerson } from '../data/s2pCases';
+import { caseTypeLabel, withHolderNames, type NamedPerson } from '../data/s2pCases';
 import {
   decide,
   receiveEvidence,
@@ -50,43 +50,56 @@ export interface RoutedCase {
 
 /** Adds hours to an ISO local time "YYYY-MM-DDTHH:MM". */
 export function addHours(isoLocal: string, hours: number): string {
-  const d = new Date(isoLocal);
-  d.setHours(d.getHours() + hours);
-  const p = (v: number) => String(v).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+  return addHoursIso(isoLocal, hours);
 }
 
-/** Who decides, who is informed and the time limit, from the authority and routing tables. */
+/**
+ * Who decides, who is informed and the time limit. `route()` is the only source (K4): a
+ * record carries what the seed's route() call returned (and what escalation and second
+ * approval changed since); a record without it is routed here when its facts are complete.
+ * With too few facts the decider stays unknown; nothing is guessed from the authority table.
+ */
 export function routeCase(facts: CaseFacts): RoutedCase {
-  const row = facts.caseType ? ROUTING_ROWS.find((r) => r.caseType === facts.caseType) : undefined;
-  const informedRoleIds = facts.informedRoleIds ?? row?.informedRoleIds ?? [];
+  const informed = facts.informedRoleIds;
   if (facts.needsDecision === false) {
-    return { decidingRoleId: null, informedRoleIds, timeLimitAt: null };
+    return { decidingRoleId: null, informedRoleIds: informed ?? [], timeLimitAt: null };
   }
-  let decidingRoleId: RoleId | null | undefined = facts.decidingRoleId;
-  let secondApproverRoleId: RoleId | undefined = facts.secondApproval?.roleId;
-  if (decidingRoleId === undefined && facts.caseType) {
-    try {
-      const authority = findDecidingRow(facts.caseType, facts.amount ?? 0);
-      secondApproverRoleId ??=
-        authority.secondApproverWhen === 'always' ? authority.secondApproverRoleId : undefined;
-      if (authority.decidingRoleId === 'digital-employee') decidingRoleId = null;
-      else if (authority.decidingRoleId === 'owner-of-role-concerned') {
-        decidingRoleId = facts.concernsRoleId ? ownerDecidingRoleId(facts.concernsRoleId, false) : undefined;
-      } else decidingRoleId = authority.decidingRoleId;
-    } catch (e) {
-      if (!(e instanceof NoCaseRaisedError)) throw e;
+  if (facts.decidingRoleId !== undefined) {
+    return {
+      decidingRoleId: facts.decidingRoleId,
+      informedRoleIds: informed ?? [],
+      ...(facts.secondApproval ? { secondApproverRoleId: facts.secondApproval.roleId } : {}),
+      timeLimitAt: facts.decidingRoleId === null ? null : (facts.timeLimitAt ?? null),
+    };
+  }
+  const { caseType, stage, entity, raisedAt, raisedBy } = facts;
+  if (!caseType || !stage || !entity || !raisedAt || !raisedBy) {
+    return { decidingRoleId: undefined, informedRoleIds: informed ?? [], timeLimitAt: null };
+  }
+  try {
+    const routed = route({ ...facts, caseType, stage, entity, raisedAt, raisedBy });
+    return {
+      decidingRoleId: routed.decidingRoleId,
+      informedRoleIds: informed ?? routed.informedRoleIds,
+      ...(routed.secondApprover ? { secondApproverRoleId: routed.secondApprover } : {}),
+      timeLimitAt: routed.timeLimitAt,
+    };
+  } catch (e) {
+    // A band within the digital employee's limit: no person decides.
+    if (e instanceof WithinDigitalEmployeeLimitError) {
+      return { decidingRoleId: null, informedRoleIds: informed ?? [], timeLimitAt: null };
     }
+    throw e;
   }
-  const timeLimitAt =
-    decidingRoleId === null
-      ? null
-      : (facts.timeLimitAt ?? (facts.raisedAt && row ? addHours(facts.raisedAt, row.timeLimitHours) : null));
-  return { decidingRoleId, informedRoleIds, secondApproverRoleId, timeLimitAt };
 }
 
-/** The third argument of can() for a case. */
-export function caseAccessResource(caseId: string, facts: CaseFacts, routed: RoutedCase): AccessResource {
+/** The third argument of can() for a case: its facts, and what escalation and approvals changed. */
+export function caseAccessResource(
+  caseId: string,
+  facts: CaseFacts,
+  routed: RoutedCase,
+  record?: Pick<OperationalCase, 'escalatedToRoleId' | 'escalatedBecause' | 'preparedByPersonId' | 'firstApproval'>,
+): AccessResource {
   return {
     caseId,
     caseType: facts.caseType,
@@ -97,6 +110,10 @@ export function caseAccessResource(caseId: string, facts: CaseFacts, routed: Rou
     informedRoleIds: routed.informedRoleIds,
     secondApproverRoleId: routed.secondApproverRoleId,
     raisedByPersonId: facts.raisedBy?.kind === 'person' ? facts.raisedBy.id : undefined,
+    ...(record?.escalatedToRoleId ? { escalatedToRoleId: record.escalatedToRoleId } : {}),
+    ...(record?.escalatedBecause ? { escalatedBecause: record.escalatedBecause } : {}),
+    ...(record?.preparedByPersonId ? { preparedByPersonId: record.preparedByPersonId } : {}),
+    ...(record?.firstApproval ? { firstApproverPersonId: record.firstApproval.personId } : {}),
   };
 }
 
@@ -112,7 +129,7 @@ export function caseContext(record: OperationalCase): CaseContext {
   const detail = getCaseDetail(record.id);
   const facts = caseFacts(record, detail);
   const routed = routeCase(facts);
-  return { detail, facts, routed, resource: caseAccessResource(record.id, facts, routed) };
+  return { detail, facts, routed, resource: caseAccessResource(record.id, facts, routed, record) };
 }
 
 /** Whole hours from `now` to the time limit, rounded: "21h left". Both ISO local times. */
@@ -246,11 +263,14 @@ export function handlerOutcome(outcome: CaseOutcome): CaseDecisionOutcome {
   return outcome === 'approve' ? 'approved' : outcome === 'reject' ? 'rejected' : 'sent-back';
 }
 
-/** The case status after a decision (UI-03): Reject sets Returned, Send back sets Sent back. */
-export function statusAfterDecision(decision: CaseDecisionOutcome): 'Resolved' | 'Sent back' | 'Returned' {
+/**
+ * The case status after a decision (R6, A8): Reject sets Returned, Send back sets Sent back,
+ * Approve sets In progress while the digital employee carries it out.
+ */
+export function statusAfterDecision(decision: CaseDecisionOutcome): 'In progress' | 'Sent back' | 'Returned' {
   if (decision === 'rejected') return 'Returned';
   if (decision === 'sent-back') return 'Sent back';
-  return 'Resolved';
+  return 'In progress';
 }
 
 // ---- Step line ----
@@ -333,6 +353,8 @@ export function caseTypeState(record: OperationalCase): CaseState {
     status: record.status,
     evidenceComplete: isEvidenceReceived(record),
     documentCount: caseDocuments(record).filter((d) => !d.outstanding).length,
+    ...(record.secondApproval ? { secondApproverRoleId: record.secondApproval.roleId } : {}),
+    ...(record.firstApproval ? { firstApproval: record.firstApproval } : {}),
   };
 }
 
@@ -374,7 +396,17 @@ export function followOnRecord(
   raisedAtIso: string,
   people: readonly NamedPerson[],
 ): OperationalCase {
-  const decidingRoleId = findDecidingRow(spec.caseType, spec.amount ?? 0).decidingRoleId as RoleId;
+  // K4: route() is the only source of the decider, the informed roles and the time limit.
+  const routed = route({
+    caseType: spec.caseType,
+    stage: spec.stage,
+    amount: spec.amount,
+    entity: NORVIK_US,
+    raisedAt: raisedAtIso,
+    raisedBy: spec.raisedBy,
+  });
+  const decidingRoleId = routed.decidingRoleId;
+  if (!decidingRoleId) throw new Error(`A follow-on ${spec.caseType} case must need a person`);
   const record: OperationalCase = {
     id: nextFreeCaseId(cases),
     flowId: 'source-to-pay',
@@ -400,9 +432,10 @@ export function followOnRecord(
     raisedByLabel: spec.raisedByLabel,
     needsDecision: true,
     decidingRoleId,
-    informedRoleIds: [...(ROUTING_ROWS.find((r) => r.caseType === spec.caseType)?.informedRoleIds ?? [])],
+    ...(routed.secondApprover ? { secondApproval: { roleId: routed.secondApprover } } : {}),
+    informedRoleIds: routed.informedRoleIds,
     decidesText: ROLES_BY_ID[decidingRoleId].name,
-    timeLimitAt: addHours(raisedAtIso, S2P_CASE_TIME_LIMIT_HOURS),
+    timeLimitAt: routed.timeLimitAt,
     businessDeadline: null,
     relatedIds: [],
     listed: true,
@@ -460,8 +493,9 @@ export function withEvidenceReceived(
     if (c.id !== caseId) return c;
     const received = receiveEvidence(caseTypeState(c), atIso);
     if (!received) return c;
+    const { returnsAt: _returnsAt, ...rest } = c;
     return {
-      ...c,
+      ...rest,
       status: received.status,
       evidenceComplete: true,
       timeLimitAt: received.timeLimitAt,
