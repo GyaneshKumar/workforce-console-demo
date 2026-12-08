@@ -45,7 +45,10 @@ import {
   policyDifferenceCount,
   reviewPolicy,
   reviewPolicyRefusal,
-  SETUP_DATA_CHECKS,
+  dataChecksFor,
+  dataGapCount,
+  sentSystemLines,
+  systemsSummary,
   SETUP_ERP_CONNECTION,
   SETUP_OPENING_SNAPSHOT,
   SETUP_SYSTEMS,
@@ -290,9 +293,8 @@ const CaseFacts: React.FC<{ setup: SetupState; item: SetupInboxItem }> = ({ setu
       return (
         <Facts
           rows={[
-            ['System', erp.name],
-            ['Reads', erp.reads],
-            ['Access', erp.access],
+            ['Systems', sentSystemLines(setup).join('; ') || erp.name],
+            ...systemsSummary(setup).leftOut.map((line): [string, string] => ['Left out', line]),
             ['Keys', SETUP_ERP_CONNECTION.keys],
             ['Calls allowed', SETUP_ERP_CONNECTION.callsAllowed],
             ['Test', t ? `Passed${t.source === 'simulated' ? ', simulated' : ''}: ${t.counts.suppliers} suppliers, ${t.counts.purchaseOrders} purchase orders, ${t.counts.receipts} receipts, ${t.counts.bills} bills` : 'Not run'],
@@ -304,11 +306,18 @@ const CaseFacts: React.FC<{ setup: SetupState; item: SetupInboxItem }> = ({ setu
       return (
         <>
           <ul className="mt-2 grid gap-1.5 text-[13.5px]">
-            {SETUP_DATA_CHECKS.map((r) => (
-              <li key={r.id}>
-                {r.label}: <b className="font-semibold tabular-nums">{r.count}</b> of {r.total} <span style={muted}>· {r.why} · fixed in the ERP by the {roleName(r.ownerRoleId)}</span>
-              </li>
-            ))}
+            {dataChecksFor(setup).map((r) => {
+              const accepted = setup.data.accepted?.[r.id];
+              const fixed = dataGapCount(setup, r) === 0;
+              return (
+                <li key={r.id}>
+                  {r.label}: <b className="font-semibold tabular-nums">{dataGapCount(setup, r)}</b> of {r.total}{' '}
+                  <span style={muted}>
+                    · {fixed ? `fixed in the ERP by the ${roleName(r.ownerRoleId)}` : accepted ? `accepted for now. Reason: ${accepted.reason}` : `open, with the ${roleName(r.ownerRoleId)}`}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
           <p className="mt-3 text-[13.5px]">
             Opening snapshot: {SETUP_OPENING_SNAPSHOT.map((s) => `${s.value} ${s.label.toLowerCase()}`).join(', ')}. Accepting it changes no number; the gaps stay open with their owners.

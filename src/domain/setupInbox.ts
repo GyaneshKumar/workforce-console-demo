@@ -9,6 +9,7 @@
 // Pure: no React, no clock.
 
 import { ROLES_BY_ID } from '../data/access/roles';
+import { joinAnd } from '../access/wording';
 import {
   accessRequestDeciderRoleId,
   accessRequestRefusal,
@@ -49,6 +50,9 @@ import {
   SETUP_ERP_CONNECTION,
   SETUP_POLICY_REQUEST,
   SETUP_SYSTEMS,
+  sentSystemLines,
+  sentSystemNames,
+  systemsTime,
   setupPersonWithLabel,
   signGoLiveRefusal,
   type LogChainCheck,
@@ -157,28 +161,32 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
   }
 
   // Stage 3: read access to the ERP, once its test has passed.
-  if (state.stage === 2 && state.systems.erpTest && !state.systems.erpApprovedById) {
+  // SC-34: raised only when the Admin sends the connected systems (and only those) for approval.
+  if (state.stage === 2 && state.systems.erpTest && state.systems.sentIds !== null && !state.systems.erpApprovedById) {
     const erp = SETUP_SYSTEMS[0];
     const id = 'SYS-0001';
-    const question = `Approve read access to ${erp.name}?`;
-    const at = SETUP_ERP_CONNECTION.proposedAt.split(', ')[1];
+    const names = sentSystemNames(state);
+    const question = names.length > 1 ? `Approve read access to ${joinAnd(names)}?` : `Approve read access to ${erp.name}?`;
+    const at = state.systems.sentAt?.split(', ')[1] ?? systemsTime(state);
     const record = setupApprovalCase({
       id, kind: 'system-access', question, concernsRoleId: 'ap-lead', raisedBy: adminRaiser, raisedByLabel: adminLabel, raiserRoleIds: ['admin'],
       raisedAt: isoAt('Wed 3 Jun', at), stage: 'invoice', stageLine: 'Set-up stage 3 · Systems',
-      summary: `${erp.name} reads ${erp.reads.toLowerCase()}. ${SETUP_ERP_CONNECTION.callsAllowed}. ${SETUP_ERP_CONNECTION.keys}.`,
+      summary: `${sentSystemLines(state).join('; ')}. ${SETUP_ERP_CONNECTION.callsAllowed}. ${SETUP_ERP_CONNECTION.keys}.`,
     });
     items.push({ id, kind: 'system-access', inboxKind: 'decision', stageId: 'systems', question, sentLine: `${adminLabel} · Wed 3 Jun, ${at}`, timer: requestTimerText(ERP_APPROVER_ROLE_ID), record, deciderIds: whoMay(state, (p) => approveErpAccessRefusal(state, p) === null), waitsOnRoleId: ERP_APPROVER_ROLE_ID });
   }
 
   // Stage 4: the data report, for the Controller to accept.
-  if (state.stage === 3) {
+  // SC-34: raised only when the Admin sends the report (states saved before SC-34 have no such field).
+  if (state.stage === 3 && state.data.reportSentAt !== null) {
     const id = 'DAT-0001';
+    const sentAt = state.data.reportSentAt?.split(', ')[1] ?? '08:30';
     const question = 'Accept the data as it is, with these gaps?';
     const record = setupApprovalCase({
       id, kind: 'data-report', question, concernsRoleId: 'ap-lead', raisedBy: adminRaiser, raisedByLabel: adminLabel, raiserRoleIds: ['admin'],
-      raisedAt: isoAt('Thu 4 Jun', '08:30'), stage: 'invoice', stageLine: 'Set-up stage 4 · Data in step',
+      raisedAt: isoAt('Thu 4 Jun', sentAt), stage: 'invoice', stageLine: 'Set-up stage 4 · Data in step',
     });
-    items.push({ id, kind: 'data-report', inboxKind: 'decision', stageId: 'data-in-step', question, sentLine: `The console's data check · Thu 4 Jun, 08:30`, timer: requestTimerText(record.decidingRoleId ?? 'controller'), record, deciderIds: whoMay(state, (p) => agreeSnapshotRefusal(state, p) === null), waitsOnRoleId: record.decidingRoleId ?? null });
+    items.push({ id, kind: 'data-report', inboxKind: 'decision', stageId: 'data-in-step', question, sentLine: `${adminLabel} · Thu 4 Jun, ${sentAt}`, timer: requestTimerText(record.decidingRoleId ?? 'controller'), record, deciderIds: whoMay(state, (p) => agreeSnapshotRefusal(state, p) === null), waitsOnRoleId: record.decidingRoleId ?? null });
   }
 
   // Stage 5: the approval policy, reviewed by the Controller, then approved by the sponsor (CFO).
