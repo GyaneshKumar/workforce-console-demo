@@ -1,5 +1,20 @@
-import { Edge, Node } from '@xyflow/react';
+/** A node and an arrow of the workflow graph (the shape the retired canvas library used). */
+interface GraphNode<D> {
+  id: string;
+  type?: string;
+  position: { x: number; y: number };
+  data: D;
+}
+interface GraphEdge<D> {
+  id: string;
+  source: string;
+  target: string;
+  type?: string;
+  data?: D;
+}
 import {
+  isS2POngoingStep,
+  s2pWholeMapEdges,
   S2P_STAGES,
   S2PActorKind,
   S2PBackArrow,
@@ -49,8 +64,8 @@ export interface S2PGraphEdgeData extends Record<string, unknown> {
   dashed: boolean;
 }
 
-export type S2PFlowNode = Node<S2PGraphNodeData>;
-export type S2PFlowEdge = Edge<S2PGraphEdgeData>;
+export type S2PFlowNode = GraphNode<S2PGraphNodeData>;
+export type S2PFlowEdge = GraphEdge<S2PGraphEdgeData>;
 
 export interface WorkflowVersionRecord {
   versionNumber: number;
@@ -140,7 +155,7 @@ const SYSTEM_DEFAULTS: Record<string, string> = {
   '5.1': 'Supplier Portal',
   '5.2': 'Norvik ERP',
   '5.3': 'Norvik ERP',
-  '5.4': 'Customs & Trade Registry',
+  '5.4': 'Customs broker feed (entry summaries)',
   '6.1': 'Norvik ERP',
   '6.2': 'Norvik ERP',
   '6.3': 'Bank Sync',
@@ -193,7 +208,9 @@ export function createSeededV0Graph(): {
     const colX = getStageColumnX(stage.index);
     stage.steps.forEach((step, idxInStage) => {
       const yOffset = stage.index === 1 ? 228 : 88;
-      const y = yOffset + idxInStage * 168;
+      // Analyst answers 13.1: the ongoing pair (2.8, 2.9) sits apart, below the path steps.
+      const ongoingGap = isS2POngoingStep(step.id) ? 72 : 0;
+      const y = yOffset + idxInStage * 168 + ongoingGap;
       const x = colX + 46;
       const nodeId = `step-${step.id}`;
       stepNodeIds.push(nodeId);
@@ -276,31 +293,25 @@ export function createSeededV0Graph(): {
     data: { label: 'shortage need', dashed: false },
   });
 
-  // Forward edges across all steps
-  const allSteps = S2P_STAGES.flatMap((s) => s.steps);
+  // Forward edges: the whole map's arrows (analyst answers 13.1). The main path runs from 1.3
+  // straight to 3.1; stage 2 is a branch from 1.3 that rejoins at 3.1; the ongoing steps 2.8
+  // and 2.9 have no arrows.
   const crossStageLabels: Record<string, string> = {
-    '1.3': 'approved requisition',
-    '2.9': 'active supplier',
     '3.2': 'issued purchase order',
     '4.1': 'goods receipt',
     '5.4': 'matched invoices',
   };
-
-  allSteps.forEach((step, idx) => {
-    if (idx < allSteps.length - 1) {
-      const next = allSteps[idx + 1];
+  s2pWholeMapEdges(S2P_STAGES)
+    .filter((e) => e.kind !== 'back')
+    .forEach((e) => {
       edges.push({
-        id: `e-${step.id}-${next.id}`,
-        source: `step-${step.id}`,
-        target: `step-${next.id}`,
+        id: `e-${e.from}-${e.to}`,
+        source: `step-${e.from}`,
+        target: `step-${e.to}`,
         type: 's2pEdge',
-        data: {
-          label: step.forwardHandOff ?? crossStageLabels[step.id] ?? 'hand-off',
-          dashed: false,
-        },
+        data: { label: e.label ?? crossStageLabels[e.from] ?? 'hand-off', dashed: false },
       });
-    }
-  });
+    });
 
   // 6.4 -> End
   edges.push({
@@ -314,6 +325,7 @@ export function createSeededV0Graph(): {
   // Dashed return / next-cycle arrows
   S2P_STAGES.forEach((stage) => {
     stage.backArrows.forEach((back) => {
+      if (isS2POngoingStep(back.fromStepId) || isS2POngoingStep(back.toStepId)) return;
       edges.push({
         id: `e-back-${back.id}`,
         source: `step-${back.fromStepId}`,
@@ -396,8 +408,10 @@ export function validateWorkflowGraph(
     });
   }
 
-  // 1. Disconnected nodes
+  // 1. Disconnected nodes. Ongoing steps (analyst answers 13.1: 2.8 and 2.9, upkeep of active
+  // suppliers) are not on the path of a purchase and may stand alone.
   nodes.forEach((node) => {
+    if (isS2POngoingStep(node.id.replace(/^step-/, ''))) return;
     const connected = edges.some((e) => e.source === node.id || e.target === node.id);
     if (!connected) {
       errors.push({

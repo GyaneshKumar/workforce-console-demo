@@ -1,26 +1,34 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { SetupCaseChip } from '../../components/setup/SetupCaseLink';
+import { setupItemFor } from '../../domain/setupInbox';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { ChipDot, SETUP_BUTTON, SetupStageHeader } from '../../components/setup/SetupStageHeader';
 import { RoleMap } from '../../components/setup/RoleMap';
 import { ROLES_BY_ID } from '../../data/access/roles';
 import {
   approvalPolicyRows,
-  approvePolicy,
-  approvePolicyRefusal,
+  confirmSuggestedPolicyRows,
   loadPolicy,
   loadPolicyRefusal,
+  policyEditLines,
+  policyLimitBounds,
+  policyLimitRangeText,
+  POLICY_TIME_LIMIT_CHOICES,
+  PolicyRow,
+  PolicyRowValues,
+  setPolicyRow,
+  setupHolds,
+  startSuggestedPolicy,
+  suggestedPolicyRowCount,
   personName,
   personWithRole,
   POLICY_APPROVED_AT,
   POLICY_CHAIN,
   POLICY_LOADED_AT,
   POLICY_REVIEWED_AT,
-  POLICY_TIME_LIMIT_HOURS,
   policyDifferenceCount,
   PolicyLine,
-  reviewPolicy,
-  reviewPolicyRefusal,
-  roleHolderIds,
+  setupRoleHolderIds,
   roleMapStages,
   routingTableRows,
   SETUP_POLICY_REQUEST,
@@ -32,6 +40,7 @@ import {
   SetupStep,
 } from '../../data/setupData';
 import type { RoleId } from '../../types/access';
+import { money } from '../../data/s2pStory';
 
 interface SetupPolicyPageProps {
   setup: SetupState;
@@ -45,8 +54,8 @@ type TabId = 'role-map' | 'policy' | 'routing';
 
 const roleName = (roleId: RoleId) => ROLES_BY_ID[roleId].name;
 const muted = { color: 'var(--wc-muted)' } as const;
-const th = 'font-semibold px-4 py-2.5 align-bottom';
-const td = 'px-4 py-3 align-top';
+const th = 'font-semibold px-3 py-2.5 align-bottom';
+const td = 'px-3 py-3 align-top break-words';
 
 const Lines: React.FC<{ lines: PolicyLine[] }> = ({ lines }) => (
   <div className="grid gap-1.5">
@@ -78,75 +87,240 @@ const ChainChip: React.FC<{ done: boolean; waiting: boolean; doneText: string; w
   </span>
 );
 
-const PolicyTable: React.FC = () => {
-  const rows = approvalPolicyRows();
+const statusChip = (status: NonNullable<PolicyRow['status']>) => (
+  <span className={`wc-chip ${status === 'suggested' ? 'wc-chip-amber' : status === 'edited' ? 'wc-chip-primary' : 'wc-chip-ok'}`}>
+    <ChipDot />
+    {status === 'suggested' ? 'Suggested' : status === 'edited' ? 'Edited' : 'Confirmed'}
+  </span>
+);
+
+/** One row of the Admin's draft: kind of decision with its status and actions, then the amount and time limit inputs. */
+const PolicyRowView: React.FC<{
+  row: PolicyRow;
+  setup: SetupState;
+  personId: string;
+  editable: boolean;
+  onStep: (step: SetupStep) => void;
+  onDirty: (caseType: PolicyRow['caseType'], dirty: boolean) => void;
+}> = ({ row, setup, personId, editable, onStep, onDirty }) => {
+  const bounds = policyLimitBounds(row.caseType);
+  const range = policyLimitRangeText(row.caseType);
+  const [limit, setLimit] = useState(row.limit === null ? '' : String(row.limit));
+  const [hours, setHours] = useState(row.hoursAllowed);
+  const [error, setError] = useState<string | null>(null);
+  const values: PolicyRowValues = { limit: bounds ? (limit.trim() === '' ? NaN : Number(limit)) : null, hoursAllowed: hours };
+  const dirty = (bounds ? values.limit !== row.limit : false) || hours !== row.hoursAllowed;
+  const errorId = `policy-error-${row.caseType}`;
+  // The page blocks sending while a row holds a change that is not saved.
+  const unsaved = editable && dirty;
+  useEffect(() => {
+    onDirty(row.caseType, unsaved);
+    return () => onDirty(row.caseType, false);
+  }, [onDirty, row.caseType, unsaved]);
+  const run = (v: PolicyRowValues | 'confirm') => {
+    const step = setPolicyRow(setup, personId, row.caseType, v);
+    setError(step.ok ? null : step.reason);
+    onStep(step);
+  };
+  const label = row.kind;
   return (
-    <section className="wc-card overflow-hidden min-w-0" aria-label="Approval policy, version 1">
-      <div className="overflow-x-auto">
-        <table className="w-full text-[13px] border-collapse min-w-[720px]">
-          <thead>
-            <tr className="wc-label text-left">
-              <th scope="col" className={th}>Kind of decision</th>
-              <th scope="col" className={th}>In the ERP today</th>
-              <th scope="col" className={th}>Policy version 1</th>
-              <th scope="col" className={th}>Who decides</th>
-              <th scope="col" className={th}>If no answer in {POLICY_TIME_LIMIT_HOURS}h</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.caseType} style={{ borderTop: '1px solid var(--wc-line)' }}>
-                <th scope="row" className={`${td} text-left font-semibold text-[14px]`}>
-                  {row.kind}
-                </th>
-                <td className={td} style={muted}>
-                  {row.erpToday}
-                </td>
-                <td className={td}>
-                  {row.differs ? (
-                    <>
-                      <span
-                        className="px-1.5 py-0.5 rounded-[4px] font-semibold"
-                        style={{ backgroundColor: 'var(--wc-accent-soft)', color: 'var(--wc-accent-ink)' }}
-                      >
-                        {row.policy}
-                      </span>
-                      <span className="sr-only">, differs from the ERP</span>
-                      {row.reason && (
-                        <div className="mt-1 text-[12px]" style={muted}>
-                          {row.reason}
-                        </div>
-                      )}
-                    </>
-                  ) : (
-                    row.policy
-                  )}
-                </td>
-                <td className={td}>
-                  <Lines lines={row.whoDecides} />
-                </td>
-                <td className={td}>
-                  <Lines lines={row.ifNoAnswer} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+    <tr style={{ borderTop: '1px solid var(--wc-line)' }}>
+      <th scope="row" className={`${td} text-left text-[14px]`}>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-semibold">{row.kind}</span>
+          {row.status && statusChip(row.status)}
+        </div>
+        <div className="mt-1 text-[12px] font-normal" style={muted}>
+          ERP today: {row.erpToday}
+        </div>
+        {row.differs && (
+          <div className="mt-1 text-[12px] font-normal">
+            <span className="px-1.5 py-0.5 rounded-[4px]" style={{ backgroundColor: 'var(--wc-accent-soft)', color: 'var(--wc-accent-ink)' }}>
+              Differs from the ERP
+            </span>
+            {row.reason && <div className="mt-1" style={muted}>{row.reason}</div>}
+          </div>
+        )}
+        {editable && (dirty || row.status === 'suggested') && (
+          <div className="mt-2 font-normal">
+            {dirty ? (
+              <button type="button" onClick={() => run(values)} className={`wc-btn-primary ${SETUP_BUTTON} cursor-pointer`}>
+                Save<span className="sr-only"> {label}</span>
+              </button>
+            ) : (
+              <button type="button" onClick={() => run('confirm')} className={`wc-btn-secondary ${SETUP_BUTTON} cursor-pointer`}>
+                Confirm<span className="sr-only"> {label}</span>
+              </button>
+            )}
+          </div>
+        )}
+        {error && (
+          <p id={errorId} role="alert" className="mt-1 text-[12px] font-normal" style={{ color: 'var(--wc-bad)' }}>
+            {error}
+          </p>
+        )}
+      </th>
+      <td className={td}>
+        <Lines lines={row.whoDecides} />
+      </td>
+      <td className={td}>
+        {bounds && editable ? (
+          <label className="grid gap-1">
+            <span className="sr-only">Amount limit for {label}, above which a person decides</span>
+            <span className="text-[12px]" style={muted}>Above</span>
+            <input
+              type="number"
+              inputMode="numeric"
+              min={bounds.min}
+              max={bounds.max}
+              step={1}
+              value={limit}
+              onChange={(e) => setLimit(e.target.value)}
+              aria-invalid={!!error}
+              aria-describedby={error ? errorId : undefined}
+              className="w-full max-w-[110px] rounded-[6px] px-2 py-1 tabular-nums"
+              style={{ border: `1px solid ${error ? 'var(--wc-bad)' : 'var(--wc-line)'}`, backgroundColor: 'var(--wc-surface)' }}
+            />
+            <span className="text-[12px]" style={muted}>{range}</span>
+          </label>
+        ) : (
+          <>
+            {row.differs ? (
+              <span className="px-1.5 py-0.5 rounded-[4px] font-semibold" style={{ backgroundColor: 'var(--wc-accent-soft)', color: 'var(--wc-accent-ink)' }}>
+                {row.policy}
+              </span>
+            ) : (
+              row.policy
+            )}
+            {!bounds && editable && (
+              <div className="mt-1 text-[12px]" style={muted}>
+                {row.caseType === 'invoice-match-exception' || row.caseType === 'agent-incident' ? 'Not set by amount' : 'Always needs a person'}
+              </div>
+            )}
+          </>
+        )}
+      </td>
+      <td className={td}>{row.secondApprover}</td>
+      <td className={td}>
+        {editable ? (
+          <label>
+            <span className="sr-only">Time limit for {label}</span>
+            <select
+              value={hours}
+              onChange={(e) => setHours(Number(e.target.value))}
+              className="rounded-[6px] px-2 py-1"
+              style={{ border: '1px solid var(--wc-line)', backgroundColor: 'var(--wc-surface)' }}
+            >
+              {POLICY_TIME_LIMIT_CHOICES.map((h) => (
+                <option key={h} value={h}>
+                  {h}h
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <span className="tabular-nums">{row.hoursAllowed}h</span>
+        )}
+        <div className="mt-1 text-[12px]" style={muted}>
+          Then: <Lines lines={row.ifNoAnswer} />
+        </div>
+      </td>
+    </tr>
+  );
+};
+
+/** Before the Admin starts: what the ERP holds today, read only. No console policy exists yet. */
+const ErpTodayTable: React.FC = () => {
+  const rows = approvalPolicyRows(null);
+  return (
+    <section className="wc-card overflow-hidden min-w-0" aria-labelledby="erp-today-title" data-tour="tour-setup-policy-table">
+      <div className="px-4 pt-4">
+        <h3 id="erp-today-title" className="wc-card-title">
+          What the ERP holds today
+        </h3>
+        <p className="mt-1 text-[13px]" style={muted}>
+          Read only, from the ERP's approval set-up. No console policy exists yet: nothing is decided until the{' '}
+          {roleName(POLICY_CHAIN.loads)} starts from the suggested policy.
+        </p>
       </div>
+      <table className="mt-3 w-full text-[13px] border-collapse">
+        <thead>
+          <tr className="wc-label text-left">
+            <th scope="col" className={th}>Kind of decision</th>
+            <th scope="col" className={th}>ERP rule</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.caseType} style={{ borderTop: '1px solid var(--wc-line)' }}>
+              <th scope="row" className={`${td} text-left font-semibold text-[14px]`}>
+                {row.kind}
+              </th>
+              <td className={td}>{row.erpToday}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+};
+
+const PolicyTable: React.FC<{
+  setup: SetupState;
+  personId: string;
+  onStep: (step: SetupStep) => void;
+  onDirty: (caseType: PolicyRow['caseType'], dirty: boolean) => void;
+}> = ({ setup, personId, onStep, onDirty }) => {
+  if (!setup.policy.draft) return <ErpTodayTable />;
+  const rows = approvalPolicyRows(setup);
+  const editable = !setup.policy.loadedById && setupHolds(setup, personId, POLICY_CHAIN.loads);
+  return (
+    <section className="wc-card overflow-hidden min-w-0" aria-label="Approval policy, version 1" data-tour="tour-setup-policy-table">
+      <table className="w-full text-[13px] border-collapse">
+        <colgroup>
+          <col style={{ width: '30%' }} />
+          <col style={{ width: '22%' }} />
+          <col style={{ width: '17%' }} />
+          <col style={{ width: '13%' }} />
+          <col style={{ width: '18%' }} />
+        </colgroup>
+        <thead>
+          <tr className="wc-label text-left">
+            <th scope="col" className={th}>Kind of decision</th>
+            <th scope="col" className={th}>Who decides</th>
+            <th scope="col" className={th}>Amount limit</th>
+            <th scope="col" className={th}>Second approver</th>
+            <th scope="col" className={th}>Time limit</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <PolicyRowView
+              key={`${row.caseType}-${row.limit}-${row.hoursAllowed}-${editable}`}
+              row={row}
+              setup={setup}
+              personId={personId}
+              editable={editable}
+              onStep={onStep}
+              onDirty={onDirty}
+            />
+          ))}
+        </tbody>
+      </table>
       <p className="px-4 py-3 text-[13px]" style={{ ...muted, borderTop: '1px solid var(--wc-line)' }}>
-        Amber marks where the policy differs from the ERP's own approval set-up, each with its reason. Every row names a
-        role, never a person.
+        Marked rows differ from the ERP, each with its reason. Who decides comes from the role mapping and names a role, never a
+        person. The {roleName(POLICY_CHAIN.loads)} may move the amount limit within its allowed range and choose the time limit.
       </p>
     </section>
   );
 };
 
-const RoutingTable: React.FC = () => {
-  const rows = routingTableRows();
+const RoutingTable: React.FC<{ setup: SetupState }> = ({ setup }) => {
+  const rows = routingTableRows(setup);
   return (
     <section className="wc-card overflow-hidden min-w-0" aria-label="Routing table">
       <div className="overflow-x-auto">
-        <table className="w-full text-[13px] border-collapse min-w-[720px]">
+        <table className="w-full text-[13px] border-collapse">
           <thead>
             <tr className="wc-label text-left">
               <th scope="col" className={th}>Kind of decision</th>
@@ -188,7 +362,7 @@ const PolicyRequestDialog: React.FC<{ setup: SetupState; onClose: () => void }> 
     closeRef.current?.focus();
   }, []);
   const { loadedById, reviewedById, approvedById } = setup.policy;
-  const approverId = roleHolderIds(POLICY_CHAIN.approves)[0];
+  const approverId = setupRoleHolderIds(setup, POLICY_CHAIN.approves)[0];
   const steps: { label: string; done: string | null; waiting: string }[] = [
     { label: 'Loaded', done: loadedById ? `${personWithRole(loadedById)} · ${POLICY_LOADED_AT}` : null, waiting: `Waiting for the ${roleName(POLICY_CHAIN.loads)}` },
     { label: 'Reviewed', done: reviewedById ? `${personWithRole(reviewedById)} · ${POLICY_REVIEWED_AT}` : null, waiting: `Waiting for the ${roleName(POLICY_CHAIN.reviews)}` },
@@ -254,10 +428,16 @@ export const SetupPolicyPage: React.FC<SetupPolicyPageProps> = ({ setup, personI
   const [requestOpen, setRequestOpen] = useState(false);
   const requestLinkRef = useRef<HTMLButtonElement>(null);
   const [tab, setTab] = useState<TabId>('policy');
+  const [unsavedRows, setUnsavedRows] = useState<PolicyRow['caseType'][]>([]);
+  const onDirty = useCallback((caseType: PolicyRow['caseType'], dirty: boolean) => {
+    setUnsavedRows((rows) => (dirty === rows.includes(caseType) ? rows : dirty ? [...rows, caseType] : rows.filter((c) => c !== caseType)));
+  }, []);
   const tabRefs = useRef<Record<TabId, HTMLButtonElement | null>>({ 'role-map': null, policy: null, routing: null });
   const { loadedById, reviewedById, approvedById } = setup.policy;
-  const { differs, total } = policyDifferenceCount();
-  const approverId = roleHolderIds(POLICY_CHAIN.approves)[0];
+  const { differs, total } = policyDifferenceCount(setup);
+  const stillSuggested = setup.policy.draft ? suggestedPolicyRowCount(setup) : 0;
+  const edits = policyEditLines(setup);
+  const approverId = setupRoleHolderIds(setup, POLICY_CHAIN.approves)[0];
   const nextStage = SETUP_STAGES[SETUP_STAGES.findIndex((s) => s.id === 'process-and-policy') + 1];
 
   const tabs: { id: TabId; label: string }[] = [
@@ -278,16 +458,27 @@ export const SetupPolicyPage: React.FC<SetupPolicyPageProps> = ({ setup, personI
   // The next action in the chain, for whoever is signed in.
   let action: { label: string; run: () => SetupStep } | null = null;
   let refusal: string | null = null;
+  let confirmRest: (() => SetupStep) | null = null;
   if (!loadedById) {
-    refusal = loadPolicyRefusal(setup, personId);
-    if (!refusal) action = { label: 'Load policy version 1', run: () => loadPolicy(setup, personId) };
-  } else if (!reviewedById) {
-    refusal = reviewPolicyRefusal(setup, personId);
-    if (!refusal) action = { label: 'Mark as reviewed and send to the CFO', run: () => reviewPolicy(setup, personId) };
-  } else if (!approvedById) {
-    refusal = approvePolicyRefusal(setup, personId);
-    if (!refusal) action = { label: 'Approve policy version 1', run: () => approvePolicy(setup, personId) };
+    if (!setup.policy.draft) {
+      refusal = setupHolds(setup, personId, POLICY_CHAIN.loads) ? null : loadPolicyRefusal(setup, personId);
+      if (!refusal) action = { label: 'Start from the suggested policy', run: () => startSuggestedPolicy(setup, personId) };
+    } else {
+      const unsavedKinds = approvalPolicyRows(setup)
+        .filter((r) => unsavedRows.includes(r.caseType))
+        .map((r) => r.kind);
+      refusal =
+        loadPolicyRefusal(setup, personId) ??
+        (unsavedKinds.length
+          ? `${unsavedKinds.join(', ')}: a change is not saved. Save it, or put back the saved value, before sending.`
+          : null);
+      if (!refusal) action = { label: `Send to the ${roleName(POLICY_CHAIN.reviews)} for review`, run: () => loadPolicy(setup, personId) };
+      else if (stillSuggested > 0 && setupHolds(setup, personId, POLICY_CHAIN.loads)) confirmRest = () => confirmSuggestedPolicyRows(setup, personId);
+    }
   }
+  // IN-01: the review and the approval are made on the case RUL-0001, from the Controller's and then
+  // the CFO's Inbox; the page links to it.
+  const policyCase = loadedById && !approvedById ? setupItemFor(setup, 'policy') : undefined;
   const waitingOn: RoleId | null = !loadedById
     ? POLICY_CHAIN.loads
     : !reviewedById
@@ -366,11 +557,11 @@ export const SetupPolicyPage: React.FC<SetupPolicyPageProps> = ({ setup, personI
           <RoleMap setup={setup} />
         ) : (
           <div className="grid gap-5 items-start xl:grid-cols-[minmax(0,1fr)_340px]">
-            {tab === 'policy' ? <PolicyTable /> : <RoutingTable />}
+            {tab === 'policy' ? <PolicyTable setup={setup} personId={personId} onStep={onStep} onDirty={onDirty} /> : <RoutingTable setup={setup} />}
 
             {/* Below xl the version card and its action come first, so the next step is not under the long table. */}
             <div className="grid gap-4 min-w-0 order-first xl:order-none">
-              <section className={approvedById ? 'wc-card wc-card-pad' : 'wc-card-next wc-card-pad'} aria-labelledby="policy-version-title">
+              <section data-tour="tour-setup-policy-version" className={approvedById ? 'wc-card wc-card-pad' : 'wc-card-next wc-card-pad'} aria-labelledby="policy-version-title">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 id="policy-version-title" className="wc-card-title">
                     Version 1
@@ -387,9 +578,28 @@ export const SetupPolicyPage: React.FC<SetupPolicyPageProps> = ({ setup, personI
                   <dd>The ERP's approval set-up, by document type and amount band</dd>
                   <dt style={muted}>Differences</dt>
                   <dd>
-                    {differs} of {total} rows, each with a reason
+                    {setup.policy.draft ? `${differs} of ${total} rows, each with a reason` : <span style={muted}>No console policy yet</span>}
                   </dd>
-                  <dt style={muted}>Loaded by</dt>
+                  <dt style={muted}>Edited</dt>
+                  <dd>
+                    {!setup.policy.draft ? (
+                      <span style={muted}>Not started</span>
+                    ) : edits.length ? (
+                      <ul className="grid gap-0.5">
+                        {edits.map((e) => (
+                          <li key={e}>{e}</li>
+                        ))}
+                      </ul>
+                    ) : (
+                      'None yet'
+                    )}
+                    {stillSuggested > 0 && !loadedById && (
+                      <div className="text-[12px]" style={muted}>
+                        {stillSuggested} {stillSuggested === 1 ? 'row' : 'rows'} still suggested
+                      </div>
+                    )}
+                  </dd>
+                  <dt style={muted}>Sent by</dt>
                   <dd>{loadedById ? `${personWithRole(loadedById)} · ${POLICY_LOADED_AT}` : <span style={muted}>Not loaded yet</span>}</dd>
                   <dt style={muted}>Reviewed by</dt>
                   <dd>
@@ -417,12 +627,32 @@ export const SetupPolicyPage: React.FC<SetupPolicyPageProps> = ({ setup, personI
                   >
                     {action.label}
                   </button>
+                ) : null}
+                {action && !setup.policy.draft && (
+                  <p className="mt-2 text-[13px]" style={muted}>
+                    Fills version 1 from the ERP and the authority table. Each row is marked suggested until you confirm or edit it;
+                    nothing is sent until you send it for review.
+                  </p>
+                )}
+                {action ? null : policyCase ? (
+                  <div className="mt-3.5">
+                    <SetupCaseChip item={policyCase} personId={personId} />
+                  </div>
                 ) : (
                   refusal && (
                     <p className="mt-3 text-[13px]" style={muted}>
                       {refusal}
                     </p>
                   )
+                )}
+                {confirmRest && (
+                  <button
+                    type="button"
+                    onClick={() => confirmRest && onStep(confirmRest())}
+                    className={`mt-3 wc-btn-secondary ${SETUP_BUTTON} cursor-pointer`}
+                  >
+                    Confirm the {stillSuggested} suggested {stillSuggested === 1 ? 'row' : 'rows'} as they are
+                  </button>
                 )}
                 {loadedById && (
                   <button

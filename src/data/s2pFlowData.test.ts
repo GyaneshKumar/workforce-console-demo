@@ -243,9 +243,12 @@ describe('Digital employee profiles match the steps they perform', () => {
       'Exceptions analyst': ['5.1', '5.2'],
       'Trade compliance analyst': ['5.4'],
       'Onboarding specialist': ['2.3', '2.5', '2.8', '2.9'],
-      'Sourcing analyst': ['2.1'],
-      'Buying assistant': ['3.1'],
-      'Payments & close analyst': ['6.1'],
+      // rohan-digital-employees section 2.
+      'Sourcing analyst': ['2.1', '2.6'],
+      'Buying assistant': ['3.1', '3.2'],
+      'Payments & close analyst': ['6.1', '6.4'],
+      'Requisition assistant': ['1.1', '1.2'],
+      'Receiving assistant': ['4.1'],
     });
   });
 });
@@ -306,5 +309,20 @@ describe('Step counts after the run (analyst answers 13.2)', () => {
     expect(line).toContain(`08:20 batch of ${S2P_STORY.matchedInBatch0820} invoices`);
     expect(line).toContain('S2P-6107');
     expect(line).toContain(`${S2P_STORY.weeklyInvoices.touchless} of ${S2P_STORY.weeklyInvoices.total} matched without a person this week`);
+  });
+});
+
+describe('held invoices follow the bank change case (QA)', () => {
+  it('names 3 held while S2P-6109 is open, none once it is resolved', async () => {
+    const { heldForBankChange } = await import('./cfoData');
+    const { POST_CYCLE_CASES } = await import('./mockData');
+    const { withHeldInvoices } = await import('./s2pFlowData');
+    expect(heldForBankChange(POST_CYCLE_CASES)).toBe(3);
+    const decided = POST_CYCLE_CASES.map((c) => (c.caseType === 'supplier-bank-change' ? { ...c, status: 'Resolved' as const } : c));
+    expect(heldForBankChange(decided)).toBe(0);
+    const pay = { id: '6.1', workings: 'x' };
+    expect(withHeldInvoices(pay, 0).workings).toBe('Runs are weekly on Friday. No invoices are held.');
+    expect(withHeldInvoices(pay, 3)).toBe(pay);
+    expect(s2pRunSummary(0)).toContain('no invoices held');
   });
 });

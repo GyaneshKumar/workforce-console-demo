@@ -6,10 +6,10 @@
  * - Ground & Cards: Porcelain and cobalt (src/styles/tokens.css): porcelain ground, white cards with a 1px line; cobalt only for action and selection.
  * - Badges & Status: Soft-tone chips (ok = good/Live/Connected/Approved, amber = needs a person/Degraded/In review/Propose, bad = problems/Disabled/Error); neutral chip for plain data.
  * - Job Titles: Plain job titles with no internal codenames (Supervisor, Onboarding specialist, Exceptions analyst, Trade compliance analyst).
- * - Screens & Overlays Audited: HomePage, InboxPage, CasesPage, DigitalEmployeesPage, BriefPage, AskPage, SourceToPayFlowPage (By stage + Whole map + StepDetailPanel + WorkflowBuilder + Publish/History), SupervisorPage, GovernancePage, IntegrationsPage (Connectors + MCP servers + Access + Health & logs + Drawers/Modals), ChangeRequestsPage, LogsPage, ArchitecturePage, DemoDrawer, TourOverlay.
+ * - Screens & Overlays Audited: HomePage, InboxPage, CasesPage, DigitalEmployeesPage, BriefPage, AskPage, SourceToPayFlowPage (By stage + Whole map + StepDetailPanel + WorkflowBuilder + Publish/History), SupervisorPage, GovernancePage, IntegrationsPage (Connectors + MCP servers + Access + Health & logs + Drawers/Modals), LogsPage, DemoDrawer, TourOverlay.
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { usePendingDecision, type PendingDecision } from './components/case/usePendingDecision';
 import { useCaseLifecycle } from './components/case/useCaseLifecycle';
 import { dayAndTime } from './domain/caseLifecycle';
@@ -26,6 +26,8 @@ import {
   CONNECTORS_INITIAL,
   FLOWS,
   INBOX_DECISIONS_INITIAL,
+  LOG_ENTRIES_BASE,
+  LOG_ENTRIES_CYCLE,
   MCP_SERVERS_INITIAL,
   PEOPLE,
   POST_CYCLE_CASES,
@@ -34,6 +36,9 @@ import {
   SUPERVISOR_INCIDENTS,
   TOOL_CALLS_INITIAL,
   TOUR_TRACKS,
+  JOINER_TOUR_BLOCKED_ROLE_ID,
+  JOINER_TOUR_PERSON_ID,
+  JOINER_TOUR_ROLE_ID,
 } from './data/mockData';
 import {
   cloneStageWorkflows,
@@ -41,23 +46,26 @@ import {
   S2PStageWorkflow,
   S2PWorkflowVersion,
   savedVersionsMatchProcess,
+  WorkflowProposal,
 } from './data/s2pStageWorkflows';
-import { ArchitecturePage } from './pages/ArchitecturePage';
 import { AskPage } from './pages/AskPage';
 import { BriefPage } from './pages/BriefPage';
 import { CasesPage } from './pages/CasesPage';
 import { CasePage } from './pages/CasePage';
 import { ROLES_BY_ID } from './data/access/roles';
-import { ChangeRequestsPage } from './pages/ChangeRequestsPage';
 import { DigitalEmployeesPage } from './pages/DigitalEmployeesPage';
-import { DirectoryPage } from './pages/DirectoryPage';
+import { PeopleAccessPage } from './pages/PeopleAccessPage';
+import { personNameOf, usePeopleAccess } from './components/people/usePeopleAccess';
+import { withPeopleRequestCases } from './access/peopleRequestCases';
+import { releaseClaimsOf } from './access/directorySync';
 import { EmployeeProfilePage } from './pages/EmployeeProfilePage';
 import { GovernancePage } from './pages/GovernancePage';
 import { HomePage } from './pages/HomePage';
 import { InboxPage } from './pages/InboxPage';
 import { IntegrationsPage, IntegrationsTabId } from './pages/IntegrationsPage';
-import { LogsPage } from './pages/LogsPage';
+import { LogsPage, type LogChainResult } from './pages/LogsPage';
 import { SourceToPayFlowPage } from './pages/SourceToPayFlowPage';
+import { withHistoryCase } from './data/s2pPartTimeline';
 import { SupervisorPage } from './pages/SupervisorPage';
 import { SetupDirectoryPage } from './pages/setup/SetupDirectoryPage';
 import { SetupDataPage } from './pages/setup/SetupDataPage';
@@ -68,11 +76,54 @@ import { SetupPolicyPage } from './pages/setup/SetupPolicyPage';
 import { SetupRolesPage } from './pages/setup/SetupRolesPage';
 import { SetupSystemsPage } from './pages/setup/SetupSystemsPage';
 import { SetupStartPage } from './pages/setup/SetupStartPage';
+import { SetupGoLivePage } from './pages/setup/SetupGoLivePage';
+import { FirstDayInbox } from './components/setup/FirstDayInbox';
+import { DayZeroPage } from './components/setup/DayZeroPage';
+import { FirstDayPage } from './components/setup/FirstDayPage';
+import { dayZeroLogEntries, dayZeroView, firstDayView, firstDayWaitingCount, isDayZeroPage, isFirstDayViewPage, orgModeOf, SETUP_DAY_CLOCK } from './domain/orgMode';
+import { SetupInbox } from './components/setup/SetupInbox';
+import { SetupCaseOpener } from './components/setup/SetupCaseLink';
+import { SetupCasePage } from './pages/setup/SetupCasePage';
+import { openSetupInboxItems, setupInboxCount, setupInboxFor, setupInformationFor, setupItemWith } from './domain/setupInbox';
+import { isSetupTourMove, runSetupTourMove, tourActionDone, TOUR_DECISION_ACTIONS } from './data/setupTourMoves';
+import { openCaseFromRow, runTourUiOps, setupInboxRow, waitFor } from './components/tourDriver';
+import { DigitalEmployeeJoiningPage } from './pages/setup/DigitalEmployeeJoiningPage';
+import { WelcomePage } from './pages/WelcomePage';
+import { PeopleChangesPage } from './pages/organisation/PeopleChangesPage';
+import {
+  categoryChanges,
+  joinRefusal,
+  leaveRefusal,
+  moveRefusal,
+  personJoins,
+  personLeaves,
+  whatThisLeavesOpen,
+  type PeopleChangeContext,
+  type PeopleChangeOutcome,
+  type PeopleChangeRow,
+} from './access/peopleChanges';
+import { DIRECTORY_SOURCE_NAME } from './data/access/directory';
+import { raiseRoleChangeRequest, welcomeAssignments } from './data/setup/welcome';
+import { applyFirstReviewOutcome, firstReviewRefusal, joiningChip, joiningRecord, raiseFirstReviews } from './data/setup/joining';
+import { OnboardingDemoContext, type OnboardingDemoControl } from './components/OnboardingDemoControls';
 import {
   findSetupStage,
+  claimFirstCase,
+  FIRST_DAY_CASE,
+  firstDayCaseRecords,
+  withFirstDayClaim,
+  type LogChainCheck,
+  firstDayCases,
+  GO_LIVE_OBSERVER_ROLE_ID,
+  setupRoleHolderIds,
+  showFirstDay,
   runDirectorySync,
   SETUP_INITIAL,
-  SETUP_SPONSOR,
+  SETUP_BOOTSTRAP,
+  setupInProgress,
+  setupPersonLabel,
+  setupPersonLine,
+  setupSignInIds,
   setupStageActionLabel,
   setupStageStatus,
   SetupStageId,
@@ -80,13 +131,24 @@ import {
   startSetup,
   completeDirectoryStage,
   SetupStep,
-  testDirectoryConnection,
+  isSetupTourAction,
+  runSetupTourAction,
+  SETUP_TOUR_SEND_BACK,
+  GAP_REASON_SUGGESTION,
+  setupDayLabel,
+  MONTH_END_PASSED_CLOCK,
+  SETUP_TOUR_EMPLOYEE_ID,
 } from './data/setupData';
+import type { RoleId } from './types/access';
+import { SetupTourResetPrompt } from './components/setup/SetupTourResetPrompt';
+import { choosePath, completeIamDirectoryStage, connectForTour, syncRefusal } from './data/setup/directoryConfig';
+import { useDirectoryConnection } from './data/setup/useDirectoryConnection';
 import {
   AccessLevel,
   InboxDecision,
   DataSource,
   LlmMode,
+  LogDraft,
   LogEntry,
   McpLifecycleStatus,
   McpServerRecord,
@@ -98,20 +160,28 @@ import {
   FlowId,
   ToolCallLogEntry,
   TourStepAction,
+  TourTrackConfig,
   TourTrackId,
 } from './types/console';
 import { countNeedsAPerson } from './utils/caseCounts';
 import { casesVisibleTo } from './utils/visibleCases';
+import { casesInView, listedCases } from './utils/casesInView';
 import { activityLogEntries, caseContext, clockTime, withEvidenceReceived } from './utils/caseView';
 import { S2P_STORY } from './data/s2pStory';
-import { setDemoNow } from './utils/demoClock';
+import { demoNow, setDemoNow, setFirstDayClock } from './utils/demoClock';
+import { isLive, isSwitchedOn, SWITCH_ON_TOAST, switchOnMoreDigitalEmployees } from './domain/switchOn';
+import { appendLogs, initLedger, resetLedger, useLedger, verifyStoredLedger } from './audit/ledgerStore';
+import { isoFromDateLabel, logDayLabel } from './audit/ledger';
+import { isEmployeeStopped, isProcessStopped, NO_STOPS, requestStop, withoutStoppedWork, type Stops, type StopTarget } from './access/stops';
 import { evidenceControl } from './utils/evidenceControl';
 import { formatProcessLabel } from './utils/format';
-import { getDecisionsForUser } from './utils/inboxDecisions';
-import { can } from './access/can';
+import { getDecisionsForUser, inboxBadgeFor, raisedLine } from './utils/inboxDecisions';
+import { can, holdsRole } from './access/can';
+import { joinOr } from './access/wording';
 import { caseResource } from './access/caseResource';
 import { describeAccess } from './access/describe';
 import { canOpenRoute, canUseControl } from './access/screens';
+import { changeAppliedLog, openConnectorProposal, proposeConfigChange } from './domain/configChange';
 
 const S2P_VERSIONS_STORAGE_KEY = 'wc_s2p_workflow_versions_v1';
 const S2P_LIMITS_CHANGED_KEY = 'wc_s2p_limits_changed_v1';
@@ -168,6 +238,10 @@ interface HashLocation {
   redirectHome: boolean;
   /** Case page at #/cases/<case id> (UI-03): shown under the Cases menu item. */
   caseId?: string | null;
+  /** IN-01: a set-up case at #/setup/case/<case id>, opened from the Inbox or a "With <name>" chip. */
+  setupCaseId?: string | null;
+  /** EO-04: a digital employee's joining record at #/setup/digital-employees/<id>. */
+  joiningEmployeeId?: string | null;
 }
 
 function parseHashLocation(): HashLocation {
@@ -184,6 +258,18 @@ function parseHashLocation(): HashLocation {
     const caseId = decodeURIComponent(cleanHash.slice('#/cases/'.length)).trim();
     return caseId
       ? { route: 's2p-cases', employeeId: null, caseId, redirectHome: false }
+      : { route: 'home', employeeId: null, redirectHome: true };
+  }
+  if (cleanHash.startsWith('#/setup/case/')) {
+    const setupCaseId = decodeURIComponent(cleanHash.slice('#/setup/case/'.length)).trim();
+    return setupCaseId
+      ? { route: 'setup', employeeId: null, setupStageId: null, setupCaseId, redirectHome: false }
+      : { route: 'home', employeeId: null, redirectHome: true };
+  }
+  if (cleanHash.startsWith('#/setup/digital-employees/')) {
+    const joiningEmployeeId = decodeURIComponent(cleanHash.slice('#/setup/digital-employees/'.length)).trim();
+    return joiningEmployeeId
+      ? { route: 'setup', employeeId: null, setupStageId: null, joiningEmployeeId, redirectHome: false }
       : { route: 'home', employeeId: null, redirectHome: true };
   }
   if (cleanHash.startsWith('#/setup/')) {
@@ -212,8 +298,8 @@ function parseHashLocation(): HashLocation {
   const entry = (Object.entries(ROUTE_PATHS) as [RouteId, string][]).find(
     ([, path]) => path === cleanHash
   );
-  // Change requests left the menu (a configuration change is a case): its address opens Home.
-  return entry && entry[0] !== 'change-requests' && entry[0] !== 'architecture'
+  // Change requests and Architecture are deleted (D1): their old addresses are unknown and open Home.
+  return entry
     ? { route: entry[0], employeeId: null, redirectHome: false }
     : { route: 'home', employeeId: null, redirectHome: true };
 }
@@ -225,7 +311,32 @@ function replaceHashWithHome() {
 }
 
 /** The Admin who runs set-up (Morgan Ellis): set-up always starts signed in as this person. */
-const findSetupAdmin = () => PEOPLE.find((p) => p.id === SETUP_SPONSOR.adminIds[0]);
+const findSetupAdmin = () => PEOPLE.find((p) => p.id === SETUP_BOOTSTRAP.firstAdminId);
+
+/**
+ * K7: the case lifecycle writes its Logs rows as a state update (newest first); they go to the
+ * chained log instead, oldest first.
+ */
+const writeLogs: Dispatch<SetStateAction<LogEntry[]>> = (action) => {
+  const added = typeof action === 'function' ? action([]) : action;
+  void appendLogs([...added].reverse());
+};
+
+/** K7: Reset demo clears the log and writes this entry first. */
+const demoResetEntry = (): LogDraft => ({
+  id: `log-demo-reset-${Date.now()}`,
+  tab: 'Activity',
+  flow: 'Source to Pay',
+  process: 'source-to-pay',
+  department: 'Oversight',
+  actor: 'Demo controls',
+  actorType: 'System',
+  event: 'Demo reset: the log was cleared and the seeded entries were written again',
+  outcome: 'Completed',
+});
+
+/** The cases of the opening state: anything else in the list was raised in this demo. */
+const OPENING_CASE_IDS: ReadonlySet<string> = new Set(POST_CYCLE_CASES.map((c) => c.id));
 
 export default function App() {
   const initialLocation = useMemo(() => parseHashLocation(), []);
@@ -241,6 +352,10 @@ export default function App() {
     initialLocation.route === 'setup' ? startSetup() : SETUP_INITIAL
   );
   const [selectedDirectoryPersonId, setSelectedDirectoryPersonId] = useState<string | null>(null);
+  // K14: stage 1's connection details, kept across a refresh; each save, test and step is logged.
+  const directoryConnection = useDirectoryConnection((log) =>
+    appendChangeLog({ process: 'source-to-pay', department: 'Oversight', event: log.event, tab: 'Activity', timestamp: log.timestamp, outcome: log.outcome }),
+  );
   const [currentUser, setCurrentUser] = useState<PersonProfile>(() =>
     initialLocation.route === 'setup' ? (findSetupAdmin() ?? PEOPLE[0]) : PEOPLE[0]
   );
@@ -248,13 +363,40 @@ export default function App() {
   const [cycleRan, setCycleRan] = useState<boolean>(false);
   const [llmMode, setLlmMode] = useState<LlmMode>('Recorded');
   const [dataSource, setDataSource] = useState<DataSource>('Seeded');
-  const [emergencyStop, setEmergencyStop] = useState<boolean>(false);
+  // K8: stops at three levels (R12). Whole-workforce screens read `workforceStopped`.
+  const [stops, setStops] = useState<Stops>(NO_STOPS);
+  const workforceStopped = isProcessStopped(stops, 'source-to-pay');
   const [cases, setCases] = useState<OperationalCase[]>(POST_CYCLE_CASES);
+  // QA: one set of cases for Home, Inbox, Cases and both badges, in the mode the console is in.
+  // INT-11: an access request or first review raised during the first day (the welcome page's "Ask
+  // the owner", a joiner) is in the owner's Inbox at once, beside the first day's cases.
+  const raisedSinceOpening = cases
+    .filter((c) => !OPENING_CASE_IDS.has(c.id) && (c.caseType === 'access-request' || c.caseType === 'agent-assignment'))
+    .map((c) => c.id);
+  // One mode for every daily page: a new organisation before go-live reads only the set-up state,
+  // and after its go-live only what set-up created and what happened since (the first day).
+  const orgMode = orgModeOf(setup).mode;
+  const dayZero = orgMode === 'new-organisation';
+  const firstDayOn = orgMode === 'first-day';
+  const firstDayCaseIds = firstDayOn ? [...firstDayCases(setup).map((c) => c.id), ...raisedSinceOpening].join(',') : null;
+  const viewCases = useMemo(() => casesInView(cases, firstDayCaseIds === null ? null : firstDayCaseIds.split(',').filter(Boolean)), [cases, firstDayCaseIds]);
+  // R9: on the first day after go-live the demo clock reads the set-up date (Mon 15 June).
+  const firstDayShown = firstDayOn;
+  const monthEndPassed = setup.goLive.monthEndPassed;
+  useLayoutEffect(() => {
+    // Before go-live the one clock is the set-up date; on the first day, the first day's clock.
+    if (dayZero) setFirstDayClock(true, SETUP_DAY_CLOCK);
+    else setFirstDayClock(firstDayShown);
+    // The set-up clock past the first month-end (Wed 1 Jul): the first day's labels and times follow it.
+    if (firstDayShown && monthEndPassed) setDemoNow(MONTH_END_PASSED_CLOCK);
+  }, [firstDayShown, monthEndPassed, dayZero]);
   const [inboxDecisions, setInboxDecisions] = useState<InboxDecision[]>(INBOX_DECISIONS_INITIAL);
   const [proposalDecisions, setProposalDecisions] = useState<ProposalDecision[]>(
     PROPOSAL_DECISIONS_POST_CYCLE
   );
   const [openCaseId, setOpenCaseId] = useState<string | null>(initialLocation.caseId ?? null);
+  const [setupCaseId, setSetupCaseId] = useState<string | null>(initialLocation.setupCaseId ?? null);
+  const [joiningEmployeeId, setJoiningEmployeeId] = useState<string | null>(initialLocation.joiningEmployeeId ?? null);
   const [demoToast, setDemoToast] = useState<string | null>(null);
   const [connectors, setConnectors] = useState<SystemConnector[]>(CONNECTORS_INITIAL);
   const [mcpServers, setMcpServers] = useState<McpServerRecord[]>(MCP_SERVERS_INITIAL);
@@ -262,9 +404,57 @@ export default function App() {
     ACCESS_MATRIX_INITIAL
   );
   const [toolCalls, setToolCalls] = useState<ToolCallLogEntry[]>(TOOL_CALLS_INITIAL);
-  const [customLogs, setCustomLogs] = useState<LogEntry[]>([]);
+  // K7: the chained log in browser storage (src/audit/ledgerStore.ts).
+  const ledger = useLedger();
+  useEffect(() => {
+    void initLedger(LOG_ENTRIES_BASE);
+  }, []);
+  /** Go-live's "Log verifies" check: the chain recomputed as stored, again whenever an entry is written. */
+  const [goLiveLogCheck, setGoLiveLogCheck] = useState<LogChainCheck>(null);
+  useEffect(() => {
+    if (currentRoute !== 'setup') return;
+    let live = true;
+    void verifyStoredLedger().then((v) => {
+      if (live) setGoLiveLogCheck({ ok: v.ok, recomputed: v.recomputed, ...(v.firstAt ? { firstEntryOn: logDayLabel(v.firstAt) } : {}), ...(v.firstEvent ? { firstEntryEvent: v.firstEvent } : {}) });
+    });
+    return () => {
+      live = false;
+    };
+  }, [ledger, currentRoute]);
+  /** Verify chain on Logs: recomputes the chain as stored (K7 verifyChain). */
+  const verifyLogChain = async (): Promise<LogChainResult> => {
+    const v = await verifyStoredLedger();
+    return {
+      ok: v.ok,
+      report: v.report,
+      recomputed: v.recomputed,
+      firstEntryOn: v.firstAt ? logDayLabel(v.firstAt) : 'none',
+      ...(v.firstEvent ? { firstEntryEvent: v.firstEvent } : {}),
+      ...(v.earliestAt && v.firstAt && v.earliestAt < v.firstAt ? { earliestEntryOn: logDayLabel(v.earliestAt) } : {}),
+      ...(v.brokenLabel ? { brokenAt: v.brokenLabel } : {}),
+    };
+  };
   // K5, K6: the demo clock and the case lifecycle (claim, release, take over, decide, time limit).
-  const lifecycle = useCaseLifecycle({ cases, setCases, setLogs: setCustomLogs, toast: setDemoToast });
+  const isStoppedEmployee = useCallback(
+    (employeeId: string) => isEmployeeStopped(stops, { id: employeeId, process: 'source-to-pay' }),
+    [stops],
+  );
+  const lifecycle = useCaseLifecycle({ cases, setCases, setLogs: writeLogs, toast: setDemoToast, isStopped: isStoppedEmployee });
+  // K10: people and access from the simulated directory. A leaver's claims return to the queue.
+  const peopleAccess = usePeopleAccess({
+    onReleaseClaims: (personId) => {
+      const released = releaseClaimsOf(cases, personId);
+      if (released.released.length > 0) setCases(released.cases);
+      return released.released;
+    },
+    toast: setDemoToast,
+  });
+  // INT-11, IN-01 rows 13 and 14: each People and access request waiting on a role owner is a case in
+  // that owner's Inbox, decided on the case page; a request decided on People and access closes it.
+  const peopleRequests = peopleAccess.state.requests;
+  useEffect(() => {
+    setCases((prev) => withPeopleRequestCases(prev, peopleRequests, personNameOf) ?? prev);
+  }, [peopleRequests]);
   const [integrationsTab, setIntegrationsTab] = useState<IntegrationsTabId>('native');
   const [s2pWorkflowVersions, setS2pWorkflowVersions] = useState<S2PWorkflowVersion[]>(
     loadInitialS2PVersions
@@ -276,6 +466,8 @@ export default function App() {
   const [tourMenuOpen, setTourMenuOpen] = useState<boolean>(false);
   const [activeTourId, setActiveTourId] = useState<TourTrackId>('source-to-pay');
   const [tourStepIndex, setTourStepIndex] = useState<number>(0);
+  /** UI-14: starting the onboarding tour from a used demo asks to reset first. */
+  const [setupTourPromptOpen, setSetupTourPromptOpen] = useState<boolean>(false);
 
   const activeTourTrack = useMemo(
     () => TOUR_TRACKS.find((t) => t.id === activeTourId) ?? TOUR_TRACKS[0],
@@ -304,6 +496,8 @@ export default function App() {
       if (parsed.route === 'setup') {
         setSetupStageId(parsed.setupStageId ?? null);
       }
+      setSetupCaseId(parsed.setupCaseId ?? null);
+      setJoiningEmployeeId(parsed.joiningEmployeeId ?? null);
       if (parsed.employeeId) {
         setSelectedEmployeeId(parsed.employeeId);
       }
@@ -332,9 +526,6 @@ export default function App() {
     if (targetRoute === 's2p-ask') {
       targetRoute = 'ask';
     }
-    if (targetRoute === 'change-requests') {
-      targetRoute = 'home';
-    }
     if (targetRoute !== 'integrations') {
       setIntegrationsTab('native');
     }
@@ -343,6 +534,9 @@ export default function App() {
     }
     setCurrentRoute(targetRoute);
     setOpenCaseId(null);
+    setSetupCaseId(null);
+    setJoiningEmployeeId(null);
+    setWelcomeFirst(false);
     if (targetRoute === 'setup') setSetupStageId(null);
     const nextHash = ROUTE_PATHS[targetRoute];
     if (window.location.hash !== nextHash) {
@@ -400,14 +594,117 @@ export default function App() {
     if (admin) setCurrentUser(admin);
   }, [currentRoute, setup.running]);
 
+  /** EO-02: shown once to each person with a role, the first time they sign in after go-live. */
+  const [welcomeFirst, setWelcomeFirst] = useState<boolean>(false);
   const handleSelectUser = (person: PersonProfile) => {
     setCurrentUser(person);
+    if (setup.running && setup.goLive.carriedOutById && !(setup.welcomed ?? []).includes(person.id) && welcomeAssignments(setup, person.id).length > 0) {
+      setSetup((prev) => ({ ...prev, welcomed: [...(prev.welcomed ?? []), person.id] }));
+      navigate('welcome');
+      setWelcomeFirst(true);
+      return;
+    }
     // On a set-up screen the presenter stays on it; elsewhere Switch person goes to Home.
     if (currentRoute !== 'setup') navigate('home');
   };
 
+  /** IN-01: opens a set-up case at #/setup/case/<id>, where the decision is made. */
+  const openSetupCase = (caseId: string) => {
+    setPreviousRoute(currentRoute);
+    setSetupStageId(null);
+    setJoiningEmployeeId(null);
+    setSetupCaseId(caseId);
+    setCurrentRoute('setup');
+    const nextHash = `${ROUTE_PATHS.setup}/case/${encodeURIComponent(caseId)}`;
+    if (window.location.hash !== nextHash) {
+      window.location.hash = nextHash;
+    }
+  };
+
+  /** EO-05: rows of People changes, and the people who left at a sync. Reset demo clears them. */
+  const [peopleChangeRows, setPeopleChangeRows] = useState<PeopleChangeRow[]>([]);
+  const [leftPersonIds, setLeftPersonIds] = useState<string[]>([]);
+  const peopleChangeContext = (): PeopleChangeContext => ({
+    assignments: peopleAccess.state.assignments,
+    cases,
+    requests: peopleAccess.state.requests,
+    stops,
+    rows: peopleChangeRows,
+    people: PEOPLE,
+    at: demoNow(),
+  });
+  /** EO-05 Demo controls: one directory change, applied at the sync, every effect logged with actor System. */
+  const runPeopleChange = (change: (ctx: PeopleChangeContext) => PeopleChangeOutcome) => {
+    const r = change(peopleChangeContext());
+    if (!r.ok) {
+      setDemoToast(r.reason);
+      return;
+    }
+    peopleAccess.applyDirectoryChange(r.assignments, r.requests);
+    setCases(r.cases);
+    setStops(r.stops);
+    setPeopleChangeRows((prev) => [...prev, r.row]);
+    if (r.leftId) {
+      const left = r.leftId;
+      setLeftPersonIds((prev) => [...prev, left]);
+      if (currentUser.id === left) setCurrentUser(PEOPLE[0]);
+    }
+    void appendLogs(
+      r.logs.map((l, i) => ({
+        id: `log-people-change-${Date.now()}-${i}`,
+        tab: 'Activity' as const,
+        flow: 'Source to Pay',
+        process: 'source-to-pay' as const,
+        department: 'Oversight' as const,
+        actor: `${DIRECTORY_SOURCE_NAME} sync`,
+        actorType: 'System' as const,
+        actorRole: 'scheduled',
+        event: l.event,
+        outcome: 'Completed' as const,
+        ...(l.caseId ? { caseId: l.caseId } : {}),
+      })),
+    );
+    setDemoDrawerOpen(false);
+    navigate('people-changes');
+    setDemoToast(`${r.row.name}: ${r.row.kind === 'joined' ? 'joined' : r.row.kind === 'left' ? 'left' : 'moved'} at the sync`);
+  };
+
+  /** EO-02 "Ask <owner> to change it": an access-request case for the owner of the role; it changes nothing itself. */
+  const handleAskRoleChange = (roleId: RoleId, what: string): string | null => {
+    const raised = raiseRoleChangeRequest(setup, currentUser.id, roleId, what, cases, demoNow());
+    if (!raised.ok) return raised.reason;
+    setCases((prev) => [...prev, raised.record]);
+    appendChangeLog({ process: 'source-to-pay', department: 'Oversight', event: raised.log.event, tab: 'Activity' });
+    // INT-11: it is in the owner's Inbox at once, on the first day too.
+    setDemoToast(`${raised.record.id} sent to the ${raised.record.decidesText ?? 'owner of the role'}'s Inbox`);
+    return null;
+  };
+
+  /** EO-04: the profile's link to the joining record, once the owner of a role approved it in set-up. */
+  const profileJoining = (employeeId: string) => {
+    const rec = setup.running ? joiningRecord(setup, employeeId) : undefined;
+    if (!rec) return null;
+    const chip = joiningChip(rec);
+    return { roleName: rec.roleName, chipText: chip.text, tone: chip.tone, onOpen: () => openJoiningRecord(employeeId) };
+  };
+
+  /** EO-04: opens a digital employee's joining record at #/setup/digital-employees/<id>. */
+  const openJoiningRecord = (employeeId: string) => {
+    setPreviousRoute(currentRoute);
+    setSetupCaseId(null);
+    setSetupStageId(null);
+    setJoiningEmployeeId(employeeId);
+    setCurrentRoute('setup');
+    const nextHash = `${ROUTE_PATHS.setup}/digital-employees/${encodeURIComponent(employeeId)}`;
+    if (window.location.hash !== nextHash) {
+      window.location.hash = nextHash;
+    }
+  };
+
   const openSetupStage = (stageId: SetupStageId) => {
     setPreviousRoute(currentRoute);
+    setSetupCaseId(null);
+    setJoiningEmployeeId(null);
     setSetupStageId(stageId);
     setCurrentRoute('setup');
     const nextHash = `${ROUTE_PATHS.setup}/${stageId}`;
@@ -419,6 +716,7 @@ export default function App() {
   /** "Start as a new organisation": fresh set-up state, signed in as the Admin, on the stage list. */
   const handleStartSetup = () => {
     setSetup(startSetup());
+    directoryConnection.reset();
     const admin = findSetupAdmin();
     if (admin) setCurrentUser(admin);
     setDemoDrawerOpen(false);
@@ -427,11 +725,94 @@ export default function App() {
     navigate('setup');
   };
 
+  /** UI-14: the onboarding tour, from an empty console, as the Admin, on the stage list. */
+  const startOnboardingTour = () => {
+    setSetup(startSetup());
+    directoryConnection.reset();
+    const admin = findSetupAdmin();
+    if (admin) setCurrentUser(admin);
+    setDemoDrawerOpen(false);
+    setSetupTourPromptOpen(false);
+    setActiveTourId('new-organisation');
+    setTourStepIndex(0);
+    setTourMenuOpen(false);
+    setTourOpen(true);
+    navigate('setup');
+  };
+
+  /**
+   * SU-07: where the set-up tour picks up after it was left: the first step whose action is not
+   * done yet (from its Inbox row when it is a case), or null when set-up has not started or is done.
+   */
+  const setupTourContinueIndex = (): number | null => {
+    if (!setup.running || setup.stage === 0 || setup.goLive.carriedOutById) return null;
+    const track = TOUR_TRACKS.find((t) => t.id === 'new-organisation');
+    if (!track) return null;
+    const i = track.steps.findIndex((step) => {
+      const a = step.action;
+      if (!a || !(isSetupTourAction(a) || isSetupTourMove(a))) return false;
+      return !tourActionDone(setup, a, step.personaId ?? track.personaId, goLiveLogCheck);
+    });
+    if (i < 0) return null;
+    return track.steps[i].inbox?.at === 'case' && track.steps[i - 1]?.inbox?.at === 'inbox' ? i - 1 : i;
+  };
+
+  /** SU-07: "Continue from stage N": the tour opens where set-up stands, nothing reset. */
+  const continueOnboardingTour = () => {
+    const track = TOUR_TRACKS.find((t) => t.id === 'new-organisation');
+    const index = setupTourContinueIndex();
+    setSetupTourPromptOpen(false);
+    if (!track || index === null) return;
+    setDemoDrawerOpen(false);
+    setActiveTourId(track.id);
+    setTourMenuOpen(false);
+    setTourOpen(true);
+    goToTourStep(index, track);
+  };
+
+  /** The demo has been used: set-up started, the day moved on, a case changed or the log written to. */
+  const demoIsUsed = () => {
+    const seededIds = new Set(LOG_ENTRIES_BASE.map((e) => e.id));
+    const logUsed = ledger.some((e) => !seededIds.has(e.id) && !e.id.startsWith('log-demo-reset-'));
+    return setup.running || cycleRan || businessDay !== 1 || cases !== POST_CYCLE_CASES || stops !== NO_STOPS || logUsed;
+  };
+
+  /**
+   * UI-14 second track, "A new person joins": starts from a reset demo in which the joiner's
+   * access is not given yet, signed in as the Admin on People and access.
+   */
+  const startJoinerTour = () => {
+    const track = TOUR_TRACKS.find((t) => t.id === 'new-person-joins');
+    if (!track) return;
+    handleResetDemo();
+    peopleAccess.startJoiner(JOINER_TOUR_PERSON_ID);
+    const admin = PEOPLE.find((p) => p.id === track.personaId);
+    if (admin) setCurrentUser(admin);
+    setActiveTourId(track.id);
+    setTourStepIndex(0);
+    setTourMenuOpen(false);
+    setTourOpen(true);
+    const first = track.steps[0];
+    if (first) {
+      if (first.personId) setSelectedDirectoryPersonId(first.personId);
+      navigate(first.route);
+    }
+    setDemoToast('Demo reset for the tour');
+  };
+
   const handleSelectTour = (trackId: TourTrackId) => {
-    if (trackId === 'new-organisation') {
-      handleStartSetup();
+    if (trackId === 'new-person-joins') {
+      startJoinerTour();
       return;
     }
+    if (trackId === 'new-organisation') {
+      setTourMenuOpen(false);
+      if (demoIsUsed()) setSetupTourPromptOpen(true);
+      else startOnboardingTour();
+      return;
+    }
+    // The daily tours tell the daily story: from a new organisation they start from Reset demo.
+    if (dayZero) handleResetDemo();
     const track = TOUR_TRACKS.find((t) => t.id === trackId) ?? TOUR_TRACKS[0];
     const targetPerson =
       PEOPLE.find((p) => p.id === track.personaId) ??
@@ -450,6 +831,8 @@ export default function App() {
   };
 
   const handleCloseTour = () => {
+    tourDriverRef.current += 1;
+    tourBusyRef.current = false;
     setTourOpen(false);
     if (activeTourTrack.steps[tourStepIndex]?.demoControlsOpen) setDemoDrawerOpen(false);
     if (activeTourId === 'admin-workflow') {
@@ -458,6 +841,11 @@ export default function App() {
         setCurrentUser(elena);
       }
     }
+  };
+
+  const handleTourBackToHome = () => {
+    handleCloseTour();
+    navigate('home');
   };
 
   const handlePickAnotherTour = () => {
@@ -471,6 +859,47 @@ export default function App() {
    * A decision the presenter pressed and can still undo is written at once instead.
    */
   const runTourAction = (action: TourStepAction, step: (typeof activeTourTrack.steps)[number]) => {
+    // UI-14: the onboarding tour's set-up actions, through the same set-up functions as the screens.
+    if (isSetupTourAction(action)) {
+      // K14: Next on the connection step fills the example values, saves and tests them, then syncs.
+      if (action === 'setup-sync-directory' && setup.directory.syncCount === 0) {
+        const connected = connectForTour(directoryConnection.state);
+        directoryConnection.apply(connected);
+        // K15: the sync finds the groups the saved group search names.
+        const prefix = connected.next.saved.entra.groupPrefix;
+        applyTourSetupStep(runSetupTourAction({ ...setup, directory: { ...setup.directory, groupPrefix: prefix } }, action, goLiveLogCheck));
+        return;
+      }
+      applyTourSetupStep(runSetupTourAction(setup, action, goLiveLogCheck));
+      return;
+    }
+    // SU-07: the set-up tour's own moves, as the person signed in for the step.
+    if (isSetupTourMove(action)) {
+      applyTourSetupStep(runSetupTourMove(setup, action, currentUser.id, goLiveLogCheck));
+      return;
+    }
+    // "A new person joins": the same People and access actions as the buttons, as the signed-in person.
+    if (action === 'joiner-sync') {
+      const waiting = peopleAccess.state.requests.some((r) => r.personId === JOINER_TOUR_PERSON_ID && r.status === 'waiting');
+      if (!waiting) {
+        const why = peopleAccess.syncNow(currentUser);
+        if (why) setDemoToast(why);
+      }
+      return;
+    }
+    if (action === 'joiner-try-conflict') {
+      const tried = peopleAccess.state.blocked.some((b) => b.personId === JOINER_TOUR_PERSON_ID && b.roleId === JOINER_TOUR_BLOCKED_ROLE_ID);
+      if (!tried) peopleAccess.proposeRole(currentUser, JOINER_TOUR_PERSON_ID, JOINER_TOUR_BLOCKED_ROLE_ID);
+      return;
+    }
+    // INT-11: the joiner's approval is never written here. Next presses the case page's own
+    // controls (the step's uiOps), on the case opened from Owen Carter's Inbox row.
+    if (action === 'joiner-approve') return;
+    // D3: "Three more digital employees" presses the Demo controls action when the presenter has not.
+    if (action === 'switch-on') {
+      if (!isSwitchedOn(cases)) handleSwitchOn();
+      return;
+    }
     const caseId = step.caseId ?? S2P_STORY.evidenceArrival.caseId;
     const pendingHere = caseDecisions.pending?.caseId === caseId ? caseDecisions.pending : null;
     if (pendingHere) {
@@ -491,7 +920,7 @@ export default function App() {
     handleDecideCase(
       {
         caseId,
-        decision: action === 'wait-for-evidence' ? 'sent-back' : 'approved',
+        kind: action === 'wait-for-evidence' ? 'send-back' : 'carry-out',
         outcomeId,
         roleId,
         label: outcomeId,
@@ -504,47 +933,309 @@ export default function App() {
     );
   };
 
-  const handleTourStepChange = (nextIndex: number) => {
-    const steps = activeTourTrack.steps;
+  /* ---------- SU-07 and IN-01: the self-guided tour runner ---------- */
+
+  type TourStepOf = (typeof activeTourTrack.steps)[number];
+  /** The words Next types on a case page, from the set-up data. */
+  const TOUR_TEXTS = { '@send-back-reason': SETUP_TOUR_SEND_BACK.reason, '@gap-reason': GAP_REASON_SUGGESTION };
+  /** The set-up state a tour action just produced, so the next step lands where that state says. */
+  const tourNextSetupRef = useRef<SetupState | null>(null);
+  /** The case decision held for its undo, read where it is needed before `caseDecisions` exists in render order. */
+  const pendingDecisionRef = useRef<PendingDecision | null>(null);
+  const applyTourSetupStep = (step: SetupStep) => {
+    if (!step.ok) return;
+    tourNextSetupRef.current = step.next;
+    applySetupStep(step);
+  };
+  /** The latest state, for the visible presses that run across renders. */
+  const tourLatestRef = useRef({ setup, personId: currentUser.id, log: goLiveLogCheck });
+  tourLatestRef.current = { setup, personId: currentUser.id, log: goLiveLogCheck };
+  /** Bumped when the tour moves or ends: visible presses still running stop. */
+  const tourDriverRef = useRef(0);
+  const tourBusyRef = useRef(false);
+
+  /** IN-01: the set-up Inbox item a step is about, in `personId`'s Inbox, or undefined. */
+  const tourInboxItem = (step: TourStepOf, personId: string, state: SetupState = setup) => {
+    const inbox = step.inbox;
+    if (!inbox) return undefined;
+    return setupInboxFor(state, personId, goLiveLogCheck).find(
+      (i) => i.kind === inbox.kind && (inbox.roleId === undefined || i.roleId === inbox.roleId),
+    );
+  };
+  /** The step's kind of item is not an Inbox case yet on this build: the step shows its set-up screen and Next does the action. */
+  const tourUsesFallback = (step: TourStepOf, state: SetupState = setup) => {
+    const inbox = step.inbox;
+    if (!inbox?.fallback) return false;
+    return !openSetupInboxItems(state, goLiveLogCheck).some((i) => i.kind === inbox.kind);
+  };
+  const joinerActionDone = (action: TourStepAction): boolean | null => {
+    const mine = peopleAccess.state.requests.filter((r) => r.personId === JOINER_TOUR_PERSON_ID);
+    if (action === 'joiner-sync') return mine.length > 0;
+    if (action === 'joiner-try-conflict') return peopleAccess.state.blocked.some((b) => b.personId === JOINER_TOUR_PERSON_ID && b.roleId === JOINER_TOUR_BLOCKED_ROLE_ID);
+    if (action === 'joiner-approve') {
+      // Pressed on the case page and held for its undo counts as done; moving on writes it at once.
+      const pendingOnCase = pendingDecisionRef.current !== null && pendingDecisionRef.current.caseId === joinerCaseId();
+      return pendingOnCase || mine.some((r) => r.roleId === JOINER_TOUR_ROLE_ID && r.status === 'approved');
+    }
+    return null;
+  };
+  /**
+   * SU-07: whether a step of a self-guided track is done, by hand or by Next; null when the step
+   * has nothing to do. The tour moves on when this turns true.
+   */
+  const tourStepDone = (step: TourStepOf): boolean | null => {
+    const person = currentUser.id;
+    const actionDone = (action: TourStepAction) =>
+      isSetupTourAction(action) || isSetupTourMove(action) ? tourActionDone(setup, action, person, goLiveLogCheck) : joinerActionDone(action);
+    if (step.inbox) {
+      if (tourUsesFallback(step)) return step.action ? actionDone(step.action) : null;
+      const item = tourInboxItem(step, person);
+      if (step.inbox.at === 'row') return null;
+      if (step.inbox.at === 'inbox') return item ? currentRoute === 'setup' && setupCaseId === item.id : null;
+      return !item;
+    }
+    return step.action ? actionDone(step.action) : null;
+  };
+
+  /** Shows a step: its person, its screen (the Inbox or the case for an Inbox step). Runs no action. */
+  const goToTourStep = (nextIndex: number, track: TourTrackConfig = activeTourTrack) => {
+    // A new step stops the presses of the step before.
+    tourDriverRef.current += 1;
+    tourBusyRef.current = false;
+    const steps = track.steps;
     const bounded = Math.max(0, Math.min(steps.length, nextIndex));
-    const leaving = steps[tourStepIndex];
-    if (bounded === tourStepIndex + 1 && leaving?.action) runTourAction(leaving.action, leaving);
+    // INT-11: the joiner's approval, pressed on the case page, is written at once when the tour moves on.
+    const joinerPending = caseDecisions.pending;
+    if (bounded > tourStepIndex && steps[tourStepIndex]?.action === 'joiner-approve' && joinerPending && joinerPending.caseId === joinerCaseId()) {
+      caseDecisions.undo();
+      writeCaseDecision(joinerPending);
+    }
+    const state = tourNextSetupRef.current ?? setup;
+    tourNextSetupRef.current = null;
     setTourStepIndex(bounded);
     setDemoDrawerOpen(Boolean(steps[bounded]?.demoControlsOpen));
-    if (bounded < steps.length) {
-      const stepPerson = PEOPLE.find((p) => p.id === (steps[bounded].personaId ?? activeTourTrack.personaId));
-      if (stepPerson && stepPerson.id !== currentUser.id) {
-        setCurrentUser(stepPerson);
-        setDemoToast(`Now signed in as ${stepPerson.name} (${stepPerson.role})`);
+    if (bounded >= steps.length) return;
+    const step = steps[bounded];
+    const stepPerson = PEOPLE.find((p) => p.id === (step.personaId ?? track.personaId));
+    if (stepPerson && stepPerson.id !== currentUser.id) {
+      setCurrentUser(stepPerson);
+      setDemoToast(`Now ${stepPerson.name}, ${setupInProgress(state) ? setupPersonLabel(state, stepPerson.id) : stepPerson.role}`);
+    }
+    const personId = stepPerson?.id ?? currentUser.id;
+    // IN-01: a switch of person lands on that person's Inbox; the case opens from its row.
+    if (step.inbox) {
+      const fallback = step.inbox.fallback;
+      if (fallback && tourUsesFallback(step, state)) {
+        if (fallback.route === 'setup' && fallback.setupStageId) openSetupStage(fallback.setupStageId);
+        else navigate(fallback.route);
+        return;
       }
-      const targetRoute = steps[bounded].route;
-      if (targetRoute === 'integrations') {
-        setIntegrationsTab('native');
+      const item = tourInboxItem(step, personId, state);
+      if (step.inbox.at === 'case' && item) openSetupCase(item.id);
+      else navigate('inbox');
+      return;
+    }
+    const targetRoute = step.route;
+    if (targetRoute === 'integrations') {
+      setIntegrationsTab('native');
+    }
+    const caseId = tourCaseId(step);
+    const setupStageOfStep = step.setupStageId;
+    const personOfStep = step.personId;
+    if (personOfStep) setSelectedDirectoryPersonId(personOfStep);
+    // INT-11: a case that follows its own Inbox row opens from the row, as a person opens it.
+    const rowBefore = steps[bounded - 1] ? tourRowCaseId(steps[bounded - 1]) : undefined;
+    const fromRow = caseId && rowBefore === caseId && currentRoute === 'inbox' ? inboxRowLink(caseId) : null;
+    if (step.joiningRecord) openJoiningRecord(SETUP_TOUR_EMPLOYEE_ID);
+    else if (targetRoute === 'welcome') {
+      // IN-01: a first day opens on the welcome page, as on a first sign-in.
+      navigate('welcome');
+      setWelcomeFirst(true);
+    }
+    else if (fromRow) fromRow.click();
+    else if (caseId) openCasePage(caseId);
+    else if (targetRoute === 'setup' && setupStageOfStep) openSetupStage(setupStageOfStep);
+    else navigate(targetRoute);
+  };
+
+  /**
+   * IN-01, the one join-up between the tour and the Inbox: Next on an Inbox step does what a
+   * person does. On the Inbox it presses "Open the case" on the row; on the case page it chooses
+   * and confirms with the page's own controls (`step.inbox.ops`), and the page returns to the
+   * Inbox. The tour then notices the step is done and moves on. Only while the step's kind of
+   * item is not an Inbox case yet does Next run the step's set-up action instead.
+   */
+  const tourDecide = async (step: TourStepOf) => {
+    const inbox = step.inbox;
+    if (!inbox) return;
+    const item = tourInboxItem(step, currentUser.id);
+    if (inbox.at === 'row' || !item || tourUsesFallback(step)) {
+      // INT-11: a decision is written only on the case page of its Inbox item. With no item to
+      // open, Next only moves on; any other action (a request sent back) still runs.
+      if (step.action && !TOUR_DECISION_ACTIONS.has(step.action)) runTourAction(step.action, step);
+      goToTourStep(tourStepIndex + 1);
+      return;
+    }
+    if (tourBusyRef.current) return;
+    tourBusyRef.current = true;
+    const token = ++tourDriverRef.current;
+    const cancelled = () => tourDriverRef.current !== token;
+    const onCase = (id: string) => window.location.hash === `${ROUTE_PATHS.setup}/case/${encodeURIComponent(id)}`;
+    try {
+      if (inbox.at === 'inbox') {
+        if (!(await openCaseFromRow(item.id)) && !cancelled()) openSetupCase(item.id);
+        return;
       }
-      const caseId = steps[bounded].caseId;
-      if (caseId) openCasePage(caseId);
-      else navigate(targetRoute);
+      let id: string | undefined = item.id;
+      while (id && !cancelled()) {
+        const caseId: string = id;
+        if (!onCase(caseId)) {
+          if (!(await openCaseFromRow(caseId)) && !cancelled()) openSetupCase(caseId);
+          await waitFor(() => onCase(caseId), 1500);
+        }
+        const why = await runTourUiOps(inbox.ops ?? [], 'main', cancelled, TOUR_TEXTS);
+        if (why) {
+          if (!cancelled()) setDemoToast(`Make this decision on the case page: the tour could not. ${why}`);
+          return;
+        }
+        if (!inbox.all) return;
+        await waitFor(() => !findOpen(caseId), 2500);
+        const nextItem = tourInboxItem(step, tourLatestRef.current.personId, tourLatestRef.current.setup);
+        id = nextItem?.id;
+        if (id) await waitFor(() => setupInboxRow(id ?? ''), 1500);
+      }
+    } finally {
+      if (tourDriverRef.current === token) tourBusyRef.current = false;
+    }
+  };
+  /** INT-11: the open case of the joiner's access request ("A new person joins"), once the sync raised it. */
+  const joinerCaseId = (): string | undefined => {
+    const reqIds = peopleAccess.state.requests.filter((r) => r.personId === JOINER_TOUR_PERSON_ID && r.roleId === JOINER_TOUR_ROLE_ID).map((r) => r.id);
+    return cases.find((c) => c.peopleRequest && reqIds.includes(c.peopleRequest.requestId))?.id;
+  };
+  /** The daily case whose Inbox row a step highlights, if any. */
+  const tourRowCaseId = (step: TourStepOf): string | undefined => step.inboxRowId ?? (step.joinerCase && step.route === 'inbox' ? joinerCaseId() : undefined);
+  /** The case page a step shows, if any. */
+  const tourCaseId = (step: TourStepOf): string | undefined => step.caseId ?? (step.joinerCase && step.route === 's2p-cases' ? joinerCaseId() : undefined);
+  /** INT-11: the link on a daily Inbox row that opens its case. */
+  const inboxRowLink = (caseId: string) => document.querySelector<HTMLAnchorElement>(`main [data-inbox-row="${caseId}"] a[href="#/cases/${encodeURIComponent(caseId)}"]`);
+  const findOpen = (caseId: string) =>
+    setupInboxFor(tourLatestRef.current.setup, tourLatestRef.current.personId, tourLatestRef.current.log).some((i) => i.id === caseId);
+
+  /** SU-07: Next presses a page's own controls (`step.uiOps`), as a person would; the tour moves on when it notices. */
+  const tourPress = async (step: TourStepOf) => {
+    if (tourBusyRef.current || !step.uiOps) return;
+    tourBusyRef.current = true;
+    const token = ++tourDriverRef.current;
+    try {
+      const why = await runTourUiOps(step.uiOps, step.uiRoot ?? 'main', () => tourDriverRef.current !== token);
+      if (why && tourDriverRef.current === token) setDemoToast(`Do this step on the page: the tour could not. ${why}`);
+    } finally {
+      if (tourDriverRef.current === token) tourBusyRef.current = false;
     }
   };
 
-  /** R12, A6: only a holder of stop.all may stop or resume every digital employee. */
-  const handleToggleEmergencyStop = () => {
-    const stopAccess = canUseControl(currentUser, 'stopEverything');
-    if (!stopAccess.allowed) {
-      setDemoToast(stopAccess.reason);
+  const handleTourStepChange = (nextIndex: number) => {
+    const leaving = activeTourTrack.steps[tourStepIndex];
+    const forward = nextIndex === tourStepIndex + 1 && leaving !== undefined;
+    if (!forward || !leaving) {
+      tourBusyRef.current = false;
+      goToTourStep(nextIndex);
       return;
     }
-    setEmergencyStop((prev) => !prev);
+    if (activeTourTrack.selfGuided) {
+      // Done by hand already: Next only moves on.
+      if (tourStepDone(leaving) === true) {
+        goToTourStep(nextIndex);
+        return;
+      }
+      if (leaving.inbox) {
+        void tourDecide(leaving);
+        return;
+      }
+      if (leaving.uiOps) {
+        void tourPress(leaving);
+        return;
+      }
+    }
+    if (leaving.action) runTourAction(leaving.action, leaving);
+    goToTourStep(nextIndex);
+  };
+
+  // SU-07: the tour notices a step done by hand (or by Next's visible presses) and moves on. Only
+  // a change from not done to done counts, so Back to a done step stays there.
+  const tourEntryRef = useRef<{ key: string; done: boolean } | null>(null);
+  const openTourStep = tourOpen ? activeTourTrack.steps[tourStepIndex] : undefined;
+  const openTourStepDone = openTourStep && activeTourTrack.selfGuided ? tourStepDone(openTourStep) : null;
+  useEffect(() => {
+    if (!openTourStep || !activeTourTrack.selfGuided) {
+      tourEntryRef.current = null;
+      return;
+    }
+    const key = `${activeTourTrack.id}:${tourStepIndex}`;
+    if (tourEntryRef.current?.key !== key) {
+      tourEntryRef.current = { key, done: openTourStepDone === true };
+      return;
+    }
+    if (!tourEntryRef.current.done && openTourStepDone === true) {
+      tourEntryRef.current.done = true;
+      goToTourStep(tourStepIndex + 1);
+    }
+  });
+
+  /** The element an Inbox step highlights: the item's row on the Inbox, or the fallback screen's target. */
+  const resolveTourTarget = (step: TourStepOf): HTMLElement | null => {
+    // INT-11: a daily Inbox row has its own target, so the tour highlights the new row and not the list.
+    const rowCaseId = currentRoute === 'inbox' ? tourRowCaseId(step) : undefined;
+    if (rowCaseId) return document.querySelector<HTMLElement>(`main [data-inbox-row="${rowCaseId}"]`);
+    if (!step.inbox) return null;
+    if (step.inbox.fallback && tourUsesFallback(step)) {
+      return document.querySelector<HTMLElement>(`[data-tour="${step.inbox.fallback.targetId}"]`);
+    }
+    // A request sent back: the owner's reason and the change asked for, in the red band.
+    if (step.inbox.at === 'case') return step.inbox.kind === 'sent-back' ? document.querySelector<HTMLElement>('main [role="note"]') : null;
+    const item = tourInboxItem(step, currentUser.id);
+    return item ? setupInboxRow(item.id) : null;
+  };
+
+  /**
+   * K8 (R12, A6): stop or resume one level. `requestStop` checks the permission, the reason and
+   * the typed STOP, and gives the log entry (who, role, level, target, reason). Returns why it
+   * was refused, or null.
+   */
+  const handleStopControl = (target: StopTarget, on: boolean, reason: string, confirmation: string): string | null => {
+    const result = requestStop(stops, currentUser, target, {
+      on,
+      reason,
+      confirmation,
+      at: demoNow(),
+      id: `log-stop-${Date.now()}`,
+    });
+    if (!result.ok) return result.why;
+    setStops(result.stops);
+    void appendLogs([result.log]);
+    setDemoToast(result.toast);
+    return null;
+  };
+
+  /** Today's cycle: stopped digital employees write nothing and raise nothing (K8). */
+  const runCycleOnce = () => {
+    if (cycleRan) return;
+    setCycleRan(true);
+    void appendLogs(withoutStoppedWork(LOG_ENTRIES_CYCLE, stops, FLOWS['source-to-pay'].activeEmployees));
   };
 
   const handleRunCycle = () => {
-    if (emergencyStop) return;
-    setCycleRan(true);
+    if (workforceStopped) {
+      setDemoToast('Every digital employee in Source to Pay is stopped, so the cycle cannot run. Resume them on Governance.');
+      return;
+    }
+    runCycleOnce();
   };
 
   const handleGoToDay2 = () => {
     setBusinessDay(2);
-    setCycleRan(true);
+    runCycleOnce();
   };
 
   const handleResetDemo = () => {
@@ -553,7 +1244,7 @@ export default function App() {
     setCycleRan(false);
     setLlmMode('Recorded');
     setDataSource('Seeded');
-    setEmergencyStop(false);
+    setStops(NO_STOPS);
     setCases(POST_CYCLE_CASES);
     setInboxDecisions(INBOX_DECISIONS_INITIAL);
     setProposalDecisions(PROPOSAL_DECISIONS_POST_CYCLE);
@@ -563,8 +1254,12 @@ export default function App() {
     setMcpServers(MCP_SERVERS_INITIAL);
     setAccessMatrix(ACCESS_MATRIX_INITIAL);
     setToolCalls(TOOL_CALLS_INITIAL);
-    setCustomLogs([]);
+    peopleAccess.reset();
+    setPeopleChangeRows([]);
+    setLeftPersonIds([]);
+    void resetLedger(demoResetEntry(), LOG_ENTRIES_BASE);
     setSetup(SETUP_INITIAL);
+    directoryConnection.reset();
     setSetupStageId(null);
     setIntegrationsTab('native');
     setS2pWorkflowVersions(createBaselineS2PVersions());
@@ -590,133 +1285,140 @@ export default function App() {
     return latest?.workflows ?? createDefaultS2PStageWorkflows();
   }, [s2pWorkflowVersions]);
 
+  /**
+   * K9 (R11): Save proposes. The edited stage becomes a config-change case for the owner of the
+   * role it concerns and has no effect until approved (`applyApprovedConfigChange`).
+   */
   const handleSaveS2PStageWorkflow = (
     stageIndex: number,
     nextStageWorkflow: S2PStageWorkflow
-  ): S2PWorkflowVersion | null => {
-    const editAccess = canUseControl(currentUser, 'editFlow');
-    if (!editAccess.allowed) {
-      setDemoToast(editAccess.reason);
+  ): WorkflowProposal | null => {
+    const proposed = proposeConfigChange(
+      { kind: 'workflow', stageIndex, workflow: JSON.parse(JSON.stringify(nextStageWorkflow)) as S2PStageWorkflow },
+      currentUser,
+      cases,
+      demoNow(),
+      PEOPLE,
+    );
+    if (!proposed.ok) {
+      setDemoToast(proposed.why);
       return null;
     }
+    setCases((prev) => [...prev, proposed.record]);
+    void appendLogs([proposed.log]);
+    setDemoToast(proposed.toast);
     const latest = s2pWorkflowVersions[s2pWorkflowVersions.length - 1];
-    const nextVersionNumber = (latest?.version ?? 1) + 1;
-    const now = new Date();
-    const timeShort = now.toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-    const timeSec = now.toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
-
-    const nextWorkflows = cloneStageWorkflows(currentS2PWorkflows).map((st) =>
-      st.stageIndex === stageIndex
-        ? JSON.parse(JSON.stringify(nextStageWorkflow)) as S2PStageWorkflow
-        : st
-    );
-
-    const changeMessage = `Workflow changed: Source to Pay stage ${stageIndex} by ${currentUser.name}`;
-
-    const newVersion: S2PWorkflowVersion = {
-      version: nextVersionNumber,
-      savedBy: currentUser.name,
-      savedAt: `Today · ${timeShort}`,
-      stageIndex,
-      summary: changeMessage,
-      workflows: nextWorkflows,
+    // K9: a saved workflow is a proposal, not a version. The Flow banner says who must approve
+    // it; the version in use stays active until then (`applyApprovedConfigChange`).
+    const approvers = PEOPLE.filter((p) => holdsRole(p, proposed.approverRoleId)).map((p) => p.name);
+    const roleLabel = ROLES_BY_ID[proposed.approverRoleId].name;
+    return {
+      caseId: proposed.record.id,
+      banner: `Proposal ${proposed.record.id} is waiting for the ${roleLabel}${approvers.length ? ` (${joinOr(approvers)})` : ''} to approve it. Version ${latest?.version ?? 1} stays active until then.`,
     };
+  };
 
-    const nextVersions = [...s2pWorkflowVersions, newVersion];
-    setS2pWorkflowVersions(nextVersions);
-    const nextLimitsCount = limitsChangedCount + 1;
-    setLimitsChangedCount(nextLimitsCount);
-
-    try {
-      localStorage.setItem(S2P_VERSIONS_STORAGE_KEY, JSON.stringify(nextVersions));
-      localStorage.setItem(S2P_LIMITS_CHANGED_KEY, String(nextLimitsCount));
-    } catch {
-      // Ignore storage quota errors
+  /** K9: an approved configuration change takes effect, with its own log line. */
+  const applyApprovedConfigChange = (target: OperationalCase, approver: PersonProfile, roleId: PendingDecision['roleId']) => {
+    const change = target.configChange;
+    if (!change) return;
+    let what: string;
+    if (change.kind === 'workflow') {
+      const latest = s2pWorkflowVersions[s2pWorkflowVersions.length - 1];
+      const nextVersionNumber = (latest?.version ?? 1) + 1;
+      const proposer = PEOPLE.find((p) => p.id === target.raisedBy?.id)?.name ?? approver.name;
+      const newVersion: S2PWorkflowVersion = {
+        version: nextVersionNumber,
+        savedBy: proposer,
+        savedAt: `Today · ${clockTime(lifecycle.now)}`,
+        stageIndex: change.stageIndex,
+        summary: `Workflow changed: Source to Pay stage ${change.stageIndex}, proposed by ${proposer} and approved by ${approver.name} (${target.id})`,
+        workflows: cloneStageWorkflows(currentS2PWorkflows).map((st) =>
+          st.stageIndex === change.stageIndex ? (JSON.parse(JSON.stringify(change.workflow)) as S2PStageWorkflow) : st
+        ),
+      };
+      const nextVersions = [...s2pWorkflowVersions, newVersion];
+      setS2pWorkflowVersions(nextVersions);
+      const nextLimitsCount = limitsChangedCount + 1;
+      setLimitsChangedCount(nextLimitsCount);
+      try {
+        localStorage.setItem(S2P_VERSIONS_STORAGE_KEY, JSON.stringify(nextVersions));
+        localStorage.setItem(S2P_LIMITS_CHANGED_KEY, String(nextLimitsCount));
+      } catch {
+        // Ignore storage quota errors
+      }
+      what = `Version ${nextVersionNumber} of the Source to Pay stage ${change.stageIndex} workflow`;
+    } else if (change.kind === 'connector') {
+      const srv = mcpServers.find((x) => x.id === change.serverId);
+      const proposer = PEOPLE.find((p) => p.id === target.raisedBy?.id);
+      const at = `Day ${businessDay} · ${clockTime(lifecycle.now)}`;
+      setMcpServers((prev) =>
+        prev.map((x) =>
+          x.id === change.serverId
+            ? {
+                ...x,
+                status: change.nextStatus,
+                approvalHistory: [
+                  {
+                    id: `ah-${target.id}-approved`,
+                    timestamp: at,
+                    actor: `${approver.name} (${roleId ? ROLES_BY_ID[roleId].name : describeAccess(approver).roleNames})`,
+                    action: `Approved ${target.id}`,
+                    reason: `${change.actionLabel} takes effect`,
+                  },
+                  {
+                    id: `ah-${target.id}-proposed`,
+                    timestamp: at,
+                    actor: proposer ? `${proposer.name} (${describeAccess(proposer).roleNames})` : (target.raisedByLabel ?? ''),
+                    action: `${change.actionLabel} (proposed as ${target.id})`,
+                    reason: change.reason,
+                  },
+                  ...x.approvalHistory,
+                ],
+              }
+            : x
+        )
+      );
+      what = `${change.actionLabel} of the ${srv?.name ?? change.serverId} connector (now ${change.nextStatus})`;
+    } else {
+      setAccessMatrix((prev) => ({
+        ...prev,
+        [change.employeeId]: { ...(prev[change.employeeId] ?? {}), [change.serverId]: change.level },
+      }));
+      const emp = FLOWS['source-to-pay'].activeEmployees.find((e) => e.id === change.employeeId);
+      const srv = mcpServers.find((x) => x.id === change.serverId);
+      what = `${change.level} access for the ${emp?.name ?? change.employeeId} on "${srv?.name ?? change.serverId}"`;
     }
-
-    const stageEmployeeName =
-      stageIndex === 2
-        ? 'Onboarding specialist'
-        : stageIndex === 6
-          ? 'Exceptions analyst'
-          : stageIndex === 4 || stageIndex === 5
-            ? 'Exceptions analyst'
-            : 'Buying assistant';
-
-    const auditDecision: ProposalDecision = {
-      id: `prop-wf-${Date.now()}`,
-      employeeName: stageEmployeeName,
-      process: 'source-to-pay',
-      department: 'Procurement',
-      proposal: changeMessage,
-      person: currentUser.name,
-      decision: 'Approved',
-      reason: `Saved Version ${nextVersionNumber} for Stage ${stageIndex} (${nextStageWorkflow.name}).`,
-      time: timeShort,
-    };
-    setProposalDecisions((prev) => [auditDecision, ...prev]);
-
-    const checksum = `chk-${Math.abs(
-      changeMessage.split('').reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) | 0, 17)
-    )
-      .toString(16)
-      .slice(0, 4)
-      .padStart(4, '0')}`;
-
-    const activityLog: LogEntry = {
-      id: `log-wf-act-${Date.now()}`,
-      tab: 'Activity',
-      timestamp: timeSec,
-      flow: 'Source to Pay',
-      process: 'source-to-pay',
-      department: 'Procurement',
-      actor: currentUser.name,
-      actorType: 'Person',
-      event: changeMessage,
-      outcome: 'Completed',
-      checksum,
-    };
-
-    const changeHistoryLog: LogEntry = {
-      id: `log-wf-chg-${Date.now()}`,
-      tab: 'Change history',
-      timestamp: timeSec,
-      flow: 'Source to Pay',
-      process: 'source-to-pay',
-      department: 'Procurement',
-      actor: currentUser.name,
-      actorType: 'Person',
-      event: changeMessage,
-      outcome: 'Completed',
-      checksum,
-    };
-
-    setCustomLogs((prev) => [activityLog, changeHistoryLog, ...prev]);
-    setDemoToast(`Version ${nextVersionNumber} saved by ${currentUser.name}`);
-    return newVersion;
+    void appendLogs([changeAppliedLog(target, approver, roleId, lifecycle.now, PEOPLE, what)]);
+    setDemoToast(`${what} is active.`);
   };
 
   /** K5: a decision written after its 10-second undo, through decide() (src/domain/caseLifecycle.ts). */
   const handleDecideCase = (pending: PendingDecision, options: { claimFirst?: boolean } = {}) => {
     const target = cases.find((c) => c.id === pending.caseId);
     if (!target) return;
-    const result = lifecycle.decideNow(pending.caseId, pending.person, pending.outcomeId, pending.reason, options);
+    const result = lifecycle.decideNow(pending.caseId, pending.person, pending.outcomeId, pending.reason, {
+      ...options,
+      ...(pending.callBack ? { callBack: pending.callBack } : {}),
+    });
     if (!result || !result.ok) return;
+    // K9: only an approval applies a configuration change; a rejection leaves the version in use.
+    if (pending.kind === 'carry-out' && target.configChange) applyApprovedConfigChange(target, pending.person, pending.roleId);
+    // EO-05: the owner's case for a joiner or a widened scope decides the People and access request.
+    if (target.peopleRequest) {
+      const why = peopleAccess.decide(pending.person, target.peopleRequest.requestId, pending.kind === 'carry-out' ? 'approve' : 'reject', pending.reason);
+      if (why) setDemoToast(why);
+    }
+    // EO-04: the owner's first review decision changes the joining record (keep, pause, or raise the move-up).
+    if (target.firstReview) applySetupStep(applyFirstReviewOutcome(setup, target.firstReview, target.id, pending.outcomeId, pending.person.id, pending.reason));
     const raised = result.cases.find((c) => c.id === result.followOnId);
     if (raised) setDemoToast(`${raised.id} raised for the ${raised.decidesText ?? raised.assignedTo}`);
 
     // The demo clock, in the style of the seeded rows.
     const timeShort = clockTime(lifecycle.now);
-    const { decision, reason } = pending;
-    const approved = decision === 'approved';
-    const sentBack = decision === 'sent-back';
+    const { kind, reason } = pending;
+    const approved = kind === 'carry-out';
+    const sentBack = kind === 'send-back';
     const outcomeWord = approved ? 'Approved' : sentBack ? 'Sent back' : 'Rejected';
     // The Logs sentence names the real person and the role they decided in (R8).
     const outcomeText = result.events[0]?.logEvent ?? outcomeWord;
@@ -755,7 +1457,7 @@ export default function App() {
   const writeCaseDecision = (pending: PendingDecision) => handleDecideCase(pending);
   /** Pressing a decision: refused at once with a plain reason, or held for the 10-second undo. */
   const startCaseDecision = (pending: Omit<PendingDecision, 'writeAt'>) => {
-    const check = lifecycle.check(pending.caseId, pending.person, pending.outcomeId, pending.reason);
+    const check = lifecycle.check(pending.caseId, pending.person, pending.outcomeId, pending.reason, pending.callBack);
     if (!check.ok) {
       setDemoToast(check.why);
       return;
@@ -763,6 +1465,7 @@ export default function App() {
     caseDecisions.start(pending);
   };
   const caseDecisions = usePendingDecision(writeCaseDecision);
+  pendingDecisionRef.current = caseDecisions.pending;
   // The open tour step's pre-filled decision, for the case it shows (CFO tour step 5).
   const tourStep = tourOpen ? activeTourTrack.steps[tourStepIndex] : undefined;
   const tourPrefill = tourStep?.prefill && tourStep.caseId === openCaseId ? tourStep.prefill : null;
@@ -782,10 +1485,40 @@ export default function App() {
     setDemoNow(atIso);
     setCases(next);
     const line = updated.addedActivity?.[0];
-    if (line) setCustomLogs((prev) => [...activityLogEntries(updated, [line], `${clockTime(atIso)}:00`, PEOPLE), ...prev]);
+    if (line) {
+      const rows = activityLogEntries(updated, [line], `${clockTime(atIso)}:00`, PEOPLE);
+      // K8: a stopped digital employee writes no row.
+      const kept = withoutStoppedWork(rows, stops, FLOWS['source-to-pay'].activeEmployees);
+      void appendLogs(kept.map((row) => ({ ...row, at: atIso, caseId })).reverse());
+    }
     setDemoToast(evidence.toast);
   };
 
+  /**
+   * D3 (rohan-digital-employees.md section 5): "Switch on three more digital employees". One state
+   * update raises S2P-6121 to S2P-6124 through route() at the demo clock's time; the three read
+   * as live everywhere because their cases are in the list (`isLive`), so Reset demo undoes it.
+   */
+  const handleSwitchOn = () => {
+    const result = switchOnMoreDigitalEmployees({ cases, now: demoNow() });
+    if (!result.ok) {
+      setDemoToast(result.why);
+      return;
+    }
+    setCases(result.cases);
+    const raised = result.cases.filter((c) => result.raisedIds.includes(c.id));
+    const rows = raised.flatMap((c) =>
+      activityLogEntries(c, c.addedActivity ?? [], `${clockTime(demoNow())}:00`, PEOPLE).map((row) => ({ ...row, at: demoNow(), caseId: c.id })),
+    );
+    void appendLogs(rows);
+    setDemoToast(SWITCH_ON_TOAST);
+  };
+
+  /**
+   * K7: one entry by the signed-in person. `timestamp` is a set-up step's own day ("Mon 1 Jun ·
+   * 09:00"); otherwise the demo clock. `integrationEntry` marks connector, tool-access and
+   * mapping entries (section 8 K7: the Platform engineer sees those).
+   */
   const appendChangeLog = (params: {
     process: FlowId;
     department: LogEntry['department'];
@@ -793,37 +1526,27 @@ export default function App() {
     outcome?: LogEntry['outcome'];
     tab?: LogEntry['tab'];
     timestamp?: string;
+    integrationEntry?: boolean;
+    /** A digital employee or a scheduled job, when the entry is not the signed-in person's own action. */
+    actor?: { name: string; type: 'Digital' | 'System'; role: string };
   }) => {
-    const now = new Date();
-    const timestamp =
-      params.timestamp ??
-      now.toLocaleTimeString([], {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-      });
-    const flowLabel = formatProcessLabel(params.process);
-    const checksum = `chk-${Math.abs(
-      params.event.split('').reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) | 0, 7)
-    )
-      .toString(16)
-      .slice(0, 4)
-      .padStart(4, '0')}`;
-
-    const entry: LogEntry = {
+    const at = (params.timestamp && isoFromDateLabel(params.timestamp, demoNow())) || demoNow();
+    const entry: LogDraft = {
       id: `log-int-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       tab: params.tab ?? 'Change history',
-      timestamp,
-      flow: flowLabel,
+      at,
+      flow: formatProcessLabel(params.process),
       process: params.process,
       department: params.department,
-      actor: currentUser.name,
-      actorType: 'Person',
+      // A digital employee or a scheduled job is never credited to the signed-in person.
+      ...(params.actor
+        ? { actor: params.actor.name, actorType: params.actor.type, actorRole: params.actor.role }
+        : { actor: currentUser.name, actorType: 'Person' as const, actorPersonId: currentUser.id }),
       event: params.event,
       outcome: params.outcome ?? 'Completed',
-      checksum,
+      ...(params.integrationEntry ? { integrationEntry: true } : {}),
     };
-    setCustomLogs((prev) => [entry, ...prev]);
+    void appendLogs([entry]);
   };
 
   const handleDisableConnector = (connectorId: string) => {
@@ -842,6 +1565,7 @@ export default function App() {
         department: target.department,
         event: `Disabled system connector "${target.name}"`,
         outcome: 'Completed',
+        integrationEntry: true,
       });
     }
   };
@@ -858,87 +1582,77 @@ export default function App() {
       department: server.department,
       event: `Registered native connector "${server.name}" (${server.version}) as Proposed for review`,
       outcome: 'Completed',
+      integrationEntry: true,
     });
   };
 
+  /**
+   * K9 (R11): a connector's lifecycle action (Approve, Send back, Disable, Deprecate) is a
+   * proposal for the owner of the role the connector serves (section 8 K3); nothing changes
+   * until it is approved (`applyApprovedConfigChange`).
+   */
   const handleMcpLifecycleAction = (
     serverId: string,
     nextStatus: McpLifecycleStatus,
     actionLabel: string,
     reason: string
   ) => {
-    const manageAccess = canUseControl(currentUser, 'manageIntegrations');
-    if (!manageAccess.allowed) {
-      setDemoToast(manageAccess.reason);
+    const target = mcpServers.find((s) => s.id === serverId);
+    if (!target) return;
+    const employeeIds = Object.entries(accessMatrix)
+      .filter(([, row]) => (row[serverId] ?? 'None') !== 'None')
+      .map(([employeeId]) => employeeId);
+    const proposed = proposeConfigChange(
+      { kind: 'connector', serverId, serverName: target.name, currentStatus: target.status, nextStatus, actionLabel, reason, employeeIds },
+      currentUser,
+      cases,
+      demoNow(),
+      PEOPLE,
+    );
+    if (!proposed.ok) {
+      setDemoToast(proposed.why);
       return;
     }
-    const target = mcpServers.find((s) => s.id === serverId);
-    const todayLabel = `Day ${businessDay} · ${new Date().toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-    })}`;
-    setMcpServers((prev) =>
-      prev.map((s) =>
-        s.id === serverId
-          ? {
-              ...s,
-              status: nextStatus,
-              approvalHistory: [
-                {
-                  id: `ah-${Date.now()}`,
-                  timestamp: todayLabel,
-                  actor: `${currentUser.name} (${describeAccess(currentUser).roleNames})`,
-                  action: actionLabel,
-                  reason,
-                },
-                ...s.approvalHistory,
-              ],
-            }
-          : s
-      )
-    );
-    if (target) {
-      appendChangeLog({
-        process: target.process,
-        department: target.department,
-        event: `${actionLabel} native connector "${target.name}" (${nextStatus}): ${reason}`,
-        outcome: nextStatus === 'Approved' ? 'Verified' : 'Completed',
-      });
-    }
+    setCases((prev) => [...prev, proposed.record]);
+    void appendLogs([proposed.log]);
+    setDemoToast(proposed.toast);
   };
 
+  /** K9 (R11): a tool-access change is proposed for the owner of the role the digital employee runs under. */
   const handleUpdateAccessCell = (
     employeeId: string,
     serverId: string,
     nextLevel: AccessLevel,
     reason: string
   ) => {
-    const manageAccess = canUseControl(currentUser, 'manageIntegrations');
-    if (!manageAccess.allowed) {
-      setDemoToast(manageAccess.reason);
-      return;
-    }
     const emp = FLOWS['source-to-pay'].activeEmployees.find((e) => e.id === employeeId);
     const srv = mcpServers.find((s) => s.id === serverId);
-    setAccessMatrix((prev) => ({
-      ...prev,
-      [employeeId]: {
-        ...(prev[employeeId] ?? {}),
-        [serverId]: nextLevel,
-      },
-    }));
-    if (emp && srv) {
-      appendChangeLog({
-        process: emp.process,
-        department: emp.department,
-        event: `Changed tool access for ${emp.name} on "${srv.name}" to ${nextLevel}: ${reason}`,
-        outcome: 'Completed',
-      });
+    if (!emp || !srv) return;
+    const proposed = proposeConfigChange(
+      { kind: 'tool-access', employeeId, employeeName: emp.name, serverId, serverName: srv.name, level: nextLevel, reason },
+      currentUser,
+      cases,
+      demoNow(),
+      PEOPLE,
+    );
+    if (!proposed.ok) {
+      setDemoToast(proposed.why);
+      return;
     }
+    setCases((prev) => [...prev, proposed.record]);
+    void appendLogs([proposed.log]);
+    setDemoToast(proposed.toast);
   };
 
   const handleDirectorySync = () => {
-    const { next, log } = runDirectorySync(setup);
+    // K14: the sync reads the saved connection and refuses until its test has passed.
+    const why = syncRefusal(directoryConnection.state);
+    if (why) {
+      setDemoToast(why);
+      return;
+    }
+    // K15: the sync finds the groups the saved group search names.
+    const { next, log } = runDirectorySync(setup, directoryConnection.state.saved.entra.groupPrefix);
     setSetup(next);
     appendChangeLog({
       process: 'source-to-pay',
@@ -954,16 +1668,107 @@ export default function App() {
   /** Applies a set-up action from a stage screen and writes its log line. */
   const applySetupStep = (step: SetupStep) => {
     if (!step.ok) return;
+    const logs = [step.log, ...(step.more ?? [])];
+    // K8: a stopped digital employee raises no case and writes no row (the first cycle's finding).
+    const stopped = FLOWS['source-to-pay'].activeEmployees.find(
+      (e) => isEmployeeStopped(stops, e) && logs.some((l) => l.actor?.type === 'Digital' && l.actor.name === e.name),
+    );
+    if (stopped) {
+      setDemoToast(`${stopped.name} is stopped, so it raises no case. Resume it on Governance first.`);
+      return;
+    }
     setSetup(step.next);
-    appendChangeLog({ process: 'source-to-pay', department: 'Oversight', event: step.log.event, tab: 'Activity', timestamp: step.log.timestamp });
+    // The first case after go-live becomes a case record, so it can be taken and opened on the case page.
+    if (!setup.goLive.firstCycleRan && step.next.goLive.firstCycleRan) {
+      const raised = firstDayCaseRecords(step.next);
+      setCases((prev) => [...prev.filter((c) => !raised.some((r) => r.id === c.id)), ...raised]);
+    }
+    const claimer = step.next.goLive.firstCaseClaimedById;
+    if (claimer && !setup.goLive.firstCaseClaimedById) {
+      setCases((prev) => prev.map((c) => (c.id === FIRST_DAY_CASE.id ? withFirstDayClaim(c, claimer) : c)));
+    }
+    for (const log of logs) {
+      appendChangeLog({ process: 'source-to-pay', department: 'Oversight', event: log.event, tab: 'Activity', timestamp: log.timestamp, actor: log.actor });
+      // R9: on the first day the clock follows the set-up date (the first month-end moves it to Tue 30 Jun).
+      const at = log.timestamp ? isoFromDateLabel(log.timestamp, demoNow()) : undefined;
+      if (at) setDemoNow(at);
+    }
   };
 
+  /**
+   * EO-04 Demo control "Jump to the first review": 30 days after go-live, each working digital
+   * employee's first review is raised as an agent-assignment case in the role owner's Inbox.
+   */
+  const handleJumpToFirstReview = () => {
+    // The review lands in the console's own Inbox, on its own clock: leave the first day first.
+    setFirstDayClock(false);
+    const raised = raiseFirstReviews(setup, cases, demoNow());
+    if ('ok' in raised) {
+      setDemoToast(raised.reason);
+      return;
+    }
+    setSetup({ ...raised.next, goLive: { ...raised.next.goLive, firstDayShown: false } });
+    setCases((prev) => [...prev, ...raised.records]);
+    for (const log of raised.logs) {
+      appendChangeLog({ process: 'source-to-pay', department: 'Oversight', event: log.event, tab: 'Activity', timestamp: log.timestamp, actor: log.actor });
+    }
+    setDemoToast(`First review raised: ${raised.records.map((r) => r.id).join(', ')}`);
+  };
+
+  /** "Take this case" on S2P-0001, from the first-day Inbox or the case page: one claim, written once, at the first day's time. */
+  const takeFirstDayCase = () => {
+    const step = claimFirstCase(setup, currentUser.id);
+    if (!step.ok) {
+      setDemoToast(step.reason);
+      return;
+    }
+    applySetupStep(step);
+  };
+
+  /** UI-14: what the set-up screen opens on during the onboarding tour's current step. */
+  const setupTourView = (() => {
+    if (!tourOpen || activeTourId !== 'new-organisation') return null;
+    const step = activeTourTrack.steps[tourStepIndex];
+    if (step?.inbox?.fallback && tourUsesFallback(step)) return step.inbox.fallback.setupView ?? null;
+    return step?.setupView ?? null;
+  })();
+
   const renderSetupPage = () => {
+    if (joiningEmployeeId) {
+      return (
+        <DigitalEmployeeJoiningPage
+          setup={setup}
+          personId={currentUser.id}
+          employeeId={joiningEmployeeId}
+          statusOf={setupStatusOf}
+          onStep={applySetupStep}
+          onOpenStage={openSetupStage}
+          onOpenCase={openCasePage}
+        />
+      );
+    }
+    if (setupCaseId) {
+      return (
+        <SetupCasePage
+          key={`${setupCaseId}-${currentUser.id}`}
+          setup={setup}
+          personId={currentUser.id}
+          caseId={setupCaseId}
+          logCheck={goLiveLogCheck}
+          statusOf={setupStatusOf}
+          onStep={applySetupStep}
+          onUpdate={setSetup}
+          onOpenStage={openSetupStage}
+          onBackToInbox={() => navigate('inbox')}
+        />
+      );
+    }
     const stage = setupStageId ? findSetupStage(setupStageId) : undefined;
     if (!stage) {
       return (
         <SetupStartPage
           setup={setup}
+          personId={currentUser.id}
           statusOf={setupStatusOf}
           onOpenStage={openSetupStage}
           actionLabelOf={(s) => setupStageActionLabel(setup, s)}
@@ -975,10 +1780,27 @@ export default function App() {
         <SetupDirectoryPage
           setup={setup}
           statusOf={setupStatusOf}
-          onChooseSource={(source) =>
-            setSetup((prev) => ({ ...prev, directory: { ...prev.directory, source } }))
-          }
-          onTestConnection={() => setSetup(testDirectoryConnection)}
+          connection={directoryConnection}
+          onChoosePath={(path) => {
+            directoryConnection.apply(choosePath(directoryConnection.state, path));
+            // Switching path clears what the stage received: the sync starts again.
+            setSetup((prev) => ({
+              ...prev,
+              directory: { source: path === 'entra' ? 'directory-groups' : 'iam-roles', connectionTest: 'not-run', syncCount: 0, groupPrefix: '' },
+              iam: null,
+            }));
+          }}
+          onCompleteIam={() => {
+            if (setupStatusOf('directory') === 'current') {
+              const step = completeIamDirectoryStage(setup, directoryConnection.state);
+              if (!step.ok) {
+                setDemoToast(step.reason);
+                return;
+              }
+              applySetupStep(step);
+            }
+            openSetupStage('roles-and-scope');
+          }}
           onSyncNow={handleDirectorySync}
           onMapRoles={() => {
             if (setupStatusOf('directory') === 'current') applySetupStep(completeDirectoryStage(setup));
@@ -989,35 +1811,53 @@ export default function App() {
     }
     if (setupStatusOf(stage.id) !== 'locked') {
       const stageProps = { setup, personId: currentUser.id, statusOf: setupStatusOf, onStep: applySetupStep, onOpenStage: openSetupStage };
-      if (stage.id === 'roles-and-scope') return <SetupRolesPage {...stageProps} />;
+      if (stage.id === 'roles-and-scope') return <SetupRolesPage {...stageProps} onUpdate={setSetup} />;
       if (stage.id === 'systems') return <SetupSystemsPage {...stageProps} />;
       if (stage.id === 'data-in-step') return <SetupDataPage {...stageProps} />;
       if (stage.id === 'process-and-policy') return <SetupPolicyPage {...stageProps} />;
-      if (stage.id === 'people') return <SetupPeoplePage {...stageProps} />;
-      if (stage.id === 'digital-employees') return <SetupDigitalEmployeesPage {...stageProps} />;
+      if (stage.id === 'people') return <SetupPeoplePage {...stageProps} onUpdate={setSetup} tourView={setupTourView} />;
+      if (stage.id === 'digital-employees') return <SetupDigitalEmployeesPage {...stageProps} tourView={setupTourView} />;
+      if (stage.id === 'go-live') return <SetupGoLivePage {...stageProps} logCheck={goLiveLogCheck} onOpenFirstDay={() => { setSetup(showFirstDay); navigate('inbox'); }} />;
     }
     return (
       <SetupLockedStagePage
         stage={stage}
+        setup={setup}
         statusOf={setupStatusOf}
         onBackToStart={() => navigate('setup')}
       />
     );
   };
 
-  const inboxCount = useMemo(
+  const decisionsForUser = useMemo(
     () =>
       getDecisionsForUser({
         currentUser,
         cycleRan,
-        cases,
-      }).length,
-    [cycleRan, cases, currentUser]
+        cases: viewCases,
+      }),
+    [cycleRan, viewCases, currentUser]
   );
+  // Access spec section 10, R14: the badge counts decisions and requests; information never counts.
+  const inboxCount = useMemo(() => inboxBadgeFor(currentUser, viewCases, lifecycle.now), [currentUser, viewCases, lifecycle.now]);
+  // A tour caption that states a count reads it from the cases on screen (TourStep.liveText).
+  // The set-up tour's closing card names what is still waiting, and for whom (each in that person's Inbox).
+  const tourTrackShown = useMemo(() => {
+    const steps = activeTourTrack.steps.map((st) => (st.liveText ? { ...st, ...st.liveText(viewCases) } : st));
+    const stillWaiting =
+      activeTourTrack.id === 'new-organisation'
+        ? openSetupInboxItems(setup, goLiveLogCheck).filter((i) => i.inboxKind !== 'information')
+        : [];
+    const completionBody =
+      stillWaiting.length > 0
+        ? `${activeTourTrack.completionBody} Still waiting: ${stillWaiting.map((i) => `${i.id}, "${i.question}", ${i.deciderIds.length > 0 ? `in ${setupItemWith(i)}'s Inbox` : `with ${setupItemWith(i)}`}`).join('; ')}.`
+        : activeTourTrack.completionBody;
+    return { ...activeTourTrack, steps, completionBody };
+  }, [activeTourTrack, viewCases, lifecycle.now, setup, goLiveLogCheck]);
 
   const needsAPersonCaseCount = useMemo(
-    () => countNeedsAPerson(casesVisibleTo(currentUser, cases, 'source-to-pay'), 'source-to-pay'),
-    [cases, currentUser]
+    () => countNeedsAPerson(listedCases(casesVisibleTo(currentUser, viewCases, 'source-to-pay')), 'source-to-pay'),
+    [viewCases, currentUser]
   );
 
   const supervisorIncidentCount = SUPERVISOR_INCIDENTS.filter(
@@ -1028,7 +1868,58 @@ export default function App() {
     ? activeTourTrack.steps[tourStepIndex]?.targetId
     : undefined;
 
+  /**
+   * The page-level guard: in a new organisation, before go-live, a daily page shows only what
+   * set-up has created (its Inbox items, its log), with the stage that fills the page.
+   */
+  const renderDayZeroPage = () => {
+    if (firstDayOn && currentRoute === 'logs') {
+      return (
+        <LogsPage
+          viewer={currentUser}
+          entries={dayZeroLogEntries(ledger, new Set(LOG_ENTRIES_BASE.map((e) => e.id)))}
+          cases={viewCases}
+          onVerifyChain={verifyLogChain}
+          tourTargetId={activeTourTargetId}
+        />
+      );
+    }
+    if (firstDayOn && isFirstDayViewPage(currentRoute)) {
+      return <FirstDayPage view={firstDayView(currentRoute, setup, currentUser.id)} onOpenCase={openCasePage} onOpenInbox={() => navigate('inbox')} />;
+    }
+    if (!dayZero || !isDayZeroPage(currentRoute)) return null;
+    if (currentRoute === 'logs') {
+      return (
+        <LogsPage
+          viewer={currentUser}
+          entries={dayZeroLogEntries(ledger, new Set(LOG_ENTRIES_BASE.map((e) => e.id)))}
+          cases={[]}
+          onVerifyChain={verifyLogChain}
+          tourTargetId={activeTourTargetId}
+        />
+      );
+    }
+    const view = dayZeroView(currentRoute, setup, currentUser.id);
+    const inboxSection =
+      currentRoute === 'inbox' ? (
+        <SetupInbox
+          setup={setup}
+          personId={currentUser.id}
+          items={setupInboxFor(setup, currentUser.id, goLiveLogCheck)}
+          information={setupInformationFor(setup, currentUser.id, goLiveLogCheck)}
+          onOpenCase={openSetupCase}
+        />
+      ) : null;
+    return (
+      <DayZeroPage view={view} onOpenOrganisation={() => navigate('setup')}>
+        {inboxSection}
+      </DayZeroPage>
+    );
+  };
+
   const renderPage = () => {
+    const dayZeroPage = renderDayZeroPage();
+    if (dayZeroPage) return dayZeroPage;
     switch (currentRoute) {
       case 'home':
         return (
@@ -1036,8 +1927,8 @@ export default function App() {
             currentUser={currentUser}
             businessDay={businessDay}
             cycleRan={cycleRan}
-            emergencyStop={emergencyStop}
-            cases={cases}
+            emergencyStop={workforceStopped}
+            cases={viewCases}
             tourTargetId={activeTourTargetId}
             onRunCycle={handleRunCycle}
             onNavigate={navigate}
@@ -1046,20 +1937,59 @@ export default function App() {
           />
         );
       case 'inbox':
+        // IN-01: one Inbox. Set-up items and daily items together, during set-up, after go-live and in the daily story.
+        const setupItems = setupInboxFor(setup, currentUser.id, goLiveLogCheck);
+        const setupInformation = setupInformationFor(setup, currentUser.id, goLiveLogCheck);
+        const setupSection =
+          setupInProgress(setup) || setupItems.length > 0 || setupInformation.length > 0 ? (
+            <SetupInbox setup={setup} personId={currentUser.id} items={setupItems} information={setupInformation} onOpenCase={openSetupCase} />
+          ) : null;
+        if (firstDayOn) {
+          // Only a confirmed person (an account in set-up) is suggested.
+          const auditor = PEOPLE.find((p) => p.id === setupRoleHolderIds(setup, GO_LIVE_OBSERVER_ROLE_ID).find((id) => (setupSignInIds(setup) ?? []).includes(id)));
+          return (
+            <>
+            <FirstDayInbox
+              setup={setup}
+              personId={currentUser.id}
+              decisionIds={decisionsForUser.map((c) => c.id)}
+              decidedIds={cases.filter((c) => c.status === 'Resolved').map((c) => c.id)}
+              otherDecisions={decisionsForUser.filter((c) => !firstDayCases(setup).some((f) => f.id === c.id)).map((c) => ({ id: c.id, title: c.title, raised: raisedLine(c) }))}
+              onTakeCase={(id) => {
+                takeFirstDayCase();
+                openCasePage(id);
+              }}
+              onOpenCase={openCasePage}
+              onSwitchToAuditor={auditor && auditor.id !== currentUser.id ? () => { setCurrentUser(auditor); navigate('logs'); } : null}
+            />
+            {setupSection && <div className="mt-5">{setupSection}</div>}
+            </>
+          );
+        }
         return (
           <InboxPage
             currentUser={currentUser}
             cycleRan={cycleRan}
-            cases={cases}
+            cases={viewCases}
             tourTargetId={activeTourTargetId}
             onNavigate={navigate}
             onOpenCase={openCasePage}
             onTakeCase={takeCase}
+            onCompleteRequest={(caseId, requestId, outcome, reason) =>
+              lifecycle.completeRequest(caseId, requestId, currentUser, outcome, reason)
+            }
+            setupSection={setupSection}
+            setupCount={setupItems.length}
+            setupAccessLine={setupPersonLine(setup, currentUser.id)}
           />
         );
       case 'ask':
         return (
           <AskPage
+            key={currentUser.id}
+            tourQuestion={tourOpen ? activeTourTrack.steps[tourStepIndex]?.askQuestion : undefined}
+            currentUser={currentUser}
+            cases={cases}
             llmMode={llmMode}
             tourTargetId={activeTourTargetId}
             onOpenEmployeeProfile={openEmployeeProfile}
@@ -1071,7 +2001,7 @@ export default function App() {
           <SourceToPayFlowPage
             currentUser={currentUser}
             cycleRan={cycleRan}
-            emergencyStop={emergencyStop}
+            emergencyStop={workforceStopped}
             workflows={currentS2PWorkflows}
             workflowVersions={s2pWorkflowVersions}
             tourTargetId={activeTourTargetId}
@@ -1079,20 +2009,27 @@ export default function App() {
             onSaveStageWorkflow={handleSaveS2PStageWorkflow}
             onNavigate={navigate}
             onOpenEmployeeProfile={openEmployeeProfile}
+            cases={cases}
+            onOpenCase={openCasePage}
           />
         );
       case 's2p-cases':
         return openCaseId ? (
           <CasePage
             caseId={openCaseId}
-            cases={cases}
+            cases={withHistoryCase(viewCases.some((c) => c.id === openCaseId) ? viewCases : cases, openCaseId)}
             currentUser={currentUser}
             now={lifecycle.now}
             pending={caseDecisions.pending}
             onDecide={startCaseDecision}
             onUndo={caseDecisions.undo}
-            onTakeCase={(id) => lifecycle.take(id, currentUser)}
-            onReleaseCase={(id) => lifecycle.release(id, currentUser)}
+            onTakeCase={(id) => (id === FIRST_DAY_CASE.id ? takeFirstDayCase() : lifecycle.take(id, currentUser))}
+            onReleaseCase={(id) => {
+              // QA: one claim state for the first day's case; the set-up claim follows the case page.
+              if (lifecycle.release(id, currentUser) && id === FIRST_DAY_CASE.id) {
+                setSetup((prev) => ({ ...prev, goLive: { ...prev.goLive, firstCaseClaimedById: null } }));
+              }
+            }}
             onTakeOverCase={(id, reason) => lifecycle.takeOver(id, currentUser, reason)}
             onOpenCase={openCasePage}
             onBackToCases={() => navigate('s2p-cases')}
@@ -1102,7 +2039,7 @@ export default function App() {
           <CasesPage
             flowId="source-to-pay"
             currentUser={currentUser}
-            cases={cases}
+            cases={viewCases}
             tourTargetId={activeTourTargetId}
             onOpenCase={openCasePage}
           />
@@ -1112,8 +2049,10 @@ export default function App() {
           <DigitalEmployeesPage
             flowId="source-to-pay"
             cycleRan={cycleRan}
-            emergencyStop={emergencyStop}
+            emergencyStop={workforceStopped}
+            stoppedEmployeeIds={stops.employees}
             tourTargetId={activeTourTargetId}
+            cases={cases}
             onOpenEmployeeProfile={openEmployeeProfile}
           />
         );
@@ -1129,6 +2068,8 @@ export default function App() {
       case 's2p-ask':
         return (
           <AskPage
+            currentUser={currentUser}
+            cases={cases}
             llmMode={llmMode}
             tourTargetId={activeTourTargetId}
             onOpenEmployeeProfile={openEmployeeProfile}
@@ -1139,27 +2080,34 @@ export default function App() {
         return (
           <SupervisorPage
             cycleRan={cycleRan}
-            emergencyStop={emergencyStop}
+            emergencyStop={workforceStopped}
             proposalDecisions={proposalDecisions}
             tourTargetId={activeTourTargetId}
             onOpenEmployeeProfile={openEmployeeProfile}
+            cases={viewCases}
+            onOpenCase={openCasePage}
           />
         );
       case 'directory':
         return (
-          <DirectoryPage
+          <PeopleAccessPage
+            viewer={currentUser}
+            access={peopleAccess}
             initialPersonId={selectedDirectoryPersonId}
-            tourTargetId={activeTourTargetId}
             onClearInitialPersonId={() => setSelectedDirectoryPersonId(null)}
             onOpenEmployeeProfile={openEmployeeProfile}
+            cases={cases}
+            onOpenCase={openCasePage}
           />
         );
       case 'governance':
         return (
           <GovernancePage
-            emergencyStop={emergencyStop}
-            onToggleEmergencyStop={handleToggleEmergencyStop}
-            stopAccess={canUseControl(currentUser, 'stopEverything')}
+            currentUser={currentUser}
+            stops={stops}
+            onStopControl={handleStopControl}
+            cases={cases}
+            onOpenCase={openCasePage}
             canAccessIntegrations={canOpenRoute(currentUser, 'integrations').allowed}
             onOpenIntegrationsAccess={() => {
               setIntegrationsTab('access');
@@ -1182,45 +2130,104 @@ export default function App() {
             onDisableConnector={handleDisableConnector}
             onRegisterMcpServer={handleRegisterMcpServer}
             onMcpLifecycleAction={handleMcpLifecycleAction}
+            openConnectorProposals={Object.fromEntries(
+              mcpServers.flatMap((srv) => {
+                const open = openConnectorProposal(cases, srv.id);
+                return open ? [[srv.id, `${open.id} is waiting for the ${open.decidingRoleId ? ROLES_BY_ID[open.decidingRoleId].name : 'approver'} to approve it. Nothing changes until then.`]] : [];
+              })
+            )}
             onUpdateAccessCell={handleUpdateAccessCell}
             onNavigate={navigate}
             onOpenEmployeeProfile={openEmployeeProfile}
           />
         );
-      case 'change-requests':
-        return (
-          <ChangeRequestsPage
-            tourTargetId={activeTourTargetId}
-          />
-        );
       case 'logs':
         return (
           <LogsPage
-            cycleRan={cycleRan}
-            extraLogs={customLogs}
+            viewer={currentUser}
+            entries={ledger}
+            cases={cases}
+            onVerifyChain={verifyLogChain}
             tourTargetId={activeTourTargetId}
           />
         );
-      case 'architecture':
-        return <ArchitecturePage tourTargetId={activeTourTargetId} />;
       case 'setup':
         return renderSetupPage();
+      case 'people-changes':
+        return (
+          <PeopleChangesPage
+            rows={peopleChangeRows}
+            checks={whatThisLeavesOpen(peopleAccess.state.assignments, stops)}
+            lastSyncLabel={peopleChangeRows.length ? dayAndTime(peopleChangeRows[peopleChangeRows.length - 1].at) : null}
+            nameOf={(id) => PEOPLE.find((p) => p.id === id)?.name ?? id}
+            isOpen={(id) => cases.some((c) => c.id === id && c.status === 'Needs a person')}
+            onOpenCase={openCasePage}
+            onOpenPeopleAccess={() => navigate('directory')}
+          />
+        );
+      case 'welcome':
+        return (
+          <WelcomePage
+            key={currentUser.id}
+            setup={setup}
+            currentUser={currentUser}
+            waitingCount={firstDayOn ? firstDayWaitingCount(currentUser, viewCases) : setupInProgress(setup) && !setup.goLive.firstDayShown ? setupInboxCount(setup, currentUser.id, goLiveLogCheck) : inboxCount}
+            eyebrow={welcomeFirst ? `${setupDayLabel(setup)} · Your first day in the console` : 'My role'}
+            onOpenInbox={() => navigate('inbox')}
+            onGoHome={() => navigate('home')}
+            onTakeCaseTour={() => handleSelectTour('source-to-pay')}
+            onOpenDigitalEmployee={(id, joining) => (joining ? openJoiningRecord(id) : openEmployeeProfile(id))}
+            onAskChange={handleAskRoleChange}
+          />
+        );
       case 'employee-profile':
         return (
           <EmployeeProfilePage
             employeeId={selectedEmployeeId}
             onBack={() => navigate(previousRoute)}
             onOpenPerson={openDirectoryPerson}
+            joining={profileJoining(selectedEmployeeId)}
+            live={isLive(selectedEmployeeId, cases)}
           />
         );
     }
   };
 
-  /** Menu badges read 0 only while a set-up screen (#/setup or #/setup/<stage>) is open. */
-  const onSetupScreen = currentRoute === 'setup';
+  // K13, SU-01: during set-up Switch person offers only the people with an account, and the pane shows the stage.
+  const signInIds = setupSignInIds(setup);
+  // EO-05: a person who left at a sync is gone from Switch person.
+  const switchablePeople = signInIds
+    ? PEOPLE.filter((p) => signInIds.includes(p.id)).sort((a, b) => signInIds.indexOf(a.id) - signInIds.indexOf(b.id))
+    : leftPersonIds.length
+      ? PEOPLE.filter((p) => !leftPersonIds.includes(p.id))
+      : null;
+
+  // EO-04, EO-05: the onboarding Demo controls (mounted in Demo controls as <OnboardingDemoControls />).
+  const onboardingDemoControls: OnboardingDemoControl[] = [
+    {
+      id: 'first-review',
+      label: 'Jump to the first review',
+      help: "30 days after go-live: each working digital employee's first review arrives in the Inbox of the owner of its role.",
+      why: firstReviewRefusal(setup),
+      run: handleJumpToFirstReview,
+    },
+    ...(
+      [
+        { id: 'join', label: 'A person joins a kept group', help: 'The directory adds a person to a kept group. The sync gives no access: the owner of the role gets a case.', refusal: joinRefusal, change: personJoins },
+        { id: 'leave', label: 'A person leaves', help: 'An account is disabled. Access ends at the sync; claimed cases go back to the role queue. With no holder left, the digital employee under the role pauses.', refusal: leaveRefusal, change: personLeaves },
+        { id: 'move', label: "A person's category changes", help: 'A purchasing category changes. The narrowing applies at the sync; the widening waits for the owner of the role.', refusal: moveRefusal, change: categoryChanges },
+      ] as const
+    ).map((c) => ({
+      id: c.id,
+      label: c.label,
+      help: c.help,
+      why: setupInProgress(setup) ? 'After go-live: during set-up people join through stage 6.' : c.refusal(peopleChangeContext()),
+      run: () => runPeopleChange(c.change),
+    })),
+  ];
 
   return (
-    <>
+    <OnboardingDemoContext.Provider value={onboardingDemoControls}>
       <Shell
         currentRoute={currentRoute}
         setupStageId={setupStageId}
@@ -1228,10 +2235,11 @@ export default function App() {
         onNavigate={navigate}
         currentUser={currentUser}
         businessDay={businessDay}
-        inboxCount={onSetupScreen ? 0 : inboxCount}
-        caseCount={onSetupScreen ? 0 : needsAPersonCaseCount}
-        supervisorCount={onSetupScreen ? 0 : supervisorIncidentCount}
-        emergencyStop={emergencyStop}
+        // IN-01: one Inbox, so one badge: set-up items and daily items, on every screen. Cases and Supervisor show real counts too.
+        inboxCount={setupInboxCount(setup, currentUser.id, goLiveLogCheck) + (dayZero ? 0 : inboxCount)}
+        caseCount={dayZero ? 0 : needsAPersonCaseCount}
+        supervisorCount={dayZero || firstDayOn ? 0 : supervisorIncidentCount}
+        emergencyStop={workforceStopped}
         tourTracks={TOUR_TRACKS}
         tourMenuOpen={tourMenuOpen}
         onToggleTourMenu={() => setTourMenuOpen((prev) => !prev)}
@@ -1239,8 +2247,11 @@ export default function App() {
         onSelectTour={handleSelectTour}
         onOpenDemoControls={() => setDemoDrawerOpen(true)}
         onSwitchPerson={handleSelectUser}
+        organisationChip={setupInProgress(setup) ? `Stage ${setup.stage + 1}` : null}
+        switchablePeople={switchablePeople}
+        setupPersonLine={(person) => setupPersonLine(setup, person.id)}
       >
-        {renderPage()}
+        <SetupCaseOpener.Provider value={openSetupCase}>{renderPage()}</SetupCaseOpener.Provider>
       </Shell>
 
       <DemoDrawer
@@ -1258,24 +2269,42 @@ export default function App() {
         onStartSetup={handleStartSetup}
         evidence={evidence}
         onEvidenceReceived={() => handleEvidenceReceived(evidence.caseId, evidence.at)}
+        switchedOn={isSwitchedOn(cases)}
+        onSwitchOn={handleSwitchOn}
         clockLabel={dayAndTime(lifecycle.now)}
         onMoveTimeForward={() => lifecycle.moveTimeForward(24)}
       />
 
       <TourOverlay
         open={tourOpen}
-        track={activeTourTrack}
+        track={tourTrackShown}
         stepIndex={tourStepIndex}
         onStepChange={handleTourStepChange}
+        resolveTarget={resolveTourTarget}
         onPickAnotherTour={handlePickAnotherTour}
         onClose={handleCloseTour}
+        // Iris, 8 Dec (tours and Logs): the CFO tour's closing card offers Back to Home and Take another tour.
+        onBackToHome={handleTourBackToHome}
       />
+
+      {setupTourPromptOpen && (
+        <SetupTourResetPrompt
+          continueStage={setupTourContinueIndex() !== null ? setup.stage + 1 : null}
+          onContinue={continueOnboardingTour}
+          onResetAndStart={() => {
+            handleResetDemo();
+            startOnboardingTour();
+          }}
+          onCancel={() => setSetupTourPromptOpen(false)}
+        />
+      )}
 
       {demoToast && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 px-4 py-2.5 text-[13px] font-medium wc-card flex items-center gap-2"
+          // QA: while a tour card is open the toast sits at the top, so it never covers the card's Next button.
+          className={`fixed ${tourOpen ? 'top-16' : 'bottom-5'} right-5 z-50 px-4 py-2.5 text-[13px] font-medium wc-card flex items-center gap-2`}
           style={{
             backgroundColor: 'var(--wc-navy)',
             color: 'var(--wc-card)',
@@ -1286,6 +2315,6 @@ export default function App() {
           <span>{demoToast}</span>
         </div>
       )}
-    </>
+    </OnboardingDemoContext.Provider>
   );
 }

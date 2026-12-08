@@ -1,5 +1,8 @@
-import type { CaseType, RoleId, S2PStage } from './access';
+import type { CaseRequest, CaseType, RoleId, S2PStage } from './access';
 import type { CaseActivityLine } from './caseDetail';
+import type { S2PStageWorkflow } from '../data/s2pStageWorkflows';
+import type { SetupStageId, SetupTourAction, SetupTourView } from '../data/setupData';
+import type { SetupTourMove } from '../data/setupTourMoves';
 
 /** The demo runs one process, Source to Pay. */
 export type FlowId = 'source-to-pay';
@@ -25,11 +28,11 @@ export type RouteId =
   | 'directory'
   | 'governance'
   | 'integrations'
-  | 'change-requests'
   | 'logs'
-  | 'architecture'
   | 'employee-profile'
-  | 'setup';
+  | 'setup'
+  | 'welcome'
+  | 'people-changes';
 
 export type LlmMode = 'Off' | 'Recorded' | 'Live';
 
@@ -94,6 +97,11 @@ export interface DigitalEmployeeRecord {
   // K3 (access spec section 2): the role it runs under, its mode and its catalogue facts.
   runsUnderRoleId: RoleId;
   mode: DigitalEmployeeMode;
+  /**
+   * Access spec section 10.2: the most it may ever be moved up to. Left out: derived by
+   * `maxModeOf()` in src/access/peopleOnly.ts from the case types it raises.
+   */
+  maxMode?: DigitalEmployeeMode;
   catalogueStatus: 'live' | 'designed';
   coversSteps: string[];
   needsSystems: string[];
@@ -168,7 +176,11 @@ export interface OperationalCase {
   timeLimitAt?: string | null;
   /** K5, K6: the role the case moved to (role above), by time limit or take-over. `decidingRoleId` is kept. */
   escalatedToRoleId?: RoleId;
-  escalatedBecause?: 'time-limit' | 'take-over';
+  escalatedBecause?: 'time-limit' | 'take-over' | 'no-holder';
+  /** Access spec section 10.3 c: "No one holds Budget owner. Sent to Controller." From route(). */
+  noHolderLine?: string;
+  /** Access spec section 10, R14: requests on this case to a role, counted in that role's Inbox. */
+  requests?: CaseRequest[];
   /** A8, K6: the first approval on a case with a second approver; `decidingRoleId` then names the second approver's role. */
   firstApproval?: { personId: string; roleId: RoleId; at: string };
   /** R7: the person who prepared the case, when a person did. They may not decide it. */
@@ -186,7 +198,29 @@ export interface OperationalCase {
   evidenceComplete?: boolean;
   /** R6: activity written after the seed by decisions and evidence, newest first. */
   addedActivity?: CaseActivityLine[];
+  /** R8: the call-back a person confirmed on a bank change or a supplier activation. */
+  callBack?: { personId: string; roleId: RoleId; spokeTo: string; time: string };
+  /** A2, K9: the role a configuration change concerns; its owner decides (route()). */
+  concernsRoleId?: RoleId;
+  /** K9 (R11): what a configuration change case carries out once it is approved. */
+  configChange?: ConfigChangePayload;
+  /** EO-04: the 30-day first review of a digital employee's joining (an `agent-assignment` case). */
+  firstReview?: { employeeId: string; assignmentId: string };
+  /** EO-05: the K10 access request (People and access) this owner's case decides. */
+  /** The People and access request the case decides; `reasonToApprove`: an exception, approved only with a reason (K10). */
+  peopleRequest?: { requestId: string; reasonToApprove?: true };
+  /**
+   * INT-11, IN-01 row 16: a case that only informs the holders of this role (a leaver's access
+   * removed, a scope narrowed at a sync). It is in their "For your information" and never counts.
+   */
+  forInformationOf?: RoleId;
 }
+
+/** K9: the proposed change a `config-change` case holds. Nothing takes effect until approval. */
+export type ConfigChangePayload =
+  | { kind: 'workflow'; stageIndex: number; workflow: S2PStageWorkflow }
+  | { kind: 'tool-access'; employeeId: string; serverId: string; level: AccessLevel; reason: string }
+  | { kind: 'connector'; serverId: string; nextStatus: McpLifecycleStatus; actionLabel: string; reason: string };
 
 export interface InboxDecision {
   id: string;
@@ -200,7 +234,6 @@ export interface InboxDecision {
   timestamp: string;
 }
 
-export type CaseDecisionOutcome = 'approved' | 'rejected' | 'sent-back';
 
 export interface HandledAutoItem {
   id: string;
@@ -226,6 +259,8 @@ export interface SupervisorIncident {
   department: Department;
   severity: 'High' | 'Medium';
   owner: string;
+  /** Access spec section 10.3 a: the `agent-incident` case where a person decides it. */
+  caseId?: string;
 }
 
 export interface SupervisorRule {
@@ -278,8 +313,34 @@ export interface LogEntry {
   actorRole?: string;
   event: string;
   outcome: 'Completed' | 'Escalated' | 'Blocked' | 'Verified' | 'Approved' | 'Sent back' | 'Returned';
+  /** Short form of `hash`, shown in the Checksum column. Written by the ledger (K7). */
   checksum: string;
+  /** K7: demo-clock time of the entry, ISO local "YYYY-MM-DDTHH:MM". The ledger stamps it when left out. */
+  at?: string;
+  /** K7: the case the entry belongs to. Section 8 K7: the entry is visible when the case is. */
+  caseId?: string;
+  /** K7: the person who acted, when a person did. They always see their own entries. */
+  actorPersonId?: string;
+  /** K7: an entry about a connector, tool access or mapping, with no case. */
+  integrationEntry?: boolean;
+  /** K8: a stop or resume, with its level, target and reason. */
+  stop?: { action: 'stop' | 'resume'; level: 'all' | 'process' | 'employee'; target: string; reason: string };
+  /** K7: position in the ledger, from 1. */
+  seq?: number;
+  /** K7: hash of the entry before (64 zeros for the first). */
+  prevHash?: string;
+  /** K7: SHA-256 of `prevHash` and the canonical JSON of this entry. */
+  hash?: string;
 }
+
+/** K7: an entry before the ledger chains it: no checksum, sequence or hashes yet. */
+export type LogDraft = Omit<LogEntry, 'checksum' | 'timestamp' | 'seq' | 'prevHash' | 'hash'> & {
+  checksum?: string;
+  timestamp?: string;
+};
+
+/** K7: an entry as the ledger stores it. */
+export type ChainedLogEntry = LogEntry & Required<Pick<LogEntry, 'at' | 'seq' | 'prevHash' | 'hash'>>;
 
 export interface ArchitectureLayer {
   id: string;
@@ -296,6 +357,12 @@ export interface TourStep {
   stepNumber: number;
   title: string;
   body: string;
+  /**
+   * A caption that states a count: worked out from the cases on screen when the step shows, with
+   * the same selector the screen uses, so the caption and the screen never differ. Replaces
+   * `title` and `body` where given (they keep the opening-state text).
+   */
+  liveText?: (cases: readonly OperationalCase[]) => { title?: string; body?: string };
   route: RouteId;
   targetId: string;
   targetLabel: string;
@@ -311,11 +378,69 @@ export interface TourStep {
   action?: TourStepAction;
   /** Pre-filled in the decision card during this step. */
   prefill?: { choiceId: string; reason: string };
+  /** Onboarding tour (UI-14), route 'setup': the set-up screen shown, null for the stage list. */
+  setupStageId?: SetupStageId | null;
+  /** Onboarding tour: what that set-up screen opens on (a request, a case or the list). */
+  setupView?: SetupTourView;
+  /** "A new person joins" (route 'directory'): the person whose panel People and access opens. */
+  personId?: string;
+  /** "A new person joins" (route 'ask'): the question Ask is asked on this step, as the signed-in person. */
+  askQuestion?: string;
+  /**
+   * IN-01: the step is about a set-up Inbox item of the signed-in person: its row on the Inbox
+   * (`at: 'inbox'`, Next opens the case from the row) or its case page (`at: 'case'`, Next makes
+   * the decision there with `ops`, as a person would).
+   */
+  inbox?: TourInboxStep;
+  /** INT-11, EO-04: the step shows the set-up tour digital employee's joining record (#/setup/digital-employees/<id>). */
+  joiningRecord?: 'tour-employee';
+  /**
+   * INT-11: the daily case whose Inbox row the step highlights (the row's own `data-inbox-row`),
+   * so a tour shows the new row and not the whole list. Next on this step opens the case from the row.
+   */
+  inboxRowId?: string;
+  /** INT-11, "A new person joins": the step is about the case of the joiner's access request (its id is made when the sync raises it). */
+  joinerCase?: true;
+  /** SU-07: what Next does on the screen itself, as a person would (outside a set-up case). */
+  uiOps?: TourUiOp[];
+  /** CSS selector of the area `uiOps` act in; default the page's main area. */
+  uiRoot?: string;
 }
 
-export type TourStepAction = 'wait-for-evidence' | 'evidence-received' | 'file-refund-claim';
+/** SU-07, IN-01: one thing a person does on a screen; Next repeats it visibly. */
+export type TourUiOp =
+  /** A radio button, by its value or the start of its label. */
+  | { choose: string }
+  /** A button, by the start of its text (or the whole text with `exact`); `nth` counts matches from 0. */
+  | { click: string; nth?: number; exact?: boolean; optional?: true }
+  /** Types into the reason field (the focused field, else the first empty one); "@name" is a text the runner takes from the data. */
+  | { fill: string }
+  /** Chooses an option of the first select inside `within`. */
+  | { select: string; within?: string }
+  /** The decision card's confirm button, once it is enabled. */
+  | { confirm: true };
 
-export type TourTrackId = 'source-to-pay' | 'admin-workflow' | 'new-organisation';
+export interface TourInboxStep {
+  /** inbox: the row, Next opens the case from it; row: the row only, Next moves on; case: the case page. */
+  at: 'inbox' | 'row' | 'case';
+  /** The item's kind (`SetupInboxItem.kind`, or a kind still to arrive in the Inbox). */
+  kind: string;
+  roleId?: RoleId;
+  /** On the case page: what Next chooses and confirms. */
+  ops?: TourUiOp[];
+  /** Decide every item of this kind in the person's Inbox, one after another, from the Inbox. */
+  all?: boolean;
+  /** Where the step goes while this kind of item is not an Inbox case yet; Next then does `action`. */
+  fallback?: { route: RouteId; setupStageId?: SetupStageId | null; setupView?: SetupTourView; targetId: string };
+}
+
+/** "A new person joins" (UI-14 second track): sync, the blocked second role, the owner's approval. */
+export type JoinerTourAction = 'joiner-sync' | 'joiner-try-conflict' | 'joiner-approve';
+
+/** 'switch-on' (D3): Demo controls' "Switch on three more digital employees", when the presenter has not. */
+export type TourStepAction = 'wait-for-evidence' | 'evidence-received' | 'file-refund-claim' | 'switch-on' | SetupTourAction | SetupTourMove | JoinerTourAction;
+
+export type TourTrackId = 'source-to-pay' | 'admin-workflow' | 'new-organisation' | 'new-person-joins' | 'more-digital-employees';
 
 export interface TourTrackConfig {
   id: TourTrackId;
@@ -326,6 +451,8 @@ export interface TourTrackConfig {
   personaId: string;
   completionTitle: string;
   completionBody: string;
+  /** SU-07: every step can be done by hand ("Do it yourself, or Next"); the tour notices and moves on. */
+  selfGuided?: boolean;
   steps: TourStep[];
 }
 
@@ -368,7 +495,7 @@ export type ConnectorKind =
   | 'ticketing'
   | 'data warehouse';
 
-export type ConnectorEnvironment = 'Production (illustrative)' | 'Sandbox';
+export type ConnectorEnvironment = 'Production' | 'Sandbox';
 
 export type ConnectorAuthMethod = 'service account' | 'OAuth' | 'API key stored in vault';
 
@@ -477,13 +604,34 @@ export interface DigitalEmployeeProfile {
     writes: string[];
   };
   neverDoes: string[];
+  /**
+   * Kiran 10.2: actions that always stay with people. Each shows under "Never does" as
+   * "Stays in proposes only for {action}: a person always decides."
+   */
+  staysWithPeople?: string[];
   measures: {
     label: string;
     value: string;
     trend?: string;
   }[];
+  /** "What it sends to people": every Inbox item it raises (rohan-digital-employees section 3). */
+  inboxItems: DigitalEmployeeInboxItem[];
   healthStatus?: 'Healthy' | 'Attention' | 'Paused';
   healthNote?: string;
+}
+
+/** One kind of Inbox item a digital employee raises for a person. */
+export interface DigitalEmployeeInboxItem {
+  /** Left out for a designed digital employee whose case type does not exist yet. */
+  caseType?: CaseType;
+  /** The question pattern, with placeholders in braces. */
+  question: string;
+  /** The question as a person would read it, with example values (rohan-digital-employees section 4). Shown, marked as an example. */
+  example: string;
+  goesToRoleId: RoleId;
+  /** Text after the role name where more than one role decides, e.g. ", then Controller". */
+  goesToNote?: string;
+  when: string;
 }
 
 export type NativeConnectorCategory =

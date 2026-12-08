@@ -1,15 +1,18 @@
-import { queueFor } from '../access/queue';
-import { holdsRole, type AccessPerson } from '../access/can';
+import { badgeCount, queueFor } from '../access/queue';
+import type { AccessPerson } from '../access/can';
+import type { InboxRequest } from '../access/requests';
 import { actingRoleOf } from '../access/decision';
 import { describeAccess } from '../access/describe';
 import { roleWithArticle, stageLabel } from '../access/wording';
 import { TO_DECIDE_STATUS } from '../data/access/caseNames';
 import { ROLES_BY_ID } from '../data/access/roles';
-import { casesToDecideFor, countWord, timeLeftHours } from '../data/s2pCases';
+import { countWord, timeLeftHours } from '../data/s2pCases';
 import { money } from '../data/s2pStory';
+import { getDigitalEmployeeProfile } from '../data/employeeRoster';
+import { PEOPLE } from '../data/mockData';
 import type { RoleId } from '../types/access';
 import { OperationalCase, PersonProfile } from '../types/console';
-import { casesVisibleTo } from './visibleCases';
+import { demoNow } from './demoClock';
 
 export interface DecisionQueryParams {
   currentUser: PersonProfile;
@@ -33,24 +36,71 @@ export function getDecisionsForUser({ currentUser, cases }: DecisionQueryParams)
 }
 
 /**
- * Inbox "For information": open cases the person may see, is informed of through a role
- * they hold (`informedRoleIds`, from routing), and does not decide. Not counted in the badge.
+ * Inbox "For your information" (section 10, R14 kind 'information'): open cases the person may
+ * see, is informed of through a role they hold (`informedRoleIds`, from routing), and does not
+ * decide. Never counted in the badge.
  */
 export function informedCasesFor(person: AccessPerson, cases: readonly OperationalCase[]): OperationalCase[] {
-  const deciding = new Set(casesToDecideFor(person, cases).map((c) => c.id));
-  return casesVisibleTo(person, cases, 'source-to-pay')
-    .filter((c) => c.listed !== false && c.status !== 'Resolved' && !deciding.has(c.id))
-    .filter((c) => (c.informedRoleIds ?? []).some((roleId) => holdsRole(person, roleId)))
-    .sort(byTimeLeft);
+  return [...queueFor(person, cases).information].sort(byTimeLeft);
 }
 
-/** "One case is waiting for a Trade compliance lead." Built from the cases in "Needs a decision". */
-export function inboxHeadline(decisions: readonly OperationalCase[]): string {
+/** Section 10, R14 kind 'request': the open requests in the person's Inbox, oldest first. */
+export function requestsForUser(person: AccessPerson, cases: readonly OperationalCase[], now: string = demoNow()): InboxRequest[] {
+  return queueFor(person, cases, now).requests;
+}
+
+/** Section 10, R14: the Inbox badge, decisions plus requests. Information never counts. */
+export function inboxBadgeFor(person: AccessPerson, cases: readonly OperationalCase[], now: string = demoNow()): number {
+  return badgeCount(queueFor(person, cases, now));
+}
+
+/**
+ * "One case is waiting for a Trade compliance lead." Built from the cases in "Needs a decision";
+ * with requests too: "One case and one request are waiting for you."
+ */
+export function inboxHeadline(decisions: readonly OperationalCase[], requests: readonly InboxRequest[] = []): string {
   const n = decisions.length;
-  if (n === 0) return 'Nothing needs a decision from you right now.';
-  const roles = [...new Set(decisions.map(actingRoleOf).filter((r): r is RoleId => Boolean(r)))];
+  const r = requests.length;
+  if (n === 0 && r === 0) return 'Nothing needs a decision from you right now.';
+  const roles = [
+    ...new Set([...decisions.map(actingRoleOf), ...requests.map((q) => q.viaRoleId)].filter((x): x is RoleId => Boolean(x))),
+  ];
   const forWhom = roles.length === 1 ? roleWithArticle(roles[0]) : 'you';
-  return `${countWord(n)} ${n === 1 ? 'case is' : 'cases are'} waiting for ${forWhom}.`;
+  if (r === 0) return `${countWord(n)} ${n === 1 ? 'case is' : 'cases are'} waiting for ${forWhom}.`;
+  const reqs = `${r === 1 ? 'request' : 'requests'}`;
+  if (n === 0) return `${countWord(r)} ${reqs} ${r === 1 ? 'is' : 'are'} waiting for ${forWhom}.`;
+  const caseWord = n === 1 ? 'case' : 'cases';
+  return `${countWord(n)} ${caseWord} and ${countWord(r).toLowerCase()} ${reqs} are waiting for ${forWhom}.`;
+}
+
+/** "Exceptions analyst, running under AP lead · 08:05": who sent a request and when. */
+export function requestSentLine(r: InboxRequest): string {
+  const time = r.raisedAt.slice(11, 16);
+  if (r.raisedBy.kind === 'system') return `Found at the directory sync · ${time}`;
+  if (r.raisedBy.kind === 'digital') {
+    const name = getDigitalEmployeeProfile(r.raisedBy.id)?.name ?? 'A digital employee';
+    const under = r.raisedBy.runningUnderRoleId ? `, running under ${ROLES_BY_ID[r.raisedBy.runningUnderRoleId].name}` : '';
+    return `${name}${under} · ${time}`;
+  }
+  const id = r.raisedBy.id;
+  const person = PEOPLE.find((p) => p.id === id);
+  return `${person ? `${person.name} (${describeAccess(person).roleNames})` : id} · ${time}`;
+}
+
+/** Why the request came to this person: "Sent to the Receiving clerk role, which you hold." */
+export function requestWhyLine(r: InboxRequest): string {
+  const to = ROLES_BY_ID[r.toRoleId].name;
+  if (r.pastDue) return `Sent to the ${to} role and not done in time, so it reached the ${ROLES_BY_ID[r.viaRoleId].name} role, which you hold.`;
+  return `Sent to the ${to} role, which you hold.`;
+}
+
+/** "23h left before the Procurement operations lead sees it too", or null at the top or once past due. */
+export function requestTimeLeftLine(r: InboxRequest, now: string = demoNow()): string | null {
+  if (r.pastDue) return null;
+  const above = ROLES_BY_ID[r.toRoleId].roleAboveId;
+  if (!above) return null;
+  const hours = Math.max(0, Math.round((new Date(`${r.dueAt}:00Z`).getTime() - new Date(`${now}:00Z`).getTime()) / 3_600_000));
+  return `${hours}h left before the ${ROLES_BY_ID[above].name} sees it too`;
 }
 
 /** "S2P-6105 · Duty refund claim · raised 08:22 by Trade compliance analyst, running under Trade compliance lead". */
@@ -87,6 +137,12 @@ export interface AccessRow {
   sees: string;
 }
 
+/** "Owen Carter (Procurement operations lead)": the approver by name and role. */
+function approverLabel(personId: string): string {
+  const person = PEOPLE.find((p) => p.id === personId);
+  return person ? `${person.name} (${describeAccess(person).roleNames})` : personId;
+}
+
 /** "Your access": one row per role assignment, read from `describeAccess`. */
 export function accessRowsFor(person: AccessPerson & { name?: string }): AccessRow[] {
   return describeAccess(person).assignments.map((a) => {
@@ -95,7 +151,7 @@ export function accessRowsFor(person: AccessPerson & { name?: string }): AccessR
     return {
       role: a.roleName,
       scope: `${stages} · ${categories}`,
-      approvedBy: a.approvedBy ?? 'No approval needed: held through the directory',
+      approvedBy: a.approvedBy ? approverLabel(a.approvedBy) : 'No approval needed: held through the directory',
       source: a.directoryGroup ? `Directory group · ${a.directoryGroup}` : 'Granted as an exception',
       sees: a.scopeSentence,
     };

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import {
   AccessLevel,
@@ -7,6 +7,7 @@ import {
   McpServerRecord,
 } from '../../types/console';
 import { AccessLevelPill, McpStatusBadge } from './IntegrationsShared';
+import { useModalFocus } from '../useModalFocus';
 
 interface McpServerDrawerProps {
   server: McpServerRecord | null;
@@ -23,6 +24,8 @@ interface McpServerDrawerProps {
     actionLabel: string,
     reason: string
   ) => void;
+  /** K9: the open proposal for this connector, if one waits for its approver. */
+  openProposal: string | null;
 }
 
 type DrawerTab = 'Overview' | 'Tools' | 'Access' | 'Approval history';
@@ -35,6 +38,7 @@ export const McpServerDrawer: React.FC<McpServerDrawerProps> = ({
   accessMatrix,
   onClose,
   onLifecycleAction,
+  openProposal,
 }) => {
   const [tab, setTab] = useState<DrawerTab>('Overview');
   const [pendingAction, setPendingAction] = useState<{
@@ -42,6 +46,19 @@ export const McpServerDrawer: React.FC<McpServerDrawerProps> = ({
     label: string;
   } | null>(null);
   const [reason, setReason] = useState('');
+
+  // Escape closes the drawer, like every other dialog.
+  const open = Boolean(server);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  const dialogRef = useModalFocus<HTMLDivElement>(Boolean(server));
 
   if (!server) return null;
 
@@ -55,6 +72,7 @@ export const McpServerDrawer: React.FC<McpServerDrawerProps> = ({
 
   return (
     <div
+      ref={dialogRef}
       className="fixed inset-0 z-50 flex justify-end"
       role="dialog"
       aria-modal="true"
@@ -255,8 +273,15 @@ export const McpServerDrawer: React.FC<McpServerDrawerProps> = ({
             <div className="text-[13px] font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
               Lifecycle actions
             </div>
+            <p className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+              Each action is a proposal. It takes effect only when the owner of the role this connector serves approves it.
+            </p>
 
-            {pendingAction ? (
+            {openProposal ? (
+              <p role="status" className="text-[13.5px] wc-wrap-anywhere">
+                {openProposal}
+              </p>
+            ) : pendingAction ? (
               <div
                 className="p-4 wc-control space-y-3"
                 style={{
@@ -265,7 +290,7 @@ export const McpServerDrawer: React.FC<McpServerDrawerProps> = ({
                 }}
               >
                 <div className="text-[14px] font-medium wc-wrap-anywhere">
-                  {pendingAction.label} “{server.name}” — one-line reason required
+                  Propose: {pendingAction.label.toLowerCase()} “{server.name}”. A one-line reason is required.
                 </div>
                 <input
                   type="text"
@@ -295,7 +320,7 @@ export const McpServerDrawer: React.FC<McpServerDrawerProps> = ({
                     onClick={confirmAction}
                     className="px-4 py-1.5 text-[13px] font-medium wc-btn-primary cursor-pointer disabled:opacity-45"
                   >
-                    Confirm {pendingAction.label.toLowerCase()}
+                    Propose {pendingAction.label.toLowerCase()}
                   </button>
                 </div>
               </div>

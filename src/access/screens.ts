@@ -10,8 +10,18 @@ export const MENU_PERMISSIONS: Partial<Record<RouteId, GeneralPermission>> = {
   integrations: 'integrations.view',
 };
 
+/**
+ * K18 (section 9.7): "Organisation" (set-up) is listed for anyone holding either permission: an
+ * Admin configures it, a role owner or the Auditor reads it.
+ */
+export const SETUP_MENU_PERMISSIONS: readonly GeneralPermission[] = ['integrations.view', 'people.propose'];
+
 /** May the person see this menu entry and open its page? */
 export function canOpenRoute(person: AccessPerson, route: RouteId): AccessDecision {
+  if (route === 'setup') {
+    const decisions = SETUP_MENU_PERMISSIONS.map((p) => canAtAll(person, p));
+    return decisions.find((d) => d.allowed) ?? decisions[0];
+  }
   const permission = MENU_PERMISSIONS[route];
   if (!permission) return { allowed: true, reason: '' };
   return canAtAll(person, permission);

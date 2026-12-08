@@ -58,6 +58,7 @@ export const BriefPage: React.FC<BriefPageProps> = ({
                 <button
                   key={d}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => setSelectedDay(d)}
                   className="px-3 py-1.5 text-[13px] font-medium wc-control cursor-pointer tabular-nums"
                   style={{

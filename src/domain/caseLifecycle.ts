@@ -23,11 +23,15 @@ import {
 import type { AccessPerson } from '../access/can';
 import { ROLES_BY_ID } from '../data/access/roles';
 import { S2P_STORY } from '../data/s2pStory';
-import type { RoleId } from '../types/access';
+import { DEFAULT_TIME_LIMIT_HOURS } from '../data/access/routing';
+import type { CaseRequest, RoleId } from '../types/access';
+
+/** Section 10, R14: a request is due this many hours after it is raised; then the role above sees it too. */
+export const REQUEST_DUE_HOURS = DEFAULT_TIME_LIMIT_HOURS;
 import type { CaseActivityLine, CaseActor } from '../types/caseDetail';
 import type { LogEntry, OperationalCase } from '../types/console';
 import { caseTypeState, raiseFollowOn, clockTime } from '../utils/caseView';
-import { decide, genericCaseTypeDef, caseTypeDef } from './decide';
+import { decide, caseTypeDef, type CallBack, type DecideResult } from './decide';
 
 export interface NamedPerson {
   id: string;
@@ -186,7 +190,8 @@ export function takeOver(
 
 // ---- Decide (R6, K5, K6) ----
 
-const VERB: Record<string, string> = { 'carry-out': 'approved', 'send-back': 'sent back', return: 'rejected' };
+// QA: each kind is worded by the state it leads to (Returned), never a generic "rejected".
+const VERB: Record<string, string> = { 'carry-out': 'approved', 'send-back': 'sent back', return: 'returned' };
 const LOG_OUTCOME: Record<string, LogEntry['outcome']> = { 'carry-out': 'Approved', 'send-back': 'Sent back', return: 'Returned' };
 
 /**
@@ -212,7 +217,9 @@ export function decisionLogEvent(input: {
       ? `taken over from ${roleName(o.fromRoleId)}`
       : o.because === 'time-limit'
         ? `escalated from ${roleName(o.fromRoleId)}`
-        : `as cover for ${roleName(o.fromRoleId)}`;
+        : o.because === 'no-holder'
+          ? `sent on because no one holds ${roleName(o.fromRoleId)}`
+          : `as cover for ${roleName(o.fromRoleId)}`;
   return `Decided by ${input.who}, ${how}: ${input.verb} ${input.caseId}${choice}.${why}`;
 }
 
@@ -230,6 +237,12 @@ export function decideCase(
   reason: string,
   nowIso: string,
   people: readonly NamedPerson[],
+  /** R8: what the person filled in beside the outcome (the call-back fields). */
+  inputs: {
+    callBack?: CallBack;
+    /** K8: is this digital employee stopped? A stopped one raises no case and writes no line; the person still decides. */
+    isStopped?: (employeeId: string) => boolean;
+  } = {},
 ): LifecycleResult {
   const target = cases.find((c) => c.id === caseId);
   if (!target) return { ok: false, why: 'This case no longer exists.' };
@@ -237,18 +250,23 @@ export function decideCase(
   if (!gate.ok) return gate;
   const actor = { personId: person.id, roleId: gate.roleId };
   const at = activityTime(nowIso);
-  const result = decide(caseTypeState(target), outcomeId, actor, reason, at);
-  if (!result.ok) return { ok: false, why: result.why };
+  const state = { ...caseTypeState(target), ...(inputs.callBack ? { callBack: inputs.callBack } : {}) };
+  const decided = decide(state, outcomeId, actor, reason, at);
+  if (!decided.ok) return { ok: false, why: decided.why };
+  const result = withoutStoppedEmployees(decided, inputs.isStopped);
   const who = named(person.id, gate.roleId, people);
-  const ownType = caseTypeDef(target.caseType);
-  const choiceLabel = ownType ? result.outcome.label : undefined;
+  const choiceLabel = result.outcome.label;
+  // R8: the call-back is kept on the case and written to Logs as its own line, before the decision.
+  const withCallBack = (c: OperationalCase): OperationalCase =>
+    result.callBack ? { ...c, callBack: { personId: person.id, roleId: gate.roleId, ...result.callBack } } : c;
+  const callBackEvents = callBackLogEvents(result, caseId, nowIso, person.id, gate.roleId, who);
 
   if (result.secondApproverRoleId) {
     const second = result.secondApproverRoleId;
     const base = without(target, 'escalatedToRoleId', 'escalatedBecause', 'claimedBy');
     const next = withActivity(
       {
-        ...base,
+        ...withCallBack(base),
         decidingRoleId: second,
         firstApproval: { personId: person.id, roleId: gate.roleId, at: clockTime(nowIso) },
         timeLimitAt: target.caseType ? addHoursIso(nowIso, timeLimitHoursFor(target.caseType)) : target.timeLimitAt,
@@ -261,6 +279,7 @@ export function decideCase(
       ok: true,
       cases: update(cases, caseId, next),
       events: [
+        ...callBackEvents,
         {
           caseId,
           atIso: nowIso,
@@ -272,12 +291,13 @@ export function decideCase(
     };
   }
 
-  let next = withActivity({ ...target, status: result.status }, result.activity, nowIso);
+  let next = withActivity({ ...withCallBack(target), status: result.status }, result.activity, nowIso);
   if (result.status === 'Sent back') next = { ...next, returnsAt: addWorkingDaysIso(nowIso, SENT_BACK_WORKING_DAYS) };
   if (result.outcome.kind === 'carry-out' && target.secondApproval) {
     next = { ...next, secondApproval: { ...target.secondApproval, personId: person.id, at: clockTime(nowIso) } };
   }
   const events: LifecycleEvent[] = [
+    ...callBackEvents,
     {
       caseId,
       atIso: nowIso,
@@ -297,6 +317,26 @@ export function decideCase(
         outcome: 'Completed',
       })),
   ];
+  // Section 10, R14: an outcome that asks a role to do something raises a request on the case.
+  if (result.request) {
+    const existing = next.requests ?? [];
+    const request: CaseRequest = {
+      id: `REQ-${caseId.replace(/^S2P-/, '')}-${existing.length + 1}`,
+      toRoleId: result.request.toRoleId,
+      text: reason.trim() ? `${result.request.text}: ${clause(reason)}` : result.request.text,
+      raisedBy: { kind: 'person', id: person.id },
+      raisedAt: nowIso,
+      dueAt: addHoursIso(nowIso, REQUEST_DUE_HOURS),
+    };
+    next = { ...next, requests: [...existing, request] };
+    events.push({
+      caseId,
+      atIso: nowIso,
+      actor: personActor(person.id, gate.roleId),
+      logEvent: `${caseId} · ${who} sent a request to the ${roleName(request.toRoleId)}: ${request.text}.`,
+      outcome: 'Completed',
+    });
+  }
   let all = update(cases, caseId, next);
   let followOnId: string | undefined;
   if (result.followOn) {
@@ -314,9 +354,46 @@ export function decideCase(
   return { ok: true, cases: all, events, ...(followOnId ? { followOnId } : {}) };
 }
 
-/** The outcome ids a person may choose on a case: its own, or the generic ones. */
+/**
+ * K8 with R8: the decision stands, but a stopped digital employee does not carry out its part.
+ * Its lines are left off the case (so they are not written to Logs) and it raises no follow-on case.
+ */
+function withoutStoppedEmployees(
+  result: Extract<DecideResult, { ok: true }>,
+  isStopped: ((employeeId: string) => boolean) | undefined,
+): Extract<DecideResult, { ok: true }> {
+  if (!isStopped) return result;
+  const activity = result.activity.filter((l) => !(l.actor?.kind === 'digital' && isStopped(l.actor.employeeId)));
+  const followOnStopped = result.followOn?.raisedBy.kind === 'digital' && isStopped(result.followOn.raisedBy.id);
+  if (activity.length === result.activity.length && !followOnStopped) return result;
+  const { followOn, ...rest } = result;
+  return { ...rest, activity, ...(followOn && !followOnStopped ? { followOn } : {}) };
+}
+
+/** R8: "Rafael Costa (Supplier master lead) confirmed a call-back with Dana Wu at 11:20." as a Logs row. */
+function callBackLogEvents(
+  result: Extract<DecideResult, { ok: true }>,
+  caseId: string,
+  nowIso: string,
+  personId: string,
+  roleId: RoleId,
+  who: string,
+): LifecycleEvent[] {
+  if (!result.callBack) return [];
+  return [
+    {
+      caseId,
+      atIso: nowIso,
+      actor: personActor(personId, roleId),
+      logEvent: `${who} confirmed a call-back with ${result.callBack.spokeTo} at ${result.callBack.time} on ${caseId}.`,
+      outcome: 'Completed',
+    },
+  ];
+}
+
+/** The outcome ids a person may choose on a case: its case type's own. */
 export function outcomeIdsFor(c: OperationalCase): string[] {
-  return (caseTypeDef(c.caseType) ?? genericCaseTypeDef(c.caseType))?.outcomes.map((o) => o.id) ?? [];
+  return caseTypeDef(c.caseType, { firstReview: Boolean(c.firstReview) })?.outcomes.map((o) => o.id) ?? [];
 }
 
 // ---- The demo clock moves (K6) ----
@@ -420,6 +497,10 @@ export function lifecycleLogEntries(
         id: `${idPrefix}-${e.caseId}-${i}`,
         tab: 'Activity' as const,
         timestamp: logTimestamp(e.atIso),
+        // K7: the demo-clock time and the case, so the log can date the row and show it to
+        // exactly the people who may view the case.
+        at: e.atIso,
+        caseId: e.caseId,
         flow: 'Source to Pay',
         process: c?.process ?? 'source-to-pay',
         department: c?.department ?? 'Procurement',
@@ -432,7 +513,7 @@ export function lifecycleLogEntries(
       if (a.kind === 'digital') {
         return { ...base, actor: employeeName(a.employeeId), actorType: 'Digital', actorRole: `running under ${roleName(a.runningUnderRoleId)}` };
       }
-      return { ...base, actor: nameOf(a.personId, people), actorType: 'Person', actorRole: roleName(a.roleId) };
+      return { ...base, actor: nameOf(a.personId, people), actorType: 'Person', actorRole: roleName(a.roleId), actorPersonId: a.personId };
     })
     .reverse();
 }

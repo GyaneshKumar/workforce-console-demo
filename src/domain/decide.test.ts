@@ -89,12 +89,13 @@ describe('the duty case on the seeded cases', () => {
     expect(choices[0].buttonLabel).toBe('File the refund claim · $10,500');
   });
 
-  it('Wait for evidence: Needs a person 3, Sent back 1, Priya has nothing to decide', () => {
+  // Access spec section 10.3 a: the Supervisor incident S2P-6103 is one more case that needs a person.
+  it('Wait for evidence: Needs a person 4, Sent back 1, Priya has nothing to decide', () => {
     const r = applyCaseTypeDecision(POST_CYCLE_CASES, 'S2P-6105', 'wait-for-evidence', PRIYA, 'Chasing.', '2026-11-17T11:30', PEOPLE);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     const counts = caseFilterCounts(r.cases);
-    expect(counts.needsAPerson).toBe(3);
+    expect(counts.needsAPerson).toBe(4);
     expect(counts.sentBack).toBe(1);
     expect(casesToDecideFor(person('priya-raman'), r.cases)).toHaveLength(0);
   });
@@ -126,7 +127,8 @@ describe('the duty case on the seeded cases', () => {
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     const counts = caseFilterCounts(r.cases);
-    expect(counts.needsAPerson).toBe(3);
+    // Access spec section 10.3 a: with the Supervisor incident S2P-6103.
+    expect(counts.needsAPerson).toBe(4);
     expect(counts.inProgress).toBe(2);
     const logs = activityLogEntries(duty2, r.result.activity, '14:20:00', PEOPLE, 'Approved');
     expect(logs.map((l) => `${l.actor} (${l.actorRole})`)).toEqual([

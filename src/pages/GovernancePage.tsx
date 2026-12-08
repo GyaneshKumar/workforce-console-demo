@@ -1,29 +1,45 @@
 import React, { useMemo, useState } from 'react';
-import { OctagonAlert, ShieldCheck } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 import { DepartmentFilter, DepartmentFilterRow } from '../components/DepartmentFilterRow';
 import { FLOWS, PEOPLE } from '../data/mockData';
 import { formatProcessLabel } from '../utils/format';
-import type { AccessDecision } from '../access/can';
+import type { AccessPerson } from '../access/can';
+import type { Stops, StopTarget } from '../access/stops';
+import { StopControl } from '../components/governance/StopControl';
 import { describeAccess } from '../access/describe';
+import { can } from '../access/can';
+import { caseResource } from '../access/caseResource';
+import { configChangesOf } from '../domain/configChange';
+import type { OperationalCase } from '../types/console';
 
 interface GovernancePageProps {
-  emergencyStop: boolean;
-  onToggleEmergencyStop: () => void;
-  /** From can(person, 'stop.all'): the switch is disabled with this reason when not allowed. */
-  stopAccess: AccessDecision;
+  currentUser: AccessPerson;
+  /** K8: what is stopped, at each level. */
+  stops: Stops;
+  /** K8: stop or resume; returns why it was refused, or null. */
+  onStopControl: (target: StopTarget, on: boolean, reason: string, confirmation: string) => string | null;
   canAccessIntegrations?: boolean;
   onOpenIntegrationsAccess?: () => void;
+  /** K9: every case, for the configuration changes the person may see. */
+  cases?: readonly OperationalCase[];
+  onOpenCase?: (caseId: string) => void;
   tourTargetId?: string;
 }
 
 export const GovernancePage: React.FC<GovernancePageProps> = ({
-  emergencyStop,
-  onToggleEmergencyStop,
-  stopAccess,
+  currentUser,
+  stops,
+  onStopControl,
   canAccessIntegrations = false,
   onOpenIntegrationsAccess,
+  cases = [],
+  onOpenCase,
   tourTargetId,
 }) => {
+  // K9: proposed, approved and rejected configuration changes the person may see (can case.view).
+  const changes = configChangesOf(cases).filter(({ record }) => can(currentUser, 'case.view', caseResource(record)).allowed);
+  const approvedCount = changes.filter((c) => c.state === 'Approved').length;
+  const openCount = changes.filter((c) => c.state === 'Proposed').length;
   const [departmentFilter, setDepartmentFilter] = useState<DepartmentFilter>('All');
 
   const allActiveEmployees = FLOWS['source-to-pay'].activeEmployees;
@@ -41,78 +57,14 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({
 
   return (
     <div id="governance-region" style={highlightStyle} className="space-y-5">
-      {/* Stop every digital employee switch (stays global) */}
-      <section
-        className={`p-6 flex flex-wrap items-center justify-between gap-4 ${
-          emergencyStop ? 'wc-banner-brick' : 'wc-card'
-        }`}
-      >
-        <div className="flex items-start gap-3 max-w-2xl min-w-0 flex-1">
-          <div
-            className="w-10 h-10 wc-control flex items-center justify-center shrink-0"
-            style={{
-              backgroundColor: 'transparent',
-              border: emergencyStop ? '1px solid var(--wc-primary)' : '1px solid var(--wc-border)',
-              color: 'var(--wc-navy)',
-            }}
-          >
-            <OctagonAlert size={18} />
-          </div>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h2 className="font-display text-[20px] font-medium wc-wrap-anywhere">Stop every digital employee</h2>
-              <span
-                className="px-2.5 py-0.5 text-[13px] font-medium wc-control max-w-full wc-wrap-anywhere"
-                style={{
-                  backgroundColor: 'transparent',
-                  border: '1px solid var(--wc-border)',
-                  color: 'var(--wc-navy-muted)',
-                }}
-              >
-                Applies to all of Source to Pay
-              </span>
-            </div>
-            <p className="text-[15px] mt-1 leading-relaxed wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-              Immediately halts automated runs and auto-releases across Source to Pay. People retain full manual read and approval access.
-            </p>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          role="switch"
-          aria-checked={emergencyStop}
-          onClick={onToggleEmergencyStop}
-          disabled={!stopAccess.allowed}
-          title={stopAccess.allowed ? undefined : stopAccess.reason}
-          aria-describedby={stopAccess.allowed ? undefined : 'governance-stop-reason'}
-          className="inline-flex items-center gap-3 px-4 py-2.5 text-[13px] font-medium wc-btn-outline cursor-pointer shrink-0 disabled:opacity-55 disabled:cursor-not-allowed"
-          style={{
-            borderColor: emergencyStop ? 'var(--wc-primary)' : 'var(--wc-border-strong)',
-            color: 'var(--wc-navy)',
-          }}
-        >
-          {emergencyStop && <span className="wc-dot wc-dot-brick" aria-hidden="true" />}
-          <span>{emergencyStop ? 'Stopped — Resume workforce' : 'Stop every digital employee'}</span>
-          <span
-            className="w-10 h-5 rounded-full p-0.5 flex items-center transition-colors"
-            style={{
-              backgroundColor: emergencyStop ? 'var(--wc-primary)' : 'var(--wc-border-strong)',
-              justifyContent: emergencyStop ? 'flex-end' : 'flex-start',
-            }}
-          >
-            <span
-              className="w-4 h-4 rounded-full"
-              style={{ backgroundColor: 'var(--wc-card)' }}
-            />
-          </span>
-        </button>
-        {!stopAccess.allowed && (
-          <p id="governance-stop-reason" className="w-full text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-            {stopAccess.reason}
-          </p>
-        )}
-      </section>
+      {/* K8: stop control at three levels (R12) */}
+      <StopControl
+        person={currentUser}
+        stops={stops}
+        processId="source-to-pay"
+        employees={allActiveEmployees}
+        onRequest={onStopControl}
+      />
 
       {/* Limits table (filters by process + department) */}
       <section className="wc-card p-6 space-y-4">
@@ -199,6 +151,49 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({
           )}
           .
         </p>
+      </section>
+
+      {/* K9: configuration changes are cases, approved by the owner of the role concerned */}
+      <section className="wc-card p-6 space-y-4" aria-labelledby="config-changes-title">
+        <div className="min-w-0">
+          <h3 id="config-changes-title" className="font-display text-[20px] font-medium wc-wrap-anywhere">
+            Configuration changes
+          </h3>
+          <p className="text-[13px] mt-0.5 wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+            A workflow, limit or tool-access change is proposed by one person and approved by the owner of the role it
+            concerns. Nothing changes before the approval. {openCount} waiting for approval · {approvedCount} approved.
+          </p>
+        </div>
+        {changes.length === 0 ? (
+          <p className="text-[14px]" style={{ color: 'var(--wc-navy-muted)' }}>
+            No configuration change has been proposed today.
+          </p>
+        ) : (
+          <ul className="grid gap-2">
+            {changes.map(({ record, state }) => (
+              <li key={record.id} className="flex flex-wrap items-center justify-between gap-3 py-2" style={{ borderTop: '1px solid var(--wc-border)' }}>
+                <div className="min-w-0">
+                  <div className="text-[14px] font-medium wc-wrap-anywhere">
+                    {record.id} · {record.title}
+                  </div>
+                  <div className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+                    Proposed by {record.raisedByLabel} · approver: {record.decidesText}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className={`wc-chip ${state === 'Approved' ? 'wc-chip-ok' : state === 'Rejected' ? 'wc-chip-bad' : 'wc-chip-amber'}`}>
+                    {state}
+                  </span>
+                  {onOpenCase && (
+                    <button type="button" onClick={() => onOpenCase(record.id)} className="wc-btn-secondary px-3 py-1.5 text-[13px] font-semibold cursor-pointer">
+                      Open case
+                    </button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       {/* People and access table (stays global) */}

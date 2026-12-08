@@ -11,7 +11,7 @@ import { casesVisibleTo } from '../utils/visibleCases';
 import { countNeedsAPerson } from '../utils/caseCounts';
 import { can } from './can';
 import { caseResource } from './caseResource';
-import { queueFor } from './queue';
+import { badgeCount, queueFor } from './queue';
 import { route, WithinDigitalEmployeeLimitError, type CaseFacts } from './route';
 
 const DUTY: CaseFacts = {
@@ -24,6 +24,7 @@ const ALL_SEEDED = [...S2P_LISTED_CASES, ...S2P_HISTORY_CASES];
 const factsOf = (c: OperationalCase): CaseFacts => ({
   caseType: c.caseType!, stage: c.stage!, amount: c.amount, category: c.category, entity: c.entity!,
   raisedAt: c.raisedAt!, raisedBy: c.raisedBy!, needsDecision: c.needsDecision,
+  ...(c.concernsRoleId ? { concernsRoleId: c.concernsRoleId } : {}),
 });
 
 describe('route() (R4, K4)', () => {
@@ -150,12 +151,12 @@ describe('queueFor() (K4)', () => {
     expect(ids(queueFor({ id: 'leila-haddad' }, cases).toDecide)).not.toContain('TEST-SR-SEMI');
     expect(ids(queueFor({ id: 'hannah-brooks' }, cases).toDecide)).toContain('TEST-SR-SEMI');
     const hannah = queueFor({ id: 'hannah-brooks' }, cases);
-    expect([...hannah.toDecide, ...hannah.forInformation, ...hannah.readOnly].map((c) => c.id)).not.toContain('TEST-SR-PKG');
+    expect([...hannah.toDecide, ...hannah.information, ...hannah.readOnly].map((c) => c.id)).not.toContain('TEST-SR-PKG');
   });
 
   it('Owen Carter is informed on sourcing recommendations and, as the role above, may take one over (Q4)', () => {
     const owen = queueFor({ id: 'owen-carter' }, cases);
-    expect(ids(owen.forInformation)).toEqual(expect.arrayContaining(['TEST-SR-PKG', 'TEST-SR-SEMI']));
+    expect(ids(owen.information)).toEqual(expect.arrayContaining(['TEST-SR-PKG', 'TEST-SR-SEMI']));
     expect(can({ id: 'owen-carter' }, 'case.takeover', caseResource(pkgSourcing)).allowed).toBe(true);
   });
 
@@ -180,20 +181,26 @@ describe('queueFor() (K4)', () => {
     }
   });
 
-  it('for each persona, the Inbox list, the Home count and the badge are the toDecide list', () => {
-    const expected: Record<string, number> = { 'priya-raman': 1, 'rafael-costa': 2, 'owen-carter': 1 };
+  // Access spec section 10: Claire Bennett decides the Supervisor incident S2P-6103; the badge is
+  // decisions plus requests (Tom Gallagher's dock receipt, Morgan Ellis's "Budget owner has no holder").
+  it('for each persona, the Inbox list and Home count are the toDecide list, and the badge adds the requests', () => {
+    const expected: Record<string, number> = { 'priya-raman': 1, 'rafael-costa': 2, 'owen-carter': 1, 'claire-bennett': 1 };
+    const expectedRequests: Record<string, number> = { 'tom-gallagher': 1, 'morgan-ellis': 1 };
     for (const p of PEOPLE) {
       const q = queueFor(p, POST_CYCLE_CASES);
       const inbox = getDecisionsForUser({ currentUser: p, cycleRan: true, cases: POST_CYCLE_CASES });
       expect(ids(inbox), p.id).toEqual(ids(q.toDecide));
       expect(q.toDecide.length, p.id).toBe(expected[p.id] ?? 0);
+      expect(q.requests.length, p.id).toBe(expectedRequests[p.id] ?? 0);
+      expect(badgeCount(q), p.id).toBe(q.toDecide.length + q.requests.length);
       // No case is in two parts of a queue.
-      const all = [...q.toDecide, ...q.forInformation, ...q.readOnly].map((c) => c.id);
+      const all = [...q.toDecide, ...q.information, ...q.readOnly].map((c) => c.id);
       expect(new Set(all).size, p.id).toBe(all.length);
-      // Everything in the queue is a case the person may open, and is counted on the Cases badge.
+      // Everything in the queue is a case the person may open; what waits for a person is counted on the Cases badge.
       const visible = casesVisibleTo(p, POST_CYCLE_CASES, 'source-to-pay');
       for (const id of all) expect(visible.some((c) => c.id === id), `${p.id} ${id}`).toBe(true);
-      expect(all.length, p.id).toBe(countNeedsAPerson(visible, 'source-to-pay'));
+      const waiting = [...q.toDecide, ...q.information, ...q.readOnly].filter((c) => c.status === 'Needs a person');
+      expect(waiting.length, p.id).toBe(countNeedsAPerson(visible, 'source-to-pay'));
     }
   });
 });

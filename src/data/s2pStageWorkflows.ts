@@ -1,4 +1,5 @@
 import {
+  isS2POngoingStep,
   S2P_STAGE_NAMES,
   S2P_STAGES,
   S2P_STEP_CODES,
@@ -98,6 +99,13 @@ export interface S2PStageWorkflow {
   outgoingChip?: string;
   nodes: S2PStageNode[];
   connectors: S2PStageConnector[];
+}
+
+/** K9: a saved workflow is a proposal (a config-change case) until its approver approves it. */
+export interface WorkflowProposal {
+  caseId: string;
+  /** The Flow page's banner: who must approve it, and that the version in use stays active. */
+  banner: string;
 }
 
 export interface S2PWorkflowVersion {
@@ -277,9 +285,11 @@ export function createDefaultS2PStageWorkflows(): S2PStageWorkflow[] {
     const nodes = stage.steps.map((step, idx) => stepToStageNode(step, idx));
     const connectors: S2PStageConnector[] = [];
 
-    stage.steps.forEach((step, idx) => {
-      if (idx < stage.steps.length - 1) {
-        const next = stage.steps[idx + 1];
+    // Analyst answers 13.1: the ongoing steps (2.8, 2.9) have no arrows in or out.
+    const pathSteps = stage.steps.filter((step) => !isS2POngoingStep(step.id));
+    pathSteps.forEach((step, idx) => {
+      if (idx < pathSteps.length - 1) {
+        const next = pathSteps[idx + 1];
         connectors.push({
           id: `c-${step.id}-${next.id}`,
           sourceId: step.id,
@@ -397,7 +407,8 @@ export function validateStageWorkflow(workflow: S2PStageWorkflow): StageValidati
   }
 
   for (const node of workflow.nodes) {
-    if (!reachable.has(node.id)) {
+    // Ongoing steps (analyst answers 13.1) are not on the path of a purchase: they may stand alone.
+    if (!reachable.has(node.id) && !isS2POngoingStep(node.id)) {
       pushNodeErr(node.id, 'Not reachable from stage start');
     }
 

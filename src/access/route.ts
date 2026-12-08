@@ -3,6 +3,7 @@ import { findDecidingRow, resolveOwnerDecider } from '../data/access/authority';
 import { ROLES_BY_ID } from '../data/access/roles';
 import { ROUTING_ROWS } from '../data/access/routing';
 import type { AuthorityRow, CaseType, RoleId, RoutingRow, S2PStage } from '../types/access';
+import { PeopleOnlyMoveUpError, moveUpRefusal } from './peopleOnly';
 import { scopeCovers, type ScopeDimension } from './scope';
 
 // K4 (R4): route() is the one place that decides, for a case, the deciding role, any second
@@ -31,7 +32,26 @@ export interface CaseFacts {
   raiserRoleIds?: readonly RoleId[];
   /** Payment run release: the run holds a first payment to a changed bank account. */
   holdsFirstPaymentToChangedBankAccount?: boolean;
+  /**
+   * Section 10.2: the digital employee an `agent-move-up` (or `agent-incident`) concerns. A
+   * move-up for one whose work ends in a people-only action is refused before a case is raised.
+   */
+  employeeId?: string;
+  /**
+   * iris-ui-ux.md IN-01 and section 10, R14: during set-up stages 1 to 2 no role has holders,
+   * so a set-up approval goes to the sponsor (`SPONSOR_ROLE_ID`) and no holder check applies.
+   */
+  sponsorDecides?: boolean;
+  /**
+   * The approval policy the organisation approved in set-up stage 5, for this case type: the
+   * amount from which a person decides (null: not by amount) and the hours allowed. Left out:
+   * the authority and routing tables apply as seeded.
+   */
+  policy?: { limit: number | null; hoursAllowed: number };
 }
+
+/** The sponsor's role: the one role that owns itself (the CFO). */
+export const SPONSOR_ROLE_ID: RoleId = (Object.values(ROLES_BY_ID).find((r) => r.ownerRoleId === r.id) ?? ROLES_BY_ID.cfo).id;
 
 export interface Routed {
   /** Null exactly when no person decides (A8, or a band within the digital employee's limit). */
@@ -45,10 +65,16 @@ export interface Routed {
   roleAboveId: RoleId | null;
   /**
    * A4 and interim ruling Q1 [decide]: set when no one holds the deciding role for this case,
-   * "No one holds Budget owner" or "No one holds Category manager for this entity". The case
-   * goes to the role above at the time limit.
+   * "No one holds Budget owner" or "No one holds Category manager for this entity".
    */
   noHolder?: string;
+  /**
+   * Section 10.3 c (corrects A4): when no one holds the deciding role, the case goes at once to
+   * the first role above that has a holder. `decidingRoleId` stays what the authority table says.
+   */
+  escalatedToRoleId?: RoleId;
+  /** Section 10.3 c: the line the case carries, "No one holds Budget owner. Sent to Controller." */
+  noHolderLine?: string;
   /** The authority row used; null when the case needs no decision. */
   authorityRow: AuthorityRow | null;
 }
@@ -105,7 +131,9 @@ function raiserRoles(facts: CaseFacts): RoleId[] {
  * category (A1); which holder is then decided by can() (interim ruling Q2).
  */
 function informedFor(row: RoutingRow, facts: CaseFacts, exclude: readonly (RoleId | undefined)[]): RoleId[] {
-  return row.informedRoleIds.filter(
+  // Section 10.3 a: the holders of the role concerned are informed first.
+  const concerned = row.informsRoleConcerned && facts.concernsRoleId ? [facts.concernsRoleId] : [];
+  return [...new Set([...concerned, ...row.informedRoleIds])].filter(
     (r) => !exclude.includes(r) && !(r === 'category-manager' && facts.category === undefined),
   );
 }
@@ -120,6 +148,9 @@ function informedFor(row: RoutingRow, facts: CaseFacts, exclude: readonly (RoleI
  */
 export function route(facts: CaseFacts): Routed {
   const row = routingRowFor(facts.caseType);
+  if (facts.caseType === 'agent-move-up' && facts.employeeId && moveUpRefusal(facts.employeeId)) {
+    throw new PeopleOnlyMoveUpError(facts.employeeId);
+  }
   if (facts.needsDecision === false) {
     const ranUnder = facts.raisedBy.kind === 'digital' ? facts.raisedBy.runningUnderRoleId : undefined;
     return {
@@ -131,10 +162,22 @@ export function route(facts: CaseFacts): Routed {
     };
   }
   const amount = facts.amount ?? 0;
-  const authority = findDecidingRow(facts.caseType, amount);
+  const policyLimit = facts.policy?.limit ?? null;
+  if (policyLimit !== null && policyLimit > 0 && amount < policyLimit) {
+    // Below the approved policy's limit no person decides: the one it ran under is informed.
+    const ranUnder = facts.raisedBy.kind === 'digital' ? facts.raisedBy.runningUnderRoleId : undefined;
+    return { decidingRoleId: null, informedRoleIds: ranUnder ? [ranUnder] : [], timeLimitAt: null, roleAboveId: null, authorityRow: null };
+  }
+  let authority = findDecidingRow(facts.caseType, amount);
+  // At or above the approved limit a person decides, even inside the seeded digital employee band.
+  if (policyLimit !== null && authority.decidingRoleId === 'digital-employee' && authority.max !== null) {
+    authority = findDecidingRow(facts.caseType, authority.max + 1);
+  }
   let decidingRoleId: RoleId;
   if (authority.decidingRoleId === 'digital-employee') throw new WithinDigitalEmployeeLimitError(facts.caseType, amount);
-  if (authority.decidingRoleId === 'owner-of-role-concerned') {
+  if (facts.sponsorDecides) {
+    decidingRoleId = SPONSOR_ROLE_ID;
+  } else if (authority.decidingRoleId === 'owner-of-role-concerned') {
     if (!facts.concernsRoleId) throw new Error(`A ${facts.caseType} case must name the role it concerns`);
     decidingRoleId = resolveOwnerDecider(facts.concernsRoleId, raiserRoles(facts)).decidingRoleId;
   } else {
@@ -143,17 +186,39 @@ export function route(facts: CaseFacts): Routed {
   const needsSecond =
     authority.secondApproverWhen === 'always' ||
     (authority.secondApproverWhen === 'changed-bank-account' && facts.holdsFirstPaymentToChangedBankAccount === true);
-  const secondApprover = needsSecond ? authority.secondApproverRoleId : undefined;
-  const noHolder = noHolderFor(decidingRoleId, row, facts);
+  // A role never second-approves its own decision (the sponsor deciding a go-live).
+  const secondApprover = needsSecond && authority.secondApproverRoleId !== decidingRoleId ? authority.secondApproverRoleId : undefined;
+  const noHolder = facts.sponsorDecides ? undefined : noHolderFor(decidingRoleId, row, facts);
+  // Section 10.3 c: straight to the first role above that someone holds for this case.
+  let escalatedToRoleId: RoleId | undefined;
+  if (noHolder) {
+    let above = escalationTarget(decidingRoleId);
+    while (above && noHolderFor(above, row, facts)) above = escalationTarget(above);
+    escalatedToRoleId = above ?? undefined;
+  }
+  const informedRoleIds = informedFor(row, facts, [decidingRoleId, secondApprover, escalatedToRoleId]);
   return {
     decidingRoleId,
     ...(secondApprover ? { secondApprover } : {}),
-    informedRoleIds: informedFor(row, facts, [decidingRoleId, secondApprover]),
-    timeLimitAt: addHoursIso(facts.raisedAt, row.timeLimitHours),
+    informedRoleIds,
+    timeLimitAt: addHoursIso(facts.raisedAt, facts.policy?.hoursAllowed ?? row.timeLimitHours),
     roleAboveId: ROLES_BY_ID[decidingRoleId].roleAboveId,
     ...(noHolder ? { noHolder } : {}),
+    ...(noHolder && escalatedToRoleId
+      ? { escalatedToRoleId, noHolderLine: `${noHolder}. Sent to ${ROLES_BY_ID[escalatedToRoleId].name}.` }
+      : {}),
     authorityRow: authority,
   };
+}
+
+/**
+ * Section 10.3 c: one request to the Admin for each role that decides cases and that nobody
+ * holds, "Budget owner has no holder", so the gap itself is in an Inbox.
+ */
+export function rolesWithNoHolder(): RoleId[] {
+  return Object.values(ROLES_BY_ID)
+    .filter((r) => (r.decidesCases || r.decidesOnlyCaseTypes) && !ROLE_ASSIGNMENTS.some((a) => a.roleId === r.id))
+    .map((r) => r.id);
 }
 
 // ---- K6: time limit and escalation ----

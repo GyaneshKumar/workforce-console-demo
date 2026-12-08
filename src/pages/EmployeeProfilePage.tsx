@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Database,
   HelpCircle,
+  Inbox,
   Layers,
   Lock,
   ShieldCheck,
@@ -13,7 +14,7 @@ import {
   User,
 } from 'lucide-react';
 import { DigitalEmployeeProfile, PersonProfile } from '../types/console';
-import { getDigitalEmployeeProfile } from '../data/employeeRoster';
+import { asSwitchedOn, getDigitalEmployeeProfile } from '../data/employeeRoster';
 import { PEOPLE } from '../data/mockData';
 import { ROLES_BY_ID } from '../data/access/roles';
 import { holdersOf } from '../access/can';
@@ -24,14 +25,21 @@ interface EmployeeProfilePageProps {
   employeeId: string;
   onBack?: () => void;
   onOpenPerson?: (personId: string) => void;
+  /** EO-04: its joining record during or after set-up, once the owner of a role approved it. */
+  joining?: { roleName: string; chipText: string; tone: 'amber' | 'bad' | 'ok'; onOpen: () => void } | null;
+  /** D3: `isLive(employeeId, cases)` from the caller: one of the three switched on reads as live, in proposes only. */
+  live?: boolean;
 }
 
 export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
   employeeId,
   onBack,
   onOpenPerson,
+  joining = null,
+  live = false,
 }) => {
-  const profile: DigitalEmployeeProfile | undefined = getDigitalEmployeeProfile(employeeId);
+  const card = getDigitalEmployeeProfile(employeeId);
+  const profile: DigitalEmployeeProfile | undefined = card && live && card.state !== 'Live' ? asSwitchedOn(card) : card;
 
   if (!profile) {
     return (
@@ -77,6 +85,26 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
           <span>Back to previous view</span>
         </button>
       </div>
+
+      {/* EO-04: the joining record, once the owner of a role approved it in set-up */}
+      {joining && (
+        <section className="wc-card p-5 flex flex-wrap items-center justify-between gap-3" aria-labelledby="profile-joining-title">
+          <div className="min-w-0">
+            <h2 id="profile-joining-title" className="text-[15px] font-semibold">
+              Joining the {joining.roleName} role
+            </h2>
+            <p className="text-[13.5px] mt-0.5" style={{ color: 'var(--wc-navy-muted)' }}>
+              Seven steps from proposed to the first review with the owner of the role after 30 days.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className={`wc-chip wc-chip-${joining.tone}`}>{joining.chipText}</span>
+            <button type="button" onClick={joining.onOpen} className="px-3.5 py-2 text-[13px] font-semibold wc-btn-secondary cursor-pointer">
+              Open its joining record
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* Header & Section 1 (Brief) & Section 2-3 (Metadata + Reports to) */}
       <section className="wc-card p-5 sm:p-6 space-y-4">
@@ -265,7 +293,7 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
       <section className="wc-card p-5 sm:p-6 space-y-3">
         <h3 className="font-display text-[20px] font-medium flex items-center gap-2">
           <Layers size={18} style={{ color: 'var(--wc-navy-muted)' }} />
-          <span>Responsibilities</span>
+          <span>What it covers</span>
         </h3>
         <ul className="space-y-2 text-[15px]">
           {profile.responsibilities.map((resp, i) => (
@@ -332,7 +360,7 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
               style={{ borderBottom: '1px solid var(--wc-border)' }}
             >
               <Lock size={16} style={{ color: 'var(--wc-navy)' }} className="shrink-0" />
-              <h4 className="text-[13px] font-semibold">People decide</h4>
+              <h4 className="text-[13px] font-semibold">What stays with people</h4>
             </div>
             <ul className="space-y-2 text-[13px]">
               {profile.decisionTiers.peopleDecide.map((item, i) => (
@@ -344,6 +372,48 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
             </ul>
           </div>
         </div>
+      </section>
+
+      {/* rohan-digital-employees section 3: every Inbox item it raises, after the decision tiers */}
+      <section className="wc-card p-5 sm:p-6 space-y-3" aria-labelledby="sends-to-people-heading">
+        <div className="min-w-0">
+          <h3 id="sends-to-people-heading" className="font-display text-[20px] font-medium flex items-center gap-2">
+            <Inbox size={18} style={{ color: 'var(--wc-navy-muted)' }} />
+            <span>{isLive ? 'What it sends to people' : 'What it would send to people'}</span>
+          </h3>
+          <p className="text-[13px] mt-0.5" style={{ color: 'var(--wc-navy-muted)' }}>
+            {isLive
+              ? 'Each item lands in the Inbox of every person who holds the deciding role.'
+              : 'Once live, each item would land in the Inbox of every person who holds the deciding role.'}
+          </p>
+        </div>
+        {profile.inboxItems.length > 0 ? (
+          <ul className="text-[13px]">
+            {profile.inboxItems.map((item) => (
+              <li
+                key={item.example}
+                className="py-2.5 grid grid-cols-1 md:grid-cols-12 gap-x-4 gap-y-1 min-w-0"
+                style={{ borderTop: '1px solid var(--wc-border)' }}
+              >
+                <span className="md:col-span-5 text-[15px] font-medium wc-wrap-anywhere">
+                  <span className="wc-chip wc-chip-neutral mr-1.5 align-middle">Example</span>
+                  {item.example}
+                </span>
+                <span className="md:col-span-3 wc-wrap-anywhere">
+                  Goes to {ROLES_BY_ID[item.goesToRoleId].name}
+                  {item.goesToNote}
+                </span>
+                <span className="md:col-span-4 wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+                  {item.when}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-[15px]" style={{ color: 'var(--wc-navy-muted)' }}>
+            Nothing. It raises no case for a person.
+          </p>
+        )}
       </section>
 
       {/* Section 6: Systems (Reads & Writes) */}
@@ -411,28 +481,28 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
             </li>
           ))}
         </ul>
+        {profile.staysWithPeople?.map((action) => (
+          <p key={action} className="text-[15px] font-medium flex items-start gap-2.5">
+            <Lock size={16} className="shrink-0 mt-1" style={{ color: 'var(--wc-navy)' }} aria-hidden="true" />
+            <span className="leading-relaxed wc-wrap-anywhere">
+              Stays in proposes only for {action}: a person always decides.
+            </span>
+          </p>
+        ))}
       </section>
 
       {/* Section 8: Measures */}
       <section className="wc-card p-5 sm:p-6 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-display text-[20px] font-medium flex items-center gap-2">
-            <TrendingUp size={18} style={{ color: 'var(--wc-navy-muted)' }} />
-            <span>Measures</span>
-          </h3>
-          <span className="wc-badge-data">Illustrative</span>
-        </div>
+        <h3 className="font-display text-[20px] font-medium flex items-center gap-2">
+          <TrendingUp size={18} style={{ color: 'var(--wc-navy-muted)' }} />
+          <span>Measures</span>
+        </h3>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           {profile.measures.map((m, i) => (
             <div key={i} className="wc-tile-cream p-4 space-y-1 min-w-0">
-              <div className="flex items-center justify-between gap-2">
-                <div className="text-[13px] font-medium leading-tight" style={{ color: 'var(--wc-navy-muted)' }}>
-                  {m.label}
-                </div>
-                <span className="text-[11px]" style={{ color: 'var(--wc-navy-muted)' }}>
-                  illustrative
-                </span>
+              <div className="text-[13px] font-medium leading-tight" style={{ color: 'var(--wc-navy-muted)' }}>
+                {m.label}
               </div>
               <div className="font-display text-[22px] font-medium tabular-nums">{m.value}</div>
               {m.trend && (

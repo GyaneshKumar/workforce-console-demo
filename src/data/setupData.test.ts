@@ -7,7 +7,7 @@ import {
   runDirectorySync,
   SETUP_INITIAL,
   SETUP_ROLES_NEEDING_OWNER,
-  SETUP_SPONSOR,
+  SETUP_BOOTSTRAP,
   SETUP_STAGES,
   SETUP_STANDING_START,
   setupStageActionLabel,
@@ -16,12 +16,7 @@ import {
   startSetup,
   testDirectoryConnection,
   directorySyncTime,
-  setupAdminIds,
-  setupAdminNote,
-  SETUP_ADMIN_NOTE,
-  SETUP_ADMIN_NOTE_TWO,
 } from './setupData';
-import { ROLE_ASSIGNMENTS } from './access/assignments';
 
 const ALL_BUILT: SetupStageId[] = SETUP_STAGES.map((s) => s.id);
 
@@ -99,12 +94,13 @@ describe('directory sync (simulated)', () => {
     expect(testDirectoryConnection(startSetup()).directory.connectionTest).toBe('passed');
   });
 
+  // K15 (Kiran 9.4): the first sync reads group names and member counts only, so it finds Norvik's 240 groups and reads no member.
   it('returns the seeded first-sync result, gives nobody access and writes one log line', () => {
     const { next, result, log } = runDirectorySync(startSetup());
     expect(result).toEqual({
       finishedAt: '10:12',
-      peopleFound: 14,
-      groupsFound: 8,
+      groupsFound: 240,
+      membersRead: 0,
       peopleWithAccess: 0,
       passwordsStored: 0,
     });
@@ -113,7 +109,7 @@ describe('directory sync (simulated)', () => {
     expect(next.stage).toBe(0);
     expect(log).toEqual({
       event:
-        'Directory synced from Microsoft Entra ID: 14 people and 8 groups found, 0 people given access',
+        'Directory synced from Microsoft Entra ID: 240 groups found, names and member counts only. No member read, 0 people given access',
       timestamp: 'Mon 1 Jun · 10:12',
     });
   });
@@ -173,25 +169,18 @@ describe('where Norvik stands', () => {
 
 describe('people named on set-up screens', () => {
   it('resolves every named person in PEOPLE', () => {
-    const ids = [SETUP_SPONSOR.sponsorId, ...SETUP_SPONSOR.adminIds, DIRECTORY_CONNECTION.connectedById];
+    const ids = [SETUP_BOOTSTRAP.sponsorId, SETUP_BOOTSTRAP.firstAdminId, DIRECTORY_CONNECTION.connectedById];
     for (const id of ids) {
       expect(PEOPLE.some((p) => p.id === id), id).toBe(true);
     }
   });
 });
 
-describe('Admins named by the sponsor', () => {
-  it('reads the Admins from the role assignments, first the Admin who runs set-up', () => {
-    const fromAssignments = ROLE_ASSIGNMENTS.filter((a) => a.roleId === 'admin').map((a) => a.personId);
-    expect(setupAdminIds()).toEqual(fromAssignments.filter((id) => PEOPLE.some((p) => p.id === id)));
-    expect(SETUP_SPONSOR.adminIds[0]).toBe('morgan-ellis');
-  });
-
-  it('says "Two Admins" only when two Admins are found', () => {
-    expect(setupAdminNote(1)).toBe(SETUP_ADMIN_NOTE);
-    expect(setupAdminNote(2)).toBe(`${SETUP_ADMIN_NOTE_TWO} ${SETUP_ADMIN_NOTE}`);
-    expect(setupAdminNote(SETUP_SPONSOR.adminIds.length).includes(SETUP_ADMIN_NOTE_TWO)).toBe(
-      SETUP_SPONSOR.adminIds.length > 1
-    );
+describe('K13: the two invitation accounts', () => {
+  it('starts with the first administrator and the sponsor only', () => {
+    expect(startSetup().accounts).toEqual([
+      { personId: 'morgan-ellis', kind: 'first-admin', since: 0 },
+      { personId: 'elena-marsh', kind: 'sponsor', since: 0 },
+    ]);
   });
 });

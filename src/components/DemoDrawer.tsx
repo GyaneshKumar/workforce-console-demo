@@ -1,8 +1,12 @@
 import React, { useEffect } from 'react';
-import { Building2, Calendar, Clock, Database, FileCheck2, RotateCcw, X } from 'lucide-react';
+import { Building2, Calendar, Clock, Database, FileCheck2, Power, RotateCcw, X } from 'lucide-react';
+import { SWITCH_ON_DONE, SWITCH_ON_HELP } from '../domain/switchOn';
+import { OnboardingDemoControls } from './OnboardingDemoControls';
 import { BUSINESS_DAYS } from '../data/mockData';
+import { personName, SETUP_BOOTSTRAP } from '../data/setupData';
 import { DataSource, LlmMode } from '../types/console';
 import type { EvidenceControl } from '../utils/evidenceControl';
+import { useModalFocus } from './useModalFocus';
 
 interface DemoDrawerProps {
   open: boolean;
@@ -24,6 +28,9 @@ interface DemoDrawerProps {
   clockLabel: string;
   /** K6 "Move time forward": the demo clock moves on 24 hours; time limits that pass escalate. */
   onMoveTimeForward: () => void;
+  /** D3: whether "Switch on three more digital employees" has been used since the last reset. */
+  switchedOn: boolean;
+  onSwitchOn: () => void;
 }
 
 export const DemoDrawer: React.FC<DemoDrawerProps> = ({
@@ -43,6 +50,8 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
   onEvidenceReceived,
   clockLabel,
   onMoveTimeForward,
+  switchedOn,
+  onSwitchOn,
 }) => {
   // Escape closes the drawer, as on every other dialog.
   useEffect(() => {
@@ -54,12 +63,14 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
+  const dialogRef = useModalFocus<HTMLDivElement>(open);
+
   if (!open) return null;
 
   const dayMeta = BUSINESS_DAYS[businessDay] ?? BUSINESS_DAYS[1];
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label="Demo controls">
+    <div ref={dialogRef} className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label="Demo controls">
       <div
         className="fixed inset-0"
         style={{ backgroundColor: 'var(--wc-overlay-scrim)' }}
@@ -120,6 +131,31 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
           )}
         </section>
 
+        {/* Three more digital employees (rohan-digital-employees.md section 5) */}
+        <section className="space-y-2.5 min-w-0" data-tour="tour-demo-switch-on">
+          <div className="text-[15px] font-medium flex items-center gap-2">
+            <Power size={18} />
+            <span>Three more digital employees</span>
+          </div>
+          <p className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+            {SWITCH_ON_HELP}
+          </p>
+          <button
+            type="button"
+            onClick={onSwitchOn}
+            disabled={switchedOn}
+            aria-describedby={switchedOn ? 'demo-switch-on-done' : undefined}
+            className={`px-4 py-2 text-[13px] font-medium ${switchedOn ? 'wc-btn-unavailable' : 'wc-btn-primary cursor-pointer'}`}
+          >
+            Switch on three more digital employees
+          </button>
+          {switchedOn && (
+            <p id="demo-switch-on-done" className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+              {SWITCH_ON_DONE}
+            </p>
+          )}
+        </section>
+
         {/* The demo clock (K6): time limits pass and cases move to the role above */}
         <section className="space-y-2.5 min-w-0" data-tour="tour-demo-clock">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -140,6 +176,9 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
             Move time forward 24 hours
           </button>
         </section>
+
+        {/* EO-04, EO-05: the first review, and a person joins, leaves or moves, after go-live */}
+        <OnboardingDemoControls />
 
         {/* Business Day */}
         <section className="wc-tile-green p-5 space-y-3 min-w-0">
@@ -250,7 +289,7 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
             <span>New organisation</span>
           </div>
           <p className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-            Opens the set-up of Norvik Technologies as an empty organisation, signed in as the Admin. Reset demo returns to the daily story.
+            Opens the set-up of Norvik Technologies as an empty organisation, signed in as {personName(SETUP_BOOTSTRAP.firstAdminId)}, the first administrator. Only they and {personName(SETUP_BOOTSTRAP.sponsorId)}, the sponsor, can sign in yet. Reset demo returns to the daily story.
           </p>
           <button
             type="button"

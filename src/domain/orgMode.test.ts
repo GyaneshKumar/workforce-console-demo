@@ -1,0 +1,193 @@
+import { describe, expect, it } from 'vitest';
+import { LOG_ENTRIES_BASE, PEOPLE, POST_CYCLE_CASES } from '../data/mockData';
+import {
+  acceptGap,
+  accessRequestDeciderRoleId,
+  accessRequestId,
+  accessRequestRoleIds,
+  approveScreening,
+  carryOutGoLive,
+  firstCycleFigures,
+  firstDayCaseRecords,
+  firstDayDecisionsFor,
+  completeDigitalStage,
+  completePeopleStage,
+  decideAccessRequest,
+  decideAssignment,
+  goLiveRoleGaps,
+  proposeAssignment,
+  runDryRun,
+  runFirstCycle,
+  runStopTest,
+  sendAccessRequests,
+  sendScreeningRequest,
+  SETUP_INITIAL,
+  setupRecommendations,
+  setupSignInIds,
+  signGoLive,
+  startSetup,
+  type SetupState,
+  type SetupStep,
+} from '../data/setupData';
+import { withStoryMapping, MORGAN, ELENA } from '../data/setup/setupStory.testkit';
+import { DAY_ZERO_PAGES, dayZeroLogEntries, dayZeroView, firstDayView, firstDayWaitingCount, orgModeOf } from './orgMode';
+import { welcomePerson } from '../data/setup/welcome';
+import { casesInView } from '../utils/casesInView';
+import { queueFor } from '../access/queue';
+
+/** Everything a day-zero page shows, as one string. */
+const rendered = (v: ReturnType<typeof dayZeroView>) =>
+  [v.dateLabel, v.title, v.status, v.empty, v.createdIn.label, ...v.people.map((p) => `${p.name} ${p.line}`)].join('\n');
+
+describe('org mode: a new organisation reads only the set-up state', () => {
+  it('is the daily story after Reset demo and a new organisation once set-up starts, until go-live', () => {
+    expect(orgModeOf(SETUP_INITIAL).mode).toBe('daily-story');
+    expect(orgModeOf(startSetup()).mode).toBe('new-organisation');
+    const live = { ...startSetup(), goLive: { ...startSetup().goLive, carriedOutById: 'claire-bennett' } };
+    // Blocker: after go-live of a new organisation, the first day; never the daily story.
+    expect(orgModeOf(live).mode).toBe('first-day');
+  });
+
+  const caseIds = POST_CYCLE_CASES.map((c) => c.id);
+
+  for (const state of [startSetup(), { ...withStoryMapping(startSetup()), stage: 1 }]) {
+    // Only people who hold a set-up account exist; every other seeded person belongs to the daily story.
+    const accountIds = new Set(setupSignInIds(state) ?? []);
+    const storyPeople = PEOPLE.filter((p) => !accountIds.has(p.id)).map((p) => p.name);
+    for (const page of DAY_ZERO_PAGES) {
+      for (const viewer of [MORGAN, ELENA]) {
+        it(`${page} as ${viewer} at stage ${state.stage} shows no seeded person, case or November date`, () => {
+          const text = rendered(dayZeroView(page, state, viewer));
+          for (const name of storyPeople) expect(text).not.toContain(name);
+          for (const id of caseIds) expect(text).not.toContain(id);
+          expect(text).not.toMatch(/S2P-\d+/);
+          expect(text).not.toMatch(/Nov(ember)?\b/);
+          expect(text).not.toMatch(/\d+ live digital employees?/);
+          // QA: one set-up clock, which moves forward as stages are approved.
+          expect(text).toContain(state.stage === 0 ? 'Monday 1 June' : 'Tuesday 2 June');
+        });
+      }
+    }
+  }
+
+  it('Logs show only what set-up wrote, never the seeded daily story', () => {
+    const seeded = new Set(LOG_ENTRIES_BASE.map((e) => e.id));
+    const setupEntry = { id: 'log-setup-1' };
+    expect(dayZeroLogEntries([...LOG_ENTRIES_BASE, setupEntry, { id: 'log-demo-reset-1' }], seeded)).toEqual([setupEntry]);
+  });
+});
+
+const ok = (step: SetupStep): SetupState => {
+  if (!step.ok) throw new Error(step.reason);
+  return step.next;
+};
+const holders: Record<string, string> = { controller: 'claire-bennett', cfo: 'elena-marsh', 'procurement-operations-lead': 'owen-carter' };
+
+/** A new organisation walked to go-live with one digital employee (the Exceptions analyst) assigned, then carried out. */
+function liveNewOrganisation(): SetupState {
+  const s0 = withStoryMapping(startSetup());
+  let s: SetupState = {
+    ...s0,
+    stage: 5,
+    roles: { ...s0.roles, mapping: 'approved', mappingApprovedById: 'elena-marsh' },
+    systems: { erpTest: { source: 'simulated', counts: { suppliers: 86, purchaseOrders: 214, receipts: 190, bills: 208 }, note: null } },
+    data: { snapshotAgreedById: 'claire-bennett' },
+    policy: { loadedById: MORGAN, reviewedById: 'claire-bennett', approvedById: 'elena-marsh' },
+  };
+  s = ok(sendAccessRequests(s, MORGAN));
+  for (const roleId of accessRequestRoleIds(s)) s = ok(decideAccessRequest(s, accessRequestId(s, roleId), holders[accessRequestDeciderRoleId(roleId)], 'approve', ''));
+  s = ok(completePeopleStage(s));
+  const screening = sendScreeningRequest(s, MORGAN);
+  s = ok(approveScreening(screening.ok ? screening.next : s, 'claire-bennett'));
+  const rec = setupRecommendations(s).find((r) => r.employeeId === 'emp-match-assistant');
+  if (!rec) throw new Error('no recommendation');
+  s = ok(proposeAssignment(s, MORGAN, rec));
+  s = ok(decideAssignment(s, 'claire-bennett', s.digital.assignments[0].id, 'approve', ''));
+  s = ok(completeDigitalStage(s));
+  s = ok(runDryRun(s, MORGAN));
+  s = ok(runStopTest(s, 'elena-marsh'));
+  s = ok(runStopTest(s, 'claire-bennett'));
+  for (const roleId of goLiveRoleGaps(s)) s = ok(acceptGap(s, 'elena-marsh', roleId, 'Capture stays in the ERP'));
+  s = ok(signGoLive(s, 'claire-bennett', null));
+  s = ok(signGoLive(s, 'elena-marsh', null));
+  return ok(carryOutGoLive(s, MORGAN));
+}
+
+describe('org mode: after go-live a new organisation shows the first day, never the daily story', () => {
+  const live = liveNewOrganisation();
+  const states = [live, ok(runFirstCycle(live))];
+  const seededCaseIds = POST_CYCLE_CASES.map((c) => c.id);
+
+  it('is the first day after go-live, with the same people set-up confirmed', () => {
+    for (const s of states) {
+      expect(orgModeOf(s).mode).toBe('first-day');
+      expect(setupSignInIds(s)).toEqual(s.accounts.map((a) => a.personId));
+    }
+  });
+
+  for (const [i, s] of states.entries()) {
+    const confirmed = new Set(s.accounts.map((a) => a.personId));
+    const notConfirmed = PEOPLE.filter((p) => !confirmed.has(p.id)).map((p) => p.name);
+    for (const page of DAY_ZERO_PAGES) {
+      it(`${page} ${i === 0 ? 'before' : 'after'} the first cycle holds only what set-up created and what happened since go-live`, () => {
+        const v = firstDayView(page, s, MORGAN);
+        const text = JSON.stringify(v);
+        for (const name of notConfirmed) expect(text).not.toContain(name);
+        for (const id of seededCaseIds) expect(text).not.toContain(`"${id}"`);
+        expect(text).not.toMatch(/Nov(ember)?\b/);
+        expect(text).toContain('Monday 15 June');
+        for (const e of v.employees) expect(e.live).toBe(e.id === 'emp-match-assistant');
+        for (const c of v.cases) expect(c.id).toBe('S2P-0001');
+        if (i === 0) expect(v.figures.every((f) => f.value === 0)).toBe(true);
+        // Zero figures before the first cycle are not content: the page says nothing has happened yet.
+        const content = v.people.length + v.employees.length + v.cases.length + (i === 1 ? v.figures.length : 0);
+        expect(v.empty).toBe(content === 0 ? 'Nothing yet since go-live on Monday 15 June.' : null);
+      });
+    }
+  }
+});
+
+describe('QA gate: before the first cycle every page agrees on zero, after it on the same figures', () => {
+  const live = liveNewOrganisation();
+  const ran = ok(runFirstCycle(live));
+
+  it('the "First cycle" card reads zero until the first cycle runs', () => {
+    expect(firstCycleFigures(live).every((f) => f.value === 0)).toBe(true);
+    expect(firstCycleFigures(ran).find((f) => f.label === 'Invoices read')?.value).toBeGreaterThan(0);
+  });
+
+  for (const [label, s] of [['before', live], ['after', ran]] as const) {
+    it(`Home, Flow, Brief and Ask show the Inbox card's figures ${label} the first cycle`, () => {
+      const card = firstCycleFigures(s);
+      for (const page of ['home', 's2p-flow', 's2p-brief', 'ask', 's2p-ask'] as const) {
+        const v = firstDayView(page, s, MORGAN);
+        // Brief and Ask answer from what happened: nothing before the cycle, the same figures after it.
+        if (v.figures.length) expect(v.figures).toEqual(card);
+        else expect(label === 'before' && page !== 'home' && page !== 's2p-flow').toBe(true);
+        if (label === 'after' && page !== 's2p-flow') {
+          expect(v.cases.map((c) => c.id)).toEqual(['S2P-0001']);
+          expect(v.empty).toBeNull();
+        }
+      }
+    });
+  }
+});
+
+describe('QA gate: My role counts what the first-day Inbox shows, for every confirmed person', () => {
+  const live = liveNewOrganisation();
+  for (const [label, s] of [['before', live], ['after', ok(runFirstCycle(live))]] as const) {
+    it(`agrees for every person ${label} the first cycle`, () => {
+      const records = firstDayCaseRecords(s);
+      const cases = casesInView(records, records.map((c) => c.id));
+      for (const a of s.accounts) {
+        const person = welcomePerson(s, a.personId);
+        const count = firstDayWaitingCount(person, cases);
+        // The Inbox's "Needs a decision" reads getDecisionsForUser, which is queueFor(...).toDecide: the same number.
+        expect(count).toBe(queueFor(person, cases).toDecide.length);
+        // And it is the set-up's own answer to who decides the first case.
+        expect(count).toBe(firstDayDecisionsFor(s, a.personId).length);
+      }
+      if (label === 'after') expect(s.accounts.some((a) => firstDayDecisionsFor(s, a.personId).length === 1)).toBe(true);
+    });
+  }
+});

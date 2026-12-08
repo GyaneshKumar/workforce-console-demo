@@ -146,6 +146,11 @@ function buildConnectorPath(
   };
 }
 
+/** Lowest zoom of the editor canvas, shared by Zoom to fit and Zoom out. */
+const MIN_ZOOM = 0.15;
+/** Smallest zoom the editor opens at; a longer stage opens here with its first steps in view. */
+const READABLE_ZOOM = 0.3;
+
 export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
   stage,
   isEditing,
@@ -252,7 +257,10 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
     };
   }, [stage.nodes, stage.connectors, showWorkings]);
 
-  const zoomToFit = useCallback(() => {
+  // "Zoom to fit" shows every step. On opening, a stage too long to fit at a readable size (stage 2
+  // has nine steps in one row) opens at READABLE_ZOOM with its first steps in view, rather than
+  // centred with both ends cut off (UI-15).
+  const zoomToFit = useCallback((mode: 'fit' | 'open' = 'fit') => {
     const el = viewportRef.current;
     if (!el || stage.nodes.length === 0) {
       setZoom(1);
@@ -268,12 +276,16 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
     const pad = 28;
     const sx = (rect.width - pad * 2) / contentW;
     const sy = (rect.height - pad * 2) / contentH;
-    const nextZoom = Number(Math.max(0.45, Math.min(1.08, Math.min(sx, sy))).toFixed(2));
+    const fit = Math.min(1.08, Math.min(sx, sy));
+    const anchorStart = mode === 'open' && fit < READABLE_ZOOM;
+    const nextZoom = Number(Math.max(anchorStart ? READABLE_ZOOM : MIN_ZOOM, fit).toFixed(2));
     const scaledW = contentW * nextZoom;
     const scaledH = contentH * nextZoom;
     setZoom(nextZoom);
     setPan({
-      x: Math.round((rect.width - scaledW) / 2 - minWorldX * nextZoom),
+      x: anchorStart
+        ? Math.round(pad - Math.max(0, worldBounds.minX - pad) * nextZoom)
+        : Math.round((rect.width - scaledW) / 2 - minWorldX * nextZoom),
       y: Math.round((rect.height - scaledH) / 2 - minWorldY * nextZoom),
     });
   }, [stage.nodes.length, worldBounds]);
@@ -286,7 +298,7 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
     userAdjustedViewportRef.current = false;
     const fitNow = () => {
       if (!userAdjustedViewportRef.current) {
-        zoomToFit();
+        zoomToFit('open');
       }
     };
     const rafId = window.requestAnimationFrame(fitNow);
@@ -560,7 +572,7 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
                   width={pillW}
                   height={23}
                   rx="6"
-                  fill="#FFFFFF"
+                  style={{ fill: 'var(--wc-card)' }}
                   fillOpacity="0.98"
                   stroke={
                     isSelected
@@ -636,18 +648,15 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
       });
     };
 
-    const handleNodePointerDown = (e: React.PointerEvent) => {
-      if ((e.target as HTMLElement).closest('button[data-node-action="delete"]')) {
-        return;
-      }
-      e.stopPropagation();
-
+    // Selecting a step: shared by the pointer and the keyboard (Enter or Space on the focused step).
+    // Returns true when the step was selected for editing, so the pointer path can start a drag.
+    const selectNode = (): boolean => {
       if (!isEditing) {
         onSelectViewNode(node);
-        return;
+        return false;
       }
 
-      if (connectMode) {
+      if (connectMode || pendingConnectSource) {
         if (!pendingConnectSource) {
           setPendingConnectSource({
             sourceId: node.id,
@@ -665,11 +674,31 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
         } else {
           setPendingConnectSource(null);
         }
-        return;
+        return false;
       }
 
       onSelectEditConnector(null);
       onSelectEditNode(node.id);
+      return true;
+    };
+
+    // Keyboard path for the output handles: Enter or Space picks the handle as the start of a
+    // connector, then Enter on another step finishes it (the same as Connect mode with a pointer).
+    const keyboardConnectProps = (branch: 'out' | 'yes' | 'no') => ({
+      onClick: (e: React.MouseEvent) => {
+        if (e.detail !== 0) return;
+        e.stopPropagation();
+        setPendingConnectSource({ sourceId: node.id, branch });
+      },
+      'aria-pressed': pendingConnectSource?.sourceId === node.id && pendingConnectSource.branch === branch,
+    });
+
+    const handleNodePointerDown = (e: React.PointerEvent) => {
+      if ((e.target as HTMLElement).closest('button[data-node-action="delete"]')) {
+        return;
+      }
+      e.stopPropagation();
+      if (!selectNode()) return;
 
       dragNodeRef.current = {
         nodeId: node.id,
@@ -679,6 +708,24 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
         origY: node.y,
         moved: false,
       };
+    };
+
+    const nodeKeyboardProps = {
+      // View mode: a plain button. Edit mode holds the delete and connect buttons inside the step,
+      // so the step is a focusable group rather than a button with buttons nested in it.
+      role: isEditing ? ('group' as const) : ('button' as const),
+      tabIndex: 0,
+      'aria-label': `Step ${node.code}: ${node.title}${isEditing && isSelected ? ', selected' : ''}`,
+      'aria-pressed': isEditing ? undefined : isSelected,
+      onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          selectNode();
+        }
+      },
+      onFocus: () => setHoveredNodeId(node.id),
+      onBlur: () => setHoveredNodeId(null),
     };
 
     // DECISION DIAMOND RENDERING
@@ -691,6 +738,7 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
         <div
           key={node.id}
           data-tour={node.tourAnchorId}
+          {...nodeKeyboardProps}
           onPointerDown={handleNodePointerDown}
           onMouseEnter={() => setHoveredNodeId(node.id)}
           onMouseLeave={() => setHoveredNodeId(null)}
@@ -713,7 +761,6 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
           >
             <polygon
               points={`${dim.w / 2},4 ${dim.w - 4},${dim.h / 2} ${dim.w / 2},${dim.h - 4} 4,${dim.h / 2}`}
-              fill="#FFFFFF"
               stroke={
                 hasError
                   ? 'var(--wc-brick)'
@@ -723,6 +770,7 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
               }
               strokeWidth={isSelected || hasError ? 2.5 : 1.5}
               style={{
+                fill: 'var(--wc-card)',
                 filter: isSelected
                   ? 'drop-shadow(0 3px 10px var(--wc-tour-scrim))'
                   : 'drop-shadow(0 1px 4px var(--wc-shadow-color))',
@@ -791,7 +839,9 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
                 type="button"
                 data-node-action="delete"
                 onPointerDown={(e) => handleStartConnectorDrag(e, 'yes')}
+                {...keyboardConnectProps('yes')}
                 title={`Drag from ${node.yesLabel || 'Yes'} output`}
+                aria-label={`Connect from ${node.title}, ${node.yesLabel || 'Yes'} branch`}
                 className="absolute z-20 flex items-center gap-1 cursor-crosshair"
                 style={{
                   right: -6,
@@ -799,7 +849,7 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
                 }}
               >
                 <span
-                  className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white border"
+                  className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[var(--wc-card)] border"
                   style={{
                     borderColor: 'var(--wc-border-strong)',
                     color: 'var(--wc-navy)',
@@ -819,7 +869,9 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
                 type="button"
                 data-node-action="delete"
                 onPointerDown={(e) => handleStartConnectorDrag(e, 'no')}
+                {...keyboardConnectProps('no')}
                 title={`Drag from ${node.noLabel || 'No'} output`}
+                aria-label={`Connect from ${node.title}, ${node.noLabel || 'No'} branch`}
                 className="absolute z-20 flex flex-col items-center gap-0.5 cursor-crosshair"
                 style={{
                   left: dim.w / 2 - 14,
@@ -834,7 +886,7 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
                   }}
                 />
                 <span
-                  className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white border"
+                  className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[var(--wc-card)] border"
                   style={{
                     borderColor: 'var(--wc-border-strong)',
                     color: 'var(--wc-navy)',
@@ -934,6 +986,7 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
       <div
         key={node.id}
         data-tour={node.tourAnchorId}
+        {...nodeKeyboardProps}
         onPointerDown={handleNodePointerDown}
         onMouseEnter={() => setHoveredNodeId(node.id)}
         onMouseLeave={() => setHoveredNodeId(null)}
@@ -1032,7 +1085,7 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
               </div>
             </div>
 
-            <div className="text-[14px] font-medium leading-snug line-clamp-2">
+            <div className="text-[14px] font-medium leading-snug break-words">
               {node.title}
             </div>
 
@@ -1139,6 +1192,7 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
               type="button"
               data-node-action="delete"
               onPointerDown={(e) => handleStartConnectorDrag(e, 'out')}
+                {...keyboardConnectProps('out')}
               title="Drag to another node's input handle to connect"
               aria-label={`Connect from ${node.title}`}
               className="absolute rounded-full cursor-crosshair hover:scale-125 transition-transform"
@@ -1202,6 +1256,12 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
         const snappedY = Math.max(12, Math.round((pt.y - 60) / 8) * 8);
         onDropPaletteNode(kind, snappedX, snappedY);
       }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && pendingConnectSource) {
+          e.stopPropagation();
+          setPendingConnectSource(null);
+        }
+      }}
       onPointerDown={(e) => {
         if (e.target !== e.currentTarget && !(e.target as HTMLElement).dataset.canvasBg) {
           return;
@@ -1264,7 +1324,7 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
           type="button"
           onClick={() => {
             userAdjustedViewportRef.current = true;
-            setZoom((z) => Number(Math.max(0.4, z - 0.1).toFixed(2)));
+            setZoom((z) => Number(Math.max(MIN_ZOOM, z - 0.1).toFixed(2)));
           }}
           aria-label="Zoom out"
           className="p-1.5 wc-btn-outline cursor-pointer"
@@ -1291,8 +1351,9 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
       </div>
 
       {/* Connect mode helper banner */}
-      {connectMode && (
+      {(connectMode || pendingConnectSource) && (
         <div
+          role="status"
           className="absolute top-3 left-1/2 -translate-x-1/2 z-20 px-3.5 py-1.5 text-[12px] font-medium wc-control"
           style={{
             backgroundColor: 'var(--wc-primary)',

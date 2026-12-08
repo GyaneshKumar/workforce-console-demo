@@ -1,6 +1,5 @@
 import { WithinDigitalEmployeeLimitError, addHoursIso, route } from '../access/route';
 import { ROLES_BY_ID } from '../data/access/roles';
-import { ROUTING_ROWS } from '../data/access/routing';
 import { getCaseDetail } from '../data/caseDetails';
 import { NORVIK_US } from '../data/access/assignments';
 import { caseTypeLabel, withHolderNames, type NamedPerson } from '../data/s2pCases';
@@ -12,12 +11,13 @@ import {
   type DecideResult,
   type DecisionActor,
   type FollowOnCase,
+  type OutcomeDef,
   type OutcomeKind,
 } from '../domain/decide';
 import type { AccessResource, CaseOutcome, CaseStatusName, RoleId } from '../types/access';
 import { getDigitalEmployeeProfile } from '../data/employeeRoster';
 import type { CaseActivityLine, CaseDetail, CaseDocumentRow, CaseFacts } from '../types/caseDetail';
-import type { CaseDecisionOutcome, FlowId, LogEntry, OperationalCase } from '../types/console';
+import type { FlowId, LogEntry, OperationalCase } from '../types/console';
 
 // Pure logic behind the case page (iris-ui-ux.md section 4, prompt UI-03).
 
@@ -27,15 +27,19 @@ const FACT_KEYS = [
   'firstApproval', 'secondApproval',
 ] as const satisfies readonly (keyof CaseFacts)[];
 
+/** Copies one fact the record carries onto `facts`: a copy of what the record already holds, never a new value. */
+function copyFact<K extends keyof CaseFacts>(facts: CaseFacts, record: CaseFacts, key: K): void {
+  const value = record[key];
+  if (value !== undefined) facts[key] = value;
+}
+
 /**
  * The access and routing facts of a case: the case page seed (`detail.facts`), overridden by
  * any of the same fields set on the case record itself, so records that carry them just work.
  */
 export function caseFacts(record: CaseFacts & { id: string }, detail?: Pick<CaseDetail, 'facts'>): CaseFacts {
   const facts: CaseFacts = { ...detail?.facts };
-  for (const key of FACT_KEYS) {
-    if (record[key] !== undefined) Object.assign(facts, { [key]: record[key] });
-  }
+  for (const key of FACT_KEYS) copyFact(facts, record, key);
   return facts;
 }
 
@@ -98,8 +102,10 @@ export function caseAccessResource(
   caseId: string,
   facts: CaseFacts,
   routed: RoutedCase,
-  record?: Pick<OperationalCase, 'escalatedToRoleId' | 'escalatedBecause' | 'preparedByPersonId' | 'firstApproval'>,
+  record?: Pick<OperationalCase, 'escalatedToRoleId' | 'escalatedBecause' | 'preparedByPersonId' | 'firstApproval' | 'requests'>,
 ): AccessResource {
+  // Access spec section 10, R14: the role an open request is addressed to may view the case.
+  const requested = [...new Set((record?.requests ?? []).filter((r) => !r.done).map((r) => r.toRoleId))];
   return {
     caseId,
     caseType: facts.caseType,
@@ -114,6 +120,7 @@ export function caseAccessResource(
     ...(record?.escalatedBecause ? { escalatedBecause: record.escalatedBecause } : {}),
     ...(record?.preparedByPersonId ? { preparedByPersonId: record.preparedByPersonId } : {}),
     ...(record?.firstApproval ? { firstApproverPersonId: record.firstApproval.personId } : {}),
+    ...(requested.length ? { requestedRoleIds: requested } : {}),
   };
 }
 
@@ -126,7 +133,7 @@ export interface CaseContext {
 
 /** Everything the case page and Previous / Next need to know about one case record. */
 export function caseContext(record: OperationalCase): CaseContext {
-  const detail = getCaseDetail(record.id);
+  const detail = getCaseDetail(record.id, record);
   const facts = caseFacts(record, detail);
   const routed = routeCase(facts);
   return { detail, facts, routed, resource: caseAccessResource(record.id, facts, routed, record) };
@@ -171,7 +178,7 @@ export function neighbours(ids: readonly string[], id: string): { previous: stri
   return { previous: i > 0 ? ids[i - 1] : null, next: i < ids.length - 1 ? ids[i + 1] : null };
 }
 
-// ---- Decision choices (generic until case types bring their own, UI-04) ----
+// ---- Decision choices (from the case type, src/domain/decide.ts) ----
 
 export interface DecisionChoice {
   /** Unique on the case: the case type's outcome id, or the generic outcome. */
@@ -185,52 +192,12 @@ export interface DecisionChoice {
   reasonRequired: boolean;
   /** Set while the choice cannot be chosen: the tag and what opens it. */
   unavailable?: { tag: string; why: string };
-  /** The case type's outcome id, passed to decide(); left out on generic choices. */
-  typeOutcomeId?: string;
-}
-
-const OUTCOME_ORDER: readonly CaseOutcome[] = ['approve', 'send-back', 'reject'];
-
-/**
- * The generic choices, in the order Approve, Send back, Reject, limited to the case type's
- * outcomes. `proposer` is who raised the case as it reads in a sentence: "the Exceptions
- * analyst" for a digital employee, "Nadia Reyes" for a person.
- */
-export function genericChoices(
-  outcomes: readonly CaseOutcome[],
-  proposer: string,
-  proposedAction: string,
-): DecisionChoice[] {
-  const Proposer = proposer.charAt(0).toUpperCase() + proposer.slice(1);
-  const all: Record<CaseOutcome, DecisionChoice> = {
-    approve: {
-      id: 'approve',
-      outcome: 'approve',
-      label: 'Approve',
-      effect: `${Proposer} carries out the proposal. ${proposedAction}`.trim(),
-      reasonRequired: false,
-    },
-    'send-back': {
-      id: 'send-back',
-      outcome: 'send-back',
-      label: 'Send back',
-      effect: `The case goes back to ${proposer} with your reason. It returns to you when it is ready.`,
-      reasonRequired: true,
-    },
-    reject: {
-      id: 'reject',
-      outcome: 'reject',
-      label: 'Reject',
-      effect: `The proposal is not carried out. The case is returned to ${proposer} with your reason.`,
-      reasonRequired: true,
-    },
-  };
-  return OUTCOME_ORDER.filter((o) => outcomes.includes(o)).map((o) => all[o]);
-}
-
-/** The outcomes the routing table allows for a case type; all three when the type is unknown. */
-export function outcomesFor(caseType: CaseFacts['caseType']): readonly CaseOutcome[] {
-  return ROUTING_ROWS.find((r) => r.caseType === caseType)?.outcomes ?? OUTCOME_ORDER;
+  /** The case type's outcome id, passed to decide(). */
+  typeOutcomeId: string;
+  /** How the outcome acts: carry out, send back or return. */
+  kind: OutcomeKind;
+  /** R8: opens only when both call-back fields are filled ("Who you spoke to", "Time of call"). */
+  callBackRequired?: true;
 }
 
 export const NO_CHOICE_LABEL = 'Choose an outcome to continue';
@@ -256,21 +223,6 @@ export function reasonHint(choices: readonly DecisionChoice[]): string {
 export function canSubmitDecision(choice: DecisionChoice | null, reason: string): boolean {
   if (!choice || choice.unavailable) return false;
   return !choice.reasonRequired || reason.trim().length > 0;
-}
-
-/** The outcome passed to the App handler for a choice. */
-export function handlerOutcome(outcome: CaseOutcome): CaseDecisionOutcome {
-  return outcome === 'approve' ? 'approved' : outcome === 'reject' ? 'rejected' : 'sent-back';
-}
-
-/**
- * The case status after a decision (R6, A8): Reject sets Returned, Send back sets Sent back,
- * Approve sets In progress while the digital employee carries it out.
- */
-export function statusAfterDecision(decision: CaseDecisionOutcome): 'In progress' | 'Sent back' | 'Returned' {
-  if (decision === 'rejected') return 'Returned';
-  if (decision === 'sent-back') return 'Sent back';
-  return 'In progress';
 }
 
 // ---- Step line ----
@@ -312,17 +264,30 @@ export function stepLine(input: {
   evidenceDetail?: string;
   decidingRoleId: RoleId | null | undefined;
   laterSteps?: CaseDetail['laterSteps'];
+  /** R8: the first of two approvals is given; step 3 is done and step 4 (the second approval) is current. */
+  firstApprovalRoleId?: RoleId;
+  /**
+   * QA: a case no person decides (4.4, 4.7) names step 3 by its panel ("No decision needed yet")
+   * instead of "Your decision".
+   */
+  noDecisionLabel?: string;
 }): StepView[] {
+  const decider = input.firstApprovalRoleId ?? input.decidingRoleId;
   const steps: Omit<StepView, 'state'>[] = [
     { label: 'Raised', detail: input.raisedDetail },
     { label: 'Evidence gathered', detail: input.evidenceDetail },
-    {
-      label: 'Your decision',
-      detail: input.decidingRoleId ? ROLES_BY_ID[input.decidingRoleId].name : undefined,
-    },
+    input.noDecisionLabel
+      ? { label: input.noDecisionLabel }
+      : {
+          label: 'Your decision',
+          detail: decider ? ROLES_BY_ID[decider].name : undefined,
+        },
     ...(input.laterSteps ?? []),
   ];
-  const states = stepStates(input.status, input.laterSteps ? 5 : 3);
+  const states =
+    input.firstApprovalRoleId && input.status === 'Needs a person' && input.laterSteps
+      ? (['done', 'done', 'done', 'current', 'later'] as StepState[])
+      : stepStates(input.status, input.laterSteps ? 5 : 3);
   return steps.map((s, i) => ({ ...s, state: states[i] }));
 }
 
@@ -347,14 +312,21 @@ export function caseDocuments(record: Pick<OperationalCase, 'id' | 'evidenceComp
 }
 
 /** What the case type's rules need to know about a case record. */
+/** Case types whose outcomes read the case id or its related cases (D2). */
+const NEEDS_CASE_REFS = new Set(['po-above-buyer-cap', 'sourcing-recommendation', 'draft-po-confirmation', 'payment-run-release']);
+
 export function caseTypeState(record: OperationalCase): CaseState {
+  const caseType = record.caseType ?? getCaseDetail(record.id)?.facts.caseType;
   return {
-    caseType: record.caseType ?? getCaseDetail(record.id)?.facts.caseType,
+    caseType,
     status: record.status,
     evidenceComplete: isEvidenceReceived(record),
     documentCount: caseDocuments(record).filter((d) => !d.outstanding).length,
     ...(record.secondApproval ? { secondApproverRoleId: record.secondApproval.roleId } : {}),
     ...(record.firstApproval ? { firstApproval: record.firstApproval } : {}),
+    ...(caseType && NEEDS_CASE_REFS.has(caseType) ? { caseId: record.id, relatedIds: record.relatedIds ?? [] } : {}),
+    ...(record.firstReview ? { firstReviewOf: record.firstReview.employeeId } : {}),
+    ...(record.peopleRequest?.reasonToApprove ? { approveNeedsReason: true } : {}),
   };
 }
 
@@ -364,19 +336,27 @@ const KIND_TO_OUTCOME: Record<OutcomeKind, CaseOutcome> = {
   return: 'reject',
 };
 
+/** A call-back outcome's availability apart from the call-back fields, which the card checks. */
+function availableOnceCalledBack(o: OutcomeDef, state: CaseState) {
+  return o.availableWhen({ ...state, callBack: { spokeTo: 'filled', time: '00:00' } });
+}
+
 /** The case type's own choices, in its order; unavailable ones say what opens them. */
 export function caseTypeChoices(def: CaseTypeDef, state: CaseState): DecisionChoice[] {
   return def.outcomes.flatMap((o) => {
-    const available = o.availableWhen(state);
+    const available = o.needsCallBack && !state.callBack ? availableOnceCalledBack(o, state) : o.availableWhen(state);
     if (available.hidden) return [];
     const choice: DecisionChoice = {
       id: o.id,
       typeOutcomeId: o.id,
       outcome: KIND_TO_OUTCOME[o.kind],
+      kind: o.kind,
       label: o.label,
       buttonLabel: o.buttonLabel,
       effect: o.sentence(state),
       reasonRequired: o.reasonRequired,
+      // The call-back fields are filled in on the card, so the card opens this choice itself.
+      ...(o.needsCallBack ? { callBackRequired: true as const } : {}),
       ...(available.ok ? {} : { unavailable: { tag: o.unavailableTag ?? 'Not available', why: available.why ?? '' } }),
     };
     return [choice];
@@ -577,6 +557,7 @@ export function activityLogEntries(
       ...base,
       actor: people.find((p) => p.id === actor.personId)?.name ?? actor.personId,
       actorType: 'Person',
+      actorPersonId: actor.personId,
       actorRole: ROLES_BY_ID[actor.roleId].name,
       outcome: personOutcome,
     };

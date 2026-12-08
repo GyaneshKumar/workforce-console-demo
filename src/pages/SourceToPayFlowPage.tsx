@@ -1,4 +1,6 @@
+import { heldForBankChange } from '../data/cfoData';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { switchedOnNames, withSwitchedOnStep } from '../domain/switchOn';
 import {
   AlertCircle,
   History,
@@ -8,6 +10,7 @@ import {
   Save,
   X,
 } from 'lucide-react';
+import { PartTimeline } from '../components/s2p/PartTimeline';
 import { StepDetailPanel } from '../components/s2p/StepDetailPanel';
 import { WholeMapCanvas } from '../components/s2p/WholeMapCanvas';
 import { S2PEditorPalette } from '../components/s2p/editor/S2PEditorPalette';
@@ -18,6 +21,7 @@ import {
   S2P_STAGE_STRIP_NOTE,
   S2PStep,
   s2pRunSummary,
+  withHeldInvoices,
   StepRunPhase,
 } from '../data/s2pFlowData';
 import {
@@ -28,13 +32,17 @@ import {
   S2PStageNode,
   S2PStageWorkflow,
   S2PWorkflowVersion,
+  WorkflowProposal,
   StageValidationErrors,
   validateStageWorkflow,
   workflowsToS2PStages,
 } from '../data/s2pStageWorkflows';
-import { PersonProfile, RouteId } from '../types/console';
+import { hashOpensPartTimeline, partStageRows } from '../data/s2pPartTimeline';
+import { S2P_HISTORY_CASES } from '../data/s2pCases';
+import { OperationalCase, PersonProfile, RouteId } from '../types/console';
 import { pluralize } from '../utils/format';
 import { canUseControl } from '../access/screens';
+import { handleTabListKeyDown } from '../utils/tabListKeys';
 
 interface SourceToPayFlowPageProps {
   currentUser: PersonProfile;
@@ -45,9 +53,13 @@ interface SourceToPayFlowPageProps {
   tourTargetId?: string;
   onRunCycle: () => void;
   /** Returns null when the signed-in person may not change the workflow; the App shows why. */
-  onSaveStageWorkflow: (stageIndex: number, stageWorkflow: S2PStageWorkflow) => S2PWorkflowVersion | null;
+  /** K9: Save proposes; the result names the proposal and its approver, or null when refused. */
+  onSaveStageWorkflow: (stageIndex: number, stageWorkflow: S2PStageWorkflow) => WorkflowProposal | null;
   onNavigate: (route: RouteId) => void;
   onOpenEmployeeProfile: (employeeIdOrTitle: string) => void;
+  /** Live cases, for the part timeline's open row (R10). */
+  cases: OperationalCase[];
+  onOpenCase: (caseId: string) => void;
 }
 
 function cloneSingleStage(stage: S2PStageWorkflow): S2PStageWorkflow {
@@ -159,16 +171,54 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
   onSaveStageWorkflow,
   onNavigate,
   onOpenEmployeeProfile,
+  cases,
+  onOpenCase,
 }) => {
+  // "Follow the part end to end" (R10): opened from Home by the address, closed here.
+  const [partOpen, setPartOpen] = useState<boolean>(() => hashOpensPartTimeline(window.location.hash));
+  const [partStageIndex, setPartStageIndex] = useState<number | null>(null);
+  const partRows = useMemo(
+    () => partStageRows(currentUser, cases, S2P_HISTORY_CASES),
+    [currentUser, cases]
+  );
+  useEffect(() => {
+    const onHashChange = () => {
+      if (hashOpensPartTimeline(window.location.hash)) setPartOpen(true);
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+  // The stage strip sits above the panel: show both, so a row and its stage are seen together.
+  const stagesRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (partOpen) stagesRef.current?.scrollIntoView({ block: 'start' });
+  }, [partOpen]);
+  const closePart = () => {
+    setPartOpen(false);
+    setPartStageIndex(null);
+    const [path] = window.location.hash.split('?');
+    if (path !== window.location.hash) {
+      window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}${path}`);
+    }
+  };
+
   // A workflow change is a configuration change (R11): config.propose, from the access library.
   const editAccess = canUseControl(currentUser, 'editFlow');
   const canEditFlow = editAccess.allowed;
   const latestVersion = workflowVersions[workflowVersions.length - 1];
 
-  const { stages, allSteps } = useMemo(
-    () => workflowsToS2PStages(workflows),
-    [workflows]
-  );
+  // QA: the held-invoice texts follow the bank change case, not the seeded morning.
+  const held = heldForBankChange(cases);
+  // D3: steps of the digital employees switched on in Demo controls are credited as live, proposes only.
+  const switchedOn = switchedOnNames(cases);
+  const { stages, allSteps } = useMemo(() => {
+    const built = workflowsToS2PStages(workflows);
+    const view = (step: S2PStep) => withSwitchedOnStep(withHeldInvoices(step, held), switchedOn);
+    return {
+      stages: built.stages.map((st) => ({ ...st, steps: st.steps.map(view) })),
+      allSteps: built.allSteps.map(view),
+    };
+  }, [workflows, held, switchedOn]);
 
   const [showWorkings, setShowWorkings] = useState<boolean>(false);
   const [viewMode, setViewMode] = useState<'By stage' | 'Whole map'>('By stage');
@@ -483,7 +533,7 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
     setSelectedEditConnectorId(null);
     setConnectMode(false);
     setValidationErrors({ stageErrors: [], nodeErrors: {} });
-    setSavedBanner(`Version ${saved.version} saved by ${saved.savedBy}`);
+    setSavedBanner(saved.banner);
   };
 
   const handleMoveNode = (nodeId: string, x: number, y: number) => {
@@ -658,7 +708,7 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
           >
             {isAnimating
               ? 'Running today’s cycle...'
-              : `Norvik Technologies · ${s2pRunSummary()}`}
+              : `Norvik Technologies · ${s2pRunSummary(held)}`}
           </span>
         </div>
       )}
@@ -670,7 +720,7 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
           className="wc-banner-blue px-5 py-3 flex flex-wrap items-center justify-between gap-3"
         >
           <div className="flex items-center gap-2 text-[14px] font-medium">
-            <span className="wc-dot wc-dot-sage" />
+            <span className="wc-dot wc-dot-amber" />
             <span>{savedBanner}</span>
           </div>
           <button
@@ -843,6 +893,7 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
             className="inline-flex p-1 wc-control gap-1 self-start sm:self-auto"
             style={{ backgroundColor: 'transparent', border: '1px solid var(--wc-border)' }}
             role="tablist"
+            onKeyDown={handleTabListKeyDown}
             aria-label="Diagram view mode"
           >
             {(['By stage', 'Whole map'] as const).map((mode) => {
@@ -873,10 +924,19 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
       </section>
 
       {/* Row of SIX stage cards — neutral white; selected shown by 2px navy outline & bold title */}
-      <section aria-label="Six stages" data-tour="tour-s2p-stages" className="space-y-2.5">
+      {/* While the part timeline is open the strip stays in view from lg up, so a row lower in the
+          timeline still shows which stage it lights up (UI-15, 768px-high screens). */}
+      <section
+        ref={stagesRef}
+        aria-label="Six stages"
+        data-tour="tour-s2p-stages"
+        className={`space-y-2.5 scroll-mt-4 ${partOpen ? 'lg:sticky lg:top-0 lg:z-10 lg:py-2' : ''}`}
+        style={partOpen ? { backgroundColor: 'var(--wc-ground)' } : undefined}
+      >
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
           {stages.map((stage) => {
             const isSelected = viewMode === 'By stage' && selectedStageIndex === stage.index;
+            const isFollowed = partOpen && partStageIndex === stage.index;
             const resultText = getStageResultText(stage.index);
             const stagePhases = stage.steps.map((st) => stepPhases[st.id] ?? 'idle');
             const hasFailed = stagePhases.includes('failed');
@@ -904,12 +964,14 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
                 className="text-left p-4 wc-control transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed flex flex-col justify-between gap-2 min-w-0"
                 style={{
                   borderRadius: '18px',
-                  backgroundColor: 'var(--wc-card)',
                   color: 'var(--wc-navy)',
                   border: isSelected
                     ? '2px solid var(--wc-primary)'
                     : '1px solid var(--wc-border)',
-                  boxShadow: 'var(--wc-shadow-card)',
+                  boxShadow: isFollowed
+                    ? '0 0 0 3px var(--wc-primary-soft), var(--wc-shadow-card)'
+                    : 'var(--wc-shadow-card)',
+                  backgroundColor: isFollowed ? 'var(--wc-primary-soft)' : 'var(--wc-card)',
                 }}
               >
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
@@ -961,6 +1023,15 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
         </p>
       </section>
 
+      {partOpen && (
+        <PartTimeline
+          rows={partRows}
+          onHighlightStage={setPartStageIndex}
+          onOpenCase={onOpenCase}
+          onClose={closePart}
+        />
+      )}
+
       {/* Main Diagram Area: Inline Editor / View-Only Stage Canvas OR Whole map */}
       {viewMode === 'By stage' && displayedStageWorkflow ? (
         <section className="wc-card overflow-hidden">
@@ -985,7 +1056,7 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
                     </h3>
                   </div>
                   <p className="text-[12px]" style={{ color: 'var(--wc-navy-muted)' }}>
-                    Drag nodes to reposition, drag from an output handle to an input handle to connect, or click any element to edit its properties.
+                    Drag nodes to reposition, drag from an output handle to an input handle to connect, or select any element to edit its properties.
                   </p>
                 </div>
 
@@ -1037,14 +1108,14 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
                   role="alert"
                   className="px-5 py-3 flex flex-col gap-1.5"
                   style={{
-                    backgroundColor: '#FDF4F3',
+                    backgroundColor: 'var(--wc-bad-soft)',
                     borderBottom: '1px solid var(--wc-brick)',
                     color: 'var(--wc-navy)',
                   }}
                 >
                   <div className="flex items-center gap-2 text-[13px] font-semibold">
                     <AlertCircle size={15} style={{ color: 'var(--wc-brick)' }} />
-                    <span>Cannot save workflow yet — fix the following issues:</span>
+                    <span>Cannot save workflow yet. Fix the following issues:</span>
                   </div>
                   <ul className="pl-6 list-disc text-[12px] space-y-0.5">
                     {Object.entries(validationErrors.nodeErrors).map(([nodeId, errs]) => {
@@ -1070,7 +1141,9 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
               )}
 
               {/* 3-Pane Editor Layout */}
-              <div className="flex flex-col lg:flex-row min-h-[540px]">
+              {/* Properties sit beside the canvas from xl; below that they go under it, so the canvas keeps
+                  the card's width at 1024 (UI-15: steps were out of view in a 180px canvas). */}
+              <div className="flex flex-col xl:flex-row min-h-[540px]">
                 {/* Admin tour step 3 highlights the palette and the canvas, not the properties panel */}
                 <div
                   data-tour="tour-s2p-decision-props"
@@ -1154,7 +1227,7 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
                 </div>
 
                 <div className="text-[13px] font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
-                  Click any step to inspect rules &amp; workings
+                  Select any step to inspect rules &amp; workings
                 </div>
               </div>
 

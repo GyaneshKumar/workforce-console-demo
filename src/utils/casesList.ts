@@ -4,6 +4,7 @@ import { stageLabel } from '../access/wording';
 import type { AccessPerson } from '../access/can';
 import type { S2PStage } from '../types/access';
 import type { OperationalCase } from '../types/console';
+import { caseTypeDef } from '../domain/decide';
 
 // The Cases list (iris-ui-ux.md UI-05): the cell text of one row, search and the claim.
 // Visibility comes from `casesVisibleTo`; these helpers only word what the person may see.
@@ -58,9 +59,8 @@ export function stateCell(
     return { label: `Claimed by ${nameOf(claimer, people)}`, tone: 'neutral', live: false };
   }
   if (c.status === 'Resolved') return { label: 'Resolved', tone: 'ok', live: true };
-  if (c.status === 'Returned' || c.status === 'Sent back') {
-    return { label: [c.status, returnsByLabel(c)].filter(Boolean).join(' · '), tone: 'bad', live: false };
-  }
+  if (c.status === 'Sent back') return { label: statusWords(c), tone: 'bad', live: false };
+  if (c.status === 'Returned') return { label: c.status, tone: 'bad', live: false };
   return { label: c.status, tone: 'neutral', live: false };
 }
 
@@ -69,6 +69,17 @@ export function returnsByLabel(c: OperationalCase): string | null {
   if (c.status !== 'Sent back' || !c.returnsAt) return null;
   const day = new Date(`${c.returnsAt}:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
   return `returns by ${day.replace(',', '')}`;
+}
+
+/**
+ * The state as people read it, everywhere a status shows (case page, Cases, Inbox, Home). A Sent
+ * back case says what it waits for and its return day, in its case type's words (R6, section 4.1):
+ * "Waiting for Tembusu's origin evidence · returns by Tue 24 Nov". Other states read as named.
+ */
+export function statusWords(c: OperationalCase): string {
+  if (c.status !== 'Sent back') return c.status;
+  const waiting = caseTypeDef(c.caseType, { firstReview: Boolean(c.firstReview) })?.sentBackWaiting;
+  return [waiting ?? c.status, returnsByLabel(c)].filter(Boolean).join(' · ');
 }
 
 /** Under a Sent back case's state: "Waiting for ... · returns by Tue 24 Nov", or "Returns by Tue 24 Nov". */

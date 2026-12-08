@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { findDecidingRow } from './access/authority';
 import { ROLE_ASSIGNMENTS } from './access/assignments';
+import { ROLES_BY_ID } from './access/roles';
 import { PEOPLE, POST_CYCLE_CASES, INBOX_DECISIONS_INITIAL } from './mockData';
 import {
   caseFilterCounts,
@@ -73,9 +74,9 @@ describe('the seven cases of section 3.4', () => {
     expect(byId('S2P-3102').title).toContain(money(S2P_STORY.buyerLimit));
   });
 
-  it('never call the duty decision a broker correction', () => {
+  it('never name the duty decision after the broker (it is a refund claim)', () => {
     for (const c of [...POST_CYCLE_CASES, ...S2P_HISTORY_CASES]) {
-      expect(`${c.title} ${c.summary} ${c.proposedAction}`, c.id).not.toMatch(/broker correction/i);
+      expect(`${c.title} ${c.summary} ${c.proposedAction}`, c.id).not.toMatch(/broker\s+correction/i);
     }
   });
 });
@@ -87,7 +88,9 @@ describe('deciders come from the authority table', () => {
     for (const c of deciding) {
       expect(c.caseType, c.id).toBeDefined();
       const row = findDecidingRow(c.caseType!, c.amount ?? 0);
-      expect(c.decidingRoleId, c.id).toBe(row.decidingRoleId);
+      // Access spec section 10.3 a: an owner-decided row (the Supervisor incident) names the owner of the role concerned.
+      const expected = row.decidingRoleId === 'owner-of-role-concerned' ? ROLES_BY_ID[c.concernsRoleId!].ownerRoleId : row.decidingRoleId;
+      expect(c.decidingRoleId, c.id).toBe(expected);
       // A role someone holds, so the case reaches a person.
       expect(ROLE_ASSIGNMENTS.some((a) => a.roleId === c.decidingRoleId), c.id).toBe(true);
     }
@@ -111,14 +114,15 @@ describe('deciders come from the authority table', () => {
 });
 
 describe('counts (section 3.4)', () => {
-  it('the listed cases have the counts 4, 1, 0, 0, 59, 64', () => {
+  // Access spec section 10.3 a: the Supervisor incident S2P-6103 adds one case that needs a person.
+  it('the listed cases have the counts 5, 1, 0, 0, 59, 65', () => {
     expect(caseFilterCounts(POST_CYCLE_CASES)).toEqual({
-      needsAPerson: 4,
+      needsAPerson: 5,
       inProgress: 1,
       sentBack: 0,
       returned: 0,
       resolved: 59,
-      all: 64,
+      all: 65,
     });
   });
 
@@ -199,7 +203,8 @@ describe('Inbox badges and the Home headline (section 3.4)', () => {
   const badge = (id: string, cases: readonly OperationalCase[] = POST_CYCLE_CASES) =>
     casesToDecideFor(person(id), cases).length;
 
-  it('Priya 1, Rafael 2, Owen 1, Claire 0, Elena 0, David 0, Nadia 0, Morgan 0', () => {
+  // Access spec section 10.3 a: Claire Bennett, owner of Supplier master lead, decides the Supervisor incident.
+  it('Priya 1, Rafael 2, Owen 1, Claire 1, Elena 0, David 0, Nadia 0, Morgan 0', () => {
     expect({
       priya: badge('priya-raman'),
       rafael: badge('rafael-costa'),
@@ -209,32 +214,34 @@ describe('Inbox badges and the Home headline (section 3.4)', () => {
       david: badge('david-patel'),
       nadia: badge('nadia-reyes'),
       morgan: badge('morgan-ellis'),
-    }).toEqual({ priya: 1, rafael: 2, owen: 1, claire: 0, elena: 0, david: 0, nadia: 0, morgan: 0 });
+    }).toEqual({ priya: 1, rafael: 2, owen: 1, claire: 1, elena: 0, david: 0, nadia: 0, morgan: 0 });
   });
 
   it('nobody outside the list above has a case to decide', () => {
     for (const p of PEOPLE) {
-      if (['priya-raman', 'rafael-costa', 'owen-carter'].includes(p.id)) continue;
+      if (['priya-raman', 'rafael-costa', 'owen-carter', 'claire-bennett'].includes(p.id)) continue;
       expect(badge(p.id), p.id).toBe(0);
     }
   });
 
-  it('Home for Elena: nothing needs her, four decisions with her team in time-left order', () => {
+  // Access spec section 10.3 a: five, with the Supervisor incident S2P-6103.
+  it('Home for Elena: nothing needs her, five decisions with her team in time-left order', () => {
     expect(homeDecisionsHeadline(person('elena-marsh'), POST_CYCLE_CASES)).toBe(
-      'Nothing needs you right now. Four decisions are with your team.'
+      'Nothing needs you right now. Five decisions are with your team.'
     );
     expect(teamDecisionsFor(person('elena-marsh'), POST_CYCLE_CASES).map((c) => c.id)).toEqual([
       'S2P-6109',
       'S2P-6105',
       'S2P-6104',
+      'S2P-6103',
       'S2P-3102',
     ]);
   });
 
-  it('the headline follows the cases: one decision fewer reads "Three decisions"', () => {
+  it('the headline follows the cases: one decision fewer reads "Four decisions"', () => {
     const decided = POST_CYCLE_CASES.map((c) => (c.id === 'S2P-6105' ? { ...c, status: 'Resolved' as const } : c));
     expect(homeDecisionsHeadline(person('elena-marsh'), decided)).toBe(
-      'Nothing needs you right now. Three decisions are with your team.'
+      'Nothing needs you right now. Four decisions are with your team.'
     );
     expect(badge('priya-raman', decided)).toBe(0);
   });

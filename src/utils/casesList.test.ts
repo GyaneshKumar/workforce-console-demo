@@ -50,7 +50,8 @@ describe('Cases list cells (UI-05)', () => {
     const hits = (q: string) => POST_CYCLE_CASES.filter((c) => c.listed !== false && matchesSearch(c, q)).map((c) => c.id);
     expect(hits('S2P-6109')).toEqual(['S2P-6109']);
     expect(hits('po-4502')).toEqual(['S2P-3102']);
-    expect(hits('Kestrel')).toEqual(['S2P-6104']);
+    // Access spec section 10.3 a: the Supervisor incident S2P-6103 also names Kestrel Components.
+    expect(hits('Kestrel')).toEqual(['S2P-6104', 'S2P-6103']);
   });
 
   it('every pill count equals the rows its filter holds, for each person', () => {
@@ -92,7 +93,8 @@ describe('Inbox (UI-07)', () => {
       const p = person(id);
       expect(getDecisionsForUser({ currentUser: p, cycleRan: true, cases: POST_CYCLE_CASES })).toEqual([]);
     }
-    expect(informedCasesFor(person('morgan-ellis'), POST_CYCLE_CASES)).toEqual([]);
+    // Access spec section 10.3 a: the Admin is informed of a Supervisor incident, and decides nothing.
+    expect(informedCasesFor(person('morgan-ellis'), POST_CYCLE_CASES).map((c) => c.id)).toEqual(['S2P-6103']);
   });
 
   it('For information holds only cases the person sees, is informed of and does not decide', () => {
@@ -137,7 +139,7 @@ describe("Owen Carter's Home: waiting with others", () => {
 
 describe('QA fix round: return date and who decides now', () => {
   it('a Sent back case shows its return date from returnsAt, on any case type', () => {
-    const r = decideCase(POST_CYCLE_CASES, 'S2P-3102', owen, 'send-back', 'Need the quote.', '2026-11-17T11:30', PEOPLE);
+    const r = decideCase(POST_CYCLE_CASES, 'S2P-3102', owen, 'send-back-to-buyer', 'Need the quote.', '2026-11-17T11:30', PEOPLE);
     if (!r.ok) throw new Error(r.why);
     const c = r.cases.find((x) => x.id === 'S2P-3102')!;
     expect(c.returnsAt).toBe('2026-11-24T11:30');

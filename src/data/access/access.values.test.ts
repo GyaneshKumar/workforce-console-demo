@@ -28,6 +28,9 @@ describe('authority table values', () => {
       ['duty-correction', 100_000, null, 'cfo', null, null],
       ['po-above-buyer-cap', 0, 25_000, 'buyer', null, null],
       ['po-above-buyer-cap', 25_000, null, 'procurement-operations-lead', null, null],
+      // Access spec section 10.1.
+      ['draft-po-confirmation', 0, 25_000, 'buyer', null, null],
+      ['draft-po-confirmation', 25_000, null, 'procurement-operations-lead', null, null],
       ['sourcing-recommendation', 0, null, 'category-manager', null, null],
       ['supplier-award', 0, null, 'category-manager', null, null],
       ['supplier-activation', 0, null, 'supplier-master-lead', null, null],
@@ -43,6 +46,8 @@ describe('authority table values', () => {
       ['access-request', 0, null, 'owner-of-role-concerned', null, null],
       ['agent-assignment', 0, null, 'owner-of-role-concerned', null, null],
       ['agent-move-up', 0, null, 'owner-of-role-concerned', null, null],
+      // Access spec section 10.3 a.
+      ['agent-incident', 0, null, 'owner-of-role-concerned', null, null],
       ['go-live', 0, null, 'controller', 'cfo', 'always'],
     ]);
   });
@@ -59,6 +64,9 @@ describe('authority table values', () => {
       ['duty-correction', null, null, false],
       ['po-above-buyer-cap', 25_000, 'Within the buyer limit: the Buyer issues the PO and no case is raised', true],
       ['po-above-buyer-cap', null, null, false],
+      // Access spec section 10.1.
+      ['draft-po-confirmation', 25_000, null, false],
+      ['draft-po-confirmation', null, 'Above the buyer limit: raised as a purchase order approval, not a draft confirmation', true],
       ['sourcing-recommendation', null, 'Category manager for the category', false],
       ['supplier-award', null, 'Category manager for the category', false],
       ['supplier-activation', null, null, false],
@@ -74,6 +82,7 @@ describe('authority table values', () => {
       ['access-request', null, owner, false],
       ['agent-assignment', null, owner, false],
       ['agent-move-up', null, owner, false],
+      ['agent-incident', null, owner, false],
       ['go-live', null, null, false],
     ]);
   });
@@ -100,7 +109,11 @@ describe('routing table values (A1)', () => {
       ['agent-assignment', 'process', ['admin'], 24, AR],
       ['agent-move-up', 'process', ['admin', 'auditor'], 24, AR],
       ['go-live', 'process', ['admin', 'auditor'], 24, AR],
+      // Access spec section 10.1 and 10.3 a (the incident also informs the role concerned).
+      ['draft-po-confirmation', 'process', ['procurement-operations-lead'], 24, ARS],
+      ['agent-incident', 'process', ['admin'], 24, ARS],
     ]);
+    expect(ROUTING_ROWS.filter((r) => r.informsRoleConcerned).map((r) => r.caseType)).toEqual(['agent-incident']);
   });
 });
 
@@ -140,21 +153,24 @@ describe('role permission values', () => {
     'log.verify',
   ];
   // A6: stop.all and stop.process for CFO, Controller and Admin only; other deciding roles stop.agent.
-  const DECIDING: Permission[] = [...READ, 'case.claim', 'case.decide', 'case.takeover', 'stop.agent'];
+  // Access spec section 10, R14: request.complete for every role but Admin, Auditor and Platform engineer.
+  const DECIDING: Permission[] = [...READ, 'case.claim', 'case.decide', 'case.takeover', 'stop.agent', 'request.complete'];
+  const REQ: Permission[] = ['request.complete'];
 
   const expected: Record<RoleId, Permission[]> = {
-    cfo: FINANCE_APPROVER,
-    controller: FINANCE_APPROVER,
+    cfo: [...FINANCE_APPROVER, ...REQ],
+    controller: [...FINANCE_APPROVER, ...REQ],
     'trade-compliance-lead': DECIDING,
     'ap-lead': DECIDING,
     'category-manager': DECIDING,
     'supplier-master-lead': DECIDING,
     'procurement-operations-lead': [...DECIDING, ...OWNER],
     'budget-owner': DECIDING,
-    buyer: READ,
-    'receiving-clerk': READ,
-    requester: READ,
-    'ap-clerk': READ,
+    // Access spec section 10.1: the Buyer decides one row (draft-po-confirmation).
+    buyer: DECIDING,
+    'receiving-clerk': [...READ, ...REQ],
+    requester: [...READ, ...REQ],
+    'ap-clerk': [...READ, ...REQ],
     admin: [
       ...READ,
       'config.propose', 'people.propose', 'agent.assign.propose',
@@ -215,7 +231,6 @@ describe('role assignment values', () => {
       ['nadia-reyes', 'buyer', [['order'], 'all', US], 'directory', false, null],
       ['tom-gallagher', 'receiving-clerk', [['receive'], 'all', US], 'directory', false, null],
       ['morgan-ellis', 'admin', ['all', 'all', 'all'], 'directory', false, null],
-      ['yusuf-demir', 'admin', ['all', 'all', 'all'], 'directory', false, null],
       ['ingrid-larsen', 'auditor', ['all', 'all', 'all'], 'directory', false, null],
       ['sam-okafor', 'platform-engineer', ['all', 'all', 'all'], 'directory', false, null],
     ]);

@@ -41,7 +41,7 @@ export interface AccessDecision {
 export type ResourcePermission =
   | 'case.claim' | 'case.decide' | 'case.takeover'
   | 'config.approve' | 'people.approve' | 'agent.assign.approve'
-  | 'stop.agent';
+  | 'stop.agent' | 'request.complete';
 
 /** Permissions `can()` also answers with no resource (holding the permission is the answer). */
 export type GeneralPermission = Exclude<Permission, ResourcePermission>;
@@ -49,7 +49,7 @@ export type GeneralPermission = Exclude<Permission, ResourcePermission>;
 export const RESOURCE_PERMISSIONS: readonly ResourcePermission[] = [
   'case.claim', 'case.decide', 'case.takeover',
   'config.approve', 'people.approve', 'agent.assign.approve',
-  'stop.agent',
+  'stop.agent', 'request.complete',
 ];
 
 export function isResourcePermission(permission: Permission): permission is ResourcePermission {
@@ -124,7 +124,7 @@ const CHANGING_PERMISSIONS: readonly Permission[] = [
   'people.propose', 'people.approve',
   'agent.assign.propose', 'agent.assign.approve',
   'stop.all', 'stop.process', 'stop.agent',
-  'integrations.manage',
+  'integrations.manage', 'request.complete',
 ];
 
 /** Permissions that change something. An Auditor holds none of them (R10). */
@@ -155,6 +155,7 @@ const ACTIONS: Record<Permission, [string, string]> = {
   'ask.use': ['use Ask', 'use Ask'],
   'integrations.view': ['see integrations', 'see this integration'],
   'integrations.manage': ['change integrations', 'change this integration'],
+  'request.complete': ['complete requests', 'complete this request'],
 };
 
 function action(permission: Permission, resource?: AccessResource): string {
@@ -255,6 +256,9 @@ function canViewCase(person: AccessPerson, resource: AccessResource): boolean {
   if (viewers.some((a) => routed.includes(a.roleId) && covers(a, resource, routedDimensionsFor(resource)))) return true;
   const informed = resource.informedRoleIds ?? [];
   if (viewers.some((a) => informed.includes(a.roleId) && covers(a, resource, informedDimensionsFor(resource)))) return true;
+  // Access spec section 10, R14: the K5 grant extends to the role an open request is addressed to.
+  const requested = resource.requestedRoleIds ?? [];
+  if (viewers.some((a) => requested.includes(a.roleId) && covers(a, resource, routedDimensionsFor(resource)))) return true;
   // Access spec section 8, K5: the person who raised the case may view it.
   return resource.raisedByPersonId !== undefined && resource.raisedByPersonId === person.id;
 }
@@ -325,6 +329,12 @@ function eligibleRoles(permission: Permission, current: RoleId): RoleId[] {
   return roles;
 }
 
+/** Section 10.1: a role limited to some case types (the Buyer) acts only on those. */
+function decidesCaseType(roleId: RoleId, resource: AccessResource): boolean {
+  const only = ROLES_BY_ID[roleId].decidesOnlyCaseTypes;
+  return !only || (resource.caseType !== undefined && only.includes(resource.caseType));
+}
+
 /**
  * The role that decides the case now, or the reason no one can act on it. Order: no decision
  * needed; deciding role unknown; deciding role cannot decide.
@@ -333,7 +343,7 @@ function deciderOf(resource: AccessResource, what: string): { current: RoleId } 
   const current = currentDecidingRoleId(resource);
   if (current === null) return { reason: 'This case needs no decision from a person.' };
   if (current === undefined) return { reason: `The role that decides this case is not known yet, so no one can ${what}.` };
-  if (!ROLES_BY_ID[current].permissions.includes('case.decide')) {
+  if (!ROLES_BY_ID[current].permissions.includes('case.decide') || !decidesCaseType(current, resource)) {
     // Finding 4: never name a role that lacks the permission.
     return {
       reason: 'This case has no valid decider: it was routed to a role that does not decide cases. An Admin should check its routing.',
@@ -361,7 +371,9 @@ function caseRoleReason(permission: Permission, resource: AccessResource, person
     parts.push(
       resource.escalatedBecause === 'take-over'
         ? `${roleWithArticleAtStart(to)} took it over from the ${firstName}.`
-        : `It was escalated from the ${firstName} after the time limit.`,
+        : resource.escalatedBecause === 'no-holder'
+          ? `No one holds the ${firstName} role, so it was sent to ${roleWithArticle(to)}.`
+          : `It was escalated from the ${firstName} after the time limit.`,
     );
   }
   return parts.join(' ');
@@ -425,8 +437,10 @@ function approverReason(permission: Permission, resource: AccessResource): { app
   const what = action(permission, resource);
   if (resource.decidingRoleId === null) return { approver: null, reason: 'This change needs no decision from a person.' };
   if (resource.roleId === undefined) return { approver: null, reason: 'The role this change concerns is not known yet.' };
-  if (resource.decidingRoleId !== undefined) {
-    return { approver: resource.decidingRoleId, reason: onlyRoles([resource.decidingRoleId], what) };
+  // The role deciding now: after the time limit or a take-over, the role above (K6).
+  const deciding = currentDecidingRoleId(resource);
+  if (deciding) {
+    return { approver: deciding, reason: onlyRoles([deciding], what) };
   }
   try {
     const resolution = resolveOwnerDecider(resource.roleId, resource.raisedByRoleIds ?? []);
@@ -443,7 +457,16 @@ function approverReason(permission: Permission, resource: AccessResource): { app
   }
 }
 
-function checkOwnerApproval(permission: Permission, withPermission: RoleAssignment[], resource: AccessResource): AccessDecision {
+function checkOwnerApproval(
+  person: AccessPerson,
+  permission: Permission,
+  withPermission: RoleAssignment[],
+  resource: AccessResource,
+): AccessDecision {
+  // R11 (K9): the person who proposed a change never approves it, whatever roles they hold.
+  if (resource.raisedByPersonId !== undefined && resource.raisedByPersonId === person.id) {
+    return deny('You proposed this change, so another person must approve it.');
+  }
   const { approver, reason } = approverReason(permission, resource);
   if (approver === null) return deny(reason);
   if (withPermission.some((a) => a.roleId === approver)) return ALLOWED;
@@ -452,6 +475,22 @@ function checkOwnerApproval(permission: Permission, withPermission: RoleAssignme
     return deny(`This change is routed to ${roleWithArticle(approver)}, and that role cannot approve it. An Admin should check its routing.`);
   }
   return deny(reason);
+}
+
+// ---- Requests (section 10, R14) ----
+
+/**
+ * R14: a person completes a request addressed to a role they hold, when that holding covers the
+ * case (entity, and category on category-scoped case types; the stage is waived, as for a role
+ * routing brings to the case).
+ */
+function checkRequestComplete(withPermission: RoleAssignment[], resource: AccessResource): AccessDecision {
+  const to = resource.requestToRoleId;
+  if (!to) return deny('The role this request is addressed to is not known.');
+  const inRole = withPermission.filter((a) => a.roleId === to);
+  if (inRole.length === 0) return deny(onlyRoles([to], action('request.complete', resource)));
+  if (inRole.some((a) => covers(a, resource, routedDimensionsFor(resource)))) return ALLOWED;
+  return deny(OUT_OF_SCOPE_REASON);
 }
 
 // ---- Stop and log ----
@@ -542,9 +581,11 @@ export function can(person: AccessPerson, permission: Permission, resource?: Acc
     case 'config.approve':
     case 'people.approve':
     case 'agent.assign.approve':
-      return checkOwnerApproval(permission, withPermission, resource);
+      return checkOwnerApproval(person, permission, withPermission, resource);
     case 'stop.agent':
       return checkStopAgent(withPermission, resource);
+    case 'request.complete':
+      return checkRequestComplete(withPermission, resource);
     case 'log.view':
       return checkLogView(person, withPermission, resource);
     default:

@@ -29,16 +29,12 @@ function listedNames(text: string): string[] {
 }
 
 describe('people (build spec 3.2)', () => {
-  it('lists the 14 Source to Pay people, Sam Okafor and the second Admin Yusuf Demir included', () => {
-    expect(PEOPLE).toHaveLength(14);
+  // The second Admin, Yusuf Demir, is withdrawn (Kiran 9.2, Iris "Read this first"): one Admin, Morgan Ellis.
+  it('lists the 13 Source to Pay people, Sam Okafor included and no second Admin', () => {
+    expect(PEOPLE).toHaveLength(13);
     expect(keptNames.has('Sam Okafor')).toBe(true);
-    expect(PEOPLE.find((p) => p.id === 'yusuf-demir')).toMatchObject({
-      name: 'Yusuf Demir',
-      initials: 'YD',
-      role: 'Admin',
-      scope: 'Admin · configuration only',
-      accessLevel: 'Identity and access manager',
-    });
+    expect(PEOPLE.find((p) => p.id === 'yusuf-demir')).toBeUndefined();
+    expect(PEOPLE.filter((p) => p.role === 'Admin').map((p) => p.id)).toEqual(['morgan-ellis']);
   });
 
   it('carries the scope texts of section 3.2', () => {
@@ -57,7 +53,7 @@ describe('people (build spec 3.2)', () => {
 });
 
 describe('digital employees (build spec section 2)', () => {
-  it('keeps 3 live and 3 designed digital employees plus the Supervisor', () => {
+  it('keeps 3 live and 5 designed digital employees plus the Supervisor', () => {
     const workers = DIGITAL_EMPLOYEES_ROSTER.filter((e) => e.name !== 'Supervisor');
     expect(workers.filter((e) => e.state === 'Live').map((e) => e.name).sort()).toEqual([
       'Exceptions analyst',
@@ -67,9 +63,11 @@ describe('digital employees (build spec section 2)', () => {
     expect(workers.filter((e) => e.state === 'Designed').map((e) => e.name).sort()).toEqual([
       'Buying assistant',
       'Payments & close analyst',
+      'Receiving assistant',
+      'Requisition assistant',
       'Sourcing analyst',
     ]);
-    expect(DIGITAL_EMPLOYEES_ROSTER).toHaveLength(7);
+    expect(DIGITAL_EMPLOYEES_ROSTER).toHaveLength(9);
     expect(employeeNames.has('Supervisor')).toBe(true);
   });
 

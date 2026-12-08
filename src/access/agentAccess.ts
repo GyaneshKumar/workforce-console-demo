@@ -24,7 +24,19 @@ export type AgentFacts = Pick<DigitalEmployeeProfile, 'id' | 'name' | 'runsUnder
 export const NEVER_FOR_DIGITAL_EMPLOYEES: readonly Permission[] = [
   'case.decide', 'config.approve', 'people.approve', 'agent.assign.approve',
   'stop.all', 'stop.process', 'stop.agent',
+  // Access spec section 10, R14: a request is for a person; a digital employee asks, never completes.
+  'request.complete',
 ];
+
+/**
+ * Access spec section 10.3 a: a digital employee that runs under the Admin (the Supervisor)
+ * watches the others and raises `agent-incident` cases about them, whatever its roster row lists.
+ * [decide] Until the roster lists 'agent-incident' for the Supervisor.
+ */
+export function raisedCaseTypes(employee: Pick<AgentFacts, 'runsUnderRoleId'> & Partial<Pick<AgentFacts, 'raisesCaseTypes'>>): CaseType[] {
+  const own = employee.raisesCaseTypes ?? [];
+  return employee.runsUnderRoleId === 'admin' && !own.includes('agent-incident') ? [...own, 'agent-incident'] : [...own];
+}
 
 export const DESIGNED_NOT_LIVE = 'Designed, not live';
 
@@ -73,7 +85,7 @@ export function agentCan(employee: AgentFacts, permission: Permission, resource?
 /** K3: may this digital employee raise a case of this type? Only when live, and only its own case types. */
 export function agentCanRaiseCase(employee: AgentFacts, caseType: CaseType): AccessDecision {
   if (employee.state !== 'Live') return { allowed: false, reason: `${DESIGNED_NOT_LIVE}: it cannot raise a case.` };
-  if (!(employee.raisesCaseTypes ?? []).includes(caseType)) {
+  if (!raisedCaseTypes(employee).includes(caseType)) {
     return { allowed: false, reason: `The ${employee.name} does not raise this kind of case.` };
   }
   return { allowed: true, reason: '' };

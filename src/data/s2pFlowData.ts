@@ -192,6 +192,8 @@ export const S2P_STAGES: S2PStage[] = [
         title: 'Raise a purchase request',
         actorKind: 'person',
         jobTitle: 'Requester',
+        digitalEmployee: 'Requisition assistant',
+        secondaryRole: 'Requisition assistant · designed',
         live: false,
         forwardHandOff: 'purchase request',
         plainSentence: `A requester asks for what the business needs, for example ${PART_LINE} driver chips for Plant North.`,
@@ -211,6 +213,8 @@ export const S2P_STAGES: S2PStage[] = [
         title: 'Create the requisition and check budget',
         actorKind: 'person',
         jobTitle: 'Buyer',
+        digitalEmployee: 'Requisition assistant',
+        secondaryRole: 'Requisition assistant · designed',
         live: false,
         forwardHandOff: 'requisition',
         plainSentence: 'A buyer turns the request into a requisition and checks that the cost centre has budget for it.',
@@ -363,6 +367,8 @@ export const S2P_STAGES: S2PStage[] = [
         title: 'Sign the price agreement',
         actorKind: 'person',
         jobTitle: 'Category manager and supplier',
+        digitalEmployee: 'Sourcing analyst',
+        secondaryRole: 'Sourcing analyst drafts the agreement · designed',
         live: false,
         forwardHandOff: 'signed price agreement',
         plainSentence: 'The Category manager and the supplier sign the price agreement that purchase orders will use.',
@@ -481,6 +487,8 @@ export const S2P_STAGES: S2PStage[] = [
         title: 'Issue the purchase order and confirm it with the supplier',
         actorKind: 'person',
         jobTitle: 'Buyer',
+        digitalEmployee: 'Buying assistant',
+        secondaryRole: 'Buying assistant sends and chases · designed',
         live: false,
         plainSentence: "The buyer sends the approved purchase order and records the supplier's confirmation of quantity, price and date.",
         reads: 'Approved purchase order',
@@ -510,6 +518,8 @@ export const S2P_STAGES: S2PStage[] = [
         title: 'Record the goods receipt',
         actorKind: 'person',
         jobTitle: 'Receiving clerk',
+        digitalEmployee: 'Receiving assistant',
+        secondaryRole: 'Receiving assistant · designed',
         live: false,
         plainSentence: `The receiving clerk records what arrived at the dock against the purchase order: ${PO.goodsReceipt.text}.`,
         reads: 'Purchase order, delivery note',
@@ -697,6 +707,8 @@ export const S2P_STAGES: S2PStage[] = [
         title: 'Reconcile the bank statement',
         actorKind: 'person',
         jobTitle: 'Controller',
+        digitalEmployee: 'Payments & close analyst',
+        secondaryRole: 'Payments & close analyst matches the statement · designed',
         live: false,
         plainSentence: 'The Controller matches the bank statement to the recorded payments and clears any difference.',
         reads: 'Bank statement, payment status',
@@ -778,12 +790,28 @@ export function s2pNotLiveStepsLabel(): string {
  * difference waiting on the Trade compliance lead, and the invoices held for the bank change.
  * The duty is never a payment hold.
  */
-export function s2pRunSummary(): string {
+export function s2pRunSummary(held: number = RUN.held): string {
   return [
     // Section 13.2: no "matched today" figure; the 08:20 batch (S2P-6107) and the weekly figure.
     `08:20 batch of ${STORY.matchedInBatch0820} invoices matched and scheduled (S2P-6107)`,
     `${WEEK.touchless} of ${WEEK.total} matched without a person this week`,
     `1 duty difference of ${DUTY} waiting on the Trade compliance lead`,
-    `${RUN.held} invoices held for ${RUN.heldReason}`,
+    held > 0 ? `${held} invoices held for ${RUN.heldReason}` : 'no invoices held',
   ].join(' · ');
+}
+
+/**
+ * QA: the step texts that name the invoices held for the bank change, for the number held now
+ * (`heldForBankChange(cases)` in cfoData.ts): "3 invoices are held" while the change is open,
+ * none once it is decided. Steps the bank change does not touch are returned unchanged.
+ */
+export function withHeldInvoices<T extends { id: string; workings?: string }>(step: T, held: number): T {
+  if (held === RUN.held) return step;
+  if (step.id === '2.9') {
+    return { ...step, workings: held > 0 ? `Payments to the supplier are held while the change is open: ${held} invoices in the ${RUN.date} run.` : 'The bank change is decided, so no payments to the supplier are held.' };
+  }
+  if (step.id === '6.1') {
+    return { ...step, workings: held > 0 ? `Runs are weekly on Friday. ${held} invoices are held for ${RUN.heldReason}.` : 'Runs are weekly on Friday. No invoices are held.' };
+  }
+  return step;
 }

@@ -13,7 +13,9 @@ import {
   takeOver,
   type LifecycleResult,
 } from '../../domain/caseLifecycle';
+import { completeRequest, type RequestOutcome } from '../../domain/caseRequests';
 import type { AccessPerson } from '../../access/can';
+import type { CallBack } from '../../domain/decide';
 import type { LogEntry, OperationalCase } from '../../types/console';
 
 const employeeName = (id: string) => getDigitalEmployeeProfile(id)?.name ?? id;
@@ -30,8 +32,10 @@ export function useCaseLifecycle(input: {
   setCases: Dispatch<SetStateAction<OperationalCase[]>>;
   setLogs: Dispatch<SetStateAction<LogEntry[]>>;
   toast: (text: string) => void;
+  /** K8: is this digital employee stopped? It then raises no case and writes no line; people still decide. */
+  isStopped?: (employeeId: string) => boolean;
 }) {
-  const { cases, setCases, setLogs, toast } = input;
+  const { cases, setCases, setLogs, toast, isStopped } = input;
   const now = useSyncExternalStore(subscribeDemoClock, demoNow);
   const seq = useRef(0);
 
@@ -67,9 +71,9 @@ export function useCaseLifecycle(input: {
   );
   /** The decision as it would be written now, without writing it: for refusing before the undo starts. */
   const check = useCallback(
-    (caseId: string, person: AccessPerson, outcomeId: string, reason: string) =>
-      decideCase(cases, caseId, person, outcomeId, reason, now, PEOPLE),
-    [cases, now],
+    (caseId: string, person: AccessPerson, outcomeId: string, reason: string, callBack?: CallBack) =>
+      decideCase(cases, caseId, person, outcomeId, reason, now, PEOPLE, { ...(callBack ? { callBack } : {}), ...(isStopped ? { isStopped } : {}) }),
+    [cases, now, isStopped],
   );
   const decideNow = useCallback(
     (
@@ -77,8 +81,8 @@ export function useCaseLifecycle(input: {
       person: AccessPerson,
       outcomeId: string,
       reason: string,
-      /** The tour's Next: take the case first when the person has not, in the same step. */
-      options: { claimFirst?: boolean } = {},
+      /** The tour's Next: take the case first when the person has not, in the same step. R8: the call-back fields. */
+      options: { claimFirst?: boolean; callBack?: CallBack } = {},
     ) => {
       let base: readonly OperationalCase[] = cases;
       const target = cases.find((c) => c.id === caseId);
@@ -87,10 +91,13 @@ export function useCaseLifecycle(input: {
         if (!commit(claimed, 'claim')) return null;
         base = claimed.cases;
       }
-      const result = decideCase(base, caseId, person, outcomeId, reason, now, PEOPLE);
+      const result = decideCase(base, caseId, person, outcomeId, reason, now, PEOPLE, {
+        ...(options.callBack ? { callBack: options.callBack } : {}),
+        ...(isStopped ? { isStopped } : {}),
+      });
       return commit(result, 'decision') ? result : null;
     },
-    [cases, now, commit],
+    [cases, now, commit, isStopped],
   );
   /** K6 "Move time forward": the clock moves, then time limits and Sent back returns are applied. */
   const moveTimeForward = useCallback(
@@ -111,7 +118,13 @@ export function useCaseLifecycle(input: {
     },
     [cases, now, setCases, setLogs, toast],
   );
+  /** Access spec section 10, R14: "Done" or "Cannot do" on a request in the Inbox. */
+  const completeRequestNow = useCallback(
+    (caseId: string, requestId: string, person: AccessPerson, outcome: RequestOutcome, reason: string) =>
+      commit(completeRequest(cases, caseId, requestId, person, outcome, reason, now, PEOPLE), 'request'),
+    [cases, now, commit],
+  );
   const reset = useCallback(() => resetDemoClock(), []);
 
-  return { now, take, release: releaseCase, takeOver: takeOverCase, check, decideNow, moveTimeForward, reset };
+  return { now, take, release: releaseCase, takeOver: takeOverCase, check, decideNow, moveTimeForward, completeRequest: completeRequestNow, reset };
 }

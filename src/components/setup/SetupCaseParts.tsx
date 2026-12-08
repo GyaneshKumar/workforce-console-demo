@@ -79,6 +79,8 @@ export interface DecisionOption {
   label: string;
   effect: string;
   reasonRequired: boolean;
+  /** Set when the choice is not open yet: shown dashed and grey, saying what opens it. */
+  unavailable?: string;
 }
 
 /**
@@ -108,6 +110,19 @@ export const DecisionCard: React.FC<{
         <legend className="sr-only">Outcome</legend>
         {options.map((o) => {
           const selected = choice === o.id;
+          if (o.unavailable) {
+            return (
+              <div
+                key={o.id}
+                className="p-3 rounded-[10px]"
+                style={{ border: '1px dashed var(--wc-line-strong)', backgroundColor: 'var(--wc-surface-subtle)', color: 'var(--wc-muted)' }}
+              >
+                <span className="block text-[14px] font-semibold">{o.label}</span>
+                <span className="block mt-0.5 text-[13px]">{o.effect}</span>
+                <span className="block mt-1 text-[12.5px]">Not available yet. {o.unavailable}</span>
+              </div>
+            );
+          }
           return (
             <label
               key={o.id}
@@ -190,8 +205,8 @@ export const UndoForTenSeconds: React.FC<{ onUndo: () => void }> = ({ onUndo }) 
 /** Two-column facts list. */
 export const Facts: React.FC<{ rows: [string, React.ReactNode][] }> = ({ rows }) => (
   <dl className="mt-3 grid grid-cols-[110px_1fr] gap-x-3 gap-y-2 text-[13px]">
-    {rows.map(([k, v]) => (
-      <React.Fragment key={k}>
+    {rows.map(([k, v], i) => (
+      <React.Fragment key={`${k}-${i}`}>
         <dt style={muted}>{k}</dt>
         <dd>{v}</dd>
       </React.Fragment>

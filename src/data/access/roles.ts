@@ -24,6 +24,11 @@ const FINANCE_APPROVER: Permission[] = [...READ, ...DECIDE, ...STOP_ALL_LEVELS, 
 const DECIDING: Permission[] = [...READ, ...DECIDE, ...STOP_OWN_AGENT];
 /** Buyer, Receiving clerk, and (A6) Requester and AP clerk: view in scope, log for own cases. */
 const NON_DECIDING: Permission[] = [...READ];
+/**
+ * Access spec section 10, R14: every role except Admin, Auditor and Platform engineer completes
+ * requests addressed to a role it holds, in scope. Added below from this list.
+ */
+const NO_REQUEST_COMPLETE: readonly RoleId[] = ['admin', 'auditor', 'platform-engineer'];
 
 const ROLE_TABLE: Role[] = [
   {
@@ -92,11 +97,16 @@ const ROLE_TABLE: Role[] = [
   {
     id: 'buyer',
     name: 'Buyer',
-    permissions: NON_DECIDING,
+    // Access spec section 10.1: the Buyer decides draft purchase order confirmations and nothing
+    // else, so it holds the deciding permissions limited to that case type (A6: it stops the
+    // digital employees that run under it, the Buying assistant).
+    permissions: DECIDING,
+    decidesOnlyCaseTypes: ['draft-po-confirmation'],
     ownerRoleId: 'procurement-operations-lead',
     roleAboveId: 'procurement-operations-lead',
     directoryGroup: 'SG-Procurement-Buyers',
-    decidesCases: false,
+    // Section 10.1: "Buyer becomes a deciding role for this row only".
+    decidesCases: true,
   },
   {
     id: 'receiving-clerk',
@@ -177,6 +187,8 @@ const ROLE_TABLE: Role[] = [
     roleAboveId: 'controller',
     directoryGroup: null,
     decidesCases: false,
+    // Prepares invoices for matching (describe.ts): Invoice-stage work outside the process steps.
+    supportsStages: ['invoice'],
   },
 ];
 
@@ -194,12 +206,14 @@ function ownsARole(roleId: RoleId): boolean {
  *   Procurement operations lead.
  * - Access spec section 8, K3: every role that owns a role holds integrations.view, because
  *   tool-access changes arrive for its approval. It is read-only there.
+ * - Access spec section 10, R14: every role but Admin, Auditor and Platform engineer holds
+ *   request.complete.
  */
-export const ROLES: Role[] = ROLE_TABLE.map((role) =>
-  ownsARole(role.id)
-    ? { ...role, permissions: [...role.permissions, ...APPROVE_FOR_OWNED_ROLES, 'integrations.view'] }
-    : role,
-);
+export const ROLES: Role[] = ROLE_TABLE.map((role) => {
+  const owned = ownsARole(role.id) ? [...APPROVE_FOR_OWNED_ROLES, 'integrations.view' as const] : [];
+  const requests: Permission[] = NO_REQUEST_COMPLETE.includes(role.id) ? [] : ['request.complete'];
+  return { ...role, permissions: [...role.permissions, ...owned, ...requests] };
+});
 
 export const ROLES_BY_ID: Record<RoleId, Role> = Object.fromEntries(
   ROLES.map((role) => [role.id, role]),

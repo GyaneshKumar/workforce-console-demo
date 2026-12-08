@@ -13,22 +13,23 @@ const listedFor = (personId: string) => {
 };
 
 // [person, Needs a person, In progress, Sent back, Returned, Resolved, All, badge, listed ids when few]
+// Access spec section 10: the Supervisor incident S2P-6103 (Source and onboard) is one more case
+// that needs a person, and the Receiving clerk sees S2P-6106 because a request on it is addressed to that role.
 const EXPECTED: [string, number, number, number, number, number, number, number, string[] | null][] = [
-  ['elena-marsh', 4, 1, 0, 0, 59, 64, 4, null],
-  ['morgan-ellis', 4, 1, 0, 0, 59, 64, 4, null],
-  ['yusuf-demir', 4, 1, 0, 0, 59, 64, 4, null],
-  ['claire-bennett', 4, 1, 0, 0, 59, 64, 4, null],
-  ['priya-raman', 4, 1, 0, 0, 59, 64, 4, null],
-  ['ingrid-larsen', 4, 1, 0, 0, 59, 64, 4, null],
+  ['elena-marsh', 5, 1, 0, 0, 59, 65, 5, null],
+  ['morgan-ellis', 5, 1, 0, 0, 59, 65, 5, null],
+  ['claire-bennett', 5, 1, 0, 0, 59, 65, 5, null],
+  ['priya-raman', 5, 1, 0, 0, 59, 65, 5, null],
+  ['ingrid-larsen', 5, 1, 0, 0, 59, 65, 5, null],
   ['david-patel', 2, 1, 0, 0, 59, 62, 2, null],
-  ['hannah-brooks', 3, 0, 0, 0, 0, 3, 3, ['S2P-6109', 'S2P-6104', 'S2P-3102']],
+  ['hannah-brooks', 4, 0, 0, 0, 0, 4, 4, ['S2P-6109', 'S2P-6104', 'S2P-3102', 'S2P-6103']],
   // Interim ruling Q2 (K4): S2P-3102 names Semiconductors, so only Hannah Brooks is the informed Category manager.
-  ['leila-haddad', 2, 0, 0, 0, 0, 2, 2, ['S2P-6109', 'S2P-6104']],
-  ['rafael-costa', 2, 0, 0, 0, 0, 2, 2, ['S2P-6109', 'S2P-6104']],
+  ['leila-haddad', 3, 0, 0, 0, 0, 3, 3, ['S2P-6109', 'S2P-6104', 'S2P-6103']],
+  ['rafael-costa', 3, 0, 0, 0, 0, 3, 3, ['S2P-6109', 'S2P-6104', 'S2P-6103']],
   ['owen-carter', 1, 0, 0, 0, 0, 1, 1, ['S2P-3102']],
   ['nadia-reyes', 1, 0, 0, 0, 0, 1, 1, ['S2P-3102']],
   ['sam-okafor', 0, 0, 0, 0, 0, 0, 0, []],
-  ['tom-gallagher', 0, 0, 0, 0, 0, 0, 0, []],
+  ['tom-gallagher', 0, 1, 0, 0, 0, 1, 0, ['S2P-6106']],
 ];
 
 describe('casesVisibleTo: the Cases list, counts and badge per person', () => {

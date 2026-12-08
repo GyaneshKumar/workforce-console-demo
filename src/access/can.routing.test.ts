@@ -24,6 +24,8 @@ const HOME: Partial<Record<RoleId, { stage: S2PStage; caseType: CaseType; catego
   'category-manager': { stage: 'source', caseType: 'sourcing-recommendation', category: SEMI },
   'supplier-master-lead': { stage: 'source', caseType: 'supplier-activation', category: SEMI },
   'procurement-operations-lead': { stage: 'order', caseType: 'po-above-buyer-cap', category: SEMI },
+  // Access spec section 10.1: the Buyer decides draft purchase order confirmations only.
+  buyer: { stage: 'order', caseType: 'draft-po-confirmation', category: SEMI },
 };
 
 /** Deciding roles named in the authority table (no digital employee, no owner-decided, no no-case band). */
@@ -41,9 +43,10 @@ function caseFor(roleId: RoleId, extra: Partial<AccessResource> = {}): AccessRes
 }
 
 describe('finding 1: after escalation only the escalated-to role claims and decides (K6)', () => {
+  // Access spec section 10.1: the Buyer decides the draft-po-confirmation row.
   it('the authority table names these deciding roles', () => {
     expect(AUTHORITY_DECIDERS.sort()).toEqual(
-      ['ap-lead', 'budget-owner', 'category-manager', 'cfo', 'controller', 'procurement-operations-lead', 'supplier-master-lead', 'trade-compliance-lead'].sort(),
+      ['ap-lead', 'budget-owner', 'buyer', 'category-manager', 'cfo', 'controller', 'procurement-operations-lead', 'supplier-master-lead', 'trade-compliance-lead'].sort(),
     );
   });
 

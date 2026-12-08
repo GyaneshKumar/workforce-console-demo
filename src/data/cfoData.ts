@@ -1,7 +1,7 @@
 // Home (UI-06): every line is built here from the story (`S2P_STORY`), the case rows and the
 // selectors, so Home cannot drift from Inbox, Cases or a case's current status.
 
-import { can, type AccessPerson } from '../access/can';
+import type { AccessPerson } from '../access/can';
 import { actingRoleOf } from '../access/decision';
 import { queueFor } from '../access/queue';
 import { stageLabel } from '../access/wording';
@@ -9,12 +9,14 @@ import type { RoleId } from '../types/access';
 import type { OperationalCase } from '../types/console';
 import { countNeedsAPerson } from '../utils/caseCounts';
 import { casesVisibleTo } from '../utils/visibleCases';
+import { listedCases } from '../utils/casesInView';
 import { ROLES_BY_ID } from './access/roles';
 import { SOURCE_TO_PAY_ROSTER } from './employeeRoster';
 import { SUPERVISOR_INCIDENTS } from './mockData';
-import { ALL_S2P_STEPS, S2P_STAGE_NAMES, s2pLiveStepCodes } from './s2pFlowData';
-import { caseAccessResource, homeDecisionsHeadline, teamDecisionsFor, timeLeftLabel, type NamedPerson } from './s2pCases';
-import { money, S2P_STORY, type S2PStageName, type TimelineRow } from './s2pStory';
+import { switchedOnNames, withSwitchedOnStep } from '../domain/switchOn';
+import { ALL_S2P_STEPS, S2P_STAGE_NAMES } from './s2pFlowData';
+import { homeDecisionsHeadline, teamDecisionsFor, timeLeftLabel, type NamedPerson } from './s2pCases';
+import { money, S2P_STORY, type S2PStageName } from './s2pStory';
 
 const STORY = S2P_STORY;
 const PO = STORY.po4471;
@@ -51,7 +53,7 @@ export function homeCountsFor(
   cases: readonly OperationalCase[],
   withWhom: 'your team' | 'others',
 ): HomeCounts {
-  const visible = casesVisibleTo(person, cases, 'source-to-pay');
+  const visible = listedCases(casesVisibleTo(person, cases, 'source-to-pay'));
   return {
     forYou: queueFor(person, visible).toDecide,
     withOthers: teamDecisionsFor(person, visible),
@@ -121,6 +123,8 @@ export interface HomeStage {
   line: string;
   /** A digital employee runs a live step in this stage. */
   live: boolean;
+  /** "Digital employee", "Digital employee · proposes only" when every one live here proposes only, or "Manual today". */
+  chip: string;
   /** "2 waiting on Supplier master lead"; empty when nobody is waited on. */
   waiting: { count: number; onWhom: string; text: string }[];
 }
@@ -129,6 +133,11 @@ export interface HomeStage {
 function bankChangeOpen(cases: readonly OperationalCase[]): boolean {
   const bank = caseOfType(cases, 'supplier-bank-change');
   return Boolean(bank && bank.status !== 'Resolved' && bank.status !== 'Returned');
+}
+
+/** The invoices held out of Friday's run for the bank change: all of them while it is open, none once decided. */
+export function heldForBankChange(cases: readonly OperationalCase[]): number {
+  return bankChangeOpen(cases) ? STORY.paymentRun.held : 0;
 }
 
 /** "Next run Fri · 186 invoices, 3 held for a bank change", "none held" once it is decided. */
@@ -151,6 +160,12 @@ export function orderStageLine(cases: readonly OperationalCase[]): string {
   return `${po} ${lowerFirst(c.status)}`;
 }
 
+/** The steps as they read in this state: those of a switched-on digital employee are live (D3). */
+export function liveStepsOf(cases: readonly OperationalCase[]) {
+  const names = switchedOnNames(cases);
+  return ALL_S2P_STEPS.map((st) => withSwitchedOnStep(st, names)).filter((st) => st.live);
+}
+
 /**
  * The six stages. `waitingCases` are the decisions listed under the strip, so the "waiting
  * on" lines add up to that list: grouped by stage, then by who holds the case.
@@ -167,7 +182,11 @@ export function homeStages(cases: readonly OperationalCase[], waitingCases: read
       groups.set(who, (groups.get(who) ?? 0) + 1);
     }
     const waiting = [...groups].map(([onWhom, count]) => ({ count, onWhom, text: `${count} waiting on ${onWhom}` }));
-    return { number: i + 1, name, line, live: s2pLiveStepCodes(i + 1).length > 0, waiting };
+    const liveHere = liveStepsOf(cases).filter((st) => st.stageIndex === i + 1 && st.digitalEmployee);
+    const modes = liveHere.map((st) => SOURCE_TO_PAY_ROSTER.find((e) => e.name === st.digitalEmployee)?.mode);
+    const live = liveHere.length > 0;
+    const chip = !live ? 'Manual today' : modes.every((m) => m === 'proposes-only') ? 'Digital employee · proposes only' : 'Digital employee';
+    return { number: i + 1, name, line, live, chip, waiting };
   });
 }
 
@@ -259,8 +278,8 @@ export interface HomeDigitalEmployee {
   health: 'Healthy' | 'Attention' | 'Stopped';
 }
 
-export function homeDigitalEmployees(emergencyStop: boolean): HomeDigitalEmployee[] {
-  const order = [...new Set(ALL_S2P_STEPS.filter((s) => s.live && s.digitalEmployee).map((s) => s.digitalEmployee as string))];
+export function homeDigitalEmployees(emergencyStop: boolean, cases: readonly OperationalCase[] = []): HomeDigitalEmployee[] {
+  const order = [...new Set(liveStepsOf(cases).filter((s) => s.digitalEmployee).map((s) => s.digitalEmployee as string))];
   return order.flatMap((name) => {
     const emp = SOURCE_TO_PAY_ROSTER.find((e) => e.name === name);
     if (!emp) return [];
@@ -269,48 +288,3 @@ export function homeDigitalEmployees(emergencyStop: boolean): HomeDigitalEmploye
   });
 }
 
-// ---------------------------------------------------------------------------------------
-// "Follow the part end to end": the timeline of section 3.3, the open row from the case.
-
-export interface PartTimelineRow {
-  when: string;
-  stage: S2PStageName | null;
-  event: string;
-  /** "Closed", "Closed without a person", the duty case's current status, or "Not yet due". */
-  state: string;
-  tone: 'ok' | 'amber' | 'neutral' | 'primary';
-  /** The case the row links to, when the person may open it. */
-  caseId: string | null;
-  caseLabel: string | null;
-}
-
-export const PART_TIMELINE_TITLE = `${PO.part.number} on ${PO.purchaseOrder.number}`;
-
-export function partTimeline(person: AccessPerson, cases: readonly OperationalCase[], historyCases: readonly OperationalCase[]): PartTimelineRow[] {
-  const duty = caseOfType(cases, 'duty-correction');
-  const mayOpen = (c: OperationalCase | undefined) => Boolean(c && can(person, 'case.view', caseAccessResource(c)).allowed);
-  return STORY.timeline.map((row: TimelineRow) => {
-    if (row.state === 'Open' && duty) {
-      const waiting = duty.status === 'Needs a person';
-      return {
-        when: row.when,
-        stage: row.stage,
-        event: row.event,
-        state: duty.status,
-        tone: waiting ? 'amber' : duty.status === 'Resolved' ? 'ok' : 'primary',
-        caseId: mayOpen(duty) ? duty.id : null,
-        caseLabel: duty.id,
-      };
-    }
-    const history = row.historyCase ? historyCases.find((c) => c.id === row.historyCase?.id) : undefined;
-    return {
-      when: row.when,
-      stage: row.stage,
-      event: row.event,
-      state: row.state ?? (row.stage === 'Pay' ? 'Not yet due' : ''),
-      tone: row.state ? 'ok' : 'neutral',
-      caseId: history && mayOpen(history) ? history.id : null,
-      caseLabel: row.historyCase ? `${row.historyCase.id} · ${row.historyCase.title}` : null,
-    };
-  });
-}

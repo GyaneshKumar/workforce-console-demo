@@ -31,6 +31,14 @@ export type GatewayResult =
   | { ok: true; connectors: GatewayConnector[] }
   | { ok: false; reason: string };
 
+/**
+ * SC-34: the gateway is tried only when the build says one is configured (VITE_GATEWAY=on), so
+ * the default simulated demo never logs a failed request.
+ */
+export function gatewayConfigured(): boolean {
+  return import.meta.env.VITE_GATEWAY === 'on';
+}
+
 export async function fetchGatewayConnectors(timeoutMs = 8000): Promise<GatewayResult> {
   try {
     const res = await fetch('/api/connectors', { signal: AbortSignal.timeout(timeoutMs) });
