@@ -166,6 +166,10 @@ describe('step line', () => {
     expect(evidenceSummary([{ title: 'a', status: '' }, { title: 'b', status: '' }])).toBe('2 documents · complete');
     expect(evidenceSummary(undefined)).toBeUndefined();
   });
+  it('names step 3 by the panel on a case no person decides (S2P-6106), never "Your decision"', () => {
+    const steps = stepLine({ status: 'In progress', decidingRoleId: null, noDecisionLabel: 'No decision needed yet' });
+    expect(steps.map((s) => s.label)).toEqual(['Raised', 'Evidence gathered', 'No decision needed yet']);
+  });
   it('makes "Your decision" current while a person is needed', () => {
     expect(stepStates('Needs a person', 5)).toEqual(['done', 'done', 'current', 'later', 'later']);
     expect(stepStates('Returned', 3)).toEqual(['done', 'done', 'done']);

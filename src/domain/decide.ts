@@ -7,6 +7,7 @@
 import { ROLES_BY_ID } from '../data/access/roles';
 import { PEOPLE } from '../data/mockData';
 import { S2P_STORY, money } from '../data/s2pStory';
+import { FIRST_DAY_DUPLICATE } from '../data/firstDayCase';
 import { addHoursIso, timeLimitHoursFor } from '../access/route';
 import { joinAnd } from '../access/wording';
 import type { CaseStatusName, CaseType, RoleId, S2PStage } from '../types/access';
@@ -508,8 +509,55 @@ export const SUPPLIER_CLAIM: CaseTypeDef = {
   sentBackLine: `With the Trade compliance analyst · returns by ${SENT_BACK_RETURN_DAY}`,
 };
 
-// The duplicate invoice (4.4) and the two cases with no decision (4.7) have no outcomes: no
-// person decides them, and the case page shows their panel instead of a decision card.
+// ---- Duplicate invoice that reached a person (S2P-0001, the first case after go-live) ----
+// An exact duplicate (S2P-6108, 4.4) is stopped without a person and shows its panel. When only
+// some details match, the case goes to the AP lead, who chooses one of the two outcomes the
+// routing row allows (Kiran A1: approve, reject). [decide] Labels and sentences follow R8's
+// wording for duplicates; the spec gives this case no outcome table of its own.
+
+const FIRST_DUP = FIRST_DAY_DUPLICATE;
+
+const CONFIRM_DUPLICATE: OutcomeDef = {
+  id: 'confirm-duplicate',
+  label: 'Confirm it is a duplicate',
+  buttonLabel: 'Confirm it is a duplicate',
+  kind: 'carry-out',
+  reasonRequired: false,
+  sentence: () =>
+    `Invoice ${FIRST_DUP.invoice} is not posted. ${FIRST_DUP.supplier} is told that it was already paid on ${FIRST_DUP.paidOn}.`,
+  availableWhen: () => ({ ok: true }),
+  resultState: 'Resolved',
+  activity: (actor, _reason, at) => [
+    { at, actor: EXCEPTIONS, text: `did not post invoice ${FIRST_DUP.invoice} and told ${FIRST_DUP.supplier} it was paid on ${FIRST_DUP.paidOn}.` },
+    { at, actor: person(actor), text: `confirmed invoice ${FIRST_DUP.invoice} is a duplicate.` },
+  ],
+};
+
+const NOT_A_DUPLICATE: OutcomeDef = {
+  id: 'not-a-duplicate',
+  label: 'Not a duplicate: post the invoice',
+  buttonLabel: 'Post the invoice',
+  kind: 'return',
+  reasonRequired: true,
+  sentence: () =>
+    `Invoice ${FIRST_DUP.invoice} for ${money(FIRST_DUP.amount)} is posted and goes into the next payment proposal. The Exceptions analyst is told why.`,
+  availableWhen: () => ({ ok: true }),
+  resultState: 'Returned',
+  activity: (actor, reason, at) => [
+    { at, text: `Invoice ${FIRST_DUP.invoice} posted for the next payment proposal.` },
+    { at, actor: person(actor), text: `decided invoice ${FIRST_DUP.invoice} is not a duplicate: ${clause(reason)}.` },
+  ],
+};
+
+export const DUPLICATE_INVOICE: CaseTypeDef = {
+  id: 'duplicate-invoice',
+  intro: 'Nothing is paid until you decide.',
+  outcomes: [CONFIRM_DUPLICATE, NOT_A_DUPLICATE],
+};
+
+// The two cases with no decision (4.7) have no outcomes: no person decides them, and the case
+// page shows their panel instead of a decision card. So does an exact duplicate (4.4), which is
+// Resolved when it is raised.
 
 // ---- Configuration change (access spec R11, prompt K9) ----
 
@@ -558,6 +606,7 @@ const CASE_TYPES: Partial<Record<CaseType, CaseTypeDef>> = {
   'supplier-activation': SUPPLIER_ACTIVATION,
   'po-above-buyer-cap': PURCHASE_ORDER_APPROVAL,
   'supplier-claim': SUPPLIER_CLAIM,
+  'duplicate-invoice': DUPLICATE_INVOICE,
 };
 
 /** Every case type with its own outcomes. */

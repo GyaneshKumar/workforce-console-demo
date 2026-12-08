@@ -68,9 +68,22 @@ describe('every case type outcome fits the routing table', () => {
     expect(labels).not.toContain('Approve');
     expect(labels).not.toContain('Reject');
   });
-  it('the duplicate invoice and the match exceptions have no outcomes', () => {
-    expect(caseTypeDef('duplicate-invoice')).toBeUndefined();
+  it('the match exceptions have no outcomes; a duplicate invoice that reaches a person has the two A1 allows', () => {
     expect(caseTypeDef('invoice-match-exception')).toBeUndefined();
+    const dup = caseTypeDef('duplicate-invoice');
+    expect(dup?.outcomes.map((o) => [o.label, o.kind, o.resultState])).toEqual([
+      ['Confirm it is a duplicate', 'carry-out', 'Resolved'],
+      ['Not a duplicate: post the invoice', 'return', 'Returned'],
+    ]);
+  });
+  it('S2P-0001: confirming the duplicate resolves it; posting it needs a reason and returns it', () => {
+    const state = { caseType: 'duplicate-invoice' as const, status: 'Needs a person' as const, evidenceComplete: true, documentCount: 0 };
+    const actor = { personId: 'david-patel', roleId: 'ap-lead' as const };
+    const confirmed = decide(state, 'confirm-duplicate', actor, '', '08:30');
+    expect(confirmed.ok && confirmed.status).toBe('Resolved');
+    expect(decide(state, 'not-a-duplicate', actor, ' ', '08:30').ok).toBe(false);
+    const posted = decide(state, 'not-a-duplicate', actor, 'Credit note issued by the supplier.', '08:30');
+    expect(posted.ok && posted.status).toBe('Returned');
   });
 });
 

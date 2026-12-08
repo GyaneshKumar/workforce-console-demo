@@ -259,15 +259,22 @@ export function stepLine(input: {
   laterSteps?: CaseDetail['laterSteps'];
   /** R8: the first of two approvals is given; step 3 is done and step 4 (the second approval) is current. */
   firstApprovalRoleId?: RoleId;
+  /**
+   * QA: a case no person decides (4.4, 4.7) names step 3 by its panel ("No decision needed yet")
+   * instead of "Your decision".
+   */
+  noDecisionLabel?: string;
 }): StepView[] {
   const decider = input.firstApprovalRoleId ?? input.decidingRoleId;
   const steps: Omit<StepView, 'state'>[] = [
     { label: 'Raised', detail: input.raisedDetail },
     { label: 'Evidence gathered', detail: input.evidenceDetail },
-    {
-      label: 'Your decision',
-      detail: decider ? ROLES_BY_ID[decider].name : undefined,
-    },
+    input.noDecisionLabel
+      ? { label: input.noDecisionLabel }
+      : {
+          label: 'Your decision',
+          detail: decider ? ROLES_BY_ID[decider].name : undefined,
+        },
     ...(input.laterSteps ?? []),
   ];
   const states =

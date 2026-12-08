@@ -55,6 +55,8 @@ interface IntegrationsPageProps {
   toolCalls: ToolCallLogEntry[];
   onTestConnector?: (connectorId: string) => void;
   onDisableConnector: (connectorId: string) => void;
+  /** K9: per connector id, the line naming its open lifecycle proposal and who approves it. */
+  openConnectorProposals: Record<string, string>;
   onRegisterMcpServer: (server: McpServerRecord) => void;
   onMcpLifecycleAction: (
     serverId: string,
@@ -97,6 +99,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
   accessMatrix,
   toolCalls,
   onDisableConnector,
+  openConnectorProposals,
   onRegisterMcpServer,
   onMcpLifecycleAction,
   onUpdateAccessCell,
@@ -1370,6 +1373,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
         accessMatrix={accessMatrix}
         onClose={() => setSelectedMcpId(null)}
         onLifecycleAction={onMcpLifecycleAction}
+        openProposal={selectedMcpServer ? (openConnectorProposals[selectedMcpServer.id] ?? null) : null}
       />
 
       {/* REGISTER MCP SERVER STEPPER DIALOG */}

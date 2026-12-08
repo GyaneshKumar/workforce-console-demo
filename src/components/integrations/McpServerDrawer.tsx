@@ -23,6 +23,8 @@ interface McpServerDrawerProps {
     actionLabel: string,
     reason: string
   ) => void;
+  /** K9: the open proposal for this connector, if one waits for its approver. */
+  openProposal: string | null;
 }
 
 type DrawerTab = 'Overview' | 'Tools' | 'Access' | 'Approval history';
@@ -35,6 +37,7 @@ export const McpServerDrawer: React.FC<McpServerDrawerProps> = ({
   accessMatrix,
   onClose,
   onLifecycleAction,
+  openProposal,
 }) => {
   const [tab, setTab] = useState<DrawerTab>('Overview');
   const [pendingAction, setPendingAction] = useState<{
@@ -255,8 +258,15 @@ export const McpServerDrawer: React.FC<McpServerDrawerProps> = ({
             <div className="text-[13px] font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
               Lifecycle actions
             </div>
+            <p className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+              Each action is a proposal. It takes effect only when the owner of the role this connector serves approves it.
+            </p>
 
-            {pendingAction ? (
+            {openProposal ? (
+              <p role="status" className="text-[13.5px] wc-wrap-anywhere">
+                {openProposal}
+              </p>
+            ) : pendingAction ? (
               <div
                 className="p-4 wc-control space-y-3"
                 style={{
@@ -265,7 +275,7 @@ export const McpServerDrawer: React.FC<McpServerDrawerProps> = ({
                 }}
               >
                 <div className="text-[14px] font-medium wc-wrap-anywhere">
-                  {pendingAction.label} “{server.name}” — one-line reason required
+                  Propose: {pendingAction.label.toLowerCase()} “{server.name}”. A one-line reason is required.
                 </div>
                 <input
                   type="text"
@@ -295,7 +305,7 @@ export const McpServerDrawer: React.FC<McpServerDrawerProps> = ({
                     onClick={confirmAction}
                     className="px-4 py-1.5 text-[13px] font-medium wc-btn-primary cursor-pointer disabled:opacity-45"
                   >
-                    Confirm {pendingAction.label.toLowerCase()}
+                    Propose {pendingAction.label.toLowerCase()}
                   </button>
                 </div>
               </div>

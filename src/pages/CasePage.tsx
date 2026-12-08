@@ -229,6 +229,7 @@ export const CasePage: React.FC<CasePageProps> = ({
     decidingRoleId: currentRoleId,
     laterSteps: detail?.laterSteps,
     ...(record.firstApproval ? { firstApprovalRoleId: record.firstApproval.roleId } : {}),
+    ...(record.needsDecision === false ? { noDecisionLabel: detail?.panel?.title ?? 'No decision needed' } : {}),
   });
 
   // ---- Authority chip ----

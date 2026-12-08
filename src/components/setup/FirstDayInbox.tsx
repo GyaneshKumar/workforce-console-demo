@@ -9,7 +9,6 @@ import {
   FIRST_CYCLE_AT,
   firstCycleFigures,
   firstDayCases,
-  firstDayDecisionsFor,
   personName,
   POLICY_APPROVED_AT,
   SETUP_TOUR_CAPTIONS,
@@ -23,8 +22,10 @@ import { TourCaption } from './TourCaption';
 interface FirstDayInboxProps {
   setup: SetupState;
   personId: string;
-  /** "Take this case": claims the first case for the signed-in AP lead. */
-  onTakeCase: () => void;
+  /** The cases waiting for this person's decision, from the same queue as the Inbox badge (`getDecisionsForUser`). */
+  decisionIds: readonly string[];
+  /** "Take this case": claims the first case for the signed-in AP lead and opens it, as in the daily story. */
+  onTakeCase: (caseId: string) => void;
   /** "Open case": the case page of a first-day case. */
   onOpenCase: (caseId: string) => void;
   /** "Switch to the Auditor": signs in as the Auditor and opens Logs. */
@@ -36,9 +37,9 @@ interface FirstDayInboxProps {
 const article = (word: string) => (/^[AEIOU]/.test(word) ? 'an' : 'a');
 
 /** The Inbox on the first day live (Iris UI-13, o9a): the first case in the AP lead queue and the "First cycle" card. */
-export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, onTakeCase, onOpenCase, onSwitchToAuditor, onLeaveFirstDay }) => {
+export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, decisionIds, onTakeCase, onOpenCase, onSwitchToAuditor, onLeaveFirstDay }) => {
   const all = firstDayCases(setup);
-  const mine = firstDayDecisionsFor(setup, personId);
+  const mine = all.filter((c) => decisionIds.includes(c.id));
   const figures = firstCycleFigures(setup);
   const queueRole = all[0] ? ROLES_BY_ID[all[0].decidingRoleId].name : null;
   const headline =
@@ -96,7 +97,7 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, o
                             {c.hoursLeft}h left
                           </span>
                           {!claimedBy && refusal === null && (
-                            <button type="button" onClick={onTakeCase} className={`wc-btn-primary ${SETUP_BUTTON} cursor-pointer`}>
+                            <button type="button" onClick={() => onTakeCase(c.id)} className={`wc-btn-primary ${SETUP_BUTTON} cursor-pointer`}>
                               Take this case
                             </button>
                           )}

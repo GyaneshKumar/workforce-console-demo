@@ -13,7 +13,7 @@ import { caseTypeLabel, withHolderNames, type NamedPerson } from '../data/s2pCas
 import { S2P_STAGE_NAMES } from '../data/s2pFlowData';
 import type { S2PStageWorkflow } from '../data/s2pStageWorkflows';
 import { ALL_S2P_STAGES, type RoleId, type S2PStage } from '../types/access';
-import type { AccessLevel, ConfigChangePayload, LogDraft, OperationalCase } from '../types/console';
+import type { AccessLevel, ConfigChangePayload, LogDraft, McpLifecycleStatus, OperationalCase } from '../types/console';
 import { clockTime, nextFreeCaseId } from '../utils/caseView';
 
 /**
@@ -51,7 +51,39 @@ function stageOfEmployee(employeeId: string): S2PStage {
 /** What a proposal is about, as the caller knows it. */
 export type ConfigProposal =
   | { kind: 'workflow'; stageIndex: number; workflow: S2PStageWorkflow }
-  | { kind: 'tool-access'; employeeId: string; employeeName: string; serverId: string; serverName: string; level: AccessLevel; reason: string };
+  | { kind: 'tool-access'; employeeId: string; employeeName: string; serverId: string; serverName: string; level: AccessLevel; reason: string }
+  | {
+      kind: 'connector';
+      serverId: string;
+      serverName: string;
+      currentStatus: McpLifecycleStatus;
+      nextStatus: McpLifecycleStatus;
+      /** "Approve", "Send back", "Disable", "Deprecate": the drawer's action. */
+      actionLabel: string;
+      reason: string;
+      /** The digital employees with any access to the connector (from the access matrix). */
+      employeeIds: readonly string[];
+    };
+
+/**
+ * The roles a connector serves: the roles its digital employees run under. Section 8 K3: a
+ * connector that serves several roles goes to the Controller, who owns every role the live
+ * digital employees run under; the role concerned is the first served role the Controller owns.
+ * [decide] A connector no digital employee uses concerns the Platform engineer role (owner: CFO).
+ */
+export function connectorRoleConcerned(employeeIds: readonly string[]): RoleId {
+  const roles = [...new Set(employeeIds.map((id) => getDigitalEmployeeProfile(id)?.runsUnderRoleId).filter((r): r is RoleId => Boolean(r)))];
+  if (roles.length === 0) return 'platform-engineer';
+  if (roles.length === 1) return roles[0];
+  return roles.find((r) => ROLES_BY_ID[r].ownerRoleId === 'controller') ?? roles[0];
+}
+
+/** An open connector proposal for this connector, if one is waiting. */
+export function openConnectorProposal(cases: readonly OperationalCase[], serverId: string): OperationalCase | undefined {
+  return cases.find(
+    (c) => c.caseType === 'config-change' && c.status === 'Needs a person' && c.configChange?.kind === 'connector' && c.configChange.serverId === serverId,
+  );
+}
 
 /** The permission a person needs to propose this kind of change (section 8 K3). */
 export function proposePermission(kind: ConfigProposal['kind']): 'config.propose' | 'integrations.manage' {
@@ -61,6 +93,7 @@ export function proposePermission(kind: ConfigProposal['kind']): 'config.propose
 /** The role a proposal concerns: the stage's role, or the role the digital employee runs under. */
 export function roleConcerned(p: ConfigProposal): RoleId {
   if (p.kind === 'workflow') return STAGE_ROLE_CONCERNED[stageOfIndex(p.stageIndex)];
+  if (p.kind === 'connector') return connectorRoleConcerned(p.employeeIds);
   const profile = getDigitalEmployeeProfile(p.employeeId);
   if (!profile) throw new Error(`No digital employee ${p.employeeId}`);
   return profile.runsUnderRoleId;
@@ -87,8 +120,18 @@ export function proposeConfigChange(
 ): ProposeResult {
   const allowed = can(person, proposePermission(proposal.kind));
   if (!allowed.allowed) return { ok: false, why: allowed.reason };
+  if (proposal.kind === 'connector') {
+    const open = openConnectorProposal(cases, proposal.serverId);
+    if (open) return { ok: false, why: `${open.id} is already waiting for approval for ${proposal.serverName}. Decide it first.` };
+    if (proposal.currentStatus === proposal.nextStatus) return { ok: false, why: `${proposal.serverName} is already ${proposal.nextStatus}.` };
+  }
   const concernsRoleId = roleConcerned(proposal);
-  const stage = proposal.kind === 'workflow' ? stageOfIndex(proposal.stageIndex) : stageOfEmployee(proposal.employeeId);
+  const stage =
+    proposal.kind === 'workflow'
+      ? stageOfIndex(proposal.stageIndex)
+      : proposal.kind === 'connector'
+        ? (proposal.employeeIds[0] ? stageOfEmployee(proposal.employeeIds[0]) : 'invoice')
+        : stageOfEmployee(proposal.employeeId);
   const raiserRoles = rolesOf(person);
   const routed = route({
     caseType: 'config-change',
@@ -104,19 +147,29 @@ export function proposeConfigChange(
   const id = nextFreeCaseId(cases);
   const who = personName(person.id, people);
   const asRole = raiserRoles.length > 0 ? roleName(raiserRoles[0]) : 'no role';
-  const stageLine = proposal.kind === 'workflow' ? `${stageName(proposal.stageIndex)} · workflow` : `${stageName(ALL_S2P_STAGES.indexOf(stage) + 1)} · tool access`;
+  const stageLine =
+    proposal.kind === 'workflow'
+      ? `${stageName(proposal.stageIndex)} · workflow`
+      : `${stageName(ALL_S2P_STAGES.indexOf(stage) + 1)} · ${proposal.kind === 'connector' ? 'connector' : 'tool access'}`;
+  const reasonGiven = (reason: string) => `Reason given: ${reason.trim().replace(/[.\s]+$/, '')}.`;
   const title =
     proposal.kind === 'workflow'
       ? `Change the ${stageName(proposal.stageIndex)} stage workflow?`
-      : `Give the ${proposal.employeeName} ${proposal.level} access to ${proposal.serverName}?`;
+      : proposal.kind === 'connector'
+        ? `${proposal.actionLabel} the ${proposal.serverName} connector?`
+        : `Give the ${proposal.employeeName} ${proposal.level} access to ${proposal.serverName}?`;
   const what =
     proposal.kind === 'workflow'
       ? `${who} edited the ${stageName(proposal.stageIndex)} stage workflow of Source to Pay (steps, decisions, approvals and their limits).`
-      : `${who} proposes ${proposal.level} access for the ${proposal.employeeName}, which runs under ${roleName(concernsRoleId)}, on ${proposal.serverName}. Reason given: ${proposal.reason.trim().replace(/[.\s]+$/, '')}.`;
+      : proposal.kind === 'connector'
+        ? `${who} proposes to ${proposal.actionLabel.toLowerCase()} the ${proposal.serverName} connector: ${proposal.currentStatus} becomes ${proposal.nextStatus}. ${reasonGiven(proposal.reason)}`
+        : `${who} proposes ${proposal.level} access for the ${proposal.employeeName}, which runs under ${roleName(concernsRoleId)}, on ${proposal.serverName}. ${reasonGiven(proposal.reason)}`;
   const payload: ConfigChangePayload =
     proposal.kind === 'workflow'
       ? { kind: 'workflow', stageIndex: proposal.stageIndex, workflow: proposal.workflow }
-      : { kind: 'tool-access', employeeId: proposal.employeeId, serverId: proposal.serverId, level: proposal.level, reason: proposal.reason };
+      : proposal.kind === 'connector'
+        ? { kind: 'connector', serverId: proposal.serverId, nextStatus: proposal.nextStatus, actionLabel: proposal.actionLabel, reason: proposal.reason }
+        : { kind: 'tool-access', employeeId: proposal.employeeId, serverId: proposal.serverId, level: proposal.level, reason: proposal.reason };
   const record: OperationalCase = withHolderNames(
     {
       id,
@@ -170,7 +223,7 @@ export function proposeConfigChange(
     actorPersonId: person.id,
     event: `${who} (${asRole}) proposed ${id}: ${title.replace(/\?$/, '')}. Approver: ${roleName(decidingRoleId)}. Not active until approved.`,
     outcome: 'Completed',
-    ...(proposal.kind === 'tool-access' ? { integrationEntry: true } : {}),
+    ...(proposal.kind !== 'workflow' ? { integrationEntry: true } : {}),
   };
   return {
     ok: true,
@@ -202,7 +255,7 @@ export function changeAppliedLog(c: OperationalCase, approver: AccessPerson, app
     actorPersonId: approver.id,
     event: `${what} is active: ${c.id} approved by ${who}${asRole}.`,
     outcome: 'Approved',
-    ...(c.configChange?.kind === 'tool-access' ? { integrationEntry: true } : {}),
+    ...(c.configChange && c.configChange.kind !== 'workflow' ? { integrationEntry: true } : {}),
   };
 }
 

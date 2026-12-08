@@ -2,6 +2,7 @@ import type { RoleId } from '../types/access';
 import type { CaseDetail } from '../types/caseDetail';
 import { S2P_HISTORY_CASES } from './s2pCases';
 import { S2P_STORY, money } from './s2pStory';
+import { FIRST_DAY_DUPLICATE } from './firstDayCase';
 
 // Case page content (iris-ui-ux.md section 4; rohan-s2p-process.md section 4.1) for the
 // seeded Source to Pay cases, keyed by case id. Figures and names come from S2P_STORY.
@@ -156,6 +157,7 @@ const bank = S2P_STORY.bankChange;
 const kestrel = S2P_STORY.supplierActivation;
 const po4502 = S2P_STORY.po4502;
 const dup = S2P_STORY.duplicateInvoice;
+const firstDup = FIRST_DAY_DUPLICATE;
 const waiting = S2P_STORY.waitingForReceipt;
 const ONBOARDING_ACTOR = { kind: 'digital', employeeId: 'emp-onboarding-assistant', runningUnderRoleId: 'supplier-master-lead' } as const;
 const EXCEPTIONS_ACTOR = { kind: 'digital', employeeId: 'emp-match-assistant', runningUnderRoleId: 'ap-lead' } as const;
@@ -288,6 +290,39 @@ const DUPLICATE_CASE: CaseDetail = {
   ],
 };
 
+/**
+ * The first case after go-live (S2P-0001): the same two cards and chip as 4.4, but only some
+ * details match, so a person decides (R8 why line). The decision card shows the duplicate
+ * invoice's outcomes (`DUPLICATE_INVOICE` in decide.ts).
+ */
+const FIRST_DAY_DUPLICATE_CASE: CaseDetail = {
+  facts: {},
+  stageCheck: 'Invoice 5.1 · Capture and duplicate check',
+  laterSteps: [
+    { label: 'Not posted or posted', detail: 'As the AP lead decides' },
+    { label: 'Supplier told', detail: firstDup.supplier },
+  ],
+  comparedPair: {
+    left: {
+      kind: 'Invoice received',
+      lines: [firstDup.supplier, `invoice number ${firstDup.invoice}`, money(firstDup.amount), 'no purchase order quoted', `received ${firstDup.receivedAt} by email`],
+    },
+    right: {
+      kind: 'Invoice already paid',
+      lines: [firstDup.supplier, `invoice number ${firstDup.invoice}`, money(firstDup.amount), firstDup.po, `paid ${firstDup.paidOn}`],
+    },
+    chip: 'Same supplier, number and amount · purchase order not quoted',
+    line: 'Only some of the details match, so the invoice was stopped before the payment proposal and the case went to the AP lead. An exact duplicate is stopped without a person.',
+  },
+  activity: [
+    {
+      at: firstDup.receivedAt.slice(-5),
+      actor: EXCEPTIONS_ACTOR,
+      text: `stopped invoice ${firstDup.invoice} before the payment proposal: it matches a bill paid on ${firstDup.paidOn} on supplier, number and amount.`,
+    },
+  ],
+};
+
 /** Section 4.7: S2P-6106. */
 const WAITING_FOR_RECEIPT_CASE: CaseDetail = {
   facts: { category: 'Semiconductors' },
@@ -353,6 +388,7 @@ const CASE_DETAILS: Readonly<Record<string, CaseDetail>> = {
   [kestrel.caseId]: ACTIVATION_CASE,
   [po4502.caseId]: PO_APPROVAL_CASE,
   [dup.caseId]: DUPLICATE_CASE,
+  [firstDup.caseId]: FIRST_DAY_DUPLICATE_CASE,
   'S2P-6106': WAITING_FOR_RECEIPT_CASE,
   'S2P-6107': CLEARED_CASE,
 };

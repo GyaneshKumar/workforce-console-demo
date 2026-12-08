@@ -9,6 +9,7 @@ import { DEFAULT_TIME_LIMIT_HOURS, ROUTING_ROWS } from './access/routing';
 import { DIGITAL_EMPLOYEES_ROSTER } from './employeeRoster';
 import { isS2POngoingStep, S2P_BRANCH_STAGE_INDEX, S2P_STAGES, S2P_STAGE_STRIP_NOTE, S2PStage, S2PStep } from './s2pFlowData';
 import { money, S2P_STORY } from './s2pStory';
+import { FIRST_DAY_DUPLICATE } from './firstDayCase';
 import { CONFLICT_PAIRS } from './access/conflicts';
 import { ROLES, ROLES_BY_ID } from './access/roles';
 import { PEOPLE } from './mockData';
@@ -2981,14 +2982,14 @@ function digitalEmployeeRoleIdById(employeeId: string): RoleId | undefined {
 function firstDayCase(routed: Routed) {
   if (!routed.decidingRoleId) throw new Error('The first case must be decided by a person');
   return {
-    id: 'S2P-0001',
-    question: 'Is invoice 77318 a duplicate of one already paid?',
+    id: FIRST_DAY_DUPLICATE.caseId,
+    question: `Is invoice ${FIRST_DAY_DUPLICATE.invoice} a duplicate of one already paid?`,
     kind: 'Duplicate invoice',
     employeeId: 'emp-match-assistant',
     decidingRoleId: routed.decidingRoleId,
     raisedAt: GO_LIVE_TIMES.firstCase,
-    amount: 8900,
-    facts: 'same supplier, number and amount as a bill paid on 28 May · stopped before the payment proposal',
+    amount: FIRST_DAY_DUPLICATE.amount,
+    facts: `same supplier, number and amount as a bill paid on ${FIRST_DAY_DUPLICATE.paidOn.slice(4)} · stopped before the payment proposal`,
     policy: 'Policy v1 · duplicate invoice',
     hoursLeft: DEFAULT_TIME_LIMIT_HOURS,
   };
@@ -3002,7 +3003,7 @@ export const FIRST_DAY_CASE = firstDayCase(
   route({
     caseType: 'duplicate-invoice',
     stage: 'invoice',
-    amount: 8900,
+    amount: FIRST_DAY_DUPLICATE.amount,
     entity: NORVIK_US,
     raisedAt: `${FIRST_DAY_DATE}T${GO_LIVE_TIMES.firstCase}`,
     raisedBy: { kind: 'digital', id: 'emp-match-assistant', runningUnderRoleId: digitalEmployeeRoleIdById('emp-match-assistant') },

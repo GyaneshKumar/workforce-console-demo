@@ -199,7 +199,8 @@ export interface OperationalCase {
 /** K9: the proposed change a `config-change` case holds. Nothing takes effect until approval. */
 export type ConfigChangePayload =
   | { kind: 'workflow'; stageIndex: number; workflow: S2PStageWorkflow }
-  | { kind: 'tool-access'; employeeId: string; serverId: string; level: AccessLevel; reason: string };
+  | { kind: 'tool-access'; employeeId: string; serverId: string; level: AccessLevel; reason: string }
+  | { kind: 'connector'; serverId: string; nextStatus: McpLifecycleStatus; actionLabel: string; reason: string };
 
 export interface InboxDecision {
   id: string;

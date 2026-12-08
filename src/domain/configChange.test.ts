@@ -6,7 +6,7 @@ import { POST_CYCLE_CASES, PEOPLE } from '../data/mockData';
 import { createDefaultS2PStageWorkflows } from '../data/s2pStageWorkflows';
 import { S2P_STORY } from '../data/s2pStory';
 import { claim, decideCase } from './caseLifecycle';
-import { configChangesOf, proposeConfigChange, roleConcerned } from './configChange';
+import { configChangesOf, connectorRoleConcerned, openConnectorProposal, proposeConfigChange, roleConcerned } from './configChange';
 
 const NOW = S2P_STORY.now;
 const morgan = { id: 'morgan-ellis' };
@@ -110,5 +110,43 @@ describe('K9: segregation of duties on tool access blocks', () => {
   });
   it('supplier master write for an AP lead digital employee is blocked', () => {
     expect(toolAccessConflicts(exceptions, {}, 'mcp-supplier-master', 'Write').blocks).toHaveLength(1);
+  });
+});
+
+describe('K9: connector lifecycle actions are proposals too', () => {
+  const disable = (cases = POST_CYCLE_CASES, by = morgan) =>
+    proposeConfigChange(
+      {
+        kind: 'connector',
+        serverId: 'mcp-invoice-match',
+        serverName: 'Invoice match',
+        currentStatus: 'Approved',
+        nextStatus: 'Disabled',
+        actionLabel: 'Disable',
+        reason: 'Vendor patch pending',
+        employeeIds: ['emp-match-assistant', 'emp-trade-compliance-analyst'],
+      },
+      by,
+      cases,
+      NOW,
+      PEOPLE,
+    );
+
+  it('a connector serving several roles goes to the Controller; nothing changes until approved', () => {
+    const r = disable();
+    if (!r.ok) throw new Error(r.why);
+    expect(r.record.caseType).toBe('config-change');
+    expect(r.record.decidingRoleId).toBe('controller');
+    expect(r.record.configChange).toMatchObject({ kind: 'connector', nextStatus: 'Disabled' });
+    expect(connectorRoleConcerned(['emp-onboarding-assistant'])).toBe('supplier-master-lead');
+  });
+
+  it('refuses a second proposal while one waits, and a person without integrations.manage', () => {
+    const first = disable();
+    if (!first.ok) throw new Error(first.why);
+    const again = disable([...POST_CYCLE_CASES, first.record]);
+    expect(again.ok).toBe(false);
+    expect(openConnectorProposal([...POST_CYCLE_CASES, first.record], 'mcp-invoice-match')?.id).toBe(first.record.id);
+    expect(disable(POST_CYCLE_CASES, { id: 'priya-raman' }).ok).toBe(false);
   });
 });

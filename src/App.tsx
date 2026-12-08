@@ -16,7 +16,6 @@ import { dayAndTime } from './domain/caseLifecycle';
 import { DemoDrawer } from './components/DemoDrawer';
 import { Shell } from './components/Shell';
 import { TourOverlay } from './components/TourOverlay';
-import { tourChangesDemo } from './utils/tourKeys';
 import {
   getDigitalEmployeeProfile,
   getDigitalEmployeeProfileByTitle,
@@ -44,6 +43,7 @@ import {
   S2PStageWorkflow,
   S2PWorkflowVersion,
   savedVersionsMatchProcess,
+  WorkflowProposal,
 } from './data/s2pStageWorkflows';
 import { ArchitecturePage } from './pages/ArchitecturePage';
 import { AskPage } from './pages/AskPage';
@@ -84,7 +84,6 @@ import {
   withFirstDayClaim,
   type LogChainCheck,
   firstDayCases,
-  firstDayDecisionsFor,
   GO_LIVE_OBSERVER_ROLE_ID,
   leaveFirstDay,
   roleHolderIds,
@@ -125,6 +124,7 @@ import {
 } from './types/console';
 import { countNeedsAPerson } from './utils/caseCounts';
 import { casesVisibleTo } from './utils/visibleCases';
+import { casesInView, listedCases } from './utils/casesInView';
 import { activityLogEntries, caseContext, clockTime, withEvidenceReceived } from './utils/caseView';
 import { S2P_STORY } from './data/s2pStory';
 import { demoNow, setDemoNow } from './utils/demoClock';
@@ -134,11 +134,12 @@ import { isEmployeeStopped, isProcessStopped, NO_STOPS, requestStop, withoutStop
 import { evidenceControl } from './utils/evidenceControl';
 import { formatProcessLabel } from './utils/format';
 import { getDecisionsForUser } from './utils/inboxDecisions';
-import { can } from './access/can';
+import { can, holdsRole } from './access/can';
+import { joinOr } from './access/wording';
 import { caseResource } from './access/caseResource';
 import { describeAccess } from './access/describe';
 import { canOpenRoute, canUseControl } from './access/screens';
-import { changeAppliedLog, proposeConfigChange } from './domain/configChange';
+import { changeAppliedLog, openConnectorProposal, proposeConfigChange } from './domain/configChange';
 
 const S2P_VERSIONS_STORAGE_KEY = 'wc_s2p_workflow_versions_v1';
 const S2P_LIMITS_CHANGED_KEY = 'wc_s2p_limits_changed_v1';
@@ -301,6 +302,9 @@ export default function App() {
   const [stops, setStops] = useState<Stops>(NO_STOPS);
   const workforceStopped = isProcessStopped(stops, 'source-to-pay');
   const [cases, setCases] = useState<OperationalCase[]>(POST_CYCLE_CASES);
+  // QA: one set of cases for Home, Inbox, Cases and both badges, in the mode the console is in.
+  const firstDayCaseIds = setup.goLive.firstDayShown ? firstDayCases(setup).map((c) => c.id).join(',') : null;
+  const viewCases = useMemo(() => casesInView(cases, firstDayCaseIds === null ? null : firstDayCaseIds.split(',').filter(Boolean)), [cases, firstDayCaseIds]);
   const [inboxDecisions, setInboxDecisions] = useState<InboxDecision[]>(INBOX_DECISIONS_INITIAL);
   const [proposalDecisions, setProposalDecisions] = useState<ProposalDecision[]>(
     PROPOSAL_DECISIONS_POST_CYCLE
@@ -576,14 +580,6 @@ export default function App() {
     }
   };
 
-  /** Completion card "Restart": a track that changed the demo starts again from a reset demo. */
-  const handleRestartTour = () => {
-    const trackId = activeTourId;
-    if (tourChangesDemo(activeTourTrack)) handleResetDemo();
-    if (trackId === 'new-organisation') startOnboardingTour();
-    else handleSelectTour(trackId);
-  };
-
   const handleTourBackToHome = () => {
     handleCloseTour();
     navigate('home');
@@ -754,7 +750,7 @@ export default function App() {
   const handleSaveS2PStageWorkflow = (
     stageIndex: number,
     nextStageWorkflow: S2PStageWorkflow
-  ): S2PWorkflowVersion | null => {
+  ): WorkflowProposal | null => {
     const proposed = proposeConfigChange(
       { kind: 'workflow', stageIndex, workflow: JSON.parse(JSON.stringify(nextStageWorkflow)) as S2PStageWorkflow },
       currentUser,
@@ -770,15 +766,13 @@ export default function App() {
     void appendLogs([proposed.log]);
     setDemoToast(proposed.toast);
     const latest = s2pWorkflowVersions[s2pWorkflowVersions.length - 1];
-    // [decide] The Flow page shows "Version N saved by <savedBy>"; the proposal is not a version
-    // yet, so the banner says it is proposed and who approves it. The history list is unchanged.
+    // K9: a saved workflow is a proposal, not a version. The Flow banner says who must approve
+    // it; the version in use stays active until then (`applyApprovedConfigChange`).
+    const approvers = PEOPLE.filter((p) => holdsRole(p, proposed.approverRoleId)).map((p) => p.name);
+    const roleLabel = ROLES_BY_ID[proposed.approverRoleId].name;
     return {
-      version: (latest?.version ?? 1) + 1,
-      savedBy: `${currentUser.name} as proposal ${proposed.record.id}. It is not active until the ${ROLES_BY_ID[proposed.approverRoleId].name} approves it`,
-      savedAt: `Today · ${clockTime(demoNow())}`,
-      stageIndex,
-      summary: proposed.record.title,
-      workflows: currentS2PWorkflows,
+      caseId: proposed.record.id,
+      banner: `Proposal ${proposed.record.id} is waiting for the ${roleLabel}${approvers.length ? ` (${joinOr(approvers)})` : ''} to approve it. Version ${latest?.version ?? 1} stays active until then.`,
     };
   };
 
@@ -812,6 +806,38 @@ export default function App() {
         // Ignore storage quota errors
       }
       what = `Version ${nextVersionNumber} of the Source to Pay stage ${change.stageIndex} workflow`;
+    } else if (change.kind === 'connector') {
+      const srv = mcpServers.find((x) => x.id === change.serverId);
+      const proposer = PEOPLE.find((p) => p.id === target.raisedBy?.id);
+      const at = `Day ${businessDay} · ${clockTime(lifecycle.now)}`;
+      setMcpServers((prev) =>
+        prev.map((x) =>
+          x.id === change.serverId
+            ? {
+                ...x,
+                status: change.nextStatus,
+                approvalHistory: [
+                  {
+                    id: `ah-${target.id}-approved`,
+                    timestamp: at,
+                    actor: `${approver.name} (${roleId ? ROLES_BY_ID[roleId].name : describeAccess(approver).roleNames})`,
+                    action: `Approved ${target.id}`,
+                    reason: `${change.actionLabel} takes effect`,
+                  },
+                  {
+                    id: `ah-${target.id}-proposed`,
+                    timestamp: at,
+                    actor: proposer ? `${proposer.name} (${describeAccess(proposer).roleNames})` : (target.raisedByLabel ?? ''),
+                    action: `${change.actionLabel} (proposed as ${target.id})`,
+                    reason: change.reason,
+                  },
+                  ...x.approvalHistory,
+                ],
+              }
+            : x
+        )
+      );
+      what = `${change.actionLabel} of the ${srv?.name ?? change.serverId} connector (now ${change.nextStatus})`;
     } else {
       setAccessMatrix((prev) => ({
         ...prev,
@@ -990,48 +1016,36 @@ export default function App() {
     });
   };
 
+  /**
+   * K9 (R11): a connector's lifecycle action (Approve, Send back, Disable, Deprecate) is a
+   * proposal for the owner of the role the connector serves (section 8 K3); nothing changes
+   * until it is approved (`applyApprovedConfigChange`).
+   */
   const handleMcpLifecycleAction = (
     serverId: string,
     nextStatus: McpLifecycleStatus,
     actionLabel: string,
     reason: string
   ) => {
-    const manageAccess = canUseControl(currentUser, 'manageIntegrations');
-    if (!manageAccess.allowed) {
-      setDemoToast(manageAccess.reason);
+    const target = mcpServers.find((s) => s.id === serverId);
+    if (!target) return;
+    const employeeIds = Object.entries(accessMatrix)
+      .filter(([, row]) => (row[serverId] ?? 'None') !== 'None')
+      .map(([employeeId]) => employeeId);
+    const proposed = proposeConfigChange(
+      { kind: 'connector', serverId, serverName: target.name, currentStatus: target.status, nextStatus, actionLabel, reason, employeeIds },
+      currentUser,
+      cases,
+      demoNow(),
+      PEOPLE,
+    );
+    if (!proposed.ok) {
+      setDemoToast(proposed.why);
       return;
     }
-    const target = mcpServers.find((s) => s.id === serverId);
-    const todayLabel = `Day ${businessDay} · ${clockTime(demoNow())}`;
-    setMcpServers((prev) =>
-      prev.map((s) =>
-        s.id === serverId
-          ? {
-              ...s,
-              status: nextStatus,
-              approvalHistory: [
-                {
-                  id: `ah-${Date.now()}`,
-                  timestamp: todayLabel,
-                  actor: `${currentUser.name} (${describeAccess(currentUser).roleNames})`,
-                  action: actionLabel,
-                  reason,
-                },
-                ...s.approvalHistory,
-              ],
-            }
-          : s
-      )
-    );
-    if (target) {
-      appendChangeLog({
-        process: target.process,
-        department: target.department,
-        event: `${actionLabel} native connector "${target.name}" (${nextStatus}): ${reason}`,
-        outcome: nextStatus === 'Approved' ? 'Verified' : 'Completed',
-        integrationEntry: true,
-      });
-    }
+    setCases((prev) => [...prev, proposed.record]);
+    void appendLogs([proposed.log]);
+    setDemoToast(proposed.toast);
   };
 
   /** K9 (R11): a tool-access change is proposed for the owner of the role the digital employee runs under. */
@@ -1164,19 +1178,20 @@ export default function App() {
     );
   };
 
-  const inboxCount = useMemo(
+  const decisionsForUser = useMemo(
     () =>
       getDecisionsForUser({
         currentUser,
         cycleRan,
-        cases,
-      }).length,
-    [cycleRan, cases, currentUser]
+        cases: viewCases,
+      }),
+    [cycleRan, viewCases, currentUser]
   );
+  const inboxCount = decisionsForUser.length;
 
   const needsAPersonCaseCount = useMemo(
-    () => countNeedsAPerson(casesVisibleTo(currentUser, cases, 'source-to-pay'), 'source-to-pay'),
-    [cases, currentUser]
+    () => countNeedsAPerson(listedCases(casesVisibleTo(currentUser, viewCases, 'source-to-pay')), 'source-to-pay'),
+    [viewCases, currentUser]
   );
 
   const supervisorIncidentCount = SUPERVISOR_INCIDENTS.filter(
@@ -1196,7 +1211,7 @@ export default function App() {
             businessDay={businessDay}
             cycleRan={cycleRan}
             emergencyStop={workforceStopped}
-            cases={cases}
+            cases={viewCases}
             tourTargetId={activeTourTargetId}
             onRunCycle={handleRunCycle}
             onNavigate={navigate}
@@ -1211,7 +1226,11 @@ export default function App() {
             <FirstDayInbox
               setup={setup}
               personId={currentUser.id}
-              onTakeCase={takeFirstDayCase}
+              decisionIds={decisionsForUser.map((c) => c.id)}
+              onTakeCase={(id) => {
+                takeFirstDayCase();
+                openCasePage(id);
+              }}
               onOpenCase={openCasePage}
               onSwitchToAuditor={auditor ? () => { setCurrentUser(auditor); navigate('logs'); } : null}
               onLeaveFirstDay={() => setSetup(leaveFirstDay)}
@@ -1222,7 +1241,7 @@ export default function App() {
           <InboxPage
             currentUser={currentUser}
             cycleRan={cycleRan}
-            cases={cases}
+            cases={viewCases}
             tourTargetId={activeTourTargetId}
             onNavigate={navigate}
             onOpenCase={openCasePage}
@@ -1261,7 +1280,7 @@ export default function App() {
         return openCaseId ? (
           <CasePage
             caseId={openCaseId}
-            cases={withHistoryCase(cases, openCaseId)}
+            cases={withHistoryCase(viewCases.some((c) => c.id === openCaseId) ? viewCases : cases, openCaseId)}
             currentUser={currentUser}
             now={lifecycle.now}
             pending={caseDecisions.pending}
@@ -1283,7 +1302,7 @@ export default function App() {
           <CasesPage
             flowId="source-to-pay"
             currentUser={currentUser}
-            cases={cases}
+            cases={viewCases}
             tourTargetId={activeTourTargetId}
             onOpenCase={openCasePage}
           />
@@ -1369,6 +1388,12 @@ export default function App() {
             onDisableConnector={handleDisableConnector}
             onRegisterMcpServer={handleRegisterMcpServer}
             onMcpLifecycleAction={handleMcpLifecycleAction}
+            openConnectorProposals={Object.fromEntries(
+              mcpServers.flatMap((srv) => {
+                const open = openConnectorProposal(cases, srv.id);
+                return open ? [[srv.id, `${open.id} is waiting for the ${open.decidingRoleId ? ROLES_BY_ID[open.decidingRoleId].name : 'approver'} to approve it. Nothing changes until then.`]] : [];
+              })
+            )}
             onUpdateAccessCell={handleUpdateAccessCell}
             onNavigate={navigate}
             onOpenEmployeeProfile={openEmployeeProfile}
@@ -1417,8 +1442,8 @@ export default function App() {
         onNavigate={navigate}
         currentUser={currentUser}
         businessDay={businessDay}
-        inboxCount={setup.goLive.firstDayShown ? firstDayDecisionsFor(setup, currentUser.id).length : onSetupScreen ? 0 : inboxCount}
-        caseCount={setup.goLive.firstDayShown ? firstDayCases(setup).length : onSetupScreen ? 0 : needsAPersonCaseCount}
+        inboxCount={onSetupScreen && !setup.goLive.firstDayShown ? 0 : inboxCount}
+        caseCount={onSetupScreen && !setup.goLive.firstDayShown ? 0 : needsAPersonCaseCount}
         supervisorCount={onSetupScreen ? 0 : supervisorIncidentCount}
         emergencyStop={workforceStopped}
         tourTracks={TOUR_TRACKS}
@@ -1457,10 +1482,9 @@ export default function App() {
         stepIndex={tourStepIndex}
         onStepChange={handleTourStepChange}
         onPickAnotherTour={handlePickAnotherTour}
-        onRestart={handleRestartTour}
         onClose={handleCloseTour}
         // Iris, 8 Dec (tours and Logs): the CFO tour's closing card offers Back to Home and Take another tour.
-        {...(activeTourId === 'source-to-pay' ? { onBackToHome: handleTourBackToHome } : {})}
+        onBackToHome={handleTourBackToHome}
       />
 
       {setupTourPromptOpen && (

@@ -9,6 +9,7 @@ import type { RoleId } from '../types/access';
 import type { OperationalCase } from '../types/console';
 import { countNeedsAPerson } from '../utils/caseCounts';
 import { casesVisibleTo } from '../utils/visibleCases';
+import { listedCases } from '../utils/casesInView';
 import { ROLES_BY_ID } from './access/roles';
 import { SOURCE_TO_PAY_ROSTER } from './employeeRoster';
 import { SUPERVISOR_INCIDENTS } from './mockData';
@@ -51,7 +52,7 @@ export function homeCountsFor(
   cases: readonly OperationalCase[],
   withWhom: 'your team' | 'others',
 ): HomeCounts {
-  const visible = casesVisibleTo(person, cases, 'source-to-pay');
+  const visible = listedCases(casesVisibleTo(person, cases, 'source-to-pay'));
   return {
     forYou: queueFor(person, visible).toDecide,
     withOthers: teamDecisionsFor(person, visible),

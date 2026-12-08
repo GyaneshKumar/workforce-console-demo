@@ -101,6 +101,13 @@ export interface S2PStageWorkflow {
   connectors: S2PStageConnector[];
 }
 
+/** K9: a saved workflow is a proposal (a config-change case) until its approver approves it. */
+export interface WorkflowProposal {
+  caseId: string;
+  /** The Flow page's banner: who must approve it, and that the version in use stays active. */
+  banner: string;
+}
+
 export interface S2PWorkflowVersion {
   version: number;
   savedBy: string;

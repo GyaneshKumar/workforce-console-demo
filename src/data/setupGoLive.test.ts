@@ -12,6 +12,7 @@ import {
   decideAssignment,
   declineMoveUp,
   decideMoveUpRefusal,
+  firstDayCaseRecords,
   firstDayCases,
   firstDayDecisionsFor,
   goLiveChecks,
@@ -34,6 +35,12 @@ import {
   signGoLiveRefusal,
   startSetup,
 } from './setupData';
+import { PEOPLE, POST_CYCLE_CASES } from './mockData';
+import { homeCountsFor } from './cfoData';
+import { casesInView, listedCases } from '../utils/casesInView';
+import { casesVisibleTo } from '../utils/visibleCases';
+import { countNeedsAPerson } from '../utils/caseCounts';
+import { getDecisionsForUser } from '../utils/inboxDecisions';
 
 const ADMIN = 'morgan-ellis';
 const CONTROLLER = 'claire-bennett';
@@ -199,5 +206,42 @@ describe('Set-up cases reach the person who decides them', () => {
     s = ok(declineMoveUp(s, CFO, 'MUP-0001', 'Wait for the first month-end'));
     expect(s.digital.assignments[0].moveUp?.status).toBe('declined');
     expect(setupWaitingFor(s, CFO).map((i) => i.id)).not.toContain('MUP-0001');
+  });
+});
+
+describe('The first day and the daily story read one set of cases (QA)', () => {
+  function firstDay(): SetupState {
+    let s = ok(signGoLive(readyToSign(), CONTROLLER, null));
+    s = ok(signGoLive(s, CFO, null));
+    s = ok(carryOutGoLive(s, ADMIN));
+    return ok(runFirstCycle(s));
+  }
+
+  const views = (cases: ReturnType<typeof casesInView>, personId: string) => {
+    const person = PEOPLE.find((p) => p.id === personId);
+    if (!person) throw new Error(personId);
+    const list = listedCases(casesVisibleTo(person, cases, 'source-to-pay'));
+    return {
+      badge: countNeedsAPerson(list, 'source-to-pay'),
+      list: list.map((c) => c.id),
+      inbox: getDecisionsForUser({ currentUser: person, cycleRan: true, cases }).map((c) => c.id),
+      home: homeCountsFor(person, cases, 'others').needsAPerson,
+    };
+  };
+
+  it('on the first day the AP lead sees S2P-0001 in the badge, the Cases list, the Inbox and Home', () => {
+    const s = firstDay();
+    const all = [...POST_CYCLE_CASES, ...firstDayCaseRecords(s)];
+    const v = views(casesInView(all, firstDayCases(s).map((c) => c.id)), AP_LEAD);
+    expect(v).toEqual({ badge: 1, list: ['S2P-0001'], inbox: ['S2P-0001'], home: 1 });
+  });
+
+  it('in the daily story S2P-0001 is in none of them, and the badge matches the list', () => {
+    const s = firstDay();
+    const all = [...POST_CYCLE_CASES, ...firstDayCaseRecords(s)];
+    const v = views(casesInView(all, null), AP_LEAD);
+    expect(v.list).not.toContain('S2P-0001');
+    expect(v.inbox).not.toContain('S2P-0001');
+    expect(v.home).toBe(v.badge);
   });
 });

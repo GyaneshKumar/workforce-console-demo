@@ -29,6 +29,7 @@ import {
   S2PStageNode,
   S2PStageWorkflow,
   S2PWorkflowVersion,
+  WorkflowProposal,
   StageValidationErrors,
   validateStageWorkflow,
   workflowsToS2PStages,
@@ -48,7 +49,8 @@ interface SourceToPayFlowPageProps {
   tourTargetId?: string;
   onRunCycle: () => void;
   /** Returns null when the signed-in person may not change the workflow; the App shows why. */
-  onSaveStageWorkflow: (stageIndex: number, stageWorkflow: S2PStageWorkflow) => S2PWorkflowVersion | null;
+  /** K9: Save proposes; the result names the proposal and its approver, or null when refused. */
+  onSaveStageWorkflow: (stageIndex: number, stageWorkflow: S2PStageWorkflow) => WorkflowProposal | null;
   onNavigate: (route: RouteId) => void;
   onOpenEmployeeProfile: (employeeIdOrTitle: string) => void;
   /** Live cases, for the part timeline's open row (R10). */
@@ -519,7 +521,7 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
     setSelectedEditConnectorId(null);
     setConnectMode(false);
     setValidationErrors({ stageErrors: [], nodeErrors: {} });
-    setSavedBanner(`Version ${saved.version} saved by ${saved.savedBy}`);
+    setSavedBanner(saved.banner);
   };
 
   const handleMoveNode = (nodeId: string, x: number, y: number) => {
@@ -706,7 +708,7 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
           className="wc-banner-blue px-5 py-3 flex flex-wrap items-center justify-between gap-3"
         >
           <div className="flex items-center gap-2 text-[14px] font-medium">
-            <span className="wc-dot wc-dot-sage" />
+            <span className="wc-dot wc-dot-amber" />
             <span>{savedBanner}</span>
           </div>
           <button
