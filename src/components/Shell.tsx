@@ -21,7 +21,8 @@ import {
 } from 'lucide-react';
 import { ROUTE_PATHS, ROUTE_TITLES, PEOPLE } from '../data/mockData';
 import { findSetupStage, SetupStageId } from '../data/setupData';
-import { personLine } from '../utils/personLine';
+import { personLineFor } from '../utils/personLine';
+import { canAtAll } from '../access/can';
 import { PersonProfile, RouteId, TourTrackConfig, TourTrackId } from '../types/console';
 
 interface ShellProps {
@@ -98,7 +99,7 @@ function breadcrumbFor(route: RouteId, setupStageId?: SetupStageId | null): stri
 
 /** Role and scope line for a person: the role once, then the scope. */
 function roleAndScope(person: PersonProfile): string {
-  return personLine(person.role, person.scope);
+  return personLineFor(person);
 }
 
 /** Pages that sit under a menu item without being one: the item stays highlighted. */
@@ -397,13 +398,7 @@ export const Shell: React.FC<ShellProps> = ({
         <div className="space-y-0.5">
           {OVERSIGHT_ITEMS.filter((item) => {
             if (item.id !== 'integrations') return true;
-            const role = currentUser.role.toLowerCase();
-            return (
-              role === 'admin' ||
-              role === 'engineer' ||
-              role === 'auditor' ||
-              role === 'cfo'
-            );
+            return canAtAll(currentUser, 'integrations.view').allowed;
           }).map((item) =>
             renderNavItem(
               item.id,

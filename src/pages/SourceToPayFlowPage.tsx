@@ -34,6 +34,7 @@ import {
 } from '../data/s2pStageWorkflows';
 import { PersonProfile, RouteId } from '../types/console';
 import { pluralize } from '../utils/format';
+import { canUseControl } from '../access/screens';
 
 interface SourceToPayFlowPageProps {
   currentUser: PersonProfile;
@@ -43,7 +44,8 @@ interface SourceToPayFlowPageProps {
   workflowVersions: S2PWorkflowVersion[];
   tourTargetId?: string;
   onRunCycle: () => void;
-  onSaveStageWorkflow: (stageIndex: number, stageWorkflow: S2PStageWorkflow) => S2PWorkflowVersion;
+  /** Returns null when the signed-in person may not change the workflow; the App shows why. */
+  onSaveStageWorkflow: (stageIndex: number, stageWorkflow: S2PStageWorkflow) => S2PWorkflowVersion | null;
   onNavigate: (route: RouteId) => void;
   onOpenEmployeeProfile: (employeeIdOrTitle: string) => void;
 }
@@ -158,7 +160,9 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
   onNavigate,
   onOpenEmployeeProfile,
 }) => {
-  const isAdmin = currentUser.role.toLowerCase() === 'admin';
+  // A workflow change is a configuration change (R11): config.propose, from the access library.
+  const editAccess = canUseControl(currentUser, 'editFlow');
+  const canEditFlow = editAccess.allowed;
   const latestVersion = workflowVersions[workflowVersions.length - 1];
 
   const { stages, allSteps } = useMemo(
@@ -216,12 +220,12 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
 
   // Automatically exit edit mode if user loses admin role
   useEffect(() => {
-    if (!isAdmin && isEditing) {
+    if (!canEditFlow && isEditing) {
       setIsEditing(false);
       setDraftStage(null);
       setConnectMode(false);
     }
-  }, [isAdmin, isEditing]);
+  }, [canEditFlow, isEditing]);
 
   // Sync stage and edit mode with guided tours (Source to Pay & Admin: change a workflow)
   useEffect(() => {
@@ -275,20 +279,20 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
       exitDraftWithoutSaving();
       setSelectedStageIndex(6);
       setViewMode('By stage');
-    } else if (tourTargetId === 'tour-s2p-editor-palette' && isAdmin) {
+    } else if (tourTargetId === 'tour-s2p-editor-palette' && canEditFlow) {
       openStage6DraftAndSelect('6.1');
-    } else if (tourTargetId === 'tour-s2p-decision-props' && isAdmin) {
+    } else if (tourTargetId === 'tour-s2p-decision-props' && canEditFlow) {
       openStage6DraftAndSelect('6.1');
-    } else if (tourTargetId === 'tour-s2p-approval-props' && isAdmin) {
+    } else if (tourTargetId === 'tour-s2p-approval-props' && canEditFlow) {
       openStage6DraftAndSelect('6.2');
-    } else if (tourTargetId === 'tour-s2p-save-version' && isAdmin) {
+    } else if (tourTargetId === 'tour-s2p-save-version' && canEditFlow) {
       openStage6DraftAndSelect('6.2');
     } else if (!tourTargetId && prev && adminEditorTargets.has(prev)) {
       // Tour closed, escaped, or finished on closing card — discard draft without saving
       exitDraftWithoutSaving();
       setHistoryOpen(false);
     }
-  }, [tourTargetId, isAdmin, workflows, isEditing]);
+  }, [tourTargetId, canEditFlow, workflows, isEditing]);
 
   // Sync if parent Demo controls triggers cycleRan or Reset demo, or workflows change
   useEffect(() => {
@@ -422,7 +426,7 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
 
   // Edit mode lifecycle handlers
   const handleEnterEditMode = () => {
-    if (!isAdmin || !activeStageWorkflow) return;
+    if (!canEditFlow || !activeStageWorkflow) return;
     setViewMode('By stage');
     setSelectedStep(null);
     setDraftStage(cloneSingleStage(activeStageWorkflow));
@@ -472,6 +476,7 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
     }
 
     const saved = onSaveStageWorkflow(draftStage.stageIndex, draftStage);
+    if (!saved) return;
     setIsEditing(false);
     setDraftStage(null);
     setSelectedEditNodeId(null);
@@ -797,28 +802,28 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
             <span
               data-tour="tour-s2p-edit-btn"
               className="relative group inline-flex flex-1 sm:flex-initial"
-              title={!isAdmin ? 'Admins can edit workflows' : 'Edit selected stage workflow'}
+              title={!canEditFlow ? editAccess.reason : 'Edit selected stage workflow'}
             >
               <button
                 type="button"
                 onClick={handleEnterEditMode}
-                disabled={!isAdmin || isEditing}
-                title={!isAdmin ? 'Admins can edit workflows' : 'Edit selected stage workflow'}
+                disabled={!canEditFlow || isEditing}
+                title={!canEditFlow ? editAccess.reason : 'Edit selected stage workflow'}
                 aria-label={
-                  !isAdmin
-                    ? 'Edit workflow (Admins can edit workflows)'
+                  !canEditFlow
+                    ? `Edit workflow (${editAccess.reason})`
                     : 'Edit workflow'
                 }
                 className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-[15px] font-medium wc-btn-outline cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed whitespace-nowrap"
               >
-                {isAdmin ? (
+                {canEditFlow ? (
                   <Pencil size={18} className="shrink-0" />
                 ) : (
                   <Lock size={16} className="shrink-0" />
                 )}
                 <span>{isEditing ? `Editing Stage ${selectedStageIndex}` : 'Edit workflow'}</span>
               </button>
-              {!isAdmin && (
+              {!canEditFlow && (
                 <span
                   role="tooltip"
                   className="pointer-events-none opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity absolute left-1/2 -translate-x-1/2 bottom-full mb-1.5 z-30 px-2.5 py-1 text-[12px] font-medium whitespace-nowrap wc-control"
@@ -828,7 +833,7 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
                     boxShadow: 'var(--wc-shadow-card)',
                   }}
                 >
-                  Admins can edit workflows
+                  {editAccess.reason}
                 </span>
               )}
             </span>

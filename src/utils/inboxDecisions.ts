@@ -1,10 +1,7 @@
+import { can } from '../access/can';
+import { caseResource } from '../access/caseResource';
+import { TO_DECIDE_STATUS } from '../data/access/caseNames';
 import { OperationalCase, PersonProfile } from '../types/console';
-
-export const CFO_DECISION_CASE_IDS = [
-  'S2P-6104',
-  'S2P-6105',
-  'S2P-3102',
-] as const;
 
 export interface DecisionQueryParams {
   currentUser: PersonProfile;
@@ -16,24 +13,11 @@ export interface DecisionQueryParams {
  * Single source of truth for items waiting for the signed-in person's decision.
  * Shared across Home ("Needs your decision" / "Needs you"), Inbox list & heading,
  * and the Inbox navigation badge so all counts and items always agree.
+ * A case needs the person's decision only when it waits for a person and
+ * `can(person, 'case.decide', case)` allows it (R3, A8). An Admin never decides business cases.
  */
-export function getDecisionsForUser({
-  currentUser,
-  cycleRan,
-  cases,
-}: DecisionQueryParams): OperationalCase[] {
-  if (currentUser.id === 'elena-marsh') {
-    const byId = new Map(cases.map((c) => [c.id, c]));
-    return CFO_DECISION_CASE_IDS.map((id) => byId.get(id))
-      .filter((c): c is OperationalCase => Boolean(c))
-      .filter((c) => c.status !== 'Resolved');
-  }
-
-  const firstName = currentUser.name.split(' ')[0].toLowerCase();
+export function getDecisionsForUser({ currentUser, cases }: DecisionQueryParams): OperationalCase[] {
   return cases.filter(
-    (c) =>
-      c.status === 'Needs a person' &&
-      (currentUser.role.toLowerCase() === 'admin' ||
-        c.assignedTo.toLowerCase().includes(firstName))
+    (c) => c.status === TO_DECIDE_STATUS && can(currentUser, 'case.decide', caseResource(c)).allowed
   );
 }

@@ -12,6 +12,8 @@ import { BUSINESS_DAYS, FLOWS } from '../data/mockData';
 import { InboxDecision, OperationalCase, PersonProfile, RouteId } from '../types/console';
 import { formatProcessLabel } from '../utils/format';
 import { getDecisionsForUser } from '../utils/inboxDecisions';
+import { holdsRole } from '../access/can';
+import { personLineFor } from '../utils/personLine';
 
 interface HomePageProps {
   currentUser: PersonProfile;
@@ -65,7 +67,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   const topSixEmployees = selectTopSixEmployees(scopedEmployees);
 
   const s2pSixMoves = buildS2PSixMoves(cycleRan, true);
-  if (currentUser.id === 'elena-marsh' || currentUser.role.toLowerCase() === 'cfo') {
+  if (holdsRole(currentUser, 'cfo')) {
     return (
       <CfoHomeView
         currentUser={currentUser}
@@ -104,7 +106,7 @@ export const HomePage: React.FC<HomePageProps> = ({
       >
         <div className="space-y-1 min-w-0 flex-1">
           <div className="text-[13px] font-medium wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-            {dayMeta.chip} · {currentUser.scope}
+            {dayMeta.chip} · {personLineFor(currentUser)}
           </div>
           <h2 className="font-display text-[28px] font-medium leading-tight wc-wrap-anywhere">
             Good morning, {firstName}

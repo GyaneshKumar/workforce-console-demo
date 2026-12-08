@@ -20,6 +20,8 @@ import {
 import { LiveSandboxPanel } from '../components/integrations/LiveSandboxPanel';
 import { McpServerDrawer } from '../components/integrations/McpServerDrawer';
 import { RegisterMcpModal } from '../components/integrations/RegisterMcpModal';
+import { holdsRole } from '../access/can';
+import { canOpenRoute, canUseControl } from '../access/screens';
 import {
   getNativeConnectors,
   NATIVE_CONNECTOR_CATEGORIES,
@@ -100,16 +102,12 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
   onOpenEmployeeProfile,
   tourTargetId,
 }) => {
-  const userRoleLower = currentUser.role.toLowerCase();
-  const canView =
-    userRoleLower === 'admin' ||
-    userRoleLower === 'engineer' ||
-    userRoleLower === 'auditor' ||
-    userRoleLower === 'cfo';
-  const isAdmin = userRoleLower === 'admin';
-  const isReadOnly =
-    userRoleLower === 'auditor' ||
-    userRoleLower === 'cfo';
+  // Access spec section 8, K3: integrations.view opens the page; integrations.manage changes it.
+  const viewAccess = canOpenRoute(currentUser, 'integrations');
+  const canView = viewAccess.allowed;
+  const manageAccess = canUseControl(currentUser, 'manageIntegrations');
+  const canManage = manageAccess.allowed;
+  const isReadOnly = !canManage;
 
   const [activeTab, setActiveTab] = useState<IntegrationsTabId>(initialTab);
   const nativeConnectors = useMemo(() => getNativeConnectors(dataSource), [dataSource]);
@@ -165,7 +163,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
           </h2>
         </div>
         <p className="text-[15px]" style={{ color: 'var(--wc-navy-muted)' }}>
-          Integrations is restricted to Console Administrators, Platform Engineers, and Read-only Auditors.
+          {viewAccess.reason}
         </p>
         <button
           type="button"
@@ -329,8 +327,9 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
                 border: '1px solid var(--wc-border)',
                 color: 'var(--wc-navy-muted)',
               }}
+              title={manageAccess.reason}
             >
-              {userRoleLower === 'auditor'
+              {holdsRole(currentUser, 'auditor')
                 ? 'Read-only auditor view'
                 : 'Read-only oversight view'}
             </span>
@@ -1385,7 +1384,8 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
       {/* MCP SERVER DETAIL DRAWER */}
       <McpServerDrawer
         server={selectedMcpServer}
-        isAdmin={isAdmin}
+        canManage={canManage}
+        manageReason={manageAccess.reason}
         employees={allEmployees}
         accessMatrix={accessMatrix}
         onClose={() => setSelectedMcpId(null)}

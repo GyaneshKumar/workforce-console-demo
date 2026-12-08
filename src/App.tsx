@@ -91,6 +91,8 @@ import {
 import { countNeedsAPerson } from './utils/caseCounts';
 import { formatProcessLabel } from './utils/format';
 import { getDecisionsForUser } from './utils/inboxDecisions';
+import { describeAccess } from './access/describe';
+import { canOpenRoute, canUseControl } from './access/screens';
 
 const S2P_VERSIONS_STORAGE_KEY = 'wc_s2p_workflow_versions_v1';
 const S2P_LIMITS_CHANGED_KEY = 'wc_s2p_limits_changed_v1';
@@ -417,6 +419,16 @@ export default function App() {
     }
   };
 
+  /** R12, A6: only a holder of stop.all may stop or resume every digital employee. */
+  const handleToggleEmergencyStop = () => {
+    const stopAccess = canUseControl(currentUser, 'stopEverything');
+    if (!stopAccess.allowed) {
+      setDemoToast(stopAccess.reason);
+      return;
+    }
+    setEmergencyStop((prev) => !prev);
+  };
+
   const handleRunCycle = () => {
     if (emergencyStop) return;
     setCycleRan(true);
@@ -473,7 +485,12 @@ export default function App() {
   const handleSaveS2PStageWorkflow = (
     stageIndex: number,
     nextStageWorkflow: S2PStageWorkflow
-  ): S2PWorkflowVersion => {
+  ): S2PWorkflowVersion | null => {
+    const editAccess = canUseControl(currentUser, 'editFlow');
+    if (!editAccess.allowed) {
+      setDemoToast(editAccess.reason);
+      return null;
+    }
     const latest = s2pWorkflowVersions[s2pWorkflowVersions.length - 1];
     const nextVersionNumber = (latest?.version ?? 1) + 1;
     const now = new Date();
@@ -722,6 +739,11 @@ export default function App() {
   };
 
   const handleDisableConnector = (connectorId: string) => {
+    const manageAccess = canUseControl(currentUser, 'manageIntegrations');
+    if (!manageAccess.allowed) {
+      setDemoToast(manageAccess.reason);
+      return;
+    }
     const target = connectors.find((c) => c.id === connectorId);
     setConnectors((prev) =>
       prev.map((c) => (c.id === connectorId ? { ...c, status: 'Disconnected' } : c))
@@ -737,6 +759,11 @@ export default function App() {
   };
 
   const handleRegisterMcpServer = (server: McpServerRecord) => {
+    const manageAccess = canUseControl(currentUser, 'manageIntegrations');
+    if (!manageAccess.allowed) {
+      setDemoToast(manageAccess.reason);
+      return;
+    }
     setMcpServers((prev) => [server, ...prev]);
     appendChangeLog({
       process: server.process,
@@ -752,6 +779,11 @@ export default function App() {
     actionLabel: string,
     reason: string
   ) => {
+    const manageAccess = canUseControl(currentUser, 'manageIntegrations');
+    if (!manageAccess.allowed) {
+      setDemoToast(manageAccess.reason);
+      return;
+    }
     const target = mcpServers.find((s) => s.id === serverId);
     const todayLabel = `Day ${businessDay} · ${new Date().toLocaleTimeString([], {
       hour: '2-digit',
@@ -767,7 +799,7 @@ export default function App() {
                 {
                   id: `ah-${Date.now()}`,
                   timestamp: todayLabel,
-                  actor: `${currentUser.name} (${currentUser.role})`,
+                  actor: `${currentUser.name} (${describeAccess(currentUser).roleNames})`,
                   action: actionLabel,
                   reason,
                 },
@@ -793,6 +825,11 @@ export default function App() {
     nextLevel: AccessLevel,
     reason: string
   ) => {
+    const manageAccess = canUseControl(currentUser, 'manageIntegrations');
+    if (!manageAccess.allowed) {
+      setDemoToast(manageAccess.reason);
+      return;
+    }
     const emp = FLOWS['source-to-pay'].activeEmployees.find((e) => e.id === employeeId);
     const srv = mcpServers.find((s) => s.id === serverId);
     setAccessMatrix((prev) => ({
@@ -1001,13 +1038,9 @@ export default function App() {
         return (
           <GovernancePage
             emergencyStop={emergencyStop}
-            onToggleEmergencyStop={() => setEmergencyStop((prev) => !prev)}
-            canAccessIntegrations={
-              currentUser.role.toLowerCase() === 'admin' ||
-              currentUser.role.toLowerCase() === 'engineer' ||
-              currentUser.role.toLowerCase() === 'auditor' ||
-              currentUser.role.toLowerCase() === 'cfo'
-            }
+            onToggleEmergencyStop={handleToggleEmergencyStop}
+            stopAccess={canUseControl(currentUser, 'stopEverything')}
+            canAccessIntegrations={canOpenRoute(currentUser, 'integrations').allowed}
             onOpenIntegrationsAccess={() => {
               setIntegrationsTab('access');
               navigate('integrations');
