@@ -402,7 +402,7 @@ export const AskPage: React.FC<AskPageProps> = ({
 
   const highlightStyle =
     tourTargetId === 'ask-region'
-      ? { outline: '3px solid var(--wc-navy)', outlineOffset: '4px' }
+      ? { outline: '3px solid var(--wc-primary)', outlineOffset: '4px' }
       : undefined;
 
   return (
@@ -450,9 +450,9 @@ export const AskPage: React.FC<AskPageProps> = ({
                     onClick={() => setActiveProcessFilter(filter)}
                     className="px-2.5 py-1 rounded-full font-medium transition-colors cursor-pointer"
                     style={{
-                      backgroundColor: active ? 'var(--wc-navy)' : 'transparent',
+                      backgroundColor: active ? 'var(--wc-primary)' : 'transparent',
                       color: active ? 'var(--wc-card)' : 'var(--wc-navy-muted)',
-                      border: active ? '1px solid var(--wc-navy)' : '1px solid var(--wc-border)',
+                      border: active ? '1px solid var(--wc-primary)' : '1px solid var(--wc-border)',
                     }}
                   >
                     {filter}
@@ -468,7 +468,7 @@ export const AskPage: React.FC<AskPageProps> = ({
                 key={sq.id}
                 type="button"
                 onClick={() => handleAsk(sq.question, sq.process)}
-                className="text-left p-3 wc-tile-cream flex flex-col justify-between gap-2 cursor-pointer transition-all hover:bg-[rgba(30,60,83,0.04)] min-w-0"
+                className="text-left p-3 wc-tile-cream flex flex-col justify-between gap-2 cursor-pointer transition-all hover:bg-[var(--wc-hover)] min-w-0"
               >
                 <div className="text-[13px] font-medium leading-snug line-clamp-2">
                   {sq.question}

@@ -41,7 +41,7 @@ export const SignInPage: React.FC<SignInPageProps> = ({ currentUser, onSelectUse
               key={person.id}
               className="wc-card p-5 sm:p-6 flex flex-col justify-between gap-5 transition-colors min-w-0"
               style={{
-                borderColor: isCurrent ? 'var(--wc-navy)' : 'var(--wc-border)',
+                borderColor: isCurrent ? 'var(--wc-primary)' : 'var(--wc-border)',
                 borderWidth: isCurrent ? '2px' : '1px',
               }}
             >

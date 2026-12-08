@@ -115,7 +115,7 @@ export const TradeComplianceFlowPage: React.FC<TradeComplianceFlowPageProps> = (
                       ? Math.round((completedStepsCount / allSteps.length) * 100)
                       : 0
                   }%`,
-                  backgroundColor: 'var(--wc-navy)',
+                  backgroundColor: 'var(--wc-primary)',
                 }}
               />
             </div>
@@ -150,7 +150,7 @@ export const TradeComplianceFlowPage: React.FC<TradeComplianceFlowPageProps> = (
             <span
               className="w-10 h-5 rounded-full p-0.5 flex items-center transition-colors"
               style={{
-                backgroundColor: showWorkings ? 'var(--wc-navy)' : 'var(--wc-border-strong)',
+                backgroundColor: showWorkings ? 'var(--wc-primary)' : 'var(--wc-border-strong)',
                 justifyContent: showWorkings ? 'flex-end' : 'flex-start',
               }}
             >
@@ -180,7 +180,7 @@ export const TradeComplianceFlowPage: React.FC<TradeComplianceFlowPageProps> = (
                   onClick={() => setViewMode(mode)}
                   className="px-4 py-1.5 text-[13px] font-medium wc-control cursor-pointer transition-colors whitespace-nowrap"
                   style={{
-                    backgroundColor: active ? 'var(--wc-navy)' : 'transparent',
+                    backgroundColor: active ? 'var(--wc-primary)' : 'transparent',
                     color: active ? 'var(--wc-card)' : 'var(--wc-navy)',
                   }}
                 >
@@ -219,7 +219,7 @@ export const TradeComplianceFlowPage: React.FC<TradeComplianceFlowPageProps> = (
                   backgroundColor: 'var(--wc-card)',
                   color: 'var(--wc-navy)',
                   border: isSelected
-                    ? '2px solid var(--wc-navy)'
+                    ? '2px solid var(--wc-primary)'
                     : '1px solid var(--wc-border)',
                   boxShadow: 'var(--wc-shadow-card)',
                 }}

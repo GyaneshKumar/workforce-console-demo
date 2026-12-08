@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * UI & Text Overflow QA Checklist (verified at 360, 768, 1024, 1440px):
- * - Ground & Cards: Pure #FFFFFF ground and white cards/nav with 1px navy@10% hairline borders; #F5F6F7 only for subtle neutral surfaces and alternating stage bands.
- * - Badges & Status: White hairline-outline badges with small status dots (sage=good/Live/Connected/Approved, tan=needs a person/Degraded/In review/Propose, brick=problems/Disabled/Error); navy outline for neutral data.
+ * - Ground & Cards: Porcelain and cobalt (src/styles/tokens.css): porcelain ground, white cards with a 1px line; cobalt only for action and selection.
+ * - Badges & Status: Soft-tone chips (ok = good/Live/Connected/Approved, amber = needs a person/Degraded/In review/Propose, bad = problems/Disabled/Error); neutral chip for plain data.
  * - Job Titles: Plain job titles with no internal codenames (Supervisor, Inventory data quality analyst, Inventory enquiries assistant, Inventory risk analyst, Daily briefing assistant, Replenishment planner, Onboarding specialist, Exceptions analyst, Trade compliance analyst).
  * - Screens & Overlays Audited: SignInPage, HomePage, InboxPage, FlowOverviewPage, CasesPage, DigitalEmployeesPage, BriefPage, AskPage, SourceToPayFlowPage (By stage + Whole map + StepDetailPanel + WorkflowBuilder + Publish/History), SupervisorPage, GovernancePage, IntegrationsPage (Connectors + MCP servers + Access + Health & logs + Drawers/Modals), ChangeRequestsPage, LogsPage, ArchitecturePage, DemoDrawer, TourOverlay.
  */

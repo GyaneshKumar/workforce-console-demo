@@ -104,7 +104,7 @@ export const ProcessSwitcher: React.FC<ProcessSwitcherProps> = ({
                   onChange(opt.value);
                   setOpen(false);
                 }}
-                className="w-full text-left px-3.5 py-2 text-[13px] flex items-center justify-between gap-2 transition-colors cursor-pointer hover:bg-[rgba(30,60,83,0.04)]"
+                className="w-full text-left px-3.5 py-2 text-[13px] flex items-center justify-between gap-2 transition-colors cursor-pointer hover:bg-[var(--wc-hover)]"
                 style={{
                   backgroundColor: selected ? 'var(--wc-nav-active-bg)' : 'transparent',
                   color: 'var(--wc-navy)',

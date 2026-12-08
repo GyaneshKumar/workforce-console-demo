@@ -58,7 +58,7 @@ export const CasesPage: React.FC<CasesPageProps> = ({
 
   const highlightStyle =
     tourTargetId === 'cases-region'
-      ? { outline: '3px solid var(--wc-navy)', outlineOffset: '4px' }
+      ? { outline: '3px solid var(--wc-primary)', outlineOffset: '4px' }
       : undefined;
 
   return (
@@ -92,9 +92,9 @@ export const CasesPage: React.FC<CasesPageProps> = ({
                     onClick={() => setStatusFilter(f)}
                     className="px-3.5 py-2 text-[13px] font-medium wc-control cursor-pointer transition-colors whitespace-nowrap"
                     style={{
-                      backgroundColor: active ? 'var(--wc-navy)' : 'transparent',
+                      backgroundColor: active ? 'var(--wc-primary)' : 'transparent',
                       color: active ? 'var(--wc-card)' : 'var(--wc-navy)',
-                      border: active ? '1px solid var(--wc-navy)' : '1px solid var(--wc-border)',
+                      border: active ? '1px solid var(--wc-primary)' : '1px solid var(--wc-border)',
                     }}
                   >
                     {f}
@@ -191,20 +191,13 @@ export const CasesPage: React.FC<CasesPageProps> = ({
                         <span className="wc-badge">
                           {c.severity === 'High' && <span className="wc-dot wc-dot-brick" />}
                           {c.severity === 'Medium' && <span className="wc-dot wc-dot-tan" />}
-                          <span style={{ color: 'var(--wc-navy)' }}>
+                          <span>
                             {c.severity} severity
                           </span>
                         </span>
                         <span className="wc-badge">
                           <span
-                            className="wc-dot"
-                            style={{
-                              backgroundColor: needsPerson
-                                ? 'var(--wc-tan)'
-                                : resolved
-                                  ? 'var(--wc-sage)'
-                                  : 'var(--wc-navy)',
-                            }}
+                            className={`wc-dot ${needsPerson ? 'wc-dot-tan' : resolved ? 'wc-dot-sage' : ''}`}
                           />
                           <span>{c.status}</span>
                         </span>

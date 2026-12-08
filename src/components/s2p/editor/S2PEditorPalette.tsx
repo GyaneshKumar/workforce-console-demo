@@ -50,7 +50,7 @@ export const S2PEditorPalette: React.FC<S2PEditorPaletteProps> = ({
             <polygon
               points="12,1 23,10 12,19 1,10"
               fill="#FFFFFF"
-              stroke="#1E3C53"
+              stroke="var(--wc-ink)"
               strokeWidth="1.5"
             />
           </svg>
@@ -118,7 +118,7 @@ export const S2PEditorPalette: React.FC<S2PEditorPaletteProps> = ({
             draggable
             onDragStart={(e) => handleDragStart(e, item.kind)}
             onClick={() => onQuickAddNode(item.kind)}
-            className="w-full text-left p-2.5 wc-control cursor-grab active:cursor-grabbing transition-colors hover:bg-[rgba(30,60,83,0.04)] flex items-start gap-2.5"
+            className="w-full text-left p-2.5 wc-control cursor-grab active:cursor-grabbing transition-colors hover:bg-[var(--wc-hover)] flex items-start gap-2.5"
             style={{
               backgroundColor: 'var(--wc-card)',
               border: '1px solid var(--wc-border-strong)',
@@ -148,7 +148,7 @@ export const S2PEditorPalette: React.FC<S2PEditorPaletteProps> = ({
           style={{
             backgroundColor: connectMode ? 'var(--wc-nav-active-bg)' : 'var(--wc-card)',
             border: connectMode
-              ? '2px solid var(--wc-navy)'
+              ? '2px solid var(--wc-primary)'
               : '1px dashed var(--wc-border-dashed)',
             color: 'var(--wc-navy)',
           }}

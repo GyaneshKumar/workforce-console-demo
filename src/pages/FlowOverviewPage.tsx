@@ -89,7 +89,7 @@ export const FlowOverviewPage: React.FC<FlowOverviewPageProps> = ({
         data-tour={step.id === 'inv-3-1' ? 'tour-inv-act-replenishment' : undefined}
         onClick={() => setSelectedStep(step)}
         title={tooltipText}
-        className="p-3.5 wc-control space-y-2 cursor-pointer transition-colors hover:bg-[rgba(30,60,83,0.02)] min-w-0"
+        className="p-3.5 wc-control space-y-2 cursor-pointer transition-colors hover:bg-[var(--wc-hover)] min-w-0"
         style={boxStyle}
       >
         <div className="flex items-center justify-between gap-2">
@@ -180,7 +180,7 @@ export const FlowOverviewPage: React.FC<FlowOverviewPageProps> = ({
             <span
               className="w-9 h-5 rounded-full p-0.5 flex items-center transition-colors"
               style={{
-                backgroundColor: showWorkings ? 'var(--wc-navy)' : 'var(--wc-border-strong)',
+                backgroundColor: showWorkings ? 'var(--wc-primary)' : 'var(--wc-border-strong)',
                 justifyContent: showWorkings ? 'flex-end' : 'flex-start',
               }}
             >
@@ -205,7 +205,7 @@ export const FlowOverviewPage: React.FC<FlowOverviewPageProps> = ({
                   onClick={() => setViewMode(mode)}
                   className="px-3.5 py-1.5 text-[13px] font-medium wc-control cursor-pointer transition-colors whitespace-nowrap"
                   style={{
-                    backgroundColor: active ? 'var(--wc-navy)' : 'transparent',
+                    backgroundColor: active ? 'var(--wc-primary)' : 'transparent',
                     color: active ? 'var(--wc-card)' : 'var(--wc-navy)',
                   }}
                 >
@@ -241,7 +241,7 @@ export const FlowOverviewPage: React.FC<FlowOverviewPageProps> = ({
               className="text-left wc-card p-4 space-y-1.5 cursor-pointer transition-colors min-w-0"
               style={{
                 backgroundColor: 'var(--wc-card)',
-                borderColor: selected ? 'var(--wc-navy)' : 'var(--wc-border)',
+                borderColor: selected ? 'var(--wc-primary)' : 'var(--wc-border)',
                 borderWidth: selected ? '2px' : '1px',
               }}
             >
@@ -415,7 +415,7 @@ export const FlowOverviewPage: React.FC<FlowOverviewPageProps> = ({
       {selectedStep && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
-          style={{ backgroundColor: 'rgba(30, 60, 83, 0.45)' }}
+          style={{ backgroundColor: 'var(--wc-overlay-scrim)' }}
           onClick={() => setSelectedStep(null)}
         >
           <div
@@ -458,7 +458,7 @@ export const FlowOverviewPage: React.FC<FlowOverviewPageProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedStep(null)}
-                className="p-1 rounded-sm text-[13px] hover:bg-[rgba(30,60,83,0.06)] cursor-pointer shrink-0"
+                className="p-1 rounded-sm text-[13px] hover:bg-[var(--wc-hover)] cursor-pointer shrink-0"
                 style={{ color: 'var(--wc-navy-muted)' }}
                 aria-label="Close details"
               >

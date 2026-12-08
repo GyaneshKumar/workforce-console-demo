@@ -91,7 +91,7 @@ export const S2PBuilderNode: React.FC<NodeProps<S2PFlowNode>> = ({ data, selecte
         borderStyle,
         borderColor,
         boxShadow: selected
-          ? '0 0 0 2px var(--wc-navy), var(--wc-shadow-hover)'
+          ? '0 0 0 2px var(--wc-primary), var(--wc-shadow-hover)'
           : 'var(--wc-shadow-card)',
       }}
     >
@@ -196,7 +196,7 @@ export const S2PBuilderNode: React.FC<NodeProps<S2PFlowNode>> = ({ data, selecte
           style={{
             width: 11,
             height: 11,
-            backgroundColor: 'var(--wc-navy)',
+            backgroundColor: 'var(--wc-primary)',
             border: '2px solid var(--wc-card)',
           }}
         />
@@ -241,10 +241,10 @@ export const S2PBuilderEdge: React.FC<
 
   const isDashed = Boolean(data?.dashed);
   const strokeColor = selected
-    ? '#1E3C53'
+    ? 'var(--wc-ink)'
     : isDashed
-      ? 'rgba(30, 60, 83, 0.50)'
-      : 'rgba(30, 60, 83, 0.45)';
+      ? 'var(--wc-edge)'
+      : 'var(--wc-edge)';
 
   const commitLabel = () => {
     setEditing(false);
@@ -307,7 +307,7 @@ export const S2PBuilderEdge: React.FC<
               style={{
                 backgroundColor: 'var(--wc-card)',
                 border: selected
-                  ? '1.5px solid var(--wc-navy)'
+                  ? '1.5px solid var(--wc-primary)'
                   : '1px solid var(--wc-border)',
                 color: 'var(--wc-navy)',
                 boxShadow: 'var(--wc-shadow-card)',

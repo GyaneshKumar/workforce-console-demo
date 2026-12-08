@@ -173,7 +173,7 @@ const WorkflowBuilderInner: React.FC<WorkflowBuilderProps> = ({
         ...e,
         markerEnd: {
           type: MarkerType.ArrowClosed,
-          color: e.selected ? '#1E3C53' : 'rgba(30, 60, 83, 0.55)',
+          color: e.selected ? 'var(--wc-ink)' : 'var(--wc-edge)',
         },
         data: {
           label: e.data?.label ?? 'hand-off',
@@ -751,7 +751,7 @@ const WorkflowBuilderInner: React.FC<WorkflowBuilderProps> = ({
             minZoom={0.25}
             maxZoom={1.6}
           >
-            <Background gap={16} size={1} color="rgba(30, 60, 83, 0.10)" />
+            <Background gap={16} size={1} color="var(--wc-ink-faint)" />
 
             {/* Six labelled vertical stage column bands (alternating 40% tint) + snap guides */}
             <ViewportPortal>
@@ -778,7 +778,7 @@ const WorkflowBuilderInner: React.FC<WorkflowBuilderProps> = ({
                         height: '1380px',
                         backgroundColor: baseBg,
                         border: isDropTarget
-                          ? '2px dashed var(--wc-navy)'
+                          ? '2px dashed var(--wc-primary)'
                           : '1px solid var(--wc-border)',
                         borderRadius: '20px',
                         transition: 'border 120ms ease',
@@ -795,7 +795,7 @@ const WorkflowBuilderInner: React.FC<WorkflowBuilderProps> = ({
                           <span
                             className="px-2 py-0.5 text-[13px] font-medium wc-control"
                             style={{
-                              backgroundColor: 'var(--wc-navy)',
+                              backgroundColor: 'var(--wc-primary)',
                               color: 'var(--wc-card)',
                             }}
                           >
@@ -846,8 +846,8 @@ const WorkflowBuilderInner: React.FC<WorkflowBuilderProps> = ({
               }}
               nodeColor={(n) => {
                 const k = (n.data as S2PGraphNodeData | undefined)?.kind;
-                if (k === 'person' || k === 'approval-gate') return 'rgba(30, 60, 83, 0.35)';
-                return '#1E3C53';
+                if (k === 'person' || k === 'approval-gate') return 'var(--wc-edge)';
+                return 'var(--wc-ink)';
               }}
             />
           </ReactFlow>

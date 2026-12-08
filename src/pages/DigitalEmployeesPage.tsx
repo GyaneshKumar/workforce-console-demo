@@ -35,7 +35,7 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
 
   const highlightStyle =
     tourTargetId === 'employees-region'
-      ? { outline: '3px solid var(--wc-navy)', outlineOffset: '4px' }
+      ? { outline: '3px solid var(--wc-primary)', outlineOffset: '4px' }
       : undefined;
 
   return (
@@ -169,12 +169,9 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
                 <div className="lg:col-span-3 flex flex-wrap lg:flex-col items-start lg:items-end gap-2 min-w-0">
                   <span className="wc-badge shrink-0">
                     <span
-                      className="wc-dot"
-                      style={{
-                        backgroundColor: rowStatus === 'Active' ? 'var(--wc-sage)' : 'var(--wc-brick)',
-                      }}
+                      className={`wc-dot ${rowStatus === 'Active' ? 'wc-dot-sage' : 'wc-dot-brick'}`}
                     />
-                    <span style={{ color: 'var(--wc-navy)' }}>
+                    <span>
                       {rowStatus}
                     </span>
                   </span>

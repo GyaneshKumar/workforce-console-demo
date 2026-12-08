@@ -189,10 +189,10 @@ export const Shell: React.FC<ShellProps> = ({
         }}
         className={`relative flex items-center justify-between gap-2.5 ${
           compact ? 'pl-8 pr-3 py-2 text-[14px]' : 'px-3.5 py-2.5 text-[15px]'
-        } wc-control transition-colors duration-150 whitespace-nowrap overflow-hidden hover:bg-[rgba(30,60,83,0.04)]`}
+        } wc-control transition-colors duration-150 whitespace-nowrap overflow-hidden hover:bg-[var(--wc-hover)]`}
         style={{
           backgroundColor: active ? 'var(--wc-nav-active-bg)' : 'transparent',
-          color: 'var(--wc-navy)',
+          color: active ? 'var(--wc-primary)' : 'var(--wc-ink)',
           fontWeight: active ? 600 : 400,
         }}
         aria-current={active ? 'page' : undefined}
@@ -201,7 +201,7 @@ export const Shell: React.FC<ShellProps> = ({
           <span
             aria-hidden="true"
             className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-sm"
-            style={{ backgroundColor: 'var(--wc-navy)' }}
+            style={{ backgroundColor: 'var(--wc-primary)' }}
           />
         )}
         <span className="flex items-center gap-2.5 min-w-0">
@@ -282,7 +282,7 @@ export const Shell: React.FC<ShellProps> = ({
               type="button"
               onClick={() => setInventoryOpen((prev) => !prev)}
               aria-expanded={inventoryOpen}
-              className="w-full flex items-center justify-between px-3 py-2 text-[15px] font-medium wc-control transition-colors hover:bg-[rgba(30,60,83,0.04)] cursor-pointer"
+              className="w-full flex items-center justify-between px-3 py-2 text-[15px] font-medium wc-control transition-colors hover:bg-[var(--wc-hover)] cursor-pointer"
               style={{ color: 'var(--wc-navy)' }}
             >
               <span className="flex items-center gap-2 min-w-0">
@@ -306,7 +306,7 @@ export const Shell: React.FC<ShellProps> = ({
               type="button"
               onClick={() => setS2pOpen((prev) => !prev)}
               aria-expanded={s2pOpen}
-              className="w-full flex items-center justify-between px-3 py-2 text-[15px] font-medium wc-control transition-colors hover:bg-[rgba(30,60,83,0.04)] cursor-pointer"
+              className="w-full flex items-center justify-between px-3 py-2 text-[15px] font-medium wc-control transition-colors hover:bg-[var(--wc-hover)] cursor-pointer"
               style={{ color: 'var(--wc-navy)' }}
             >
               <span className="flex items-center gap-2 min-w-0">
@@ -330,7 +330,7 @@ export const Shell: React.FC<ShellProps> = ({
               type="button"
               onClick={() => setTcOpen((prev) => !prev)}
               aria-expanded={tcOpen}
-              className="w-full flex items-center justify-between px-3 py-2 text-[15px] font-medium wc-control transition-colors hover:bg-[rgba(30,60,83,0.04)] cursor-pointer"
+              className="w-full flex items-center justify-between px-3 py-2 text-[15px] font-medium wc-control transition-colors hover:bg-[var(--wc-hover)] cursor-pointer"
               style={{ color: 'var(--wc-navy)' }}
             >
               <span className="flex items-center gap-2 min-w-0">
@@ -383,7 +383,7 @@ export const Shell: React.FC<ShellProps> = ({
             e.preventDefault();
             handleNav('sign-in');
           }}
-          className="flex items-center justify-between gap-2 px-3 py-2 text-[13px] font-medium wc-control transition-colors hover:bg-[rgba(30,60,83,0.04)] min-w-0"
+          className="flex items-center justify-between gap-2 px-3 py-2 text-[13px] font-medium wc-control transition-colors hover:bg-[var(--wc-hover)] min-w-0"
           style={{
             backgroundColor:
               currentRoute === 'sign-in' ? 'var(--wc-nav-active-bg)' : 'transparent',
@@ -478,7 +478,7 @@ export const Shell: React.FC<ShellProps> = ({
                 aria-haspopup="menu"
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-medium wc-btn-outline transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 style={{
-                  borderColor: tourMenuOpen ? 'var(--wc-navy)' : 'var(--wc-border)',
+                  borderColor: tourMenuOpen ? 'var(--wc-primary)' : 'var(--wc-border)',
                   backgroundColor: tourMenuOpen ? 'var(--wc-nav-active-bg)' : undefined,
                 }}
               >
@@ -504,7 +504,7 @@ export const Shell: React.FC<ShellProps> = ({
                       type="button"
                       role="menuitem"
                       onClick={() => onSelectTour(track.id)}
-                      className="w-full text-left px-3 py-2.5 rounded-[8px] transition-colors hover:bg-[rgba(30,60,83,0.05)] cursor-pointer space-y-0.5 block"
+                      className="w-full text-left px-3 py-2.5 rounded-[8px] transition-colors hover:bg-[var(--wc-hover)] cursor-pointer space-y-0.5 block"
                       style={{ borderColor: 'var(--wc-border)' }}
                     >
                       <div className="flex items-center justify-between gap-2">

@@ -134,7 +134,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   const highlightStyle = (id: string) =>
     tourTargetId === id
       ? {
-          outline: '3px solid var(--wc-navy)',
+          outline: '3px solid var(--wc-primary)',
           outlineOffset: '4px',
         }
       : undefined;
