@@ -243,9 +243,12 @@ describe('Digital employee profiles match the steps they perform', () => {
       'Exceptions analyst': ['5.1', '5.2'],
       'Trade compliance analyst': ['5.4'],
       'Onboarding specialist': ['2.3', '2.5', '2.8', '2.9'],
-      'Sourcing analyst': ['2.1'],
-      'Buying assistant': ['3.1'],
-      'Payments & close analyst': ['6.1'],
+      // rohan-digital-employees section 2.
+      'Sourcing analyst': ['2.1', '2.6'],
+      'Buying assistant': ['3.1', '3.2'],
+      'Payments & close analyst': ['6.1', '6.4'],
+      'Requisition assistant': ['1.1', '1.2'],
+      'Receiving assistant': ['4.1'],
     });
   });
 });

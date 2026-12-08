@@ -229,7 +229,7 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
                         color: 'var(--wc-navy-muted)',
                       }}
                     >
-                      Not started
+                      {DESIGNED_NOT_LIVE}
                     </span>
                   </div>
                   <div className="text-[13px] font-medium wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>

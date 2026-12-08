@@ -197,7 +197,9 @@ describe('Recommended for Norvik (stage 7)', () => {
   });
 
   it('names the roles no digital employee fits', () => {
-    expect(rolesNoDigitalEmployeeFits()).toEqual(expect.arrayContaining(['requester', 'buyer', 'budget-owner', 'receiving-clerk']));
+    expect(rolesNoDigitalEmployeeFits()).toEqual(expect.arrayContaining(['requester', 'budget-owner', 'receiving-clerk']));
+    // D1 moved Buying assistant under Buyer, so Buyer now has a digital employee.
+    expect(rolesNoDigitalEmployeeFits()).not.toContain('buyer');
   });
 
   it('is a pure function: the same inputs give the same answer, with no score', () => {
