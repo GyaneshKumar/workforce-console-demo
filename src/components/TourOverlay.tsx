@@ -12,6 +12,11 @@ interface TourOverlayProps {
   onClose: () => void;
   /** Starts the track again from step 1. A track whose steps change the demo resets it first. */
   onRestart: () => void;
+  /**
+   * Given for a track whose closing card offers only "Back to Home" and "Take another tour"
+   * (Iris, 8 December, tours and Logs: the CFO tour).
+   */
+  onBackToHome?: () => void;
 }
 
 
@@ -82,6 +87,7 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
   onPickAnotherTour,
   onClose,
   onRestart,
+  onBackToHome,
 }) => {
   const steps = track.steps;
   const total = steps.length;
@@ -464,32 +470,53 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
               {track.completionBody}
             </p>
 
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <button
-                ref={primaryRef}
-                type="button"
-                onClick={onClose}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-semibold wc-btn-primary cursor-pointer whitespace-nowrap"
-              >
-                Explore on your own
-              </button>
-              <button
-                type="button"
-                onClick={onPickAnotherTour}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-[13px] font-medium wc-btn-secondary cursor-pointer whitespace-nowrap"
-              >
-                <Compass size={14} aria-hidden="true" />
-                <span>Pick another tour</span>
-              </button>
-              <button
-                type="button"
-                onClick={onRestart}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-[13px] font-medium wc-btn-secondary cursor-pointer whitespace-nowrap"
-              >
-                <RotateCcw size={14} aria-hidden="true" />
-                <span>{restartResets ? 'Reset demo and restart' : 'Restart'}</span>
-              </button>
-            </div>
+            {onBackToHome ? (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  ref={primaryRef}
+                  type="button"
+                  onClick={onBackToHome}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-semibold wc-btn-primary cursor-pointer whitespace-nowrap"
+                >
+                  Back to Home
+                </button>
+                <button
+                  type="button"
+                  onClick={onPickAnotherTour}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-[13px] font-medium wc-btn-secondary cursor-pointer whitespace-nowrap"
+                >
+                  <Compass size={14} aria-hidden="true" />
+                  <span>Take another tour</span>
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  ref={primaryRef}
+                  type="button"
+                  onClick={onClose}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-semibold wc-btn-primary cursor-pointer whitespace-nowrap"
+                >
+                  Explore on your own
+                </button>
+                <button
+                  type="button"
+                  onClick={onPickAnotherTour}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-[13px] font-medium wc-btn-secondary cursor-pointer whitespace-nowrap"
+                >
+                  <Compass size={14} aria-hidden="true" />
+                  <span>Pick another tour</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onRestart}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-[13px] font-medium wc-btn-secondary cursor-pointer whitespace-nowrap"
+                >
+                  <RotateCcw size={14} aria-hidden="true" />
+                  <span>{restartResets ? 'Reset demo and restart' : 'Restart'}</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>

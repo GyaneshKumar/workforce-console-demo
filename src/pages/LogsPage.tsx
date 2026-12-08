@@ -6,7 +6,7 @@ import { ROUTE_TITLES } from '../data/mockData';
 import type { ChainedLogEntry, LogEntry, OperationalCase, PersonProfile } from '../types/console';
 import { clockTime } from '../utils/caseView';
 import { demoNow } from '../utils/demoClock';
-import type { LogRowType, LogRowView } from '../utils/logRows';
+import { ACTIVITY_KIND_LABELS, activityKindOf, type ActivityKind, type LogRowView } from '../utils/logRows';
 
 /** What "Verify chain" reports after recomputing every entry. */
 export interface LogChainResult {
@@ -35,12 +35,12 @@ interface LogsPageProps {
   onVerifyChain?: () => Promise<LogChainResult>;
 }
 
-type TypeFilter = 'all' | LogRowType;
+type TabId = LogEntry['tab'];
+type TypeFilter = 'all' | ActivityKind;
 type WhoFilter = 'all' | LogEntry['actorType'];
 
-const TYPE_OPTIONS: { id: TypeFilter; label: string }[] = [
-  { id: 'all', label: 'All types' },
-  { id: 'onboarding', label: 'Onboarding' },
+/** K7: two records, two tabs. Activity is the work; Change history is configuration, access and set-up. */
+const TABS: { id: TabId; label: string }[] = [
   { id: 'Activity', label: 'Activity' },
   { id: 'Change history', label: 'Change history' },
 ];
@@ -93,10 +93,13 @@ const FilterPill = <T extends string>({
 };
 
 /**
- * Logs (Iris UI-13, o9b; answer I9): filter pills, Export, Verify chain and one table, "When",
- * "Who, as which role", "What happened", newest first with a date on every row.
+ * Logs (Iris UI-13, o9b; answer I9): Export and Verify chain, the Activity and Change history
+ * tabs (K7), and one table per tab, "When", "Who, as which role", "What happened", newest first
+ * with a date on every row. Inside Activity the Type filter sits beside the actor filter (Iris,
+ * 8 December, tours and Logs); Change history has the actor filter.
  */
 export const LogsPage: React.FC<LogsPageProps> = ({ viewer, entries, cases, tourTargetId, onVerifyChain }) => {
+  const [tab, setTab] = useState<TabId>('Activity');
   const [type, setType] = useState<TypeFilter>('all');
   const [who, setWho] = useState<WhoFilter>('all');
   const [verifying, setVerifying] = useState(false);
@@ -111,13 +114,26 @@ export const LogsPage: React.FC<LogsPageProps> = ({ viewer, entries, cases, tour
   const verifyAccess = canVerifyLog(viewer);
   const verifyOpen = Boolean(onVerifyChain) && verifyAccess.allowed;
   const verifyReason = !onVerifyChain ? 'Verify chain opens once every entry carries its checksum chain.' : verifyAccess.allowed ? null : verifyAccess.reason;
-  const shown = rows.filter((r) => (type === 'all' || r.type === type) && (who === 'all' || r.entry.actorType === who));
+  const inTab = rows.filter((r) => r.entry.tab === tab);
+  const activityRows = rows.filter((r) => r.entry.tab === 'Activity');
+  // Only the types the Activity rows hold, in a fixed order.
+  const typeOptions: { id: TypeFilter; label: string }[] = [
+    { id: 'all', label: 'All types' },
+    ...(Object.keys(ACTIVITY_KIND_LABELS) as ActivityKind[])
+      .filter((k) => k === type || activityRows.some((r) => activityKindOf(r) === k))
+      .map((k) => ({ id: k, label: ACTIVITY_KIND_LABELS[k] })),
+  ];
+  const shown = inTab.filter(
+    (r) => (tab !== 'Activity' || type === 'all' || activityKindOf(r) === type) && (who === 'all' || r.entry.actorType === who),
+  );
+  const tabCount = (id: TabId) => rows.filter((r) => r.entry.tab === id).length;
 
   const handleExport = () => {
     const payload = JSON.stringify(
       {
         exportedAt: new Date().toISOString(),
-        filters: { type, who },
+        tab,
+        filters: tab === 'Activity' ? { type, who } : { who },
         logIntact: verified ? verified.result.ok : null,
         entries: shown.map((r) => ({ when: r.when, who: r.who, asRole: r.asRole, what: r.what, outcome: r.entry.outcome, checksum: r.checksum })),
       },
@@ -128,7 +144,7 @@ export const LogsPage: React.FC<LogsPageProps> = ({ viewer, entries, cases, tour
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'workforce-console-log.json';
+    a.download = `workforce-console-${tab.toLowerCase().replace(/\s+/g, '-')}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -159,8 +175,6 @@ export const LogsPage: React.FC<LogsPageProps> = ({ viewer, entries, cases, tour
           {ROUTE_TITLES.logs}
         </h1>
         <div className="flex flex-wrap items-center gap-2.5">
-          <FilterPill label="Type" value={type} options={TYPE_OPTIONS} onChange={setType} />
-          <FilterPill label="Who" value={who} options={WHO_OPTIONS} onChange={setWho} />
           <button
             type="button"
             onClick={handleExport}
@@ -210,7 +224,39 @@ export const LogsPage: React.FC<LogsPageProps> = ({ viewer, entries, cases, tour
         </div>
       )}
 
-      <section className="wc-card mt-4 overflow-hidden" aria-label="Log entries">
+      <div className="mt-4 flex flex-wrap items-end justify-between gap-3" style={{ borderBottom: '1px solid var(--wc-line)' }}>
+        <div role="tablist" aria-label="Log" className="flex gap-6">
+          {TABS.map((t) => {
+            const on = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                id={`logs-tab-${t.id === 'Activity' ? 'activity' : 'changes'}`}
+                aria-selected={on}
+                aria-controls="logs-panel"
+                onClick={() => setTab(t.id)}
+                className="pb-2.5 text-[15px] font-medium cursor-pointer tabular-nums"
+                style={{ color: on ? 'var(--wc-primary)' : 'var(--wc-muted)', borderBottom: on ? '2px solid var(--wc-primary)' : '2px solid transparent', marginBottom: -1 }}
+              >
+                {t.label} · {tabCount(t.id)}
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex flex-wrap items-center gap-2.5 pb-2">
+          {tab === 'Activity' && <FilterPill label="Type" value={type} options={typeOptions} onChange={setType} />}
+          <FilterPill label="Who" value={who} options={WHO_OPTIONS} onChange={setWho} />
+        </div>
+      </div>
+
+      <section
+        id="logs-panel"
+        role="tabpanel"
+        aria-labelledby={`logs-tab-${tab === 'Activity' ? 'activity' : 'changes'}`}
+        className="wc-card mt-4 overflow-hidden"
+      >
         <div className="overflow-x-auto">
           <table className="w-full text-left text-[14px]">
             <thead>
@@ -253,7 +299,7 @@ export const LogsPage: React.FC<LogsPageProps> = ({ viewer, entries, cases, tour
           </table>
         </div>
         <p className="px-6 py-3.5 text-[13px]" style={{ ...muted, borderTop: '1px solid var(--wc-line)' }}>
-          Showing {shown.length} of {rows.length}. Nobody can edit or remove an entry.
+          Showing {shown.length} of {inTab.length} in {tab}. Nobody can edit or remove an entry.
         </p>
       </section>
     </div>

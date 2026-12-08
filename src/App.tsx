@@ -53,7 +53,9 @@ import { CasePage } from './pages/CasePage';
 import { ROLES_BY_ID } from './data/access/roles';
 import { ChangeRequestsPage } from './pages/ChangeRequestsPage';
 import { DigitalEmployeesPage } from './pages/DigitalEmployeesPage';
-import { DirectoryPage } from './pages/DirectoryPage';
+import { PeopleAccessPage } from './pages/PeopleAccessPage';
+import { usePeopleAccess } from './components/people/usePeopleAccess';
+import { releaseClaimsOf } from './access/directorySync';
 import { EmployeeProfilePage } from './pages/EmployeeProfilePage';
 import { GovernancePage } from './pages/GovernancePage';
 import { HomePage } from './pages/HomePage';
@@ -341,6 +343,15 @@ export default function App() {
     [stops],
   );
   const lifecycle = useCaseLifecycle({ cases, setCases, setLogs: writeLogs, toast: setDemoToast, isStopped: isStoppedEmployee });
+  // K10: people and access from the simulated directory. A leaver's claims return to the queue.
+  const peopleAccess = usePeopleAccess({
+    onReleaseClaims: (personId) => {
+      const released = releaseClaimsOf(cases, personId);
+      if (released.released.length > 0) setCases(released.cases);
+      return released.released;
+    },
+    toast: setDemoToast,
+  });
   const [integrationsTab, setIntegrationsTab] = useState<IntegrationsTabId>('native');
   const [s2pWorkflowVersions, setS2pWorkflowVersions] = useState<S2PWorkflowVersion[]>(
     loadInitialS2PVersions
@@ -543,6 +554,11 @@ export default function App() {
     handleSelectTour(trackId);
   };
 
+  const handleTourBackToHome = () => {
+    handleCloseTour();
+    navigate('home');
+  };
+
   const handlePickAnotherTour = () => {
     handleCloseTour();
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -666,6 +682,7 @@ export default function App() {
     setMcpServers(MCP_SERVERS_INITIAL);
     setAccessMatrix(ACCESS_MATRIX_INITIAL);
     setToolCalls(TOOL_CALLS_INITIAL);
+    peopleAccess.reset();
     void resetLedger(demoResetEntry(), LOG_ENTRIES_BASE);
     setSetup(SETUP_INITIAL);
     setSetupStageId(null);
@@ -1271,9 +1288,10 @@ export default function App() {
         );
       case 'directory':
         return (
-          <DirectoryPage
+          <PeopleAccessPage
+            viewer={currentUser}
+            access={peopleAccess}
             initialPersonId={selectedDirectoryPersonId}
-            tourTargetId={activeTourTargetId}
             onClearInitialPersonId={() => setSelectedDirectoryPersonId(null)}
             onOpenEmployeeProfile={openEmployeeProfile}
           />
@@ -1398,6 +1416,8 @@ export default function App() {
         onPickAnotherTour={handlePickAnotherTour}
         onRestart={handleRestartTour}
         onClose={handleCloseTour}
+        // Iris, 8 Dec (tours and Logs): the CFO tour's closing card offers Back to Home and Take another tour.
+        {...(activeTourId === 'source-to-pay' ? { onBackToHome: handleTourBackToHome } : {})}
       />
 
       {demoToast && (
