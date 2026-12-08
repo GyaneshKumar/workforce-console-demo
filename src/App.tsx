@@ -46,6 +46,7 @@ import { BriefPage } from './pages/BriefPage';
 import { CasesPage } from './pages/CasesPage';
 import { CasePage } from './pages/CasePage';
 import type { RoleId } from './types/access';
+import { ROLES_BY_ID } from './data/access/roles';
 import { ChangeRequestsPage } from './pages/ChangeRequestsPage';
 import { DigitalEmployeesPage } from './pages/DigitalEmployeesPage';
 import { DirectoryPage } from './pages/DirectoryPage';
@@ -94,6 +95,7 @@ import {
   SystemConnector,
   FlowId,
   ToolCallLogEntry,
+  TourStepAction,
   TourTrackId,
 } from './types/console';
 import { countNeedsAPerson } from './utils/caseCounts';
@@ -101,12 +103,15 @@ import { casesVisibleTo } from './utils/visibleCases';
 import {
   activityLogEntries,
   applyCaseTypeDecision,
+  caseContext,
   clockTime,
   statusAfterDecision,
   withEvidenceReceived,
 } from './utils/caseView';
 import { claimCase } from './utils/casesList';
 import { S2P_STORY } from './data/s2pStory';
+import { demoNow, resetDemoClock, setDemoNow } from './utils/demoClock';
+import { evidenceControl } from './utils/evidenceControl';
 import { formatProcessLabel } from './utils/format';
 import { getDecisionsForUser } from './utils/inboxDecisions';
 import { can } from './access/can';
@@ -380,7 +385,7 @@ export default function App() {
   const takeCase = (caseId: string) => {
     const target = cases.find((c) => c.id === caseId);
     if (target && !target.claimedBy && can(currentUser, 'case.claim', caseResource(target)).allowed) {
-      setCases((prev) => claimCase(prev, caseId, currentUser, clockTime(S2P_STORY.now)));
+      setCases((prev) => claimCase(prev, caseId, currentUser, clockTime(demoNow())));
     }
     openCasePage(caseId);
   };
@@ -450,6 +455,7 @@ export default function App() {
 
   const handleCloseTour = () => {
     setTourOpen(false);
+    if (activeTourTrack.steps[tourStepIndex]?.demoControlsOpen) setDemoDrawerOpen(false);
     if (activeTourId === 'admin-workflow') {
       const elena = PEOPLE.find((p) => p.id === 'elena-marsh');
       if (elena) {
@@ -464,18 +470,53 @@ export default function App() {
     setTourMenuOpen(true);
   };
 
+  /**
+   * R7: Next does a step's action when the presenter has not, so the tour cannot get stuck.
+   * A decision the presenter pressed and can still undo is written at once instead.
+   */
+  const runTourAction = (action: TourStepAction, step: (typeof activeTourTrack.steps)[number]) => {
+    const caseId = step.caseId ?? S2P_STORY.evidenceArrival.caseId;
+    const pendingHere = caseDecisions.pending?.caseId === caseId ? caseDecisions.pending : null;
+    if (pendingHere) {
+      caseDecisions.undo();
+      writeCaseDecision(pendingHere);
+      return;
+    }
+    if (action === 'evidence-received') {
+      handleEvidenceReceived(caseId, S2P_STORY.evidenceArrival.at);
+      return;
+    }
+    const target = cases.find((c) => c.id === caseId);
+    const roleId = target ? caseContext(target).routed.decidingRoleId : null;
+    if (!target || !roleId || target.status !== 'Needs a person') return;
+    const roleName = ROLES_BY_ID[roleId].name;
+    if (action === 'wait-for-evidence' && step.prefill) {
+      handleDecideCase(caseId, 'sent-back', step.prefill.reason, currentUser, roleName, { outcomeId: step.prefill.choiceId, roleId });
+    } else if (action === 'file-refund-claim') {
+      handleDecideCase(caseId, 'approved', '', currentUser, roleName, { outcomeId: 'file-refund-claim', roleId });
+    }
+  };
+
   const handleTourStepChange = (nextIndex: number) => {
     const steps = activeTourTrack.steps;
     const bounded = Math.max(0, Math.min(steps.length, nextIndex));
+    const leaving = steps[tourStepIndex];
+    if (bounded === tourStepIndex + 1 && leaving?.action) runTourAction(leaving.action, leaving);
     setTourStepIndex(bounded);
+    setDemoDrawerOpen(Boolean(steps[bounded]?.demoControlsOpen));
     if (bounded < steps.length) {
       const stepPerson = PEOPLE.find((p) => p.id === (steps[bounded].personaId ?? activeTourTrack.personaId));
-      if (stepPerson && stepPerson.id !== currentUser.id) setCurrentUser(stepPerson);
+      if (stepPerson && stepPerson.id !== currentUser.id) {
+        setCurrentUser(stepPerson);
+        setDemoToast(`Now signed in as ${stepPerson.name} (${stepPerson.role})`);
+      }
       const targetRoute = steps[bounded].route;
       if (targetRoute === 'integrations') {
         setIntegrationsTab('native');
       }
-      navigate(targetRoute);
+      const caseId = steps[bounded].caseId;
+      if (caseId) openCasePage(caseId);
+      else navigate(targetRoute);
     }
   };
 
@@ -520,6 +561,7 @@ export default function App() {
     setIntegrationsTab('native');
     setS2pWorkflowVersions(createBaselineS2PVersions());
     setLimitsChangedCount(2);
+    resetDemoClock();
     try {
       localStorage.removeItem(S2P_VERSIONS_STORAGE_KEY);
       localStorage.removeItem(S2P_LIMITS_CHANGED_KEY);
@@ -666,8 +708,8 @@ export default function App() {
     const target = cases.find((c) => c.id === caseId);
     if (!target) return;
 
-    // The demo clock (S2P_STORY.now, 11:30), in the style of the seeded rows.
-    const timeShort = clockTime(S2P_STORY.now);
+    // The demo clock (11:30, or 14:10 once the evidence arrived), in the style of the seeded rows.
+    const timeShort = clockTime(demoNow());
     const timeSec = `${timeShort}:00`;
     const approved = decision === 'approved';
     const sentBack = decision === 'sent-back';
@@ -682,7 +724,7 @@ export default function App() {
         typeOutcome.outcomeId,
         { personId: actor.id, roleId: typeOutcome.roleId },
         reason,
-        S2P_STORY.now,
+        demoNow(),
         PEOPLE
       );
       if (!applied.ok) {
@@ -791,12 +833,22 @@ export default function App() {
   const caseDecisions = usePendingDecision(writeCaseDecision);
 
   /**
-   * R6 setter for prompt R7 ("Tembusu evidence received" in Demo controls): the evidence for
-   * a case arrives at the demo time `atIso`. R7 adds the control, the clock, the toast and the
-   * Logs row. Read the state with `isEvidenceReceived()` from src/utils/caseView.ts.
+   * R7 "Tembusu evidence received" in Demo controls (rohan-s2p-process.md section 4.2): the
+   * evidence for a case arrives at the demo time `atIso`. Moves the demo clock, returns the case,
+   * writes its Activity line to Logs and shows the toast. Only while the case is Sent back.
+   * Read the state with `isEvidenceReceived()` from src/utils/caseView.ts.
    */
+  const evidence = evidenceControl(cases, PEOPLE);
   const handleEvidenceReceived = (caseId: string, atIso: string) => {
-    setCases((prev) => withEvidenceReceived(prev, caseId, atIso));
+    if (caseId !== evidence.caseId || !evidence.enabled) return;
+    const next = withEvidenceReceived(cases, caseId, atIso);
+    const updated = next.find((c) => c.id === caseId);
+    if (!updated || updated === cases.find((c) => c.id === caseId)) return;
+    setDemoNow(atIso);
+    setCases(next);
+    const line = updated.addedActivity?.[0];
+    if (line) setCustomLogs((prev) => [...activityLogEntries(updated, [line], `${clockTime(atIso)}:00`, PEOPLE), ...prev]);
+    setDemoToast(evidence.toast);
   };
   // The duty case's outcome for the CFO Home story card, derived from the case state.
   const dutyCase = cases.find((c) => c.caseType === 'duty-correction');
@@ -1270,6 +1322,8 @@ export default function App() {
         onSetDataSource={setDataSource}
         onResetDemo={handleResetDemo}
         onStartSetup={handleStartSetup}
+        evidence={evidence}
+        onEvidenceReceived={() => handleEvidenceReceived(evidence.caseId, evidence.at)}
       />
 
       <TourOverlay

@@ -29,7 +29,8 @@ Other scripts:
 
 ## Find your way around the demo
 
-- **Tour** (top bar) runs two guided walkthroughs: Source to Pay (recommended), and Admin: change a workflow.
+- **Tour** (top bar) runs two guided walkthroughs: One part, from purchase order to refund claim (recommended), and Admin: change a workflow.
+- **Demo controls** also has **Tembusu evidence received**: after Priya Raman chooses Wait for evidence on S2P-6105, it makes the supplier's origin evidence arrive and moves the demo clock to 14:10.
 - **Demo controls** has **Reset demo**. Press it before every run, because it restores the open decisions and signs Elena back in.
 - **Switch person** (top bar) lists the Source to Pay people with their role and scope; pick one to sign in as them, for example Morgan Ellis (Admin). Only an admin can edit the Source to Pay workflow.
 

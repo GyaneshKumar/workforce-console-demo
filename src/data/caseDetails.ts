@@ -18,6 +18,8 @@ const n = (v: number) => v.toLocaleString('en-US');
 
 /** The story's day (Tue 17 Nov), so times on case facts follow its clock. */
 const DAY = S2P_STORY.now.slice(0, 10);
+/** "14:10": when Tembusu's origin evidence arrives (section 4.2). */
+const EVIDENCE_AT = S2P_STORY.evidenceArrival.at.slice(11, 16);
 
 const DUTY_CASE: CaseDetail = {
   facts: { category: 'Semiconductors' },
@@ -120,10 +122,10 @@ const DUTY_CASE: CaseDetail = {
     complete: false,
     received: {
       title: `${po.supplier.shortName} origin evidence`,
-      status: "certificate of origin and manufacturer's statement · received 14:10",
+      status: `certificate of origin and manufacturer's statement · received ${EVIDENCE_AT}`,
     },
     nowKnown: `${po.supplier.shortName}'s certificate of origin and manufacturer's statement are on the case.`,
-    backWithYou: `Back with you. ${po.supplier.shortName}'s origin evidence arrived at 14:10 and supports ${landed.assumedOrigin} origin. You can now file the refund claim.`,
+    backWithYou: `Back with you. ${po.supplier.shortName}'s origin evidence arrived at ${EVIDENCE_AT} and supports ${landed.assumedOrigin} origin. You can now file the refund claim.`,
   },
   related: [
     {

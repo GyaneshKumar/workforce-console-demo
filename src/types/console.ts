@@ -290,7 +290,19 @@ export interface TourStep {
   targetLabel: string;
   /** Who is signed in for this step; omitted: the track's persona. */
   personaId?: string;
+  /** The case page this step shows (route 's2p-cases'). */
+  caseId?: string;
+  /** When no element carries `targetId`: the card around the first heading found with one of these texts. */
+  targetHeadings?: string[];
+  /** Demo controls are open during this step. */
+  demoControlsOpen?: boolean;
+  /** Next does this step's action when the presenter has not (R7: the tour cannot get stuck). */
+  action?: TourStepAction;
+  /** Pre-filled in the decision card during this step. */
+  prefill?: { choiceId: string; reason: string };
 }
+
+export type TourStepAction = 'wait-for-evidence' | 'evidence-received' | 'file-refund-claim';
 
 export type TourTrackId = 'source-to-pay' | 'admin-workflow' | 'new-organisation';
 

@@ -11,6 +11,7 @@ import { DEFAULT_TIME_LIMIT_HOURS } from './access/routing';
 import { route } from '../access/route';
 import { getDigitalEmployeeProfile } from './employeeRoster';
 import { money, S2P_STORY } from './s2pStory';
+import { demoNow } from '../utils/demoClock';
 import type { AccessResource, CaseStatusName, CaseType, RoleId, S2PStage } from '../types/access';
 import type { Department, OperationalCase } from '../types/console';
 
@@ -470,15 +471,15 @@ export function casesToDecideFor<T extends OperationalCase>(person: AccessPerson
   return cases.filter((c) => waitsForAPerson(c) && can(person, 'case.decide', caseAccessResource(c)).allowed);
 }
 
-/** Whole hours left on the time limit at `now`, rounded; null when nothing waits on a person. */
-export function timeLeftHours(c: Pick<OperationalCase, 'timeLimitAt'>, now: string = STORY.now): number | null {
+/** Whole hours left on the time limit at `now` (the demo clock), rounded; null when nothing waits on a person. */
+export function timeLeftHours(c: Pick<OperationalCase, 'timeLimitAt'>, now: string = demoNow()): number | null {
   if (!c.timeLimitAt) return null;
   const ms = new Date(`${c.timeLimitAt}:00Z`).getTime() - new Date(`${now}:00Z`).getTime();
   return Math.round(ms / 3_600_000);
 }
 
 /** "21h", or null when the case has no time limit. */
-export function timeLeftLabel(c: Pick<OperationalCase, 'timeLimitAt'>, now: string = STORY.now): string | null {
+export function timeLeftLabel(c: Pick<OperationalCase, 'timeLimitAt'>, now: string = demoNow()): string | null {
   const h = timeLeftHours(c, now);
   return h === null ? null : `${h}h`;
 }

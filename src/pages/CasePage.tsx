@@ -5,7 +5,7 @@ import { findDecidingRow } from '../data/access/authority';
 import { ROLES_BY_ID } from '../data/access/roles';
 import { PEOPLE } from '../data/mockData';
 import { getDigitalEmployeeProfile } from '../data/employeeRoster';
-import { S2P_STORY, money } from '../data/s2pStory';
+import { money } from '../data/s2pStory';
 import type { RoleId } from '../types/access';
 import type { CaseActor, RichText } from '../types/caseDetail';
 import type { OperationalCase, PersonProfile } from '../types/console';
@@ -27,6 +27,7 @@ import {
   timeLeftText,
 } from '../utils/caseView';
 import { casesVisibleTo } from '../utils/visibleCases';
+import { demoNow } from '../utils/demoClock';
 import { caseTypeDef } from '../domain/decide';
 import { ActivityList, type ActivityRow } from '../components/case/ActivityList';
 import { DecisionCard, type DecisionCardMode } from '../components/case/DecisionCard';
@@ -167,7 +168,7 @@ export const CasePage: React.FC<CasePageProps> = ({
   const severityTone = record.severity === 'High' ? 'wc-chip-bad' : record.severity === 'Medium' ? 'wc-chip-amber' : 'wc-chip-neutral';
   const roleAbove = decidingRoleId ? ROLES_BY_ID[decidingRoleId].roleAboveId : null;
   const waitingOnPerson = record.status === 'Needs a person';
-  const hours = routed.timeLimitAt && waitingOnPerson ? hoursLeft(routed.timeLimitAt, S2P_STORY.now) : null;
+  const hours = routed.timeLimitAt && waitingOnPerson ? hoursLeft(routed.timeLimitAt, demoNow()) : null;
 
   // ---- Step line ----
   const raiser = facts.raisedBy
