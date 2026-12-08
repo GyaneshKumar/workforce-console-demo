@@ -1,25 +1,28 @@
 import React, { useMemo, useState } from 'react';
-import { OctagonAlert, ShieldCheck } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 import { DepartmentFilter, DepartmentFilterRow } from '../components/DepartmentFilterRow';
 import { FLOWS, PEOPLE } from '../data/mockData';
 import { formatProcessLabel } from '../utils/format';
-import type { AccessDecision } from '../access/can';
+import type { AccessPerson } from '../access/can';
+import type { Stops, StopTarget } from '../access/stops';
+import { StopControl } from '../components/governance/StopControl';
 import { describeAccess } from '../access/describe';
 
 interface GovernancePageProps {
-  emergencyStop: boolean;
-  onToggleEmergencyStop: () => void;
-  /** From can(person, 'stop.all'): the switch is disabled with this reason when not allowed. */
-  stopAccess: AccessDecision;
+  currentUser: AccessPerson;
+  /** K8: what is stopped, at each level. */
+  stops: Stops;
+  /** K8: stop or resume; returns why it was refused, or null. */
+  onStopControl: (target: StopTarget, on: boolean, reason: string, confirmation: string) => string | null;
   canAccessIntegrations?: boolean;
   onOpenIntegrationsAccess?: () => void;
   tourTargetId?: string;
 }
 
 export const GovernancePage: React.FC<GovernancePageProps> = ({
-  emergencyStop,
-  onToggleEmergencyStop,
-  stopAccess,
+  currentUser,
+  stops,
+  onStopControl,
   canAccessIntegrations = false,
   onOpenIntegrationsAccess,
   tourTargetId,
@@ -41,78 +44,14 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({
 
   return (
     <div id="governance-region" style={highlightStyle} className="space-y-5">
-      {/* Stop every digital employee switch (stays global) */}
-      <section
-        className={`p-6 flex flex-wrap items-center justify-between gap-4 ${
-          emergencyStop ? 'wc-banner-brick' : 'wc-card'
-        }`}
-      >
-        <div className="flex items-start gap-3 max-w-2xl min-w-0 flex-1">
-          <div
-            className="w-10 h-10 wc-control flex items-center justify-center shrink-0"
-            style={{
-              backgroundColor: 'transparent',
-              border: emergencyStop ? '1px solid var(--wc-primary)' : '1px solid var(--wc-border)',
-              color: 'var(--wc-navy)',
-            }}
-          >
-            <OctagonAlert size={18} />
-          </div>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h2 className="font-display text-[20px] font-medium wc-wrap-anywhere">Stop every digital employee</h2>
-              <span
-                className="px-2.5 py-0.5 text-[13px] font-medium wc-control max-w-full wc-wrap-anywhere"
-                style={{
-                  backgroundColor: 'transparent',
-                  border: '1px solid var(--wc-border)',
-                  color: 'var(--wc-navy-muted)',
-                }}
-              >
-                Applies to all of Source to Pay
-              </span>
-            </div>
-            <p className="text-[15px] mt-1 leading-relaxed wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-              Immediately halts automated runs and auto-releases across Source to Pay. People retain full manual read and approval access.
-            </p>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          role="switch"
-          aria-checked={emergencyStop}
-          onClick={onToggleEmergencyStop}
-          disabled={!stopAccess.allowed}
-          title={stopAccess.allowed ? undefined : stopAccess.reason}
-          aria-describedby={stopAccess.allowed ? undefined : 'governance-stop-reason'}
-          className="inline-flex items-center gap-3 px-4 py-2.5 text-[13px] font-medium wc-btn-outline cursor-pointer shrink-0 disabled:opacity-55 disabled:cursor-not-allowed"
-          style={{
-            borderColor: emergencyStop ? 'var(--wc-primary)' : 'var(--wc-border-strong)',
-            color: 'var(--wc-navy)',
-          }}
-        >
-          {emergencyStop && <span className="wc-dot wc-dot-brick" aria-hidden="true" />}
-          <span>{emergencyStop ? 'Stopped — Resume workforce' : 'Stop every digital employee'}</span>
-          <span
-            className="w-10 h-5 rounded-full p-0.5 flex items-center transition-colors"
-            style={{
-              backgroundColor: emergencyStop ? 'var(--wc-primary)' : 'var(--wc-border-strong)',
-              justifyContent: emergencyStop ? 'flex-end' : 'flex-start',
-            }}
-          >
-            <span
-              className="w-4 h-4 rounded-full"
-              style={{ backgroundColor: 'var(--wc-card)' }}
-            />
-          </span>
-        </button>
-        {!stopAccess.allowed && (
-          <p id="governance-stop-reason" className="w-full text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-            {stopAccess.reason}
-          </p>
-        )}
-      </section>
+      {/* K8: stop control at three levels (R12) */}
+      <StopControl
+        person={currentUser}
+        stops={stops}
+        processId="source-to-pay"
+        employees={allActiveEmployees}
+        onRequest={onStopControl}
+      />
 
       {/* Limits table (filters by process + department) */}
       <section className="wc-card p-6 space-y-4">

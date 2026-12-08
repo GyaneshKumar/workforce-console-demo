@@ -9,6 +9,8 @@ interface DigitalEmployeesPageProps {
   flowId: FlowId;
   cycleRan: boolean;
   emergencyStop: boolean;
+  /** K8: digital employees stopped one by one on Governance. */
+  stoppedEmployeeIds?: string[];
   tourTargetId?: string;
   onOpenEmployeeProfile: (employeeIdOrTitle: string) => void;
 }
@@ -17,12 +19,14 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
   flowId,
   cycleRan,
   emergencyStop,
+  stoppedEmployeeIds = [],
   tourTargetId,
   onOpenEmployeeProfile,
 }) => {
   const flow = FLOWS[flowId];
 
-  const workingTodayCount = emergencyStop ? 0 : flow.activeEmployees.length;
+  const isStopped = (id: string) => emergencyStop || stoppedEmployeeIds.includes(id);
+  const workingTodayCount = flow.activeEmployees.filter((e) => !isStopped(e.id)).length;
   const releasedCount = flow.activeEmployees.reduce(
     (sum, e) => sum + e.releasedWithoutPersonAfterCycle,
     0
@@ -113,7 +117,7 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
           {flow.activeEmployees.map((emp) => {
             const runs = cycleRan ? emp.runsTodayAfterCycle : emp.runsTodayBase;
             const isFault = false;
-            const rowStatus = emergencyStop ? 'Stopped' : isFault ? 'Failed run' : emp.status;
+            const rowStatus = isStopped(emp.id) ? 'Stopped' : isFault ? 'Failed run' : emp.status;
             const profileTarget = emp.profileId ?? emp.name;
             return (
               <article

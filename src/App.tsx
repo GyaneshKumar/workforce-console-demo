@@ -9,7 +9,7 @@
  * - Screens & Overlays Audited: HomePage, InboxPage, CasesPage, DigitalEmployeesPage, BriefPage, AskPage, SourceToPayFlowPage (By stage + Whole map + StepDetailPanel + WorkflowBuilder + Publish/History), SupervisorPage, GovernancePage, IntegrationsPage (Connectors + MCP servers + Access + Health & logs + Drawers/Modals), ChangeRequestsPage, LogsPage, ArchitecturePage, DemoDrawer, TourOverlay.
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import { usePendingDecision, type PendingDecision } from './components/case/usePendingDecision';
 import { useCaseLifecycle } from './components/case/useCaseLifecycle';
 import { dayAndTime } from './domain/caseLifecycle';
@@ -26,6 +26,8 @@ import {
   CONNECTORS_INITIAL,
   FLOWS,
   INBOX_DECISIONS_INITIAL,
+  LOG_ENTRIES_BASE,
+  LOG_ENTRIES_CYCLE,
   MCP_SERVERS_INITIAL,
   PEOPLE,
   POST_CYCLE_CASES,
@@ -87,6 +89,7 @@ import {
   InboxDecision,
   DataSource,
   LlmMode,
+  LogDraft,
   LogEntry,
   McpLifecycleStatus,
   McpServerRecord,
@@ -104,7 +107,10 @@ import { countNeedsAPerson } from './utils/caseCounts';
 import { casesVisibleTo } from './utils/visibleCases';
 import { activityLogEntries, caseContext, clockTime, withEvidenceReceived } from './utils/caseView';
 import { S2P_STORY } from './data/s2pStory';
-import { setDemoNow } from './utils/demoClock';
+import { demoNow, setDemoNow } from './utils/demoClock';
+import { appendLogs, initLedger, resetLedger, useLedger } from './audit/ledgerStore';
+import { isoFromDateLabel } from './audit/ledger';
+import { isProcessStopped, NO_STOPS, requestStop, withoutStoppedWork, type Stops, type StopTarget } from './access/stops';
 import { evidenceControl } from './utils/evidenceControl';
 import { formatProcessLabel } from './utils/format';
 import { getDecisionsForUser } from './utils/inboxDecisions';
@@ -227,6 +233,28 @@ function replaceHashWithHome() {
 /** The Admin who runs set-up (Morgan Ellis): set-up always starts signed in as this person. */
 const findSetupAdmin = () => PEOPLE.find((p) => p.id === SETUP_SPONSOR.adminIds[0]);
 
+/**
+ * K7: the case lifecycle writes its Logs rows as a state update (newest first); they go to the
+ * chained log instead, oldest first.
+ */
+const writeLogs: Dispatch<SetStateAction<LogEntry[]>> = (action) => {
+  const added = typeof action === 'function' ? action([]) : action;
+  void appendLogs([...added].reverse());
+};
+
+/** K7: Reset demo clears the log and writes this entry first. */
+const demoResetEntry = (): LogDraft => ({
+  id: `log-demo-reset-${Date.now()}`,
+  tab: 'Activity',
+  flow: 'Source to Pay',
+  process: 'source-to-pay',
+  department: 'Oversight',
+  actor: 'Demo controls',
+  actorType: 'System',
+  event: 'Demo reset: the log was cleared and the seeded entries were written again',
+  outcome: 'Completed',
+});
+
 export default function App() {
   const initialLocation = useMemo(() => parseHashLocation(), []);
   const [currentRoute, setCurrentRoute] = useState<RouteId>(initialLocation.route);
@@ -248,7 +276,9 @@ export default function App() {
   const [cycleRan, setCycleRan] = useState<boolean>(false);
   const [llmMode, setLlmMode] = useState<LlmMode>('Recorded');
   const [dataSource, setDataSource] = useState<DataSource>('Seeded');
-  const [emergencyStop, setEmergencyStop] = useState<boolean>(false);
+  // K8: stops at three levels (R12). Whole-workforce screens read `workforceStopped`.
+  const [stops, setStops] = useState<Stops>(NO_STOPS);
+  const workforceStopped = isProcessStopped(stops, 'source-to-pay');
   const [cases, setCases] = useState<OperationalCase[]>(POST_CYCLE_CASES);
   const [inboxDecisions, setInboxDecisions] = useState<InboxDecision[]>(INBOX_DECISIONS_INITIAL);
   const [proposalDecisions, setProposalDecisions] = useState<ProposalDecision[]>(
@@ -262,9 +292,13 @@ export default function App() {
     ACCESS_MATRIX_INITIAL
   );
   const [toolCalls, setToolCalls] = useState<ToolCallLogEntry[]>(TOOL_CALLS_INITIAL);
-  const [customLogs, setCustomLogs] = useState<LogEntry[]>([]);
+  // K7: the chained log in browser storage (src/audit/ledgerStore.ts).
+  const ledger = useLedger();
+  useEffect(() => {
+    void initLedger(LOG_ENTRIES_BASE);
+  }, []);
   // K5, K6: the demo clock and the case lifecycle (claim, release, take over, decide, time limit).
-  const lifecycle = useCaseLifecycle({ cases, setCases, setLogs: setCustomLogs, toast: setDemoToast });
+  const lifecycle = useCaseLifecycle({ cases, setCases, setLogs: writeLogs, toast: setDemoToast });
   const [integrationsTab, setIntegrationsTab] = useState<IntegrationsTabId>('native');
   const [s2pWorkflowVersions, setS2pWorkflowVersions] = useState<S2PWorkflowVersion[]>(
     loadInitialS2PVersions
@@ -527,24 +561,44 @@ export default function App() {
     }
   };
 
-  /** R12, A6: only a holder of stop.all may stop or resume every digital employee. */
-  const handleToggleEmergencyStop = () => {
-    const stopAccess = canUseControl(currentUser, 'stopEverything');
-    if (!stopAccess.allowed) {
-      setDemoToast(stopAccess.reason);
-      return;
-    }
-    setEmergencyStop((prev) => !prev);
+  /**
+   * K8 (R12, A6): stop or resume one level. `requestStop` checks the permission, the reason and
+   * the typed STOP, and gives the log entry (who, role, level, target, reason). Returns why it
+   * was refused, or null.
+   */
+  const handleStopControl = (target: StopTarget, on: boolean, reason: string, confirmation: string): string | null => {
+    const result = requestStop(stops, currentUser, target, {
+      on,
+      reason,
+      confirmation,
+      at: demoNow(),
+      id: `log-stop-${Date.now()}`,
+    });
+    if (!result.ok) return result.why;
+    setStops(result.stops);
+    void appendLogs([result.log]);
+    setDemoToast(result.toast);
+    return null;
+  };
+
+  /** Today's cycle: stopped digital employees write nothing and raise nothing (K8). */
+  const runCycleOnce = () => {
+    if (cycleRan) return;
+    setCycleRan(true);
+    void appendLogs(withoutStoppedWork(LOG_ENTRIES_CYCLE, stops, FLOWS['source-to-pay'].activeEmployees));
   };
 
   const handleRunCycle = () => {
-    if (emergencyStop) return;
-    setCycleRan(true);
+    if (workforceStopped) {
+      setDemoToast('Every digital employee in Source to Pay is stopped, so the cycle cannot run. Resume them on Governance.');
+      return;
+    }
+    runCycleOnce();
   };
 
   const handleGoToDay2 = () => {
     setBusinessDay(2);
-    setCycleRan(true);
+    runCycleOnce();
   };
 
   const handleResetDemo = () => {
@@ -553,7 +607,7 @@ export default function App() {
     setCycleRan(false);
     setLlmMode('Recorded');
     setDataSource('Seeded');
-    setEmergencyStop(false);
+    setStops(NO_STOPS);
     setCases(POST_CYCLE_CASES);
     setInboxDecisions(INBOX_DECISIONS_INITIAL);
     setProposalDecisions(PROPOSAL_DECISIONS_POST_CYCLE);
@@ -563,7 +617,7 @@ export default function App() {
     setMcpServers(MCP_SERVERS_INITIAL);
     setAccessMatrix(ACCESS_MATRIX_INITIAL);
     setToolCalls(TOOL_CALLS_INITIAL);
-    setCustomLogs([]);
+    void resetLedger(demoResetEntry(), LOG_ENTRIES_BASE);
     setSetup(SETUP_INITIAL);
     setSetupStageId(null);
     setIntegrationsTab('native');
@@ -601,16 +655,7 @@ export default function App() {
     }
     const latest = s2pWorkflowVersions[s2pWorkflowVersions.length - 1];
     const nextVersionNumber = (latest?.version ?? 1) + 1;
-    const now = new Date();
-    const timeShort = now.toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-    const timeSec = now.toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
+    const timeShort = clockTime(demoNow());
 
     const nextWorkflows = cloneStageWorkflows(currentS2PWorkflows).map((st) =>
       st.stageIndex === stageIndex
@@ -663,42 +708,20 @@ export default function App() {
     };
     setProposalDecisions((prev) => [auditDecision, ...prev]);
 
-    const checksum = `chk-${Math.abs(
-      changeMessage.split('').reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) | 0, 17)
-    )
-      .toString(16)
-      .slice(0, 4)
-      .padStart(4, '0')}`;
-
-    const activityLog: LogEntry = {
-      id: `log-wf-act-${Date.now()}`,
-      tab: 'Activity',
-      timestamp: timeSec,
+    // K7: a workflow change writes an Activity and a Change history entry to the chained log.
+    const workflowEntry = (tab: LogEntry['tab']): LogDraft => ({
+      id: `log-wf-${tab === 'Activity' ? 'act' : 'chg'}-${Date.now()}`,
+      tab,
       flow: 'Source to Pay',
       process: 'source-to-pay',
       department: 'Procurement',
       actor: currentUser.name,
       actorType: 'Person',
+      actorPersonId: currentUser.id,
       event: changeMessage,
       outcome: 'Completed',
-      checksum,
-    };
-
-    const changeHistoryLog: LogEntry = {
-      id: `log-wf-chg-${Date.now()}`,
-      tab: 'Change history',
-      timestamp: timeSec,
-      flow: 'Source to Pay',
-      process: 'source-to-pay',
-      department: 'Procurement',
-      actor: currentUser.name,
-      actorType: 'Person',
-      event: changeMessage,
-      outcome: 'Completed',
-      checksum,
-    };
-
-    setCustomLogs((prev) => [activityLog, changeHistoryLog, ...prev]);
+    });
+    void appendLogs([workflowEntry('Activity'), workflowEntry('Change history')]);
     setDemoToast(`Version ${nextVersionNumber} saved by ${currentUser.name}`);
     return newVersion;
   };
@@ -782,10 +805,18 @@ export default function App() {
     setDemoNow(atIso);
     setCases(next);
     const line = updated.addedActivity?.[0];
-    if (line) setCustomLogs((prev) => [...activityLogEntries(updated, [line], `${clockTime(atIso)}:00`, PEOPLE), ...prev]);
+    if (line) {
+      const rows = activityLogEntries(updated, [line], `${clockTime(atIso)}:00`, PEOPLE);
+      void appendLogs(rows.map((row) => ({ ...row, at: atIso, caseId })).reverse());
+    }
     setDemoToast(evidence.toast);
   };
 
+  /**
+   * K7: one entry by the signed-in person. `timestamp` is a set-up step's own day ("Mon 1 Jun ·
+   * 09:00"); otherwise the demo clock. `integrationEntry` marks connector, tool-access and
+   * mapping entries (section 8 K7: the Platform engineer sees those).
+   */
   const appendChangeLog = (params: {
     process: FlowId;
     department: LogEntry['department'];
@@ -793,37 +824,24 @@ export default function App() {
     outcome?: LogEntry['outcome'];
     tab?: LogEntry['tab'];
     timestamp?: string;
+    integrationEntry?: boolean;
   }) => {
-    const now = new Date();
-    const timestamp =
-      params.timestamp ??
-      now.toLocaleTimeString([], {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-      });
-    const flowLabel = formatProcessLabel(params.process);
-    const checksum = `chk-${Math.abs(
-      params.event.split('').reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) | 0, 7)
-    )
-      .toString(16)
-      .slice(0, 4)
-      .padStart(4, '0')}`;
-
-    const entry: LogEntry = {
+    const at = (params.timestamp && isoFromDateLabel(params.timestamp, demoNow())) || demoNow();
+    const entry: LogDraft = {
       id: `log-int-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       tab: params.tab ?? 'Change history',
-      timestamp,
-      flow: flowLabel,
+      at,
+      flow: formatProcessLabel(params.process),
       process: params.process,
       department: params.department,
       actor: currentUser.name,
       actorType: 'Person',
+      actorPersonId: currentUser.id,
       event: params.event,
       outcome: params.outcome ?? 'Completed',
-      checksum,
+      ...(params.integrationEntry ? { integrationEntry: true } : {}),
     };
-    setCustomLogs((prev) => [entry, ...prev]);
+    void appendLogs([entry]);
   };
 
   const handleDisableConnector = (connectorId: string) => {
@@ -842,6 +860,7 @@ export default function App() {
         department: target.department,
         event: `Disabled system connector "${target.name}"`,
         outcome: 'Completed',
+        integrationEntry: true,
       });
     }
   };
@@ -858,6 +877,7 @@ export default function App() {
       department: server.department,
       event: `Registered native connector "${server.name}" (${server.version}) as Proposed for review`,
       outcome: 'Completed',
+      integrationEntry: true,
     });
   };
 
@@ -873,10 +893,7 @@ export default function App() {
       return;
     }
     const target = mcpServers.find((s) => s.id === serverId);
-    const todayLabel = `Day ${businessDay} · ${new Date().toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-    })}`;
+    const todayLabel = `Day ${businessDay} · ${clockTime(demoNow())}`;
     setMcpServers((prev) =>
       prev.map((s) =>
         s.id === serverId
@@ -903,6 +920,7 @@ export default function App() {
         department: target.department,
         event: `${actionLabel} native connector "${target.name}" (${nextStatus}): ${reason}`,
         outcome: nextStatus === 'Approved' ? 'Verified' : 'Completed',
+        integrationEntry: true,
       });
     }
   };
@@ -933,6 +951,7 @@ export default function App() {
         department: emp.department,
         event: `Changed tool access for ${emp.name} on "${srv.name}" to ${nextLevel}: ${reason}`,
         outcome: 'Completed',
+        integrationEntry: true,
       });
     }
   };
@@ -1036,7 +1055,7 @@ export default function App() {
             currentUser={currentUser}
             businessDay={businessDay}
             cycleRan={cycleRan}
-            emergencyStop={emergencyStop}
+            emergencyStop={workforceStopped}
             cases={cases}
             tourTargetId={activeTourTargetId}
             onRunCycle={handleRunCycle}
@@ -1071,7 +1090,7 @@ export default function App() {
           <SourceToPayFlowPage
             currentUser={currentUser}
             cycleRan={cycleRan}
-            emergencyStop={emergencyStop}
+            emergencyStop={workforceStopped}
             workflows={currentS2PWorkflows}
             workflowVersions={s2pWorkflowVersions}
             tourTargetId={activeTourTargetId}
@@ -1112,7 +1131,8 @@ export default function App() {
           <DigitalEmployeesPage
             flowId="source-to-pay"
             cycleRan={cycleRan}
-            emergencyStop={emergencyStop}
+            emergencyStop={workforceStopped}
+            stoppedEmployeeIds={stops.employees}
             tourTargetId={activeTourTargetId}
             onOpenEmployeeProfile={openEmployeeProfile}
           />
@@ -1139,7 +1159,7 @@ export default function App() {
         return (
           <SupervisorPage
             cycleRan={cycleRan}
-            emergencyStop={emergencyStop}
+            emergencyStop={workforceStopped}
             proposalDecisions={proposalDecisions}
             tourTargetId={activeTourTargetId}
             onOpenEmployeeProfile={openEmployeeProfile}
@@ -1157,9 +1177,9 @@ export default function App() {
       case 'governance':
         return (
           <GovernancePage
-            emergencyStop={emergencyStop}
-            onToggleEmergencyStop={handleToggleEmergencyStop}
-            stopAccess={canUseControl(currentUser, 'stopEverything')}
+            currentUser={currentUser}
+            stops={stops}
+            onStopControl={handleStopControl}
             canAccessIntegrations={canOpenRoute(currentUser, 'integrations').allowed}
             onOpenIntegrationsAccess={() => {
               setIntegrationsTab('access');
@@ -1196,8 +1216,9 @@ export default function App() {
       case 'logs':
         return (
           <LogsPage
-            cycleRan={cycleRan}
-            extraLogs={customLogs}
+            currentUser={currentUser}
+            entries={ledger}
+            cases={cases}
             tourTargetId={activeTourTargetId}
           />
         );
@@ -1231,7 +1252,7 @@ export default function App() {
         inboxCount={onSetupScreen ? 0 : inboxCount}
         caseCount={onSetupScreen ? 0 : needsAPersonCaseCount}
         supervisorCount={onSetupScreen ? 0 : supervisorIncidentCount}
-        emergencyStop={emergencyStop}
+        emergencyStop={workforceStopped}
         tourTracks={TOUR_TRACKS}
         tourMenuOpen={tourMenuOpen}
         onToggleTourMenu={() => setTourMenuOpen((prev) => !prev)}

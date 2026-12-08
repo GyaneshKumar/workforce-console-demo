@@ -1,31 +1,37 @@
 import React, { useMemo, useState } from 'react';
 import { CheckCircle2, Download, ShieldCheck } from 'lucide-react';
 import { DepartmentFilter, DepartmentFilterRow } from '../components/DepartmentFilterRow';
-import { LOG_ENTRIES_BASE, LOG_ENTRIES_POST_CYCLE } from '../data/mockData';
-import { LogEntry } from '../types/console';
+import type { ChainedLogEntry, OperationalCase } from '../types/console';
+import type { AccessPerson } from '../access/can';
+import { canVerifyLog, logRowsVisibleTo } from '../access/logView';
+import { verifyStoredLedger, type LedgerVerification } from '../audit/ledgerStore';
 import { pluralize } from '../utils/format';
 
 interface LogsPageProps {
-  cycleRan: boolean;
-  extraLogs?: LogEntry[];
+  /** K7: the signed-in person; rows are filtered by can(person, 'log.view', entry). */
+  currentUser: AccessPerson;
+  /** K7: the chained log (useLedger), oldest first. */
+  entries: readonly ChainedLogEntry[];
+  /** K7: the cases, so an entry about a case shows exactly when the case may be viewed. */
+  cases: readonly OperationalCase[];
   tourTargetId?: string;
 }
 
 export const LogsPage: React.FC<LogsPageProps> = ({
-  cycleRan,
-  extraLogs,
+  currentUser,
+  entries,
+  cases,
   tourTargetId,
 }) => {
   const [tab, setTab] = useState<'Activity' | 'Change history'>('Activity');
   const [departmentFilter, setDepartmentFilter] = useState<DepartmentFilter>('All');
   const [actorFilter, setActorFilter] = useState<string>('All actors');
   const [search, setSearch] = useState<string>('');
-  const [integrityCheckedAt, setIntegrityCheckedAt] = useState<string>('Verified at page load');
+  const [verification, setVerification] = useState<LedgerVerification | null>(null);
+  const verifyAccess = canVerifyLog(currentUser);
 
-  const sourceEntries = [
-    ...(extraLogs ?? []),
-    ...(cycleRan ? LOG_ENTRIES_POST_CYCLE : LOG_ENTRIES_BASE),
-  ];
+  // K7: the rows this person may see, newest first, each with its date (I9).
+  const sourceEntries = useMemo(() => logRowsVisibleTo(currentUser, entries, cases), [currentUser, entries, cases]);
 
   const filteredEntries = useMemo(() => {
     return sourceEntries
@@ -46,7 +52,7 @@ export const LogsPage: React.FC<LogsPageProps> = ({
         exportedAt: new Date().toISOString(),
         departmentFilter,
         tab,
-        logIntact: true,
+        logIntact: verification ? verification.ok : null,
         entries: filteredEntries,
       },
       null,
@@ -71,23 +77,32 @@ export const LogsPage: React.FC<LogsPageProps> = ({
       {/* Header + Log intact check + Export */}
       <section className="wc-card p-6 flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3">
-          <div className="wc-badge px-3.5 py-2 gap-2">
-            <span className="wc-dot wc-dot-sage" aria-hidden="true" />
-            <CheckCircle2 size={16} className="shrink-0" />
-            <span>Log intact · {integrityCheckedAt}</span>
-          </div>
+          {verification && (
+            <div className="wc-badge px-3.5 py-2 gap-2" role="status">
+              <span className={`wc-dot ${verification.ok ? 'wc-dot-sage' : 'wc-dot-brick'}`} aria-hidden="true" />
+              <CheckCircle2 size={16} className="shrink-0" />
+              <span className="whitespace-normal">{verification.report}</span>
+            </div>
+          )}
           <button
             type="button"
-            onClick={() =>
-              setIntegrityCheckedAt(`Verified ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`)
-            }
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-medium wc-btn-outline cursor-pointer"
+            onClick={() => {
+              void verifyStoredLedger().then(setVerification);
+            }}
+            disabled={!verifyAccess.allowed}
+            title={verifyAccess.allowed ? undefined : verifyAccess.reason}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-medium wc-btn-outline cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
           >
             <ShieldCheck size={18} />
             <span>Verify chain</span>
           </button>
         </div>
 
+        {!verifyAccess.allowed && (
+          <p className="w-full text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+            {verifyAccess.reason}
+          </p>
+        )}
         <button
           type="button"
           onClick={handleExport}
@@ -187,12 +202,12 @@ export const LogsPage: React.FC<LogsPageProps> = ({
                 filteredEntries.map((entry) => (
                   <tr key={entry.id}>
                     <td className="py-3 pr-4 tabular-nums wc-sticky-col min-w-[110px] whitespace-nowrap">
-                      {entry.timestamp}
+                      {entry.dateLabel}
                     </td>
                     <td className="py-3 pr-4 min-w-[130px] whitespace-nowrap">{entry.flow}</td>
                     <td className="py-3 pr-4 min-w-[120px] whitespace-nowrap">{entry.department}</td>
                     <td className="py-3 pr-4 font-medium min-w-[180px] whitespace-nowrap">
-                      {entry.actor} ({entry.actorRole ?? entry.actorType})
+                      {entry.actorLabel}
                     </td>
                     <td className="py-3 pr-4 min-w-[240px] max-w-[360px]">
                       <div className="line-clamp-2" title={entry.event}>
