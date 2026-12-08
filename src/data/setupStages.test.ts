@@ -6,6 +6,7 @@ import {
   approveMapping,
   canOpenSetupStage,
   completeDirectoryStage,
+  approveErpAccess,
   completeSystemsStage,
   conflictDeciderId,
   conflictOutcomes,
@@ -72,7 +73,10 @@ describe('stage locking from Directory to Data in step', () => {
     expect(setupStageStatus(roles, 'data-in-step')).toBe('locked');
     expect(completeSystemsStage(roles)).toEqual({ ok: false, reason: 'Test the ERP connection to continue.' });
     const tested = ok(recordErpTest(roles, erpTestResultFrom({ ok: false, reason: 'No gateway.' })));
-    const systems = ok(completeSystemsStage(tested));
+    // IN-01: the owner of the system's role approves read access from their Inbox first; the Admin cannot.
+    expect(completeSystemsStage(tested)).toEqual({ ok: false, reason: 'Read access waits for Claire Bennett to approve it.' });
+    expect(approveErpAccess(tested, MORGAN).ok).toBe(false);
+    const systems = ok(completeSystemsStage(ok(approveErpAccess(tested, CLAIRE))));
     expect(setupStageStatus(systems, 'data-in-step')).toBe('current');
     const data = ok(agreeOpeningSnapshot(systems, CLAIRE));
     expect(setupStageStatus(data, 'data-in-step')).toBe('done');
@@ -88,7 +92,7 @@ describe('stage locking from Directory to Data in step', () => {
     expect(setupStanding(roles).rolesWithOwner).toBe(SETUP_ROLES_NEEDING_OWNER.length);
     expect(setupStanding(roles).systemsConnected).toBe(0);
     const tested = ok(recordErpTest(roles, erpTestResultFrom({ ok: false, reason: 'x' })));
-    expect(setupStanding(ok(completeSystemsStage(tested))).systemsConnected).toBe(1);
+    expect(setupStanding(ok(completeSystemsStage(ok(approveErpAccess(tested, CLAIRE))))).systemsConnected).toBe(1);
   });
 });
 
@@ -243,7 +247,7 @@ describe('Data in step', () => {
     expect(SETUP_DATA_CHECKS).toHaveLength(7);
     const before = JSON.stringify({ SETUP_DATA_CHECKS, SETUP_OPENING_SNAPSHOT });
     const tested = ok(recordErpTest(afterRoles(), erpTestResultFrom({ ok: false, reason: 'x' })));
-    const systems = ok(completeSystemsStage(tested));
+    const systems = ok(completeSystemsStage(ok(approveErpAccess(tested, CLAIRE))));
     expect(agreeOpeningSnapshot(systems, MORGAN).ok).toBe(false);
     ok(agreeOpeningSnapshot(systems, CLAIRE));
     expect(JSON.stringify({ SETUP_DATA_CHECKS, SETUP_OPENING_SNAPSHOT })).toBe(before);

@@ -1,3 +1,5 @@
+import { SetupCaseChip } from '../../components/setup/SetupCaseLink';
+import { setupItemFor } from '../../domain/setupInbox';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { AlertTriangle, ArrowRight, Check, HelpCircle, X } from 'lucide-react';
 import { ChipDot, SETUP_BUTTON, SetupStageHeader } from '../../components/setup/SetupStageHeader';
@@ -5,7 +7,6 @@ import { muted } from '../../components/setup/SetupCaseParts';
 import { NORVIK_US } from '../../data/access/assignments';
 import { ROLES_BY_ID } from '../../data/access/roles';
 import {
-  acceptGap,
   acceptGapRefusal,
   carryOutGoLive,
   carryOutRefusal,
@@ -67,42 +68,6 @@ const STATUS_ICON: Record<GoLiveCheck['status'], { icon: React.ReactNode; style:
   'not-checked': { icon: <HelpCircle size={15} aria-hidden="true" />, style: { backgroundColor: 'var(--wc-surface-subtle)', color: 'var(--wc-muted)', border: '1px solid var(--wc-line-strong)' }, words: 'Not checked' },
 };
 
-/** "Accept the gap", with a required reason, for the owner of the role. */
-const AcceptGapForm: React.FC<{ roleId: RoleId; onAccept: (reason: string) => string | null }> = ({ roleId, onAccept }) => {
-  const [reason, setReason] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const id = useId();
-  return (
-    <div className="mt-2.5">
-      <label htmlFor={id} className="block text-[13px]">
-        <b className="font-semibold">Reason</b> <span style={muted}>· required to accept the {roleName(roleId)} gap</span>
-      </label>
-      <div className="mt-1.5 flex flex-wrap items-start gap-2">
-        <input
-          id={id}
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
-          placeholder={`For example: ${GAP_REASON_SUGGESTION.toLowerCase()}`}
-          className="flex-1 min-w-[200px] rounded-[8px] px-3 py-2 text-[13.5px]"
-          style={{ border: '1px solid var(--wc-line-strong)', backgroundColor: 'var(--wc-card)' }}
-        />
-        <button
-          type="button"
-          disabled={!reason.trim()}
-          onClick={() => setError(onAccept(reason))}
-          className={`${reason.trim() ? 'wc-btn-primary cursor-pointer' : 'wc-btn-unavailable'} ${SETUP_BUTTON}`}
-        >
-          Accept the gap
-        </button>
-      </div>
-      {error && (
-        <p role="alert" className="mt-1.5 text-[13px]" style={{ color: 'var(--wc-bad)' }}>
-          {error}
-        </p>
-      )}
-    </div>
-  );
-};
 
 /** One readiness check: mark, title, detail, then "See proof", "Gap accepted" or what the person can do now. */
 const CheckItem: React.FC<{
@@ -124,20 +89,10 @@ const CheckItem: React.FC<{
     if (check.id === 'roles') {
       const gap = goLiveRoleGaps(setup).find((id) => !setup.goLive.acceptedGaps.some((a) => a.roleId === id));
       if (gap) {
-        const refusal = acceptGapRefusal(setup, personId, gap);
-        if (refusal === null) {
-          action = (
-            <AcceptGapForm
-              roleId={gap}
-              onAccept={(reason) => {
-                const step = acceptGap(setup, personId, gap, reason);
-                if (!step.ok) return step.reason;
-                onStep(step);
-                return null;
-              }}
-            />
-          );
-        } else waitingNote = refusal;
+        // IN-01: the owner of the role accepts the gap on the case in their Inbox; the chip opens it.
+        const gapCase = setupItemFor(setup, 'gap', { roleId: gap });
+        if (gapCase) action = <SetupCaseChip item={gapCase} personId={personId} />;
+        else waitingNote = acceptGapRefusal(setup, personId, gap);
       }
     } else if (check.id === 'stop') {
       const refusal = stopTestRefusal(setup, personId);
@@ -272,6 +227,7 @@ export const SetupGoLivePage: React.FC<SetupGoLivePageProps> = ({ setup, personI
   const notChecked = checks.filter((c) => c.status === 'not-checked').length;
 
   const signRefusal = signGoLiveRefusal(setup, personId, logCheck);
+  const signCase = setupItemFor(setup, 'go-live', {}, logCheck);
   const latest = useRef({ setup, personId, logCheck, onStep });
   latest.current = { setup, personId, logCheck, onStep };
   const sign = usePendingSign(() => {
@@ -422,6 +378,10 @@ export const SetupGoLivePage: React.FC<SetupGoLivePageProps> = ({ setup, personI
               </div>
             ) : (
               <div className="mt-4">
+                {signRefusal === null && signCase ? (
+                  // IN-01: signing is done on the case GOL-0001, from the signer's Inbox.
+                  <SetupCaseChip item={signCase} personId={personId} />
+                ) : (
                 <button
                   type="button"
                   disabled={signRefusal !== null}
@@ -431,8 +391,9 @@ export const SetupGoLivePage: React.FC<SetupGoLivePageProps> = ({ setup, personI
                 >
                   Sign go-live for {GO_LIVE_STAGE_NAME}
                 </button>
+                )}
                 <p id="sign-note" className="mt-2.5 text-center text-[13px]" style={muted}>
-                  {signRefusal ?? `Asks you to confirm, with 10 seconds to undo. Recorded as ${personWithRole(personId)}.`}
+                  {signRefusal ?? `You sign on the case in your Inbox. Recorded as ${personWithRole(personId)}.`}
                 </p>
               </div>
             )}

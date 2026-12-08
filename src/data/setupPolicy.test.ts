@@ -15,6 +15,7 @@ import {
   approvePolicy,
   canOpenSetupStage,
   completeDirectoryStage,
+  approveErpAccess,
   completeSystemsStage,
   decideConflict,
   erpTestResultFrom,
@@ -56,6 +57,7 @@ function afterData(): SetupState {
   s = ok(sendMappingForApproval(s, MORGAN));
   s = ok(approveMapping(s, ELENA));
   s = ok(recordErpTest(s, erpTestResultFrom({ ok: false, reason: 'No gateway.' })));
+  s = ok(approveErpAccess(s, CLAIRE));
   s = ok(completeSystemsStage(s));
   return ok(agreeOpeningSnapshot(s, CLAIRE));
 }

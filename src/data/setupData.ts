@@ -201,7 +201,14 @@ export interface SetupState {
    */
   iam: SetupIamAssignments | null;
   /** Systems (stage 3). */
-  systems: { erpTest: ErpTestResult | null };
+  systems: {
+    erpTest: ErpTestResult | null;
+    /**
+     * IN-01: the owner of the system's role approved read access to the ERP, on the case in their
+     * Inbox. Left out (or null) until then; the stage closes only after it.
+     */
+    erpApprovedById?: string | null;
+  };
   /** Data in step (stage 4). */
   data: { snapshotAgreedById: string | null };
   /** Process and policy (stage 5): approval policy version 1, loaded, reviewed, approved. */
@@ -1623,9 +1630,41 @@ export function recordErpTest(state: SetupState, result: ErpTestResult): SetupSt
   };
 }
 
-/** "Open Data in step": Systems is approved once the ERP test has passed. */
+/** The role whose holder approves read access to the ERP (IN-01: the owner of the system's role). */
+export const ERP_APPROVER_ROLE_ID: RoleId = SETUP_SYSTEMS[0].approverRoleId ?? 'controller';
+
+/** Why `personId` may not approve read access to the ERP now, or null. */
+export function approveErpAccessRefusal(state: SetupState, personId: string): string | null {
+  if (state.systems.erpApprovedById) return 'Read access is approved.';
+  if (!state.systems.erpTest) return 'Read access is approved once the connection test has passed.';
+  if (!setupHolds(state, personId, ERP_APPROVER_ROLE_ID)) {
+    const holder = setupRoleHolderIds(state, ERP_APPROVER_ROLE_ID)[0];
+    return `Only the ${roleName(ERP_APPROVER_ROLE_ID)}${holder ? `, ${personName(holder)},` : ''} approves read access to ${SETUP_SYSTEMS[0].name}.`;
+  }
+  return null;
+}
+
+/** IN-01: the owner approves read access to the ERP, from the case in their Inbox. */
+export function approveErpAccess(state: SetupState, personId: string): SetupStep {
+  const refusal = approveErpAccessRefusal(state, personId);
+  if (refusal) return refuse(refusal);
+  return {
+    ok: true,
+    next: { ...state, systems: { ...state.systems, erpApprovedById: personId } },
+    log: {
+      event: `Read access to ${SETUP_SYSTEMS[0].name} approved by ${personWithRole(personId)}. Nothing is written to the ERP`,
+      timestamp: `${SYSTEMS_LOG_DAY} · ${SETUP_ERP_CONNECTION.approvedAt.split(', ')[1]}`,
+    },
+  };
+}
+
+/** "Open Data in step": Systems is approved once the ERP test has passed and its owner approved read access. */
 export function completeSystemsStage(state: SetupState): SetupStep {
   if (!state.systems.erpTest) return refuse('Test the ERP connection to continue.');
+  if (!state.systems.erpApprovedById) {
+    const holder = setupRoleHolderIds(state, ERP_APPROVER_ROLE_ID)[0];
+    return refuse(`Read access waits for ${holder ? personName(holder) : `the ${roleName(ERP_APPROVER_ROLE_ID)}`} to approve it.`);
+  }
   const approved = approveSetupStage(state, 'systems');
   if (!approved.ok) return approved;
   return {
@@ -1786,6 +1825,8 @@ export const POLICY_KIND_LABELS: Partial<Record<CaseType, string>> = {
   'invoice-without-po': 'Invoice without a purchase order',
   'supplier-claim': 'Supplier claim',
   'payment-run-release': 'Payment run release',
+  'draft-po-confirmation': 'Draft purchase order confirmation',
+  'agent-incident': 'Digital employee incident',
 };
 
 /**
@@ -4713,7 +4754,8 @@ export function runSetupTourAction(state: SetupState, action: SetupTourAction, l
       case 'setup-test-erp':
         return [(s) => (s.systems.erpTest ? refuse('Tested.') : recordErpTest(s, SETUP_TOUR_ERP_TEST))];
       case 'setup-complete-systems':
-        return [completeSystemsStage];
+        // IN-01: the owner approves read access from the case in their Inbox, then the stage closes.
+        return [(s) => approveErpAccess(s, setupTourActorId(s, ERP_APPROVER_ROLE_ID)), completeSystemsStage];
       case 'setup-agree-snapshot':
         return [(s) => agreeOpeningSnapshot(s, who)];
       case 'setup-load-policy':

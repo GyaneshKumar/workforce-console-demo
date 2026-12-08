@@ -270,6 +270,8 @@ interface PeopleRequestViewProps {
   onStep: (step: SetupStep) => void;
   onUpdate: (next: SetupState) => void;
   onBack: () => void;
+  /** Label of the back button: "All roles" on the board, "Inbox" when opened as the case from the Inbox (IN-01). */
+  backLabel?: string;
 }
 
 /**
@@ -277,7 +279,7 @@ interface PeopleRequestViewProps {
  * administrator prepares, sends and, after a send-back, changes and proposes again. Everyone else
  * reads it.
  */
-export const PeopleRequestView: React.FC<PeopleRequestViewProps> = ({ setup, personId, roleId, statusOf, onStep, onUpdate, onBack }) => {
+export const PeopleRequestView: React.FC<PeopleRequestViewProps> = ({ setup, personId, roleId, statusOf, onStep, onUpdate, onBack, backLabel = 'All roles' }) => {
   const request = setup.people.requests[roleId];
   const rowState = peopleRowState(setup, roleId);
   const rows = accessRequestRows(setup, roleId);
@@ -380,7 +382,7 @@ export const PeopleRequestView: React.FC<PeopleRequestViewProps> = ({ setup, per
       </SetupStageHeader>
       <div className="mt-2 flex flex-wrap items-center gap-3">
         <button type="button" onClick={onBack} className={`wc-btn-secondary ${SETUP_BUTTON} cursor-pointer inline-flex items-center gap-1`}>
-          <ChevronLeft size={14} aria-hidden="true" /> All roles
+          <ChevronLeft size={14} aria-hidden="true" /> {backLabel}
         </button>
         {request && (
           <CaseMeta

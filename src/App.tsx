@@ -77,6 +77,10 @@ import { SetupSystemsPage } from './pages/setup/SetupSystemsPage';
 import { SetupStartPage } from './pages/setup/SetupStartPage';
 import { SetupGoLivePage } from './pages/setup/SetupGoLivePage';
 import { FirstDayInbox } from './components/setup/FirstDayInbox';
+import { SetupInbox } from './components/setup/SetupInbox';
+import { SetupCaseOpener } from './components/setup/SetupCaseLink';
+import { SetupCasePage } from './pages/setup/SetupCasePage';
+import { setupInboxCount, setupInboxFor } from './domain/setupInbox';
 import {
   findSetupStage,
   claimFirstCase,
@@ -202,6 +206,8 @@ interface HashLocation {
   redirectHome: boolean;
   /** Case page at #/cases/<case id> (UI-03): shown under the Cases menu item. */
   caseId?: string | null;
+  /** IN-01: a set-up case at #/setup/case/<case id>, opened from the Inbox or a "With <name>" chip. */
+  setupCaseId?: string | null;
 }
 
 function parseHashLocation(): HashLocation {
@@ -218,6 +224,12 @@ function parseHashLocation(): HashLocation {
     const caseId = decodeURIComponent(cleanHash.slice('#/cases/'.length)).trim();
     return caseId
       ? { route: 's2p-cases', employeeId: null, caseId, redirectHome: false }
+      : { route: 'home', employeeId: null, redirectHome: true };
+  }
+  if (cleanHash.startsWith('#/setup/case/')) {
+    const setupCaseId = decodeURIComponent(cleanHash.slice('#/setup/case/'.length)).trim();
+    return setupCaseId
+      ? { route: 'setup', employeeId: null, setupStageId: null, setupCaseId, redirectHome: false }
       : { route: 'home', employeeId: null, redirectHome: true };
   }
   if (cleanHash.startsWith('#/setup/')) {
@@ -323,6 +335,7 @@ export default function App() {
     PROPOSAL_DECISIONS_POST_CYCLE
   );
   const [openCaseId, setOpenCaseId] = useState<string | null>(initialLocation.caseId ?? null);
+  const [setupCaseId, setSetupCaseId] = useState<string | null>(initialLocation.setupCaseId ?? null);
   const [demoToast, setDemoToast] = useState<string | null>(null);
   const [connectors, setConnectors] = useState<SystemConnector[]>(CONNECTORS_INITIAL);
   const [mcpServers, setMcpServers] = useState<McpServerRecord[]>(MCP_SERVERS_INITIAL);
@@ -416,6 +429,7 @@ export default function App() {
       if (parsed.route === 'setup') {
         setSetupStageId(parsed.setupStageId ?? null);
       }
+      setSetupCaseId(parsed.setupCaseId ?? null);
       if (parsed.employeeId) {
         setSelectedEmployeeId(parsed.employeeId);
       }
@@ -452,6 +466,7 @@ export default function App() {
     }
     setCurrentRoute(targetRoute);
     setOpenCaseId(null);
+    setSetupCaseId(null);
     if (targetRoute === 'setup') setSetupStageId(null);
     const nextHash = ROUTE_PATHS[targetRoute];
     if (window.location.hash !== nextHash) {
@@ -515,8 +530,21 @@ export default function App() {
     if (currentRoute !== 'setup') navigate('home');
   };
 
+  /** IN-01: opens a set-up case at #/setup/case/<id>, where the decision is made. */
+  const openSetupCase = (caseId: string) => {
+    setPreviousRoute(currentRoute);
+    setSetupStageId(null);
+    setSetupCaseId(caseId);
+    setCurrentRoute('setup');
+    const nextHash = `${ROUTE_PATHS.setup}/case/${encodeURIComponent(caseId)}`;
+    if (window.location.hash !== nextHash) {
+      window.location.hash = nextHash;
+    }
+  };
+
   const openSetupStage = (stageId: SetupStageId) => {
     setPreviousRoute(currentRoute);
+    setSetupCaseId(null);
     setSetupStageId(stageId);
     setCurrentRoute('setup');
     const nextHash = `${ROUTE_PATHS.setup}/${stageId}`;
@@ -1217,6 +1245,22 @@ export default function App() {
     tourOpen && activeTourId === 'new-organisation' ? (activeTourTrack.steps[tourStepIndex]?.setupView ?? null) : null;
 
   const renderSetupPage = () => {
+    if (setupCaseId) {
+      return (
+        <SetupCasePage
+          key={`${setupCaseId}-${currentUser.id}`}
+          setup={setup}
+          personId={currentUser.id}
+          caseId={setupCaseId}
+          logCheck={goLiveLogCheck}
+          statusOf={setupStatusOf}
+          onStep={applySetupStep}
+          onUpdate={setSetup}
+          onOpenStage={openSetupStage}
+          onBackToInbox={() => navigate('inbox')}
+        />
+      );
+    }
     const stage = setupStageId ? findSetupStage(setupStageId) : undefined;
     if (!stage) {
       return (
@@ -1326,6 +1370,17 @@ export default function App() {
           />
         );
       case 'inbox':
+        // IN-01: during set-up the Inbox holds the set-up approvals waiting for this person.
+        if (setupInProgress(setup) && !setup.goLive.firstDayShown) {
+          return (
+            <SetupInbox
+              setup={setup}
+              personId={currentUser.id}
+              items={setupInboxFor(setup, currentUser.id, goLiveLogCheck)}
+              onOpenCase={openSetupCase}
+            />
+          );
+        }
         if (setup.goLive.firstDayShown) {
           const auditor = PEOPLE.find((p) => p.id === setupRoleHolderIds(setup, GO_LIVE_OBSERVER_ROLE_ID)[0]);
           return (
@@ -1550,7 +1605,8 @@ export default function App() {
         onNavigate={navigate}
         currentUser={currentUser}
         businessDay={businessDay}
-        inboxCount={onSetupScreen && !setup.goLive.firstDayShown ? 0 : inboxCount}
+        // IN-01: the badge shows the person's real count on every screen; during set-up, their set-up items.
+        inboxCount={setupInProgress(setup) && !setup.goLive.firstDayShown ? setupInboxCount(setup, currentUser.id, goLiveLogCheck) : inboxCount}
         caseCount={onSetupScreen && !setup.goLive.firstDayShown ? 0 : needsAPersonCaseCount}
         supervisorCount={onSetupScreen ? 0 : supervisorIncidentCount}
         emergencyStop={workforceStopped}
@@ -1565,7 +1621,7 @@ export default function App() {
         switchablePeople={switchablePeople}
         setupPersonLine={(person) => setupPersonLine(setup, person.id)}
       >
-        {renderPage()}
+        <SetupCaseOpener.Provider value={openSetupCase}>{renderPage()}</SetupCaseOpener.Provider>
       </Shell>
 
       <DemoDrawer

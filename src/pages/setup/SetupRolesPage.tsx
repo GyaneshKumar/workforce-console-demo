@@ -1,3 +1,5 @@
+import { SetupCaseChip } from '../../components/setup/SetupCaseLink';
+import { setupItemFor } from '../../domain/setupInbox';
 import React, { useState } from 'react';
 import { ArrowRight, Check } from 'lucide-react';
 import { ChipDot, SETUP_BUTTON, SetupStageHeader } from '../../components/setup/SetupStageHeader';
@@ -15,13 +17,8 @@ import {
 import { NORVIK_DIRECTORY, type DirectoryGroupKind } from '../../data/setup/norvikDirectory';
 import {
   applySuggestedRoles,
-  approveMapping,
-  approveMappingRefusal,
-  conflictChoiceRefusal,
   conflictDeciderId,
   conflictOutcomes,
-  ConflictOutcomeId,
-  decideConflict,
   foundGroups,
   keepSuggestedGroups,
   keptGroups,
@@ -693,14 +690,8 @@ const ConflictCard: React.FC<{
   conflict: MappingConflict;
   onStep: (s: SetupStep) => void;
 }> = ({ setup, personId, conflict, onStep }) => {
-  const [choice, setChoice] = useState<ConflictOutcomeId | null>(null);
-  const [reason, setReason] = useState('');
-  const outcomes = conflictOutcomes(conflict, setup);
   const decider = conflictDeciderId();
   const sent = Boolean(setup.roles.conflicts[conflict.key]?.sentToDecider);
-  const choiceRefusal = conflictChoiceRefusal(setup, personId, conflict.key);
-  const chosen = outcomes.find((o) => o.id === choice) ?? null;
-  const reasonMissing = Boolean(chosen?.reasonRequired && !reason.trim());
   const canSend = mappingEditRefusal(setup, personId) === null;
   const [a, b] = conflict.roleIds;
   return (
@@ -714,54 +705,10 @@ const ConflictCard: React.FC<{
       <p className="mt-1" style={{ color: 'var(--wc-muted)' }}>
         Settle it by changing the mapping, by leaving the person out in See the people, or by sending the choice to the sponsor.
       </p>
-      {!choiceRefusal ? (
-        <fieldset className="mt-2.5">
-          <legend className="sr-only">Outcome for {conflict.name}</legend>
-          <div className="grid gap-2">
-            {outcomes.map((o) => {
-              const selected = choice === o.id;
-              return (
-                <label
-                  key={o.id}
-                  className="block rounded-[10px] px-3 py-2.5 cursor-pointer has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--wc-primary)]"
-                  style={{
-                    border: selected ? '1.5px solid var(--wc-primary)' : '1px solid var(--wc-line-strong)',
-                    backgroundColor: selected ? 'var(--wc-primary-soft)' : 'var(--wc-card)',
-                  }}
-                >
-                  <input type="radio" name={`conflict-${conflict.key}`} value={o.id} checked={selected} onChange={() => setChoice(o.id)} className="sr-only" />
-                  <b className="font-semibold block">{o.label}</b>
-                  <span className="block mt-0.5" style={{ color: 'var(--wc-muted)' }}>
-                    {o.effect}
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-          <label htmlFor={`conflict-reason-${conflict.key}`} className="block mt-2.5 font-semibold">
-            Reason {chosen?.reasonRequired ? '(required for the exception)' : '(optional)'}
-          </label>
-          <textarea
-            id={`conflict-reason-${conflict.key}`}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            rows={2}
-            className="mt-1 w-full rounded-[8px] px-2.5 py-2 text-[13px]"
-            style={{ border: '1px solid var(--wc-line-strong)' }}
-          />
-          <button
-            type="button"
-            disabled={!chosen || reasonMissing}
-            onClick={() => chosen && onStep(decideConflict(setup, personId, conflict.key, chosen.id, reason))}
-            className={`mt-2 ${chosen && !reasonMissing ? 'wc-btn-primary cursor-pointer' : 'wc-btn-unavailable'} ${SETUP_BUTTON}`}
-          >
-            {!chosen ? 'Choose an outcome to continue' : reasonMissing ? 'Give a reason to continue' : chosen.label}
-          </button>
-        </fieldset>
-      ) : sent ? (
-        <span className="mt-2 inline-flex wc-chip wc-chip-amber">
-          <ChipDot />
-          Waiting on {setupPersonWithLabel(setup, decider)}
+      {sent ? (
+        // IN-01: the choice is made on the case, in the sponsor's Inbox; the chip opens it.
+        <span className="mt-2 inline-flex">
+          <SetupCaseChip item={setupItemFor(setup, 'mapping-conflict', { key: conflict.key })} personId={personId} />
         </span>
       ) : (
         canSend && (
@@ -1098,7 +1045,6 @@ const MappingApproval: React.FC<{
 }> = ({ setup, personId, onStep, onOpenStage }) => {
   const { mapping } = setup.roles;
   if (mapping === 'draft') return null;
-  const approveRefusal = approveMappingRefusal(setup, personId);
   const approverId = mappingApproverId();
   return (
     <section data-tour="tour-setup-mapping" className="mt-4 wc-card-next wc-card-pad" aria-labelledby="setup-mapping-title">
@@ -1120,15 +1066,10 @@ const MappingApproval: React.FC<{
           <p className="mt-2 text-[13px]">
             A case for the sponsor: approve the proposal ({mappingSummary(setup)}) and the role owners it names. Role owners can approve from then on.
           </p>
-          {approveRefusal ? (
-            <p className="mt-2 text-[13px]" style={{ color: 'var(--wc-muted)' }}>
-              {approveRefusal}
-            </p>
-          ) : (
-            <button type="button" onClick={() => onStep(approveMapping(setup, personId))} className={`mt-3 wc-btn-primary ${SETUP_BUTTON} cursor-pointer`}>
-              Approve the mapping
-            </button>
-          )}
+          {/* IN-01: the sponsor approves on the case in her Inbox; the chip opens it. */}
+          <div className="mt-3">
+            <SetupCaseChip item={setupItemFor(setup, 'role-mapping')} personId={personId} />
+          </div>
         </>
       ) : (
         <>

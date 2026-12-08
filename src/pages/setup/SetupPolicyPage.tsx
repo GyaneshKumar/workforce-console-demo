@@ -1,3 +1,5 @@
+import { SetupCaseChip } from '../../components/setup/SetupCaseLink';
+import { setupItemFor } from '../../domain/setupInbox';
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { ChipDot, SETUP_BUTTON, SetupStageHeader } from '../../components/setup/SetupStageHeader';
@@ -5,8 +7,6 @@ import { RoleMap } from '../../components/setup/RoleMap';
 import { ROLES_BY_ID } from '../../data/access/roles';
 import {
   approvalPolicyRows,
-  approvePolicy,
-  approvePolicyRefusal,
   loadPolicy,
   loadPolicyRefusal,
   personName,
@@ -18,8 +18,6 @@ import {
   POLICY_TIME_LIMIT_HOURS,
   policyDifferenceCount,
   PolicyLine,
-  reviewPolicy,
-  reviewPolicyRefusal,
   setupRoleHolderIds,
   roleMapStages,
   routingTableRows,
@@ -281,13 +279,10 @@ export const SetupPolicyPage: React.FC<SetupPolicyPageProps> = ({ setup, personI
   if (!loadedById) {
     refusal = loadPolicyRefusal(setup, personId);
     if (!refusal) action = { label: 'Load policy version 1', run: () => loadPolicy(setup, personId) };
-  } else if (!reviewedById) {
-    refusal = reviewPolicyRefusal(setup, personId);
-    if (!refusal) action = { label: 'Mark as reviewed and send to the CFO', run: () => reviewPolicy(setup, personId) };
-  } else if (!approvedById) {
-    refusal = approvePolicyRefusal(setup, personId);
-    if (!refusal) action = { label: 'Approve policy version 1', run: () => approvePolicy(setup, personId) };
   }
+  // IN-01: the review and the approval are made on the case RUL-0001, from the Controller's and then
+  // the CFO's Inbox; the page links to it.
+  const policyCase = loadedById && !approvedById ? setupItemFor(setup, 'policy') : undefined;
   const waitingOn: RoleId | null = !loadedById
     ? POLICY_CHAIN.loads
     : !reviewedById
@@ -417,6 +412,10 @@ export const SetupPolicyPage: React.FC<SetupPolicyPageProps> = ({ setup, personI
                   >
                     {action.label}
                   </button>
+                ) : policyCase ? (
+                  <div className="mt-3.5">
+                    <SetupCaseChip item={policyCase} personId={personId} />
+                  </div>
                 ) : (
                   refusal && (
                     <p className="mt-3 text-[13px]" style={muted}>

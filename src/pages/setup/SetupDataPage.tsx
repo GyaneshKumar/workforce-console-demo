@@ -1,10 +1,10 @@
+import { SetupCaseChip } from '../../components/setup/SetupCaseLink';
+import { setupItemFor } from '../../domain/setupInbox';
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { ChipDot, SETUP_BUTTON, SetupStageHeader } from '../../components/setup/SetupStageHeader';
 import { ROLES_BY_ID } from '../../data/access/roles';
 import {
-  agreeOpeningSnapshot,
-  agreeSnapshotRefusal,
   DATA_CHECKED_AT,
   DataCheckRow,
   personName,
@@ -103,7 +103,6 @@ export const SetupDataPage: React.FC<SetupDataPageProps> = ({ setup, personId, s
   const triggerRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const openRow = SETUP_DATA_CHECKS.find((r) => r.id === openRowId) ?? null;
   const agreedById = setup.data.snapshotAgreedById;
-  const refusal = agreeSnapshotRefusal(setup, personId);
   const agreerId = setupRoleHolderIds(setup, SNAPSHOT_AGREER_ROLE_ID)[0];
   const nextStage = SETUP_STAGES[SETUP_STAGES.findIndex((s) => s.id === 'data-in-step') + 1];
 
@@ -231,20 +230,12 @@ export const SetupDataPage: React.FC<SetupDataPageProps> = ({ setup, personId, s
               <dt style={{ color: 'var(--wc-muted)' }}>Used for</dt>
               <dd>{SETUP_SNAPSHOT_USE}</dd>
             </dl>
-            {!agreedById &&
-              (refusal ? (
-                <p className="mt-3 text-[13px]" style={{ color: 'var(--wc-muted)' }}>
-                  {refusal}
-                </p>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => onStep(agreeOpeningSnapshot(setup, personId))}
-                  className={`mt-3.5 wc-btn-primary ${SETUP_BUTTON} cursor-pointer`}
-                >
-                  Agree the opening snapshot
-                </button>
-              ))}
+            {/* IN-01: the Controller accepts the data on the case in their Inbox; the chip opens it. */}
+            {!agreedById && (
+              <div className="mt-3.5">
+                <SetupCaseChip item={setupItemFor(setup, 'data-report')} personId={personId} />
+              </div>
+            )}
             {agreedById && nextStage && statusOf(nextStage.id) !== 'locked' && (
               <button
                 type="button"

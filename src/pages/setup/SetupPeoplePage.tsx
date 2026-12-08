@@ -1,4 +1,6 @@
-import React, { useEffect, useId, useState } from 'react';
+import React, { useContext, useEffect, useId, useState } from 'react';
+import { SetupCaseChip, SetupCaseOpener } from '../../components/setup/SetupCaseLink';
+import { setupItemFor } from '../../domain/setupInbox';
 import { ArrowRight } from 'lucide-react';
 import { ChipDot, SETUP_BUTTON, SetupStageHeader } from '../../components/setup/SetupStageHeader';
 import { muted } from '../../components/setup/SetupCaseParts';
@@ -7,7 +9,6 @@ import { ROLES_BY_ID } from '../../data/access/roles';
 import {
   accessRequestRefusal,
   accessRequestRows,
-  changeRoleScopeSource,
   completePeopleRefusal,
   completePeopleStage,
   confirmedMembers,
@@ -19,11 +20,8 @@ import {
   peopleWithNoRole,
   personName,
   POLICY_TIME_LIMIT_HOURS,
-  proposalChanges,
   proposeMove,
   remindAccessRequest,
-  resendAccessRequest,
-  roleScopeFrom,
   sendableRoleIds,
   SETUP_STAGES,
   setupHolds,
@@ -37,7 +35,6 @@ import {
   type SetupTourView,
   sendAccessRequests,
 } from '../../data/setupData';
-import { SCOPE_FROM_OPTIONS, scopeFromLabel, type ScopeFrom } from '../../access/groupMapping';
 import type { RoleId } from '../../types/access';
 
 interface SetupPeoplePageProps {
@@ -177,62 +174,18 @@ const MovePanel: React.FC<{ setup: SetupState; personId: string; onChange: (c: S
 };
 
 /** The red band under a request sent back: the owner's own words, and the first administrator's two ways on. */
-const SentBackBand: React.FC<{ setup: SetupState; personId: string; roleId: RoleId; isAdmin: boolean; onChange: (c: SetupChange) => string | null; onStep: (s: SetupStep) => void }> = ({
-  setup,
-  personId,
-  roleId,
-  isAdmin,
-  onChange,
-  onStep,
-}) => {
+const SentBackBand: React.FC<{ setup: SetupState; personId: string; roleId: RoleId }> = ({ setup, personId, roleId}) => {
   const request = setup.people.requests[roleId];
-  const [changing, setChanging] = useState(false);
-  const [scopeFrom, setScopeFrom] = useState<ScopeFrom>(roleScopeFrom(setup, roleId));
-  const id = useId();
   if (!request) return null;
-  const changed = proposalChanges(setup, roleId).length > 0;
   return (
     <div className="px-4 py-3 rounded-[8px] text-[13.5px]" style={{ backgroundColor: 'var(--wc-bad-soft)', border: '1px solid var(--wc-bad)' }}>
       <p>
         <b className="font-semibold">{request.decidedById ? personName(request.decidedById) : ownerText(setup, roleId)}:</b> “{request.reason}”
       </p>
-      {isAdmin && (
-        <div className="mt-2.5 flex flex-wrap items-center gap-2">
-          {changing ? (
-            <>
-              <label htmlFor={id} className="sr-only">
-                Scope source for {roleName(roleId)}
-              </label>
-              <select id={id} autoFocus value={scopeFrom} onChange={(e) => setScopeFrom(e.target.value as ScopeFrom)} className={CONTROL} style={controlStyle}>
-                {SCOPE_FROM_OPTIONS.map((o) => (
-                  <option key={o} value={o}>
-                    {scopeFromLabel(roleId, o)}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                onClick={() => {
-                  if (onChange(changeRoleScopeSource(setup, personId, roleId, scopeFrom)) === null) setChanging(false);
-                }}
-                className={`wc-btn-secondary ${SETUP_BUTTON} cursor-pointer`}
-              >
-                Apply
-              </button>
-              <button type="button" onClick={() => setChanging(false)} className={`wc-btn-secondary ${SETUP_BUTTON} cursor-pointer`}>
-                Cancel
-              </button>
-            </>
-          ) : (
-            <button type="button" onClick={() => setChanging(true)} className={`wc-btn-secondary ${SETUP_BUTTON} cursor-pointer`}>
-              Change the scope source for this role
-            </button>
-          )}
-          <button type="button" onClick={() => onStep(resendAccessRequest(setup, personId, roleId))} className={`wc-btn-primary ${SETUP_BUTTON} cursor-pointer`}>
-            {changed ? 'Propose again with the change' : 'Propose again as it is'}
-          </button>
-        </div>
-      )}
+      {/* IN-01: changing and proposing again is done on the request, from the first administrator's Inbox. */}
+      <div className="mt-2.5">
+        <SetupCaseChip item={setupItemFor(setup, 'sent-back', { roleId })} personId={personId} />
+      </div>
     </div>
   );
 };
@@ -246,6 +199,14 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
   const [moving, setMoving] = useState(false);
   const [showNoRole, setShowNoRole] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const openCase = useContext(SetupCaseOpener);
+  /** IN-01: a request with an owner, or sent back, opens as its case; others open on this page. */
+  const caseFor = (roleId: RoleId) => setupItemFor(setup, 'people', { roleId }) ?? setupItemFor(setup, 'sent-back', { roleId });
+  const openRole = (roleId: RoleId) => {
+    const c = caseFor(roleId);
+    if (c) openCase(c.id);
+    else setOpenRoleId(roleId);
+  };
   // The onboarding tour opens the AP lead's request (s6) or the board.
   useEffect(() => {
     if (tourView) setOpenRoleId(setupTourRequestRoleId(tourView));
@@ -365,7 +326,7 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
                   const open = (label: string, primary = false) => (
                     <button
                       type="button"
-                      onClick={() => setOpenRoleId(id)}
+                      onClick={() => openRole(id)}
                       className={`${primary ? 'wc-btn-primary' : 'wc-btn-secondary'} ${ROW_BUTTON} cursor-pointer`}
                     >
                       {label}
@@ -373,7 +334,7 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
                     </button>
                   );
                   let action: React.ReactNode;
-                  if (mine) action = open('Decide', true);
+                  if (mine) action = open('Open the case', true);
                   else if (state === 'not-sent') action = open(isAdmin && stageCurrent ? 'Review and send' : 'Open');
                   else if (state === 'waiting')
                     action = isAdmin ? (
@@ -391,7 +352,7 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
                     <React.Fragment key={id}>
                       <tr style={{ borderTop: '1px solid var(--wc-line)' }}>
                         <th scope="row" className="pl-5 pr-3 py-3 text-left text-[14px] font-semibold">
-                          <button type="button" onClick={() => setOpenRoleId(id)} className="text-left cursor-pointer hover:underline">
+                          <button type="button" onClick={() => openRole(id)} className="text-left cursor-pointer hover:underline">
                             {roleName(id)}
                           </button>
                         </th>
@@ -399,10 +360,14 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
                         <td className="px-3 py-3 tabular-nums text-right">{proposed}</td>
                         <td className="px-3 py-3 tabular-nums text-right">{approved ?? <span aria-label="none yet">-</span>}</td>
                         <td className="px-3 py-3">
-                          <span className={`wc-chip ${chip.tone} whitespace-nowrap`}>
-                            <ChipDot />
-                            {chip.text}
-                          </span>
+                          {state === 'waiting' && caseFor(id) ? (
+                            <SetupCaseChip item={caseFor(id)} personId={personId} className="whitespace-nowrap" />
+                          ) : (
+                            <span className={`wc-chip ${chip.tone} whitespace-nowrap`}>
+                              <ChipDot />
+                              {chip.text}
+                            </span>
+                          )}
                           {(chip.note || (reminders > 0 && state === 'waiting')) && (
                             <span className="block mt-1 text-[12px] whitespace-nowrap" style={muted}>
                               {[chip.note, reminders > 0 && state === 'waiting' ? `reminded ${reminders === 1 ? 'once' : `${reminders} times`}` : null].filter(Boolean).join(' · ')}
@@ -414,7 +379,7 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
                       {state === 'sent-back' && (
                         <tr>
                           <td colSpan={6} className="px-5 pb-3">
-                            <SentBackBand setup={setup} personId={personId} roleId={id} isAdmin={isAdmin && stageCurrent} onChange={applyChange} onStep={applyStep} />
+                            <SentBackBand setup={setup} personId={personId} roleId={id} />
                           </td>
                         </tr>
                       )}

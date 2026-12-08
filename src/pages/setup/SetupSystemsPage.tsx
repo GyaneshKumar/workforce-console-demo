@@ -20,6 +20,8 @@ import {
   systemApprovalText,
 } from '../../data/setupData';
 import { fetchGatewayConnectors } from '../../integrations/gatewayClient';
+import { SetupCaseChip } from '../../components/setup/SetupCaseLink';
+import { setupItemFor } from '../../domain/setupInbox';
 
 interface SetupSystemsPageProps {
   setup: SetupState;
@@ -38,6 +40,10 @@ export const SetupSystemsPage: React.FC<SetupSystemsPageProps> = ({ setup, perso
   const mayTest = canAtAll({ id: personId }, 'integrations.manage').allowed;
   const done = statusOf('systems') === 'done';
   const erp = SETUP_SYSTEMS[0];
+  // IN-01: the owner approves read access on the case in their Inbox; this page links to it.
+  const approvedById = setup.systems.erpApprovedById ?? null;
+  const approvalCase = setupItemFor(setup, 'system-access');
+  const ready = Boolean(test && approvedById);
 
   const runTest = async () => {
     setTesting(true);
@@ -88,7 +94,13 @@ export const SetupSystemsPage: React.FC<SetupSystemsPageProps> = ({ setup, perso
     },
     {
       label: 'Approved by',
-      value: `${personWithRole(SETUP_ERP_CONNECTION.approvedById)} · ${SETUP_ERP_CONNECTION.approvedAt}`,
+      value: approvedById ? (
+        `${personWithRole(approvedById)} · ${SETUP_ERP_CONNECTION.approvedAt}`
+      ) : approvalCase ? (
+        <SetupCaseChip item={approvalCase} personId={personId} />
+      ) : (
+        <span style={{ color: 'var(--wc-muted)' }}>Asked once the test passes</span>
+      ),
     },
   ];
 
@@ -140,8 +152,13 @@ export const SetupSystemsPage: React.FC<SetupSystemsPageProps> = ({ setup, perso
                     </td>
                     <td className="px-3 py-2.5 whitespace-nowrap">{stateChip(system)}</td>
                     <td className="px-4 py-2.5">
-                      {systemApprovalText(system)}
-                      {system.approverRoleId && !system.approvedOn && (
+                      {system.state === 'erp' && !approvedById ? systemApprovalText({ ...system, approvedOn: null }) : systemApprovalText(system)}
+                      {system.state === 'erp' && !approvedById && approvalCase && (
+                        <span className="block mt-1">
+                          <SetupCaseChip item={approvalCase} personId={personId} />
+                        </span>
+                      )}
+                      {system.state !== 'erp' && system.approverRoleId && !system.approvedOn && (
                         <span className="block mt-1">
                           <span className="wc-chip wc-chip-amber">
                             <ChipDot />
@@ -230,22 +247,27 @@ export const SetupSystemsPage: React.FC<SetupSystemsPageProps> = ({ setup, perso
               Suggested next step
             </div>
             <p className="font-display text-[20px] leading-tight mt-2" style={{ color: 'var(--wc-ink)' }}>
-              {test ? 'See what the console found in the ERP data' : `Test the ${erp.name} connection`}
+              {ready || done ? 'See what the console found in the ERP data' : test ? `Read access waits for its owner's approval` : `Test the ${erp.name} connection`}
             </p>
             <button
               type="button"
               onClick={openData}
-              disabled={!test}
-              aria-describedby={test ? undefined : 'setup-systems-next-why'}
-              className={`mt-3.5 wc-btn-primary inline-flex items-center gap-1.5 ${SETUP_BUTTON} ${test ? 'cursor-pointer' : ''}`}
+              disabled={!(ready || done)}
+              aria-describedby={ready || done ? undefined : 'setup-systems-next-why'}
+              className={`mt-3.5 ${ready || done ? 'wc-btn-primary cursor-pointer' : 'wc-btn-unavailable'} inline-flex items-center gap-1.5 ${SETUP_BUTTON}`}
             >
               Open Data in step
               <ArrowRight size={15} aria-hidden="true" />
             </button>
-            {!test && (
+            {!(ready || done) && (
               <p id="setup-systems-next-why" className="mt-1.5 text-[13px]" style={{ color: 'var(--wc-muted)' }}>
-                Test the ERP connection to continue.
+                {test ? 'Opens when read access is approved.' : 'Test the ERP connection to continue.'}
               </p>
+            )}
+            {test && !approvedById && approvalCase && (
+              <div className="mt-2">
+                <SetupCaseChip item={approvalCase} personId={personId} />
+              </div>
             )}
           </section>
         </div>

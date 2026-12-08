@@ -23,7 +23,8 @@ export type SetupApprovalKind =
   | 'role-change-request'   // "Ask the owner to change it" from a welcome page
   | 'agent-assignment'      // stage 7: a digital employee proposed for a role
   | 'first-review'          // 30 days on: keep, pause or propose a move up (EO-04)
-  | 'go-live'               // stage 8: accept the gaps and go live
+  | 'gap'                   // stage 8: the owner of a role nobody holds accepts the gap
+  | 'go-live'               // stage 8: sign go-live
   | 'joiner'                // a person joined a kept group
   | 'scope-widen'           // a scope change that would widen
   | 'cover';                // a role left without cover
@@ -39,6 +40,7 @@ export const SETUP_APPROVAL_CASE_TYPE: Record<SetupApprovalKind, CaseType> = {
   'role-change-request': 'access-request',
   'agent-assignment': 'agent-assignment',
   'first-review': 'agent-assignment',
+  gap: 'config-change',
   'go-live': 'go-live',
   joiner: 'access-request',
   'scope-widen': 'access-request',
