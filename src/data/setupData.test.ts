@@ -15,7 +15,13 @@ import {
   setupStageStatus,
   startSetup,
   testDirectoryConnection,
+  directorySyncTime,
+  setupAdminIds,
+  setupAdminNote,
+  SETUP_ADMIN_NOTE,
+  SETUP_ADMIN_NOTE_TWO,
 } from './setupData';
+import { ROLE_ASSIGNMENTS } from './access/assignments';
 
 const ALL_BUILT: SetupStageId[] = SETUP_STAGES.map((s) => s.id);
 
@@ -127,6 +133,18 @@ describe('directory sync (simulated)', () => {
     });
   });
 
+  it('keeps adding 3 minutes from the fifth sync on, so the time never sticks', () => {
+    let state = startSetup();
+    const stamps: string[] = [];
+    for (let i = 0; i < 7; i++) {
+      const step = runDirectorySync(state);
+      stamps.push(step.log.timestamp.split(' · ')[1]);
+      state = step.next;
+    }
+    expect(stamps).toEqual(['10:12', '10:15', '10:18', '10:21', '10:24', '10:27', '10:30']);
+    expect(directorySyncTime(20)).toBe('11:09');
+  });
+
   it('offers "Open Directory" on the Start screen once Directory has synced', () => {
     const directory = SETUP_STAGES[0];
     const state = startSetup();
@@ -159,5 +177,21 @@ describe('people named on set-up screens', () => {
     for (const id of ids) {
       expect(PEOPLE.some((p) => p.id === id), id).toBe(true);
     }
+  });
+});
+
+describe('Admins named by the sponsor', () => {
+  it('reads the Admins from the role assignments, first the Admin who runs set-up', () => {
+    const fromAssignments = ROLE_ASSIGNMENTS.filter((a) => a.roleId === 'admin').map((a) => a.personId);
+    expect(setupAdminIds()).toEqual(fromAssignments.filter((id) => PEOPLE.some((p) => p.id === id)));
+    expect(SETUP_SPONSOR.adminIds[0]).toBe('morgan-ellis');
+  });
+
+  it('says "Two Admins" only when two Admins are found', () => {
+    expect(setupAdminNote(1)).toBe(SETUP_ADMIN_NOTE);
+    expect(setupAdminNote(2)).toBe(`${SETUP_ADMIN_NOTE_TWO} ${SETUP_ADMIN_NOTE}`);
+    expect(setupAdminNote(SETUP_SPONSOR.adminIds.length).includes(SETUP_ADMIN_NOTE_TWO)).toBe(
+      SETUP_SPONSOR.adminIds.length > 1
+    );
   });
 });
