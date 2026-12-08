@@ -31,6 +31,7 @@ import {
   setupHolds,
   setupPersonLabel,
   setupRoleHolderIds,
+  setupRoleHolderNames,
   type SetupState,
   type SetupStep,
   SETUP_SYSTEMS,
@@ -169,7 +170,7 @@ export function joiningRecord(state: SetupState, employeeId: string): JoiningRec
   const role = roleName(a.roleId);
   const ownerId = roleOwnerId(state, a.roleId);
   const owner = ownerId ? personName(ownerId) : `the ${roleName(ROLES_BY_ID[a.roleId].ownerRoleId)}`;
-  const holders = setupRoleHolderIds(state, a.roleId).map(personName);
+  const holders = setupRoleHolderNames(state, a.roleId);
   const pause = activePause(state, a.id);
   const review = reviewOf(state, a.id);
   const approvedAt = addMinutes(a.proposedAt, 38);

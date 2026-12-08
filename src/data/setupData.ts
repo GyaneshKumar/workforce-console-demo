@@ -1063,6 +1063,11 @@ export function setupRoleHolders(state: SetupState, roleId: RoleId): SetupHolder
   return groupMembers(state, roleId);
 }
 
+/** The names of every confirmed holder of a role, as `setupRoleHolders`: one selector for "its cases go to" everywhere. */
+export function setupRoleHolderNames(state: SetupState, roleId: RoleId): string[] {
+  return setupRoleHolders(state, roleId).map((h) => (h.personId ? personName(h.personId) : h.name));
+}
+
 /** The console personas among a role's holders, as `setupRoleHolders`; the seeded holders outside set-up. */
 export function setupRoleHolderIds(state: SetupState, roleId: RoleId): string[] {
   if (!state.running) return roleHolderIds(roleId);
@@ -4542,7 +4547,7 @@ export function proposeAssignment(state: SetupState, personId: string, proposal:
 export function withdrawAssignmentRefusal(state: SetupState, personId: string, caseId: string): string | null {
   const c = state.digital.assignments.find((a) => a.id === caseId);
   if (!c) return 'No such case.';
-  if (c.status !== 'waiting') return 'Only a proposal that waits for the role owner can be withdrawn.';
+  if (c.status !== 'waiting' && c.status !== 'sent-back') return 'Only a proposal that waits for the role owner, or one sent back, can be withdrawn.';
   if (!setupHolds(state, personId, 'admin')) return 'Only an Admin withdraws a proposal.';
   return null;
 }
@@ -4783,7 +4788,9 @@ export function proposeMoveUp(state: SetupState, personId: string, caseId: strin
   const refusal = proposeMoveUpRefusal(state, personId, caseId);
   if (refusal) return refuse(refusal);
   const c = state.digital.assignments.find((a) => a.id === caseId)!;
-  const raiserRoles = unique(ROLE_ASSIGNMENTS.filter((a) => a.personId === personId).map((a) => a.roleId));
+  // QA: the raiser is the owner of the role (as set-up holds it), so the decider is the one
+  // `moveUpDeciderRoleId` shows everywhere (resolveOwnerDecider), never the seeded assignments.
+  const raiserRoles = [ROLES_BY_ID[c.roleId].ownerRoleId];
   // Who decides comes from route(), like every case: the owner rule for an agent-move-up row.
   const routed = route({
     caseType: 'agent-move-up',
@@ -4796,6 +4803,7 @@ export function proposeMoveUp(state: SetupState, personId: string, caseId: strin
   });
   if (!routed.decidingRoleId) throw new Error('A move-up is decided by a person');
   const decidingRoleId = routed.decidingRoleId;
+  if (decidingRoleId !== moveUpDeciderRoleId(c.roleId)) throw new Error('A move-up has one decider');
   const moveUpId = `MUP-${String(state.digital.assignments.filter((a) => a.moveUp).length + 1).padStart(4, '0')}`;
   const holder = setupRoleHolderIds(state, decidingRoleId)[0];
   const name = catalogueEntry(c.employeeId)?.name ?? c.employeeId;
@@ -4891,6 +4899,9 @@ export function toggleReminder(state: SetupState, personId: string, rec: Recomme
 export function completeDigitalRefusal(state: SetupState): string | null {
   const { assignments } = state.digital;
   if (assignments.some((a) => a.status === 'waiting')) return 'Waiting for the role owner to decide.';
+  // QA: a proposal sent back waits for the Admin to propose it again or withdraw it.
+  const sentBack = assignments.find((a) => a.status === 'sent-back' && latestAssignment(state, a.employeeId)?.id === a.id);
+  if (sentBack) return `${sentBack.id} was sent back and waits for the Admin: propose it again or withdraw it.`;
   if (!assignments.some((a) => a.status === 'approved')) return 'Nothing is assigned yet. A role owner approves at least one digital employee to continue.';
   return null;
 }

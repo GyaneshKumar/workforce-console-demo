@@ -99,6 +99,8 @@ export interface SetupInboxItem {
   deciderIds: string[];
   /** The role that decides, for the "why it came to you" line and the timer. */
   waitsOnRoleId: RoleId | null;
+  /** A "why it came to you" line written for this item (a proposal sent back to its proposer). */
+  why?: string;
 }
 
 const ISO_DAY: Readonly<Record<string, string>> = {
@@ -270,6 +272,8 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
         question: `${a.decidedById ? personName(a.decidedById) : 'The owner'} sent the ${name} back: change and propose again?`,
         sentLine: by, timer: null, record: null, roleId: a.roleId, assignmentId: a.id,
         deciderIds: whoMay(state, (p) => p === ADMIN), waitsOnRoleId: 'admin',
+        // Worded for the proposer: who sent it back and why, never as if the Admin owned the role.
+        why: `Sent back by ${a.decidedById ? personName(a.decidedById) : 'the owner'}${a.reason.trim() ? `: ${a.reason.trim()}` : ''}`,
       });
     }
     // First review after one month-end in "proposes only": the owner of the role keeps it or proposes a move up.
@@ -393,6 +397,7 @@ export function setupItemWith(item: SetupInboxItem): string {
 
 /** Why the item came to this person, the third part of an Inbox row (IN-01). */
 export function setupWhyLine(item: SetupInboxItem): string {
+  if (item.why) return item.why;
   switch (item.kind) {
     case 'role-mapping':
     case 'mapping-conflict':
