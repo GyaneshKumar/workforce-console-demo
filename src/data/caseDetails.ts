@@ -1,4 +1,6 @@
+import type { RoleId } from '../types/access';
 import type { CaseDetail } from '../types/caseDetail';
+import { S2P_HISTORY_CASES } from './s2pCases';
 import { S2P_STORY, money } from './s2pStory';
 
 // Case page content (iris-ui-ux.md section 4; rohan-s2p-process.md section 4.1) for the
@@ -318,7 +320,34 @@ const CLEARED_CASE: CaseDetail = {
   ],
 };
 
+/**
+ * R10: the two closed history cases the part timeline links to (section 3.3). Read-only: the
+ * page shows the title, the decider, the date and this one Activity line; no outcome.
+ */
+function historyCase(caseId: string, personId: string, roleId: RoleId, did: string): CaseDetail {
+  const record = S2P_HISTORY_CASES.find((c) => c.id === caseId);
+  const when = record?.updatedAt ?? '';
+  return {
+    facts: { category: 'Semiconductors' },
+    businessDates: [`Closed ${when}`],
+    panel: { title: 'Closed', sentence: `${record?.proposedAction ?? ''}. A record of an earlier decision; nothing to decide.` },
+    activity: [{ at: when, actor: { kind: 'person', personId, roleId }, text: did }],
+  };
+}
+
 const CASE_DETAILS: Readonly<Record<string, CaseDetail>> = {
+  'S2P-5980': historyCase(
+    'S2P-5980',
+    'rafael-costa',
+    'supplier-master-lead',
+    `verified the bank account by call-back and activated ${po.supplier.name}.`
+  ),
+  'S2P-3077': historyCase(
+    'S2P-3077',
+    'owen-carter',
+    'procurement-operations-lead',
+    `approved ${order.number} for ${money(order.amount)}, above the ${money(S2P_STORY.buyerLimit)} buyer limit. The Buyer issued it.`
+  ),
   'S2P-6105': DUTY_CASE,
   [bank.caseId]: BANK_CHANGE_CASE,
   [kestrel.caseId]: ACTIVATION_CASE,

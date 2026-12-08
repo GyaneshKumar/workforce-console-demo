@@ -63,6 +63,7 @@ import { InboxPage } from './pages/InboxPage';
 import { IntegrationsPage, IntegrationsTabId } from './pages/IntegrationsPage';
 import { LogsPage, type LogChainResult } from './pages/LogsPage';
 import { SourceToPayFlowPage } from './pages/SourceToPayFlowPage';
+import { withHistoryCase } from './data/s2pPartTimeline';
 import { SupervisorPage } from './pages/SupervisorPage';
 import { SetupDirectoryPage } from './pages/setup/SetupDirectoryPage';
 import { SetupDataPage } from './pages/setup/SetupDataPage';
@@ -1212,13 +1213,15 @@ export default function App() {
             onSaveStageWorkflow={handleSaveS2PStageWorkflow}
             onNavigate={navigate}
             onOpenEmployeeProfile={openEmployeeProfile}
+            cases={cases}
+            onOpenCase={openCasePage}
           />
         );
       case 's2p-cases':
         return openCaseId ? (
           <CasePage
             caseId={openCaseId}
-            cases={cases}
+            cases={withHistoryCase(cases, openCaseId)}
             currentUser={currentUser}
             now={lifecycle.now}
             pending={caseDecisions.pending}
