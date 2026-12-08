@@ -79,7 +79,8 @@ import { SetupStartPage } from './pages/setup/SetupStartPage';
 import { SetupGoLivePage } from './pages/setup/SetupGoLivePage';
 import { FirstDayInbox } from './components/setup/FirstDayInbox';
 import { DayZeroPage } from './components/setup/DayZeroPage';
-import { dayZeroLogEntries, dayZeroView, isDayZeroPage, orgModeOf, SETUP_DAY_CLOCK } from './domain/orgMode';
+import { FirstDayPage } from './components/setup/FirstDayPage';
+import { dayZeroLogEntries, dayZeroView, firstDayView, isDayZeroPage, isFirstDayViewPage, orgModeOf, SETUP_DAY_CLOCK } from './domain/orgMode';
 import { SetupInbox } from './components/setup/SetupInbox';
 import { SetupCaseOpener } from './components/setup/SetupCaseLink';
 import { SetupCasePage } from './pages/setup/SetupCasePage';
@@ -114,7 +115,6 @@ import {
   type LogChainCheck,
   firstDayCases,
   GO_LIVE_OBSERVER_ROLE_ID,
-  leaveFirstDay,
   setupRoleHolderIds,
   showFirstDay,
   runDirectorySync,
@@ -373,14 +373,16 @@ export default function App() {
   const raisedSinceOpening = cases
     .filter((c) => !OPENING_CASE_IDS.has(c.id) && (c.caseType === 'access-request' || c.caseType === 'agent-assignment'))
     .map((c) => c.id);
-  const firstDayCaseIds = setup.goLive.firstDayShown ? [...firstDayCases(setup).map((c) => c.id), ...raisedSinceOpening].join(',') : null;
-  const viewCases = useMemo(() => casesInView(cases, firstDayCaseIds === null ? null : firstDayCaseIds.split(',').filter(Boolean)), [cases, firstDayCaseIds]);
-  // R9: on the first day after go-live the demo clock reads the set-up date (Mon 15 June).
-  const firstDayShown = setup.goLive.firstDayShown;
-  const monthEndPassed = setup.goLive.monthEndPassed;
-  // One mode for every daily page: a new organisation before go-live reads only the set-up state.
+  // One mode for every daily page: a new organisation before go-live reads only the set-up state,
+  // and after its go-live only what set-up created and what happened since (the first day).
   const orgMode = orgModeOf(setup).mode;
   const dayZero = orgMode === 'new-organisation';
+  const firstDayOn = orgMode === 'first-day';
+  const firstDayCaseIds = firstDayOn ? [...firstDayCases(setup).map((c) => c.id), ...raisedSinceOpening].join(',') : null;
+  const viewCases = useMemo(() => casesInView(cases, firstDayCaseIds === null ? null : firstDayCaseIds.split(',').filter(Boolean)), [cases, firstDayCaseIds]);
+  // R9: on the first day after go-live the demo clock reads the set-up date (Mon 15 June).
+  const firstDayShown = firstDayOn;
+  const monthEndPassed = setup.goLive.monthEndPassed;
   useLayoutEffect(() => {
     // Before go-live the one clock is the set-up date; on the first day, the first day's clock.
     if (dayZero) setFirstDayClock(true, SETUP_DAY_CLOCK);
@@ -1871,6 +1873,20 @@ export default function App() {
    * set-up has created (its Inbox items, its log), with the stage that fills the page.
    */
   const renderDayZeroPage = () => {
+    if (firstDayOn && currentRoute === 'logs') {
+      return (
+        <LogsPage
+          viewer={currentUser}
+          entries={dayZeroLogEntries(ledger, new Set(LOG_ENTRIES_BASE.map((e) => e.id)))}
+          cases={viewCases}
+          onVerifyChain={verifyLogChain}
+          tourTargetId={activeTourTargetId}
+        />
+      );
+    }
+    if (firstDayOn && isFirstDayViewPage(currentRoute)) {
+      return <FirstDayPage view={firstDayView(currentRoute, setup, currentUser.id)} onOpenCase={openCasePage} onOpenInbox={() => navigate('inbox')} />;
+    }
     if (!dayZero || !isDayZeroPage(currentRoute)) return null;
     if (currentRoute === 'logs') {
       return (
@@ -1928,7 +1944,7 @@ export default function App() {
           setupInProgress(setup) || setupItems.length > 0 || setupInformation.length > 0 ? (
             <SetupInbox setup={setup} personId={currentUser.id} items={setupItems} information={setupInformation} onOpenCase={openSetupCase} />
           ) : null;
-        if (setup.goLive.firstDayShown) {
+        if (firstDayOn) {
           const auditor = PEOPLE.find((p) => p.id === setupRoleHolderIds(setup, GO_LIVE_OBSERVER_ROLE_ID)[0]);
           return (
             <>
@@ -1944,7 +1960,6 @@ export default function App() {
               }}
               onOpenCase={openCasePage}
               onSwitchToAuditor={auditor ? () => { setCurrentUser(auditor); navigate('logs'); } : null}
-              onLeaveFirstDay={() => setSetup(leaveFirstDay)}
             />
             {setupSection && <div className="mt-5">{setupSection}</div>}
             </>
@@ -2222,7 +2237,7 @@ export default function App() {
         // IN-01: one Inbox, so one badge: set-up items and daily items, on every screen. Cases and Supervisor show real counts too.
         inboxCount={setupInboxCount(setup, currentUser.id, goLiveLogCheck) + (dayZero ? 0 : inboxCount)}
         caseCount={dayZero ? 0 : needsAPersonCaseCount}
-        supervisorCount={dayZero ? 0 : supervisorIncidentCount}
+        supervisorCount={dayZero || firstDayOn ? 0 : supervisorIncidentCount}
         emergencyStop={workforceStopped}
         tourTracks={TOUR_TRACKS}
         tourMenuOpen={tourMenuOpen}

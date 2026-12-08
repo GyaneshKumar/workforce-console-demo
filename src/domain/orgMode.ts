@@ -1,5 +1,13 @@
 import {
+  catalogueEntry,
+  digitalRowState,
+  firstCycleFigures,
+  firstDayCases,
   setupClockLabel,
+  setupDayLabel,
+  setupPersonLabel,
+  setupRecommendations,
+  workingAssignments,
   SETUP_ORGANISATION_NAME,
   SETUP_STAGES,
   setupInProgress,
@@ -16,7 +24,7 @@ import { PEOPLE } from '../data/mockData';
  * role holder from the daily story, and one clock (the set-up date). The daily story is the
  * default after Reset demo, and the first day after go-live applies as built.
  */
-export type OrgMode = 'new-organisation' | 'daily-story';
+export type OrgMode = 'new-organisation' | 'first-day' | 'daily-story';
 
 export interface OrgModeState {
   mode: OrgMode;
@@ -25,7 +33,10 @@ export interface OrgModeState {
 }
 
 export function orgModeOf(setup: Pick<SetupState, 'running' | 'stage' | 'goLive'>): OrgModeState {
-  const dayZero = setupInProgress(setup) && !setup.goLive.carriedOutById;
+  // After go-live of a new organisation: the first day, with only what set-up created and what
+  // has happened since go-live. The daily story is only the default after Reset demo.
+  if (setup.running && setup.goLive.carriedOutById) return { mode: 'first-day', stage: setup.stage };
+  const dayZero = setupInProgress(setup);
   return { mode: dayZero ? 'new-organisation' : 'daily-story', stage: setup.stage };
 }
 
@@ -174,4 +185,83 @@ export function dayZeroView(page: DayZeroPageId, setup: SetupState, viewerId: st
 /** Logs in a new organisation: only what set-up wrote, never the seeded daily story. */
 export function dayZeroLogEntries<T extends { id: string }>(entries: readonly T[], seededIds: ReadonlySet<string>): T[] {
   return entries.filter((e) => !seededIds.has(e.id) && !e.id.startsWith('log-demo-reset-'));
+}
+
+/** The daily pages that show the first-day view after go-live (Inbox, Cases and My role read the first day themselves). */
+export const FIRST_DAY_VIEW_PAGES = DAY_ZERO_PAGES.filter((p) => p !== 'inbox' && p !== 's2p-cases' && p !== 'welcome');
+export type FirstDayViewPageId = (typeof FIRST_DAY_VIEW_PAGES)[number];
+
+export function isFirstDayViewPage(route: string): route is FirstDayViewPageId {
+  return (FIRST_DAY_VIEW_PAGES as readonly string[]).includes(route);
+}
+
+/** The view-model of a daily page after go-live of a new organisation: what set-up created and what happened since go-live. */
+export interface FirstDayView {
+  page: DayZeroPageId;
+  /** The one clock: the first day live (or the first month-end once it has passed). */
+  dateLabel: string;
+  title: string;
+  status: string;
+  /** "Nothing yet since go-live on <date>" for a page with no first-day content. */
+  empty: string | null;
+  people: { id: string; name: string; line: string }[];
+  /** Every digital employee of set-up, with its state: live only when assigned in stage 7. */
+  employees: { id: string; name: string; state: string; live: boolean }[];
+  /** Cases raised since go-live. */
+  cases: { id: string; title: string; line: string }[];
+  /** Figures since go-live: zero until the first cycle runs. */
+  figures: { label: string; value: number }[];
+}
+
+/** Which first-day content each page shows. */
+const FIRST_DAY_SECTIONS: Record<DayZeroPageId, { people?: boolean; employees?: boolean; cases?: boolean; figures?: boolean }> = {
+  home: { employees: true, cases: true, figures: true },
+  inbox: { cases: true },
+  's2p-cases': { cases: true },
+  's2p-flow': { figures: true },
+  's2p-brief': {},
+  supervisor: { employees: true },
+  's2p-employees': { employees: true },
+  governance: {},
+  directory: { people: true },
+  logs: {},
+  ask: {},
+  's2p-ask': {},
+  welcome: { people: true },
+  'people-changes': {},
+};
+
+export function firstDayView(page: DayZeroPageId, setup: SetupState, viewerId: string): FirstDayView {
+  const date = setupDayLabel(setup);
+  const sections = FIRST_DAY_SECTIONS[page];
+  const people = setup.accounts.flatMap((a) => {
+    const p = PEOPLE.find((x) => x.id === a.personId);
+    return p ? [{ id: p.id, name: p.name, line: setupPersonLabel(setup, p.id) }] : [];
+  });
+  const working = new Set(workingAssignments(setup).map((a) => a.employeeId));
+  const employees = setupRecommendations(setup).map((rec) => {
+    const name = catalogueEntry(rec.employeeId)?.name ?? rec.employeeId;
+    const live = working.has(rec.employeeId);
+    const state = live ? 'Live since go-live, proposes only' : digitalRowState(setup, rec).kind === 'designed' ? 'Designed, not assigned' : 'Not assigned';
+    return { id: rec.employeeId, name, state, live };
+  });
+  const cases = firstDayCases(setup).map((c) => ({ id: c.id, title: c.question, line: `${c.kind} · raised ${date}, ${c.raisedAt}` }));
+  const figures = setup.goLive.firstCycleRan ? firstCycleFigures(setup) : firstCycleFigures(setup).map((f) => ({ ...f, value: 0 }));
+  const shown = {
+    people: sections.people ? people : [],
+    employees: sections.employees ? employees : [],
+    cases: sections.cases ? cases : [],
+    figures: sections.figures ? figures : [],
+  };
+  const hasContent = shown.people.length + shown.employees.length + shown.cases.length + shown.figures.length > 0;
+  const viewer = people.find((p) => p.id === viewerId);
+  const liveCount = employees.filter((e) => e.live).length;
+  return {
+    page,
+    dateLabel: date,
+    title: page === 'home' ? (viewer ? `Good morning, ${viewer.name.split(' ')[0]}` : SETUP_ORGANISATION_NAME) : PAGE_COPY[page].title,
+    status: `${SETUP_ORGANISATION_NAME} went live on ${date}: ${liveCount} digital employee${liveCount === 1 ? '' : 's'} assigned in set-up, ${cases.length} case${cases.length === 1 ? '' : 's'} raised since go-live.`,
+    empty: hasContent && page !== 's2p-flow' ? null : `Nothing yet since go-live on ${date}.`,
+    ...shown,
+  };
 }

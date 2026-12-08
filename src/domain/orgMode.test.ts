@@ -1,8 +1,33 @@
 import { describe, expect, it } from 'vitest';
 import { LOG_ENTRIES_BASE, PEOPLE, POST_CYCLE_CASES } from '../data/mockData';
-import { SETUP_INITIAL, setupSignInIds, startSetup } from '../data/setupData';
+import {
+  acceptGap,
+  accessRequestDeciderRoleId,
+  accessRequestId,
+  accessRequestRoleIds,
+  approveScreening,
+  carryOutGoLive,
+  completeDigitalStage,
+  completePeopleStage,
+  decideAccessRequest,
+  decideAssignment,
+  goLiveRoleGaps,
+  proposeAssignment,
+  runDryRun,
+  runFirstCycle,
+  runStopTest,
+  sendAccessRequests,
+  sendScreeningRequest,
+  SETUP_INITIAL,
+  setupRecommendations,
+  setupSignInIds,
+  signGoLive,
+  startSetup,
+  type SetupState,
+  type SetupStep,
+} from '../data/setupData';
 import { withStoryMapping, MORGAN, ELENA } from '../data/setup/setupStory.testkit';
-import { DAY_ZERO_PAGES, dayZeroLogEntries, dayZeroView, orgModeOf } from './orgMode';
+import { DAY_ZERO_PAGES, dayZeroLogEntries, dayZeroView, firstDayView, orgModeOf } from './orgMode';
 
 /** Everything a day-zero page shows, as one string. */
 const rendered = (v: ReturnType<typeof dayZeroView>) =>
@@ -13,7 +38,8 @@ describe('org mode: a new organisation reads only the set-up state', () => {
     expect(orgModeOf(SETUP_INITIAL).mode).toBe('daily-story');
     expect(orgModeOf(startSetup()).mode).toBe('new-organisation');
     const live = { ...startSetup(), goLive: { ...startSetup().goLive, carriedOutById: 'claire-bennett' } };
-    expect(orgModeOf(live).mode).toBe('daily-story');
+    // Blocker: after go-live of a new organisation, the first day; never the daily story.
+    expect(orgModeOf(live).mode).toBe('first-day');
   });
 
   const caseIds = POST_CYCLE_CASES.map((c) => c.id);
@@ -43,4 +69,74 @@ describe('org mode: a new organisation reads only the set-up state', () => {
     const setupEntry = { id: 'log-setup-1' };
     expect(dayZeroLogEntries([...LOG_ENTRIES_BASE, setupEntry, { id: 'log-demo-reset-1' }], seeded)).toEqual([setupEntry]);
   });
+});
+
+const ok = (step: SetupStep): SetupState => {
+  if (!step.ok) throw new Error(step.reason);
+  return step.next;
+};
+const holders: Record<string, string> = { controller: 'claire-bennett', cfo: 'elena-marsh', 'procurement-operations-lead': 'owen-carter' };
+
+/** A new organisation walked to go-live with one digital employee (the Exceptions analyst) assigned, then carried out. */
+function liveNewOrganisation(): SetupState {
+  const s0 = withStoryMapping(startSetup());
+  let s: SetupState = {
+    ...s0,
+    stage: 5,
+    roles: { ...s0.roles, mapping: 'approved', mappingApprovedById: 'elena-marsh' },
+    systems: { erpTest: { source: 'simulated', counts: { suppliers: 86, purchaseOrders: 214, receipts: 190, bills: 208 }, note: null } },
+    data: { snapshotAgreedById: 'claire-bennett' },
+    policy: { loadedById: MORGAN, reviewedById: 'claire-bennett', approvedById: 'elena-marsh' },
+  };
+  s = ok(sendAccessRequests(s, MORGAN));
+  for (const roleId of accessRequestRoleIds(s)) s = ok(decideAccessRequest(s, accessRequestId(s, roleId), holders[accessRequestDeciderRoleId(roleId)], 'approve', ''));
+  s = ok(completePeopleStage(s));
+  const screening = sendScreeningRequest(s, MORGAN);
+  s = ok(approveScreening(screening.ok ? screening.next : s, 'claire-bennett'));
+  const rec = setupRecommendations(s).find((r) => r.employeeId === 'emp-match-assistant');
+  if (!rec) throw new Error('no recommendation');
+  s = ok(proposeAssignment(s, MORGAN, rec));
+  s = ok(decideAssignment(s, 'claire-bennett', s.digital.assignments[0].id, 'approve', ''));
+  s = ok(completeDigitalStage(s));
+  s = ok(runDryRun(s, MORGAN));
+  s = ok(runStopTest(s, 'elena-marsh'));
+  s = ok(runStopTest(s, 'claire-bennett'));
+  for (const roleId of goLiveRoleGaps(s)) s = ok(acceptGap(s, 'elena-marsh', roleId, 'Capture stays in the ERP'));
+  s = ok(signGoLive(s, 'claire-bennett', null));
+  s = ok(signGoLive(s, 'elena-marsh', null));
+  return ok(carryOutGoLive(s, MORGAN));
+}
+
+describe('org mode: after go-live a new organisation shows the first day, never the daily story', () => {
+  const live = liveNewOrganisation();
+  const states = [live, ok(runFirstCycle(live))];
+  const seededCaseIds = POST_CYCLE_CASES.map((c) => c.id);
+
+  it('is the first day after go-live, with the same people set-up confirmed', () => {
+    for (const s of states) {
+      expect(orgModeOf(s).mode).toBe('first-day');
+      expect(setupSignInIds(s)).toEqual(s.accounts.map((a) => a.personId));
+    }
+  });
+
+  for (const [i, s] of states.entries()) {
+    const confirmed = new Set(s.accounts.map((a) => a.personId));
+    const notConfirmed = PEOPLE.filter((p) => !confirmed.has(p.id)).map((p) => p.name);
+    for (const page of DAY_ZERO_PAGES) {
+      it(`${page} ${i === 0 ? 'before' : 'after'} the first cycle holds only what set-up created and what happened since go-live`, () => {
+        const v = firstDayView(page, s, MORGAN);
+        const text = JSON.stringify(v);
+        for (const name of notConfirmed) expect(text).not.toContain(name);
+        for (const id of seededCaseIds) expect(text).not.toContain(`"${id}"`);
+        expect(text).not.toMatch(/Nov(ember)?\b/);
+        expect(text).toContain('Monday 15 June');
+        for (const e of v.employees) expect(e.live).toBe(e.id === 'emp-match-assistant');
+        for (const c of v.cases) expect(c.id).toBe('S2P-0001');
+        if (i === 0) expect(v.figures.every((f) => f.value === 0)).toBe(true);
+        if (v.people.length + v.employees.length + v.cases.length + v.figures.length === 0 || page === 's2p-flow') {
+          expect(v.empty).toBe('Nothing yet since go-live on Monday 15 June.');
+        }
+      });
+    }
+  }
 });

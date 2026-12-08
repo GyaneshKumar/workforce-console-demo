@@ -133,13 +133,14 @@ export function welcomeView(state: SetupState, personId: string): WelcomeView {
 
   const roles: WelcomeRole[] = access.assignments.map((a) => {
     const others = holders(state, a.roleId).filter((id) => id !== personId);
-    const coverHolders = others.filter((id) =>
-      state.running
-        ? confirmedMembers(state, a.roleId).some((h) => h.personId === id && h.cover)
-        : ROLE_ASSIGNMENTS.some((x) => x.personId === id && x.roleId === a.roleId && x.cover),
-    );
+    // The cover the owner named in the set-up role data (a marked holder, with or without a persona); else the seeded one.
+    const coverNames = state.running
+      ? confirmedMembers(state, a.roleId)
+          .filter((h) => h.cover && h.personId !== personId)
+          .map((h) => (h.personId ? personName(h.personId) : h.name))
+      : others.filter((id) => ROLE_ASSIGNMENTS.some((x) => x.personId === id && x.roleId === a.roleId && x.cover)).map(personName);
     const { ownerRoleId, coverRoleId } = roleOwnerAndCover(a.roleId);
-    const coverIds = coverHolders.length ? coverHolders : coverRoleId ? holders(state, coverRoleId).filter((id) => id !== personId) : [];
+    const coverText = coverNames.length ? joinAnd(coverNames) : coverRoleId ? namesOf(holders(state, coverRoleId).filter((id) => id !== personId)) : '';
     const ownerIds = holders(state, ownerRoleId);
     const ownerId = ownerIds.includes(personId) ? null : (ownerIds[0] ?? null);
     const own = assignments.find((x) => x.roleId === a.roleId);
@@ -156,7 +157,7 @@ export function welcomeView(state: SetupState, personId: string): WelcomeView {
       roleName: a.roleName,
       scopeChips: scopeChips(a.scope).map(entityShortName),
       approvedBy,
-      cover: coverIds.length ? `${namesOf(coverIds)}, when you are away or do not answer in ${DEFAULT_TIME_LIMIT_HOURS} hours` : 'Nobody yet',
+      cover: coverText ? `${coverText}, when you are away or do not answer in ${DEFAULT_TIME_LIMIT_HOURS} hours` : 'Nobody yet',
       youCover: own?.cover ? `The other holders of ${a.roleName}` : 'Nobody',
       from: group && group !== 'no group' ? `Group ${group} in Norvik's directory` : a.sourceSentence,
       ownerId,

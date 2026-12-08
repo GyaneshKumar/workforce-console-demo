@@ -58,9 +58,10 @@ describe('K13: who can sign in during set-up', () => {
     for (const id of ids) expect(PEOPLE.some((p) => p.id === id), id).toBe(true);
   });
 
-  it('offers everyone outside set-up and after go-live', () => {
+  it('offers everyone outside set-up, and after go-live of a new organisation only the people set-up confirmed', () => {
     expect(setupSignInIds({ ...startSetup(), running: false })).toBeNull();
-    expect(setupSignInIds({ ...startSetup(), stage: SETUP_STAGES.length })).toBeNull();
+    const live = { ...startSetup(), stage: SETUP_STAGES.length };
+    expect(setupSignInIds(live)).toEqual(live.accounts.map((a) => a.personId));
   });
 
   it('describes the invitation accounts by what they may do until a role is mapped', () => {

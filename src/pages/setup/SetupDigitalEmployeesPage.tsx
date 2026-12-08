@@ -59,6 +59,7 @@ import {
   setupHolderCount,
   setupRecommendations,
   setupRoleHolderIds,
+  setupRoleHolderNames,
   setupRoleHolders,
   setupTourChooseRoleId,
   SetupTourView,
@@ -120,7 +121,7 @@ const signalText = (rec: Recommendation) => `${rec.signal.source}, read ${rec.si
 
 /** QA: what the user did that makes this a recommendation, before any volume figure. */
 const becauseText = (setup: SetupState, rec: Recommendation): string => {
-  const holders = setupRoleHolders(setup, rec.roleId).map((h) => (h.personId ? personName(h.personId) : h.name));
+  const holders = setupRoleHolderNames(setup, rec.roleId);
   const connected = rec.systems.filter((x) => x.connected).map((x) => x.name);
   const parts = [
     holders.length ? `${holders.length > 2 ? `${holders.slice(0, 2).join(', ')} and ${holders.length - 2} more` : joinAnd(holders)} ${holders.length === 1 ? 'holds' : 'hold'} ${rec.roleName}` : null,
@@ -290,6 +291,11 @@ const RowState: React.FC<{
             Sent back by {personName(row.assignment.decidedById ?? '')}
           </span>
           {review('Change and propose again', true)}
+          {withdrawAssignmentRefusal(setup, personId, row.assignment.id) === null && (
+            <button type="button" onClick={() => onStep(withdrawAssignment(setup, personId, row.assignment.id))} className={LINK} style={LINK_STYLE}>
+              Withdraw
+            </button>
+          )}
           <button type="button" onClick={() => onOpenCase(row.assignment.id)} className={LINK} style={LINK_STYLE}>
             Open {row.assignment.id}
           </button>
@@ -709,7 +715,7 @@ const ProposalForm: React.FC<{
   const { changes, shortfalls } = proposalDifferences(setup, proposal);
   const block = proposeRefusal(setup, personId, proposal);
   const open = assignmentFor(setup, rec.employeeId);
-  const holders = setupRoleHolders(setup, runUnder);
+  const holders = setupRoleHolderNames(setup, runUnder);
   const owner = deciderName(setup, runUnder);
   const entry = catalogueEntry(rec.employeeId);
   return (
@@ -762,7 +768,7 @@ const ProposalForm: React.FC<{
 
       <div className="mt-4 text-[13px] font-semibold">Its cases go to</div>
       <p className="mt-1.5 rounded-[8px] px-3 py-2 text-[13.5px]" style={{ backgroundColor: 'var(--wc-surface-subtle)', border: '1px solid var(--wc-line)' }}>
-        {holders.length ? `The holders of ${roleName(runUnder)}: ${joinAnd(holders.map((h) => h.name))}` : `Nobody holds ${roleName(runUnder)} yet`}
+        {holders.length ? `The holders of ${roleName(runUnder)}: ${joinAnd(holders)}` : `Nobody holds ${roleName(runUnder)} yet`}
       </p>
       <p className="mt-1 text-[12.5px]" style={muted}>
         Always the role's holders. Not editable here.
