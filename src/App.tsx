@@ -59,7 +59,9 @@ import { SourceToPayFlowPage } from './pages/SourceToPayFlowPage';
 import { SupervisorPage } from './pages/SupervisorPage';
 import { SetupDirectoryPage } from './pages/setup/SetupDirectoryPage';
 import { SetupDataPage } from './pages/setup/SetupDataPage';
+import { SetupDigitalEmployeesPage } from './pages/setup/SetupDigitalEmployeesPage';
 import { SetupLockedStagePage } from './pages/setup/SetupLockedStagePage';
+import { SetupPeoplePage } from './pages/setup/SetupPeoplePage';
 import { SetupPolicyPage } from './pages/setup/SetupPolicyPage';
 import { SetupRolesPage } from './pages/setup/SetupRolesPage';
 import { SetupSystemsPage } from './pages/setup/SetupSystemsPage';
@@ -1010,6 +1012,8 @@ export default function App() {
       if (stage.id === 'systems') return <SetupSystemsPage {...stageProps} />;
       if (stage.id === 'data-in-step') return <SetupDataPage {...stageProps} />;
       if (stage.id === 'process-and-policy') return <SetupPolicyPage {...stageProps} />;
+      if (stage.id === 'people') return <SetupPeoplePage {...stageProps} />;
+      if (stage.id === 'digital-employees') return <SetupDigitalEmployeesPage {...stageProps} />;
     }
     return (
       <SetupLockedStagePage
