@@ -1,15 +1,20 @@
 import { useSyncExternalStore } from 'react';
 import type { ChainedLogEntry, LogDraft } from '../types/console';
 import { demoNow } from '../utils/demoClock';
-import { chainEntries, chainReport, LEDGER_STORAGE_KEY, parseStoredLedger, verifyChain } from './ledger';
+import { chainEntries, chainReport, ledgerStorageKey, parseStoredLedger, verifyChain } from './ledger';
+import type { WorkspaceId } from '../workspace/workspace';
 
-// K7: the one log of the console, kept in browser storage under `wc_ledger_v1` so it survives
+// K7: the log of the console, kept in browser storage so it survives
 // a refresh. Writers call `appendLog`/`appendLogs`; entries are chained one after another in
 // the order they were written (a queue, because hashing is asynchronous). Times come from the
 // demo clock (src/utils/demoClock.ts). Screens read it with `useLedger()`.
 
+// K19: each workspace has its own chain under its own key (`wc_sample_ledger_v1`,
+// `wc_new-org_ledger_v1`). Writers and Verify use the active workspace's chain only.
+
 let chain: ChainedLogEntry[] = [];
 let started = false;
+let workspace: WorkspaceId = 'sample';
 let queue: Promise<unknown> = Promise.resolve();
 const listeners = new Set<() => void>();
 
@@ -23,7 +28,7 @@ function storage(): Storage | undefined {
 
 function persist(): void {
   try {
-    storage()?.setItem(LEDGER_STORAGE_KEY, JSON.stringify(chain));
+    storage()?.setItem(ledgerStorageKey(workspace), JSON.stringify(chain));
   } catch {
     // Storage full or blocked: the chain stays in memory for this visit.
   }
@@ -72,7 +77,7 @@ export function initLedger(seed: readonly LogDraft[]): Promise<void> {
   if (started) return queue.then(() => undefined);
   started = true;
   return enqueue(async () => {
-    const stored = parseStoredLedger(storage()?.getItem(LEDGER_STORAGE_KEY) ?? null);
+    const stored = parseStoredLedger(storage()?.getItem(ledgerStorageKey(workspace)) ?? null);
     if (stored && (stored.entries.length > 0 || stored.unreadableAt !== undefined)) {
       chain = stored.entries;
       listeners.forEach((l) => l());
@@ -98,7 +103,7 @@ export async function appendLog(draft: LogDraft): Promise<ChainedLogEntry> {
   return entry;
 }
 
-/** Reset demo: clears the chain, writes the "Demo reset" entry first, then the seeded entries. */
+/** Reset of the active workspace: clears its chain, writes `resetEntry` first, then the seeded entries. The other workspace's chain is not touched. */
 export function resetLedger(resetEntry: LogDraft, seed: readonly LogDraft[]): Promise<void> {
   started = true;
   return enqueue(async () => {
@@ -108,11 +113,26 @@ export function resetLedger(resetEntry: LogDraft, seed: readonly LogDraft[]): Pr
   });
 }
 
-/** OP-01: puts back a chain kept aside (the live sample's log on return from the empty organisation). */
-export function restoreLedger(entries: readonly ChainedLogEntry[]): Promise<void> {
+/** K19: the workspace whose chain is read and written. */
+export function ledgerWorkspace(): WorkspaceId {
+  return workspace;
+}
+
+/**
+ * K19: opens a workspace's own chain. Reads it from storage; when nothing is stored, the sample
+ * chains its seed and a new organisation starts with `first` (its own first entry) alone.
+ */
+export function openLedgerWorkspace(id: WorkspaceId, seed: readonly LogDraft[], first?: LogDraft): Promise<void> {
   started = true;
   return enqueue(async () => {
-    publish([...entries]);
+    workspace = id;
+    const stored = parseStoredLedger(storage()?.getItem(ledgerStorageKey(id)) ?? null);
+    if (stored && (stored.entries.length > 0 || stored.unreadableAt !== undefined)) {
+      chain = stored.entries;
+      listeners.forEach((l) => l());
+      return;
+    }
+    publish(await chainEntries([], [...(first ? [first] : []), ...byTime(seed)], demoNow()));
   });
 }
 
@@ -140,7 +160,7 @@ export interface LedgerVerification {
 export function verifyStoredLedger(): Promise<LedgerVerification> {
   return enqueue(async () => {
     const store = storage();
-    const stored = store ? parseStoredLedger(store.getItem(LEDGER_STORAGE_KEY)) : { entries: chain };
+    const stored = store ? parseStoredLedger(store.getItem(ledgerStorageKey(workspace))) : { entries: chain };
     if (!stored) {
       return { ok: false, brokenAt: 0, recomputed: 0, report: 'Chain broken: the stored log cannot be read', brokenLabel: 'the stored log cannot be read' };
     }
@@ -163,5 +183,13 @@ export function verifyStoredLedger(): Promise<LedgerVerification> {
       report,
       ...(check.ok ? {} : { brokenLabel: report.replace(/^Chain broken at /, '') }),
     };
+  });
+}
+
+/** OP-01 rule 7: puts back the active workspace's chain as it was when a restoring tour started. */
+export function restoreLedger(entries: readonly ChainedLogEntry[]): Promise<void> {
+  started = true;
+  return enqueue(async () => {
+    publish([...entries]);
   });
 }
