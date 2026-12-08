@@ -1,4 +1,5 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowRight } from 'lucide-react';
 import { ChipDot, SETUP_BUTTON, SetupStageHeader } from '../../components/setup/SetupStageHeader';
 import { RoleMap } from '../../components/setup/RoleMap';
 import { ROLES_BY_ID } from '../../data/access/roles';
@@ -22,6 +23,7 @@ import {
   roleHolderIds,
   roleMapStages,
   routingTableRows,
+  SETUP_POLICY_REQUEST,
   SETUP_STAGES,
   SETUP_TOUR_CAPTIONS,
   SetupStageId,
@@ -179,7 +181,78 @@ const RoutingTable: React.FC = () => {
   );
 };
 
-export const SetupPolicyPage: React.FC<SetupPolicyPageProps> = ({ setup, personId, statusOf, onStep }) => {
+/** The request RUL-0001: approval policy version 1 on its way from the Admin to the CFO, step by step. */
+const PolicyRequestDialog: React.FC<{ setup: SetupState; onClose: () => void }> = ({ setup, onClose }) => {
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    closeRef.current?.focus();
+  }, []);
+  const { loadedById, reviewedById, approvedById } = setup.policy;
+  const approverId = roleHolderIds(POLICY_CHAIN.approves)[0];
+  const steps: { label: string; done: string | null; waiting: string }[] = [
+    { label: 'Loaded', done: loadedById ? `${personWithRole(loadedById)} · ${POLICY_LOADED_AT}` : null, waiting: `Waiting for the ${roleName(POLICY_CHAIN.loads)}` },
+    { label: 'Reviewed', done: reviewedById ? `${personWithRole(reviewedById)} · ${POLICY_REVIEWED_AT}` : null, waiting: `Waiting for the ${roleName(POLICY_CHAIN.reviews)}` },
+    {
+      label: 'Approved',
+      done: approvedById ? `${personWithRole(approvedById)} · ${POLICY_APPROVED_AT}` : null,
+      waiting: `Waiting for the ${roleName(POLICY_CHAIN.approves)}${approverId ? `, ${personName(approverId)}` : ''}`,
+    },
+  ];
+  const state = approvedById ? 'Approved' : reviewedById ? `With the ${roleName(POLICY_CHAIN.approves)}` : `With the ${roleName(POLICY_CHAIN.reviews)}`;
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      style={{ backgroundColor: 'var(--wc-overlay-scrim)' }}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="policy-request-title"
+        className="wc-card wc-card-pad w-full max-w-[540px]"
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.stopPropagation();
+            onClose();
+          }
+          if (e.key === 'Tab') {
+            e.preventDefault();
+            closeRef.current?.focus();
+          }
+        }}
+      >
+        <div className="wc-label">
+          {SETUP_POLICY_REQUEST.kind} · {SETUP_POLICY_REQUEST.id}
+        </div>
+        <h3 id="policy-request-title" className="wc-card-title mt-1.5">
+          {SETUP_POLICY_REQUEST.title}
+        </h3>
+        <p className="mt-1 text-[13px]" style={muted}>
+          {state}. Decided by the {roleName(POLICY_CHAIN.approves)}; the person who loaded it cannot approve it.
+        </p>
+        <ol className="mt-3 grid gap-2 text-[13.5px]">
+          {steps.map((st) => (
+            <li key={st.label} className="grid grid-cols-[90px_1fr] gap-3">
+              <span className="font-semibold">{st.label}</span>
+              <span style={st.done ? undefined : muted}>{st.done ?? st.waiting}</span>
+            </li>
+          ))}
+        </ol>
+        <div className="mt-4 flex justify-end">
+          <button ref={closeRef} type="button" onClick={onClose} className={`wc-btn-secondary ${SETUP_BUTTON} cursor-pointer`}>
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const SetupPolicyPage: React.FC<SetupPolicyPageProps> = ({ setup, personId, statusOf, onStep, onOpenStage }) => {
+  const [requestOpen, setRequestOpen] = useState(false);
+  const requestLinkRef = useRef<HTMLButtonElement>(null);
   const [tab, setTab] = useState<TabId>('policy');
   const tabRefs = useRef<Record<TabId, HTMLButtonElement | null>>({ 'role-map': null, policy: null, routing: null });
   const { loadedById, reviewedById, approvedById } = setup.policy;
@@ -351,10 +424,30 @@ export const SetupPolicyPage: React.FC<SetupPolicyPageProps> = ({ setup, personI
                     </p>
                   )
                 )}
+                {loadedById && (
+                  <button
+                    ref={requestLinkRef}
+                    type="button"
+                    onClick={() => setRequestOpen(true)}
+                    className="mt-3 block text-[13px] font-semibold cursor-pointer"
+                    style={{ color: 'var(--wc-primary)' }}
+                  >
+                    Open the request {SETUP_POLICY_REQUEST.id} →
+                  </button>
+                )}
                 {approvedById && nextStage && statusOf(nextStage.id) === 'locked' && (
                   <p className="mt-3 text-[13px]" style={muted}>
                     {nextStage.name} is next. Its screen is not in this demo yet.
                   </p>
+                )}
+                {approvedById && nextStage && statusOf(nextStage.id) !== 'locked' && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenStage(nextStage.id)}
+                    className={`mt-3 wc-btn-secondary ${SETUP_BUTTON} cursor-pointer inline-flex items-center gap-1.5`}
+                  >
+                    Open {nextStage.name} <ArrowRight size={14} aria-hidden="true" />
+                  </button>
                 )}
               </section>
 
@@ -369,6 +462,15 @@ export const SetupPolicyPage: React.FC<SetupPolicyPageProps> = ({ setup, personI
           </div>
         )}
       </div>
+      {requestOpen && (
+        <PolicyRequestDialog
+          setup={setup}
+          onClose={() => {
+            setRequestOpen(false);
+            requestLinkRef.current?.focus();
+          }}
+        />
+      )}
     </div>
   );
 };

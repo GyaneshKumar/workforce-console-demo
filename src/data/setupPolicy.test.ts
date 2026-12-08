@@ -200,8 +200,9 @@ describe('Role map', () => {
     const at = (stage: number) => Object.fromEntries(roleMapColumns({ stage }).map((c) => [c.id, c.state]));
     expect(at(1)).toEqual({ roles: 'in-progress', process: 'later', people: 'later', 'digital-employees': 'later' });
     expect(at(4)).toEqual({ roles: 'filled', process: 'in-progress', people: 'later', 'digital-employees': 'later' });
-    // People has no screen yet, so its column is not in progress when Process and policy is approved.
-    expect(at(5)).toEqual({ roles: 'filled', process: 'filled', people: 'later', 'digital-employees': 'later' });
+    // People has its screen (UI-12), so its column is in progress once Process and policy is approved.
+    expect(at(5)).toEqual({ roles: 'filled', process: 'filled', people: 'in-progress', 'digital-employees': 'later' });
+    expect(at(6)).toEqual({ roles: 'filled', process: 'filled', people: 'filled', 'digital-employees': 'in-progress' });
     expect(at(7)).toEqual({ roles: 'filled', process: 'filled', people: 'filled', 'digital-employees': 'filled' });
     expect(roleMapColumnShown({ stage: 4 }, 'process')).toBe(true);
     expect(roleMapColumnShown({ stage: 3 }, 'process')).toBe(false);

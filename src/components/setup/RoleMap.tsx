@@ -16,6 +16,7 @@ import {
   RoleMapColumn,
   RoleMapStage,
   RoleMapStep,
+  SETUP_FIRST_LIVE_STAGE_NAME,
   SetupState,
 } from '../../data/setupData';
 import type { RoleId } from '../../types/access';
@@ -204,13 +205,25 @@ export const RoleMap: React.FC<{ setup: Pick<SetupState, 'stage'> }> = ({ setup 
             <tbody>
               {stages.map((stage) => {
                 const expanded = open.includes(stage.index);
+                const goesLiveFirst = stage.name === SETUP_FIRST_LIVE_STAGE_NAME;
                 return (
                   <React.Fragment key={stage.index}>
-                    <tr style={{ borderTop: '1px solid var(--wc-line)' }}>
+                    <tr
+                      style={
+                        goesLiveFirst
+                          ? { borderTop: '1px solid var(--wc-line)', backgroundColor: 'var(--wc-primary-soft)', boxShadow: 'inset 3px 0 0 var(--wc-primary)' }
+                          : { borderTop: '1px solid var(--wc-line)' }
+                      }
+                    >
                       <th scope="row" className={`${cell} text-left`}>
                         <div className="text-[14px] font-semibold">
                           {stage.index} {stage.name}
                         </div>
+                        {goesLiveFirst && (
+                          <div className="mt-1">
+                            <span className="wc-chip wc-chip-primary">Goes live first</span>
+                          </div>
+                        )}
                         {stage.branchNote && (
                           <div className="mt-1 text-[12px]" style={{ color: 'var(--wc-muted)' }}>
                             Branch: {stage.branchNote.charAt(0).toLowerCase() + stage.branchNote.slice(1)}
@@ -287,7 +300,7 @@ export const RoleMap: React.FC<{ setup: Pick<SetupState, 'stage'> }> = ({ setup 
           {gaps.length > 0 &&
             `${gaps.length === 1 ? 'One role has' : `${gaps.length} roles have`} no holder yet: ${joinAnd(gaps.map(roleName))}. `}
           A person appears only as the holder of a role, and every step and digital employee maps to a role, never to a
-          person.
+          person. {SETUP_FIRST_LIVE_STAGE_NAME} is highlighted because it goes live first.
         </p>
       </div>
     </section>
