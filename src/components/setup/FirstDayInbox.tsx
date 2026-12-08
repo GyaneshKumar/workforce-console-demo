@@ -31,20 +31,25 @@ interface FirstDayInboxProps {
   onLeaveFirstDay: () => void;
   /** INT-11: other cases waiting for this person's decision, raised today (an "Ask the owner" request, a joiner). */
   otherDecisions?: readonly { id: string; title: string; raised: string }[];
+  /** First-day cases a person has already decided (status Resolved), so the headline no longer says they wait. */
+  decidedIds?: readonly string[];
 }
 
 const article = (word: string) => (/^[AEIOU]/.test(word) ? 'an' : 'a');
 
 /** The Inbox on the first day live (Iris UI-13, o9a): the first case in the AP lead queue and the "First cycle" card. */
-export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, decisionIds, onTakeCase, onOpenCase, onSwitchToAuditor, onLeaveFirstDay, otherDecisions = [] }) => {
-  const all = firstDayCases(setup);
+export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, decisionIds, onTakeCase, onOpenCase, onSwitchToAuditor, onLeaveFirstDay, otherDecisions = [], decidedIds = [] }) => {
+  const raised = firstDayCases(setup);
+  const all = raised.filter((c) => !decidedIds.includes(c.id));
   const mine = all.filter((c) => decisionIds.includes(c.id));
   const figures = firstCycleFigures(setup);
   const queueRole = all[0] ? ROLES_BY_ID[all[0].decidingRoleId].name : null;
   const headline =
-    all.length === 0
+    raised.length === 0
       ? 'No case was raised for a person.'
-      : `${all.length === 1 ? 'One case is' : `${all.length} cases are`} waiting for ${article(queueRole ?? '')} ${queueRole}.`;
+      : all.length === 0
+        ? `${raised.length === 1 ? 'The first case is' : `All ${raised.length} cases are`} decided.`
+        : `${all.length === 1 ? 'One case is' : `${all.length} cases are`} waiting for ${article(queueRole ?? '')} ${queueRole}.`;
   const claimedBy = setup.goLive.firstCaseClaimedById;
 
   return (

@@ -22,6 +22,7 @@ import {
   foundGroups,
   keepSuggestedGroups,
   keptGroups,
+  keepInRefusal,
   leaveOutPerson,
   mappingApproverId,
   mappingEditRefusal,
@@ -629,6 +630,8 @@ const SeePeople: React.FC<{
                           Cancel
                         </button>
                       </form>
+                    ) : keepInRefusal(p.personId) ? (
+                      <span className="text-[12.5px] text-[var(--wc-muted)]">{keepInRefusal(p.personId)}</span>
                     ) : (
                       <button
                         type="button"

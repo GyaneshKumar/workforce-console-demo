@@ -309,7 +309,7 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
               <thead>
                 <tr className="wc-label text-left">
                   <th scope="col" className="font-semibold pl-5 pr-3 py-2">Role</th>
-                  <th scope="col" className="font-semibold px-3 py-2 whitespace-nowrap">Owner who decides</th>
+                  <th scope="col" className="font-semibold px-3 py-2">Owner who decides</th>
                   <th scope="col" className="font-semibold px-3 py-2 text-right">Proposed</th>
                   <th scope="col" className="font-semibold px-3 py-2 text-right">Approved</th>
                   <th scope="col" className="font-semibold px-3 py-2">State</th>
@@ -346,7 +346,7 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
                     );
                   else if (state === 'approved') action = open(setup.people.requests[id]?.changes.length ? 'See changes' : 'Open');
                   else if (state === 'sent-back') action = open('Open');
-                  else action = isAdmin && stageCurrent && !setup.iam ? open('Propose people by hand') : null;
+                  else action = isAdmin && stageCurrent && !setup.iam ? open('Propose by hand') : null;
                   const reminders = setup.people.requests[id]?.reminders ?? 0;
                   return (
                     <React.Fragment key={id}>
@@ -369,12 +369,12 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
                             </span>
                           )}
                           {(chip.note || (reminders > 0 && state === 'waiting')) && (
-                            <span className="block mt-1 text-[12px] whitespace-nowrap" style={muted}>
+                            <span className="block mt-1 text-[12px]" style={muted}>
                               {[chip.note, reminders > 0 && state === 'waiting' ? `reminded ${reminders === 1 ? 'once' : `${reminders} times`}` : null].filter(Boolean).join(' · ')}
                             </span>
                           )}
                         </td>
-                        <td className="pl-2 pr-5 py-3 text-right whitespace-nowrap">{action}</td>
+                        <td className="pl-2 pr-5 py-3 text-right">{action}</td>
                       </tr>
                       {state === 'sent-back' && (
                         <tr>

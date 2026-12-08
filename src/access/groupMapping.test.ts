@@ -156,6 +156,14 @@ describe('Choices drive every later stage', () => {
     expect(names(s, 'buyer').length).toBeGreaterThan(0);
   });
 
+  it('the sponsor and the first administrator cannot be left out, so set-up can still be approved', () => {
+    const s = ok(readChosenGroups(setRolesStep(tourChooseGroups(afterDirectory()), 'choose'), MORGAN));
+    const sponsor = leaveOutPerson(s, MORGAN, 'elena-marsh', 'Testing');
+    expect(sponsor.ok).toBe(false);
+    expect(!sponsor.ok && sponsor.reason).toMatch(/sponsor/);
+    expect(leaveOutPerson(s, MORGAN, 'morgan-ellis', 'Testing').ok).toBe(false);
+  });
+
   it('a different set of kept groups gives different people and recommendations', () => {
     const story = approved(settleJun(mapAsStory(afterDirectory())));
     let other = setGroupKeep(mapAsStory(afterDirectory()), 'SG-AP-Leads', false);

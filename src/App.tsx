@@ -1870,6 +1870,7 @@ export default function App() {
               setup={setup}
               personId={currentUser.id}
               decisionIds={decisionsForUser.map((c) => c.id)}
+              decidedIds={cases.filter((c) => c.status === 'Resolved').map((c) => c.id)}
               otherDecisions={decisionsForUser.filter((c) => !firstDayCases(setup).some((f) => f.id === c.id)).map((c) => ({ id: c.id, title: c.title, raised: raisedLine(c) }))}
               onTakeCase={(id) => {
                 takeFirstDayCase();

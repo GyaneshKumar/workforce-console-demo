@@ -1113,12 +1113,21 @@ export function readChosenGroups(state: SetupState, personId: string): SetupStep
   };
 }
 
+/** Why a person may not be left out: the sponsor and the first administrator carry set-up, or null. */
+export function keepInRefusal(personId: string | null): string | null {
+  if (personId === SETUP_BOOTSTRAP.sponsorId) return `${personName(personId)} is the sponsor, who approves and signs set-up, so stays in.`;
+  if (personId === SETUP_BOOTSTRAP.firstAdminId) return `${personName(personId)} is the first administrator, so stays in.`;
+  return null;
+}
+
 /** Leave a person out of the console in step 2, with a reason. They stay in the directory. */
 export function leaveOutPerson(state: SetupState, personId: string, key: string, reason: string): SetupStep {
   const edit = mappingEditRefusal(state, personId);
   if (edit) return refuse(edit);
   const person = setupMapping(state).people.find((p) => p.key === key);
   if (!person) return refuse('This person is not in a kept group.');
+  const kept = keepInRefusal(person.personId);
+  if (kept) return refuse(kept);
   const trimmed = reason.trim();
   if (!trimmed) return refuse('Give a reason to leave this person out.');
   return {
