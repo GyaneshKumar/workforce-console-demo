@@ -15,6 +15,7 @@ import {
   SETUP_TOUR_CAPTIONS,
   SETUP_TOUR_STAGE_COUNT,
   SetupStageId,
+  SetupStage,
   SetupStageStatus,
 } from '../../data/setupData';
 import { PersonProfile } from '../../types/console';
@@ -22,11 +23,13 @@ import { PersonProfile } from '../../types/console';
 interface SetupStartPageProps {
   statusOf: (stageId: SetupStageId) => SetupStageStatus;
   onOpenStage: (stageId: SetupStageId) => void;
+  /** Label of the button on the current stage's row ("Open Directory" once Directory has started). */
+  actionLabelOf: (stage: SetupStage) => string;
 }
 
 const personById = (id: string): PersonProfile | undefined => PEOPLE.find((p) => p.id === id);
 
-export const SetupStartPage: React.FC<SetupStartPageProps> = ({ statusOf, onOpenStage }) => {
+export const SetupStartPage: React.FC<SetupStartPageProps> = ({ statusOf, onOpenStage, actionLabelOf }) => {
   const admins = SETUP_SPONSOR.adminIds
     .map(personById)
     .filter((p): p is PersonProfile => Boolean(p));
@@ -100,7 +103,7 @@ export const SetupStartPage: React.FC<SetupStartPageProps> = ({ statusOf, onOpen
                     onClick={() => onOpenStage(stage.id)}
                     className="wc-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 text-[13.5px] font-semibold cursor-pointer whitespace-nowrap"
                   >
-                    {stage.startAction}
+                    {actionLabelOf(stage)}
                     <ArrowRight size={15} aria-hidden="true" />
                   </button>
                 )}

@@ -1,6 +1,5 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { StageRibbon } from '../../components/setup/StageRibbon';
-import { SetupBreadcrumb } from '../../components/setup/SetupBreadcrumb';
 import { SETUP_STAGES, SetupStage, SetupStageId, SetupStageStatus } from '../../data/setupData';
 
 interface SetupLockedStagePageProps {
@@ -16,13 +15,24 @@ export const SetupLockedStagePage: React.FC<SetupLockedStagePageProps> = ({
   onBackToStart,
 }) => {
   const previous = SETUP_STAGES[stage.number - 2];
+  const headingRef = useRef<HTMLHeadingElement>(null);
+
+  // Opening the stage moves focus to its heading, so keyboard and screen-reader users land here.
+  useEffect(() => {
+    headingRef.current?.focus({ preventScroll: true });
+  }, [stage.id]);
+
   return (
     <div className="max-w-[1180px]">
-      <SetupBreadcrumb stageName={stage.name} onBackToStart={onBackToStart} />
       <StageRibbon statusOf={statusOf} />
       <section className="wc-card wc-card-pad max-w-[720px]">
         <div className="flex flex-wrap items-center gap-2.5">
-          <h2 className="font-display text-[28px] leading-tight" style={{ color: 'var(--wc-ink)' }}>
+          <h2
+            ref={headingRef}
+            tabIndex={-1}
+            className="font-display text-[28px] leading-tight focus:outline-none"
+            style={{ color: 'var(--wc-ink)' }}
+          >
             {stage.name}
           </h2>
           <span className="wc-chip wc-chip-neutral">Locked</span>

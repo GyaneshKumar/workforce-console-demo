@@ -1,3 +1,5 @@
+import { ROLES } from './access/roles';
+
 /**
  * Set up Norvik Technologies (onboarding as a new organisation): stage list, demo state and
  * seeded results for the Start and Directory screens (Iris UI-09, mockups o0 and o1).
@@ -111,7 +113,11 @@ export function findSetupStage(id: string): SetupStage | undefined {
 export type DirectorySourceId = 'directory-groups' | 'iam-roles';
 
 export interface SetupState {
-  /** True from "Start as a new organisation" until Reset demo. Menu badges read 0 meanwhile. */
+  /**
+   * True once set-up has started (by "Start as a new organisation" or by opening a set-up
+   * address) until Reset demo. Set-up progress is kept while the presenter visits the daily
+   * story. Menu badges read 0 only while a set-up screen is open, not for as long as this is true.
+   */
   running: boolean;
   /** Number of approved set-up stages, 0 to 8 (K12 extends this to the tour's stage 9). */
   stage: number;
@@ -183,6 +189,15 @@ export function approveSetupStage(
   return { ok: true, next: { ...state, stage: state.stage + 1 } };
 }
 
+/**
+ * Label of the Start screen button for the current stage: the stage's own action until the
+ * stage has been started, then "Open <stage>". Directory counts as started after a sync.
+ */
+export function setupStageActionLabel(state: SetupState, stage: SetupStage): string {
+  const started = stage.id === 'directory' && state.directory.syncCount > 0;
+  return started ? `Open ${stage.name}` : stage.startAction;
+}
+
 /* ---------- Captions for the blue tour bar (copy from o0.html and o1.html) ---------- */
 
 export const SETUP_TOUR_STAGE_COUNT = 9;
@@ -215,10 +230,17 @@ export const SETUP_SPONSOR = {
 export const SETUP_ADMIN_NOTE_TWO = 'Two Admins, so nobody is the single holder.';
 export const SETUP_ADMIN_NOTE = 'An Admin configures and never decides a business case.';
 
+/**
+ * Roles Norvik will hold, so each needs an owner named in Roles and scope: every console role
+ * except the gaps (defined with no holder and no directory group). o2 lists them as the 8
+ * matched groups plus 3 roles with no group yet, 11 in all.
+ */
+export const SETUP_ROLES_NEEDING_OWNER = ROLES.filter((role) => role.directoryGroup !== null);
+
 /** "Where Norvik stands" before any stage is approved (o0). People with access is the Admins. */
 export const SETUP_STANDING_START = {
   rolesWithOwner: 0,
-  rolesTotal: 11,
+  rolesTotal: SETUP_ROLES_NEEDING_OWNER.length,
   systemsConnected: 0,
   rulesApproved: 'None',
   digitalEmployeesRunning: 0,
@@ -260,7 +282,10 @@ export const DIRECTORY_CONNECTION = {
   reads: 'People, groups, category, manager, status',
   sync: 'Daily at 09:00, or on demand',
   connectedById: 'morgan-ellis',
+  /** When the connection test passed. Shown only once the test has passed. */
   connectedAt: 'Mon 1 Jun, 10:08',
+  /** Shown as "Status" in place of "Connected by" until the connection test has passed. */
+  notConnected: 'Not connected yet',
 } as const;
 
 export interface DirectorySyncResult {
@@ -279,7 +304,22 @@ export const DIRECTORY_SYNC_RESULT: DirectorySyncResult = {
   passwordsStored: 0,
 };
 
-export const DIRECTORY_LOG_TIMESTAMP = `Mon 1 Jun · ${DIRECTORY_SYNC_RESULT.finishedAt}`;
+/** Seeded times of the repeat syncs after the first, in order. A later repeat keeps the last. */
+export const DIRECTORY_REPEAT_SYNC_TIMES: readonly string[] = ['10:15', '10:18', '10:21'];
+
+/** Seeded finish time of sync number `syncNumber` (1 is the first sync). */
+export function directorySyncTime(syncNumber: number): string {
+  if (syncNumber <= 1) return DIRECTORY_SYNC_RESULT.finishedAt;
+  const repeats = DIRECTORY_REPEAT_SYNC_TIMES;
+  return repeats[Math.min(syncNumber - 2, repeats.length - 1)];
+}
+
+export const DIRECTORY_LOG_DAY = 'Mon 1 Jun';
+
+/** Sentence for a repeat sync: no changes since the sync before it. */
+export function directoryRepeatSyncNote(syncNumber: number): string {
+  return `no changes since ${directorySyncTime(syncNumber - 1)}`;
+}
 
 export interface SetupLogDraft {
   event: string;
@@ -301,20 +341,21 @@ export function runDirectorySync(state: SetupState): {
   log: SetupLogDraft;
 } {
   const r = DIRECTORY_SYNC_RESULT;
-  const first = state.directory.syncCount === 0;
-  const event = first
-    ? `Directory synced from ${DIRECTORY_CONNECTION.name}: ${r.peopleFound} people and ${r.groupsFound} groups found, ${r.peopleWithAccess} people given access`
-    : `Directory synced again from ${DIRECTORY_CONNECTION.name}: no changes since ${r.finishedAt}`;
+  const syncNumber = state.directory.syncCount + 1;
+  const event =
+    syncNumber === 1
+      ? `Directory synced from ${DIRECTORY_CONNECTION.name}: ${r.peopleFound} people and ${r.groupsFound} groups found, ${r.peopleWithAccess} people given access`
+      : `Directory synced again from ${DIRECTORY_CONNECTION.name}: ${directoryRepeatSyncNote(syncNumber)}`;
   return {
     next: {
       ...state,
       directory: {
         ...state.directory,
         connectionTest: 'passed',
-        syncCount: state.directory.syncCount + 1,
+        syncCount: syncNumber,
       },
     },
     result: r,
-    log: { event, timestamp: DIRECTORY_LOG_TIMESTAMP },
+    log: { event, timestamp: `${DIRECTORY_LOG_DAY} · ${directorySyncTime(syncNumber)}` },
   };
 }

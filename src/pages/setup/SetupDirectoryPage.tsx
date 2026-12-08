@@ -1,12 +1,13 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { StageRibbon } from '../../components/setup/StageRibbon';
 import { TourCaption } from '../../components/setup/TourCaption';
-import { SetupBreadcrumb } from '../../components/setup/SetupBreadcrumb';
 import { PEOPLE } from '../../data/mockData';
 import {
   DIRECTORY_CONNECTION,
   DIRECTORY_SOURCES,
   DIRECTORY_SYNC_RESULT,
+  directoryRepeatSyncNote,
+  directorySyncTime,
   DirectorySourceId,
   SETUP_TOUR_CAPTIONS,
   SETUP_TOUR_STAGE_COUNT,
@@ -18,7 +19,6 @@ import {
 interface SetupDirectoryPageProps {
   setup: SetupState;
   statusOf: (stageId: SetupStageId) => SetupStageStatus;
-  onBackToStart: () => void;
   onChooseSource: (source: DirectorySourceId) => void;
   onTestConnection: () => void;
   onSyncNow: () => void;
@@ -27,7 +27,6 @@ interface SetupDirectoryPageProps {
 export const SetupDirectoryPage: React.FC<SetupDirectoryPageProps> = ({
   setup,
   statusOf,
-  onBackToStart,
   onChooseSource,
   onTestConnection,
   onSyncNow,
@@ -36,7 +35,14 @@ export const SetupDirectoryPage: React.FC<SetupDirectoryPageProps> = ({
   const chosen = DIRECTORY_SOURCES.find((s) => s.id === source) ?? DIRECTORY_SOURCES[0];
   const simulated = source === 'directory-groups';
   const synced = syncCount > 0;
+  const testPassed = connectionTest === 'passed';
   const result = DIRECTORY_SYNC_RESULT;
+  const headingRef = useRef<HTMLHeadingElement>(null);
+
+  // Opening the stage moves focus to its heading, so keyboard and screen-reader users land here.
+  useEffect(() => {
+    headingRef.current?.focus({ preventScroll: true });
+  }, []);
   const connectedBy = PEOPLE.find((p) => p.id === DIRECTORY_CONNECTION.connectedById);
 
   const figures = [
@@ -51,7 +57,9 @@ export const SetupDirectoryPage: React.FC<SetupDirectoryPageProps> = ({
     { label: 'Passwords', value: DIRECTORY_CONNECTION.passwords },
     { label: 'Reads', value: DIRECTORY_CONNECTION.reads },
     { label: 'Sync', value: DIRECTORY_CONNECTION.sync },
-    ...(connectedBy
+    ...(!testPassed
+      ? [{ label: 'Status', value: DIRECTORY_CONNECTION.notConnected }]
+      : connectedBy
       ? [
           {
             label: 'Connected by',
@@ -70,11 +78,15 @@ export const SetupDirectoryPage: React.FC<SetupDirectoryPageProps> = ({
         of={SETUP_TOUR_STAGE_COUNT}
         text={SETUP_TOUR_CAPTIONS.directory.text}
       />
-      <SetupBreadcrumb stageName="Directory" onBackToStart={onBackToStart} />
       <StageRibbon statusOf={statusOf} />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-display text-[34px] leading-tight" style={{ color: 'var(--wc-ink)' }}>
+        <h2
+          ref={headingRef}
+          tabIndex={-1}
+          className="font-display text-[34px] leading-tight focus:outline-none"
+          style={{ color: 'var(--wc-ink)' }}
+        >
           Connect the directory
         </h2>
         <div className="flex flex-wrap items-center gap-2.5">
@@ -104,7 +116,9 @@ export const SetupDirectoryPage: React.FC<SetupDirectoryPageProps> = ({
         </p>
       )}
 
-      <div className="mt-[18px] grid gap-5 items-start xl:grid-cols-[minmax(0,1fr)_372px]">
+      <div
+        className={`mt-[18px] grid gap-5 items-start ${simulated ? 'xl:grid-cols-[minmax(0,1fr)_372px]' : ''}`}
+      >
         <div className="grid gap-5 min-w-0">
           <section className="wc-card wc-card-pad">
             <fieldset>
@@ -150,7 +164,7 @@ export const SetupDirectoryPage: React.FC<SetupDirectoryPageProps> = ({
             </p>
           </section>
 
-          {synced ? (
+          {!simulated ? null : synced ? (
             <section className="wc-card wc-card-pad" style={{ borderColor: 'var(--wc-ok)' }}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="wc-card-title">First sync finished at {result.finishedAt}</h3>
@@ -175,7 +189,7 @@ export const SetupDirectoryPage: React.FC<SetupDirectoryPageProps> = ({
               </div>
               {syncCount > 1 && (
                 <p className="mt-3 text-[13px]" style={{ color: 'var(--wc-muted)' }}>
-                  Synced again: no changes since {result.finishedAt}.
+                  Synced again at {directorySyncTime(syncCount)}: {directoryRepeatSyncNote(syncCount)}.
                 </p>
               )}
               <p
@@ -187,7 +201,7 @@ export const SetupDirectoryPage: React.FC<SetupDirectoryPageProps> = ({
               </p>
             </section>
           ) : (
-            connectionTest === 'passed' && (
+            testPassed && (
               <section className="wc-card wc-card-pad" role="status">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="wc-card-title">{DIRECTORY_CONNECTION.name} answered</h3>
@@ -204,33 +218,37 @@ export const SetupDirectoryPage: React.FC<SetupDirectoryPageProps> = ({
           )}
         </div>
 
-        <div className="grid gap-4">
-          <section className="wc-card wc-card-pad">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="wc-card-title">{DIRECTORY_CONNECTION.name}</h3>
-              <span className="wc-chip wc-chip-neutral">Simulated for the demo</span>
-            </div>
-            <dl className="mt-3 grid grid-cols-[118px_1fr] gap-x-2.5 gap-y-2 text-[13px]">
-              {facts.map((f) => (
-                <React.Fragment key={f.label}>
-                  <dt style={{ color: 'var(--wc-muted)' }}>{f.label}</dt>
-                  <dd>{f.value}</dd>
-                </React.Fragment>
-              ))}
-            </dl>
-          </section>
+        {simulated && (
+          <div className="grid gap-4">
+            <section className="wc-card wc-card-pad">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="wc-card-title">{DIRECTORY_CONNECTION.name}</h3>
+                <span className="wc-chip wc-chip-neutral">Simulated for the demo</span>
+              </div>
+              <dl className="mt-3 grid grid-cols-[118px_1fr] gap-x-2.5 gap-y-2 text-[13px]">
+                {facts.map((f) => (
+                  <React.Fragment key={f.label}>
+                    <dt style={{ color: 'var(--wc-muted)' }}>{f.label}</dt>
+                    <dd>{f.value}</dd>
+                  </React.Fragment>
+                ))}
+              </dl>
+            </section>
 
-          <section className="wc-card-next wc-card-pad">
-            <div className="wc-label" style={{ color: 'var(--wc-primary)' }}>
-              Suggested next step
-            </div>
-            <p className="font-display text-[20px] leading-tight mt-2" style={{ color: 'var(--wc-ink)' }}>
-              {synced
-                ? `Match the ${result.groupsFound} groups to console roles`
-                : 'Test the connection, then run the first sync'}
-            </p>
-          </section>
-        </div>
+            <section className="wc-card-next wc-card-pad">
+              <div className="wc-label" style={{ color: 'var(--wc-primary)' }}>
+                Suggested next step
+              </div>
+              <p className="font-display text-[20px] leading-tight mt-2" style={{ color: 'var(--wc-ink)' }}>
+                {synced
+                  ? `Match the ${result.groupsFound} groups to console roles`
+                  : testPassed
+                  ? 'Run the first sync'
+                  : 'Test the connection, then run the first sync'}
+              </p>
+            </section>
+          </div>
+        )}
       </div>
     </div>
   );

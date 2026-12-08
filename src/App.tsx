@@ -62,6 +62,8 @@ import {
   findSetupStage,
   runDirectorySync,
   SETUP_INITIAL,
+  SETUP_SPONSOR,
+  setupStageActionLabel,
   setupStageStatus,
   SetupStageId,
   SetupState,
@@ -183,6 +185,9 @@ function replaceHashWithHome() {
   window.history.replaceState(window.history.state, '', url);
 }
 
+/** The Admin who runs set-up (Morgan Ellis): set-up always starts signed in as this person. */
+const findSetupAdmin = () => PEOPLE.find((p) => p.id === SETUP_SPONSOR.adminIds[0]);
+
 export default function App() {
   const initialLocation = useMemo(() => parseHashLocation(), []);
   const [currentRoute, setCurrentRoute] = useState<RouteId>(initialLocation.route);
@@ -197,7 +202,9 @@ export default function App() {
     initialLocation.route === 'setup' ? startSetup() : SETUP_INITIAL
   );
   const [selectedDirectoryPersonId, setSelectedDirectoryPersonId] = useState<string | null>(null);
-  const [currentUser, setCurrentUser] = useState<PersonProfile>(PEOPLE[0]);
+  const [currentUser, setCurrentUser] = useState<PersonProfile>(() =>
+    initialLocation.route === 'setup' ? (findSetupAdmin() ?? PEOPLE[0]) : PEOPLE[0]
+  );
   const [businessDay, setBusinessDay] = useState<number>(1);
   const [cycleRan, setCycleRan] = useState<boolean>(false);
   const [llmMode, setLlmMode] = useState<LlmMode>('Recorded');
@@ -255,7 +262,6 @@ export default function App() {
       setCurrentRoute(parsed.route);
       if (parsed.route === 'setup') {
         setSetupStageId(parsed.setupStageId ?? null);
-        setSetup((prev) => (prev.running ? prev : startSetup()));
       }
       if (parsed.employeeId) {
         setSelectedEmployeeId(parsed.employeeId);
@@ -323,9 +329,19 @@ export default function App() {
     navigate('directory');
   };
 
+  // Set-up starts by any route (first set-up address with no set-up progress) as the Admin.
+  // Later person switches inside set-up are kept.
+  useEffect(() => {
+    if (currentRoute !== 'setup' || setup.running) return;
+    setSetup(startSetup());
+    const admin = findSetupAdmin();
+    if (admin) setCurrentUser(admin);
+  }, [currentRoute, setup.running]);
+
   const handleSelectUser = (person: PersonProfile) => {
     setCurrentUser(person);
-    navigate('home');
+    // On a set-up screen the presenter stays on it; elsewhere Switch person goes to Home.
+    if (currentRoute !== 'setup') navigate('home');
   };
 
   const openSetupStage = (stageId: SetupStageId) => {
@@ -341,7 +357,7 @@ export default function App() {
   /** "Start as a new organisation": fresh set-up state, signed in as the Admin, on the stage list. */
   const handleStartSetup = () => {
     setSetup(startSetup());
-    const admin = PEOPLE.find((p) => p.id === 'morgan-ellis');
+    const admin = findSetupAdmin();
     if (admin) setCurrentUser(admin);
     setDemoDrawerOpen(false);
     setTourMenuOpen(false);
@@ -812,14 +828,19 @@ export default function App() {
   const renderSetupPage = () => {
     const stage = setupStageId ? findSetupStage(setupStageId) : undefined;
     if (!stage) {
-      return <SetupStartPage statusOf={setupStatusOf} onOpenStage={openSetupStage} />;
+      return (
+        <SetupStartPage
+          statusOf={setupStatusOf}
+          onOpenStage={openSetupStage}
+          actionLabelOf={(s) => setupStageActionLabel(setup, s)}
+        />
+      );
     }
     if (stage.id === 'directory' && setupStatusOf('directory') !== 'locked') {
       return (
         <SetupDirectoryPage
           setup={setup}
           statusOf={setupStatusOf}
-          onBackToStart={() => navigate('setup')}
           onChooseSource={(source) =>
             setSetup((prev) => ({ ...prev, directory: { ...prev.directory, source } }))
           }
@@ -1043,6 +1064,9 @@ export default function App() {
     }
   };
 
+  /** Menu badges read 0 only while a set-up screen (#/setup or #/setup/<stage>) is open. */
+  const onSetupScreen = currentRoute === 'setup';
+
   return (
     <>
       <Shell
@@ -1050,9 +1074,9 @@ export default function App() {
         onNavigate={navigate}
         currentUser={currentUser}
         businessDay={businessDay}
-        inboxCount={setup.running ? 0 : inboxCount}
-        caseCount={setup.running ? 0 : openCaseCount}
-        supervisorCount={setup.running ? 0 : supervisorIncidentCount}
+        inboxCount={onSetupScreen ? 0 : inboxCount}
+        caseCount={onSetupScreen ? 0 : openCaseCount}
+        supervisorCount={onSetupScreen ? 0 : supervisorIncidentCount}
         emergencyStop={emergencyStop}
         tourTracks={TOUR_TRACKS}
         tourMenuOpen={tourMenuOpen}

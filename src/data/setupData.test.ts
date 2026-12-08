@@ -6,8 +6,11 @@ import {
   DIRECTORY_CONNECTION,
   runDirectorySync,
   SETUP_INITIAL,
+  SETUP_ROLES_NEEDING_OWNER,
   SETUP_SPONSOR,
   SETUP_STAGES,
+  SETUP_STANDING_START,
+  setupStageActionLabel,
   SetupStageId,
   setupStageStatus,
   startSetup,
@@ -64,6 +67,21 @@ describe('set-up stages', () => {
     expect(setupStageStatus(afterDirectory, 'roles-and-scope', ALL_BUILT)).toBe('current');
   });
 
+  it('keeps Roles and scope and every later stage locked while Directory is not approved, even with every screen built', () => {
+    const state = startSetup();
+    expect(state.stage).toBe(0);
+    expect(setupStageStatus(state, 'directory', ALL_BUILT)).toBe('current');
+    expect(setupStageStatus(state, 'roles-and-scope', ALL_BUILT)).toBe('locked');
+    expect(canOpenSetupStage(state, 'roles-and-scope', ALL_BUILT)).toBe(false);
+    expect(approveSetupStage(state, 'roles-and-scope', ALL_BUILT)).toEqual({
+      ok: false,
+      reason: 'Directory must be approved first.',
+    });
+    for (const stage of SETUP_STAGES.slice(1)) {
+      expect(setupStageStatus(state, stage.id, ALL_BUILT), stage.id).toBe('locked');
+    }
+  });
+
   it('is not running before "Start as a new organisation"', () => {
     expect(SETUP_INITIAL.running).toBe(false);
     expect(startSetup().running).toBe(true);
@@ -87,21 +105,50 @@ describe('directory sync (simulated)', () => {
     expect(next.directory.syncCount).toBe(1);
     expect(next.directory.connectionTest).toBe('passed');
     expect(next.stage).toBe(0);
-    expect(log.event).toBe(
-      'Directory synced from Microsoft Entra ID: 14 people and 8 groups found, 0 people given access'
-    );
+    expect(log).toEqual({
+      event:
+        'Directory synced from Microsoft Entra ID: 14 people and 8 groups found, 0 people given access',
+      timestamp: 'Mon 1 Jun · 10:12',
+    });
   });
 
-  it('finds no changes on a repeat sync', () => {
+  it('stamps a repeat sync later than the sync before it, with no changes since that one', () => {
     const once = runDirectorySync(startSetup()).next;
     const twice = runDirectorySync(once);
     expect(twice.next.directory.syncCount).toBe(2);
-    expect(twice.log.event).toContain('no changes since 10:12');
+    expect(twice.log).toEqual({
+      event: 'Directory synced again from Microsoft Entra ID: no changes since 10:12',
+      timestamp: 'Mon 1 Jun · 10:15',
+    });
+    const thrice = runDirectorySync(twice.next);
+    expect(thrice.log).toEqual({
+      event: 'Directory synced again from Microsoft Entra ID: no changes since 10:15',
+      timestamp: 'Mon 1 Jun · 10:18',
+    });
+  });
+
+  it('offers "Open Directory" on the Start screen once Directory has synced', () => {
+    const directory = SETUP_STAGES[0];
+    const state = startSetup();
+    expect(setupStageActionLabel(state, directory)).toBe('Connect the directory');
+    expect(setupStageActionLabel(testDirectoryConnection(state), directory)).toBe(
+      'Connect the directory'
+    );
+    expect(setupStageActionLabel(runDirectorySync(state).next, directory)).toBe('Open Directory');
   });
 
   it('keeps the chosen source across a sync', () => {
     const iam = { ...startSetup(), directory: { ...startSetup().directory, source: 'iam-roles' as const } };
     expect(runDirectorySync(iam).next.directory.source).toBe('iam-roles');
+  });
+});
+
+describe('where Norvik stands', () => {
+  it('counts the roles that need an owner from the role list: every role but the three gaps', () => {
+    expect(SETUP_STANDING_START.rolesTotal).toBe(11);
+    for (const gap of ['requester', 'budget-owner', 'ap-clerk']) {
+      expect(SETUP_ROLES_NEEDING_OWNER.some((r) => r.id === gap), gap).toBe(false);
+    }
   });
 });
 
