@@ -57,7 +57,7 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, o
 
       <div className="mt-5 grid gap-5 items-start xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="grid gap-5 min-w-0">
-          <section className="wc-card overflow-hidden" aria-labelledby="fd-needs-title">
+          <section data-tour="tour-setup-first-day" className="wc-card overflow-hidden" aria-labelledby="fd-needs-title">
             <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-4" style={{ borderBottom: '1px solid var(--wc-line)' }}>
               <h2 id="fd-needs-title" className="wc-card-title">
                 Needs a decision · {mine.length}

@@ -1,5 +1,6 @@
 import type { CaseType, RoleId, S2PStage } from './access';
 import type { CaseActivityLine } from './caseDetail';
+import type { SetupStageId, SetupTourAction, SetupTourView } from '../data/setupData';
 
 /** The demo runs one process, Source to Pay. */
 export type FlowId = 'source-to-pay';
@@ -338,9 +339,13 @@ export interface TourStep {
   action?: TourStepAction;
   /** Pre-filled in the decision card during this step. */
   prefill?: { choiceId: string; reason: string };
+  /** Onboarding tour (UI-14), route 'setup': the set-up screen shown, null for the stage list. */
+  setupStageId?: SetupStageId | null;
+  /** Onboarding tour: what that set-up screen opens on (a request, a case or the list). */
+  setupView?: SetupTourView;
 }
 
-export type TourStepAction = 'wait-for-evidence' | 'evidence-received' | 'file-refund-claim';
+export type TourStepAction = 'wait-for-evidence' | 'evidence-received' | 'file-refund-claim' | SetupTourAction;
 
 export type TourTrackId = 'source-to-pay' | 'admin-workflow' | 'new-organisation';
 

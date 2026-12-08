@@ -87,6 +87,7 @@ export const SetupRolesPage: React.FC<SetupRolesPageProps> = ({ setup, personId,
         {mapping === 'draft' ? (
           <button
             type="button"
+            data-tour="tour-setup-send-mapping"
             onClick={() => onStep(sendMappingForApproval(setup, personId))}
             disabled={Boolean(sendRefusal)}
             aria-describedby={sendRefusal ? 'setup-roles-send-why' : undefined}
@@ -95,7 +96,7 @@ export const SetupRolesPage: React.FC<SetupRolesPageProps> = ({ setup, personId,
             Send mapping for approval
           </button>
         ) : (
-          <span className="wc-chip wc-chip-primary">
+          <span data-tour="tour-setup-send-mapping" className="wc-chip wc-chip-primary">
             {mapping === 'approved' ? 'Mapping approved' : 'Mapping sent for approval'}
           </span>
         )}
@@ -107,7 +108,7 @@ export const SetupRolesPage: React.FC<SetupRolesPageProps> = ({ setup, personId,
       )}
 
       <div className="mt-[18px] grid gap-5 items-start xl:grid-cols-[minmax(0,1fr)_372px]">
-        <section className="wc-card overflow-hidden min-w-0" aria-labelledby="setup-roles-table-title">
+        <section data-tour="tour-setup-roles-table" className="wc-card overflow-hidden min-w-0" aria-labelledby="setup-roles-table-title">
           <h3 id="setup-roles-table-title" className="sr-only">
             Directory groups matched to console roles
           </h3>
@@ -181,6 +182,7 @@ export const SetupRolesPage: React.FC<SetupRolesPageProps> = ({ setup, personId,
 
         <div className="grid gap-4 min-w-0">
           <section
+            data-tour="tour-setup-conflict"
             className={!settled ? 'wc-card-next wc-card-pad' : 'wc-card wc-card-pad'}
             aria-labelledby="setup-conflict-title"
           >
@@ -313,6 +315,7 @@ export const SetupRolesPage: React.FC<SetupRolesPageProps> = ({ setup, personId,
 
           {mapping !== 'draft' && (
             <section
+              data-tour="tour-setup-mapping"
               className="wc-card-next wc-card-pad"
               aria-labelledby="setup-mapping-title"
             >

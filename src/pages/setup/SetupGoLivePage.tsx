@@ -337,7 +337,7 @@ export const SetupGoLivePage: React.FC<SetupGoLivePageProps> = ({ setup, personI
       </SetupStageHeader>
 
       <div className="mt-5 grid gap-5 items-start xl:grid-cols-[minmax(0,1fr)_380px]">
-        <section className="wc-card overflow-hidden" aria-labelledby="checks-title">
+        <section data-tour="tour-setup-go-live-checks" className="wc-card overflow-hidden" aria-labelledby="checks-title">
           <h2 id="checks-title" className="sr-only">
             Go-live checks
           </h2>
@@ -349,7 +349,7 @@ export const SetupGoLivePage: React.FC<SetupGoLivePageProps> = ({ setup, personI
         </section>
 
         <div className="grid gap-5 min-w-0">
-          <section className="wc-card-next wc-card-pad" aria-labelledby="sign-title">
+          <section data-tour="tour-setup-go-live-sign" className="wc-card-next wc-card-pad" aria-labelledby="sign-title">
             <h2 id="sign-title" className="wc-label" style={{ color: 'var(--wc-primary)' }}>
               Go-live is signed by two people
             </h2>

@@ -370,7 +370,7 @@ export const SetupPolicyPage: React.FC<SetupPolicyPageProps> = ({ setup, personI
 
             {/* Below xl the version card and its action come first, so the next step is not under the long table. */}
             <div className="grid gap-4 min-w-0 order-first xl:order-none">
-              <section className={approvedById ? 'wc-card wc-card-pad' : 'wc-card-next wc-card-pad'} aria-labelledby="policy-version-title">
+              <section data-tour="tour-setup-policy-version" className={approvedById ? 'wc-card wc-card-pad' : 'wc-card-next wc-card-pad'} aria-labelledby="policy-version-title">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 id="policy-version-title" className="wc-card-title">
                     Version 1
