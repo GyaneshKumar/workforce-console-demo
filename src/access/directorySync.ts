@@ -349,7 +349,8 @@ export function decideAccessRequest(
     roleId: req.roleId,
     scope: req.scope,
     source: req.group ? 'directory' : 'exception',
-    ...(req.group ? {} : { approvedBy: decider.id }),
+    // K10: an approved request names its approver, whether it came from a group or as an exception.
+    approvedBy: decider.id,
   };
   return { ok: true, request: decided, assignments: [...kept, added] };
 }

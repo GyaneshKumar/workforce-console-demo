@@ -179,6 +179,8 @@ describe('access requests (K10 walk-through)', () => {
     // The assignment records its directory group.
     const added = ROLE_ASSIGNMENTS.find((a) => a.personId === DIRECTORY_JOINER_ID);
     expect(added?.source).toBe('directory');
+    // K10: every assignment shows its source group, and an approved request its approver.
+    expect(added?.approvedBy).toBe('claire-bennett');
   });
 
   it('K10 with K11: once approved, Amara Osei gets Ask answers within her AP lead access, as David does', () => {

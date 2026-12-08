@@ -6,7 +6,7 @@ import { NORVIK_DIRECTORY } from '../data/access/directory';
 import { ROLES, ROLES_BY_ID } from '../data/access/roles';
 import { CONFLICT_PAIRS } from '../data/access/conflicts';
 import { ROLE_ASSIGNMENTS } from '../data/access/assignments';
-import { PEOPLE, ROUTE_TITLES } from '../data/mockData';
+import { JOINER_TOUR_PERSON_ID, PEOPLE, ROUTE_TITLES } from '../data/mockData';
 import type { PersonProfile } from '../types/console';
 import { AccessRequestCard } from '../components/people/AccessRequestCard';
 import { IdentityCard } from '../components/people/IdentityCard';
@@ -132,7 +132,13 @@ export const PeopleAccessPage: React.FC<Props> = ({ viewer, access, initialPerso
           </h2>
           {mine.map((r) => (
             <div key={r.id} className="pt-4" style={{ borderTop: '1px solid var(--wc-line)' }}>
-              <AccessRequestCard request={r} viewer={viewer} onDecide={(id, outcome, reason) => access.decide(viewer, id, outcome, reason)} />
+              {r.personId === JOINER_TOUR_PERSON_ID ? (
+                <div data-tour="tour-people-joiner-request">
+                  <AccessRequestCard request={r} viewer={viewer} onDecide={(id, outcome, reason) => access.decide(viewer, id, outcome, reason)} />
+                </div>
+              ) : (
+                <AccessRequestCard request={r} viewer={viewer} onDecide={(id, outcome, reason) => access.decide(viewer, id, outcome, reason)} />
+              )}
             </div>
           ))}
         </section>

@@ -7,6 +7,7 @@ import { TO_DECIDE_STATUS } from '../data/access/caseNames';
 import { ROLES_BY_ID } from '../data/access/roles';
 import { casesToDecideFor, countWord, timeLeftHours } from '../data/s2pCases';
 import { money } from '../data/s2pStory';
+import { PEOPLE } from '../data/mockData';
 import type { RoleId } from '../types/access';
 import { OperationalCase, PersonProfile } from '../types/console';
 import { casesVisibleTo } from './visibleCases';
@@ -87,6 +88,12 @@ export interface AccessRow {
   sees: string;
 }
 
+/** "Owen Carter (Procurement operations lead)": the approver by name and role. */
+function approverLabel(personId: string): string {
+  const person = PEOPLE.find((p) => p.id === personId);
+  return person ? `${person.name} (${describeAccess(person).roleNames})` : personId;
+}
+
 /** "Your access": one row per role assignment, read from `describeAccess`. */
 export function accessRowsFor(person: AccessPerson & { name?: string }): AccessRow[] {
   return describeAccess(person).assignments.map((a) => {
@@ -95,7 +102,7 @@ export function accessRowsFor(person: AccessPerson & { name?: string }): AccessR
     return {
       role: a.roleName,
       scope: `${stages} · ${categories}`,
-      approvedBy: a.approvedBy ?? 'No approval needed: held through the directory',
+      approvedBy: a.approvedBy ? approverLabel(a.approvedBy) : 'No approval needed: held through the directory',
       source: a.directoryGroup ? `Directory group · ${a.directoryGroup}` : 'Granted as an exception',
       sees: a.scopeSentence,
     };

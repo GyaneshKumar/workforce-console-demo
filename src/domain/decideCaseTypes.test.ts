@@ -73,7 +73,7 @@ describe('every case type outcome fits the routing table', () => {
     const dup = caseTypeDef('duplicate-invoice');
     expect(dup?.outcomes.map((o) => [o.label, o.kind, o.resultState])).toEqual([
       ['Confirm it is a duplicate', 'carry-out', 'Resolved'],
-      ['Not a duplicate: post the invoice', 'return', 'Returned'],
+      ['Post the invoice', 'return', 'Returned'],
     ]);
   });
   it('S2P-0001: confirming the duplicate resolves it; posting it needs a reason and returns it', () => {

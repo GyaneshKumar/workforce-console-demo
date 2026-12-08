@@ -535,12 +535,12 @@ const CONFIRM_DUPLICATE: OutcomeDef = {
 
 const NOT_A_DUPLICATE: OutcomeDef = {
   id: 'not-a-duplicate',
-  label: 'Not a duplicate: post the invoice',
+  label: 'Post the invoice',
   buttonLabel: 'Post the invoice',
   kind: 'return',
   reasonRequired: true,
   sentence: () =>
-    `Invoice ${FIRST_DUP.invoice} for ${money(FIRST_DUP.amount)} is posted and goes into the next payment proposal. The Exceptions analyst is told why.`,
+    `It is not a duplicate: invoice ${FIRST_DUP.invoice} for ${money(FIRST_DUP.amount)} is posted and goes into the next payment proposal. The Exceptions analyst is told why.`,
   availableWhen: () => ({ ok: true }),
   resultState: 'Returned',
   activity: (actor, reason, at) => [

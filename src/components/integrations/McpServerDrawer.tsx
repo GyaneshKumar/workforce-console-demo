@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import {
   AccessLevel,
@@ -45,6 +45,17 @@ export const McpServerDrawer: React.FC<McpServerDrawerProps> = ({
     label: string;
   } | null>(null);
   const [reason, setReason] = useState('');
+
+  // Escape closes the drawer, like every other dialog.
+  const open = Boolean(server);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
 
   if (!server) return null;
 
