@@ -26,6 +26,8 @@ interface CasesPageProps {
   /** The signed-in person: the list holds only cases they may open. */
   currentUser: PersonProfile;
   cases: OperationalCase[];
+  /** Set-up cases for this person (`setupCasesFor`): the same cases as their set-up Inbox, plus the decided ones. */
+  setupCases?: OperationalCase[];
   tourTargetId?: string;
   onOpenCase: (caseId: string) => void;
   /** K19: the new organisation's rehearsal cases, after go-live only: the "Rehearsal" filter, off by default. */
@@ -81,7 +83,7 @@ const DOT_CLASS: Record<ReturnType<typeof stateCell>['tone'], string> = {
   bad: 'wc-dot wc-dot-bad',
 };
 
-export const CasesPage: React.FC<CasesPageProps> = ({ rehearsalCases = null, flowId, currentUser, cases, tourTargetId, onOpenCase }) => {
+export const CasesPage: React.FC<CasesPageProps> = ({ rehearsalCases = null, flowId, currentUser, cases, setupCases, tourTargetId, onOpenCase }) => {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('All');
   const [stageFilter, setStageFilter] = useState<S2PStage | typeof ALL_STAGES>(ALL_STAGES);
   const [query, setQuery] = useState('');
@@ -89,11 +91,12 @@ export const CasesPage: React.FC<CasesPageProps> = ({ rehearsalCases = null, flo
 
   const [rehearsalOn, setRehearsalOn] = useState(false);
   const listed = useMemo(
-    () =>
-      rehearsalOn && rehearsalCases
-        ? casesVisibleTo(currentUser, rehearsalCases.map((c) => ({ ...c, listed: true })), flowId)
-        : casesVisibleTo(currentUser, cases, flowId).filter((c) => c.listed !== false),
-    [cases, flowId, currentUser, rehearsalOn, rehearsalCases]
+    () => {
+      if (rehearsalOn && rehearsalCases) return casesVisibleTo(currentUser, rehearsalCases.map((c) => ({ ...c, listed: true })), flowId);
+      const setupIds = new Set((setupCases ?? []).map((c) => c.id));
+      return [...(setupCases ?? []), ...casesVisibleTo(currentUser, cases, flowId).filter((c) => !setupIds.has(c.id))].filter((c) => c.listed !== false);
+    },
+    [setupCases, cases, flowId, currentUser, rehearsalOn, rehearsalCases]
   );
   const stages = useMemo(() => stagesOf(listed), [listed]);
 
