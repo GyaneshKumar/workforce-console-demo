@@ -16,6 +16,7 @@ import { S2P_STORY } from '../data/s2pStory';
 import { getDecisionsForUser } from '../utils/inboxDecisions';
 import { holdsRole } from '../access/can';
 import { personLineFor } from '../utils/personLine';
+import { casesVisibleTo } from '../utils/visibleCases';
 
 interface HomePageProps {
   currentUser: PersonProfile;
@@ -62,7 +63,8 @@ export const HomePage: React.FC<HomePageProps> = ({
   // What waits with others: open decisions this person does not hold (same rule as the CFO view).
   const waitingWithOthers = teamDecisionsFor(currentUser, scopedCases);
   const headline = homeDecisionsHeadline(currentUser, scopedCases, 'others');
-  const resolvedThisWeek = caseFilterCounts(scopedCases).resolved;
+  // Count only the cases this person may open, so the tile agrees with their Cases page.
+  const resolvedThisWeek = caseFilterCounts(casesVisibleTo(currentUser, cases, 'source-to-pay')).resolved;
   const matchedTile = S2P_STORY.homeTiles.matched;
   const topSixEmployees = selectTopSixEmployees(scopedEmployees);
 
