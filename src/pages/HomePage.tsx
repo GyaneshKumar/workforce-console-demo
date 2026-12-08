@@ -60,11 +60,12 @@ export const HomePage: React.FC<HomePageProps> = ({
     cycleRan,
     cases,
   });
-  // What waits with others: open decisions this person does not hold (same rule as the CFO view).
-  const waitingWithOthers = teamDecisionsFor(currentUser, scopedCases);
-  const headline = homeDecisionsHeadline(currentUser, scopedCases, 'others');
-  // Count only the cases this person may open, so the tile agrees with their Cases page.
-  const resolvedThisWeek = caseFilterCounts(casesVisibleTo(currentUser, cases, 'source-to-pay')).resolved;
+  // What waits with others: open decisions this person does not hold (same rule as the CFO view),
+  // among the cases the person may see (UI-05: nobody sees a case outside their scope).
+  const visibleCases = casesVisibleTo(currentUser, scopedCases, 'source-to-pay');
+  const waitingWithOthers = teamDecisionsFor(currentUser, visibleCases);
+  const headline = homeDecisionsHeadline(currentUser, visibleCases, 'others');
+  const resolvedThisWeek = caseFilterCounts(visibleCases).resolved;
   const matchedTile = S2P_STORY.homeTiles.matched;
   const topSixEmployees = selectTopSixEmployees(scopedEmployees);
 

@@ -104,9 +104,12 @@ import {
   statusAfterDecision,
   withEvidenceReceived,
 } from './utils/caseView';
+import { claimCase } from './utils/casesList';
 import { S2P_STORY } from './data/s2pStory';
 import { formatProcessLabel } from './utils/format';
 import { getDecisionsForUser } from './utils/inboxDecisions';
+import { can } from './access/can';
+import { caseResource } from './access/caseResource';
 import { describeAccess } from './access/describe';
 import { canOpenRoute, canUseControl } from './access/screens';
 
@@ -370,6 +373,15 @@ export default function App() {
     if (window.location.hash !== nextHash) {
       window.location.hash = nextHash;
     }
+  };
+
+  /** Inbox "Take this case" (UI-07): the person claims the case, then its page opens. */
+  const takeCase = (caseId: string) => {
+    const target = cases.find((c) => c.id === caseId);
+    if (target && !target.claimedBy && can(currentUser, 'case.claim', caseResource(target)).allowed) {
+      setCases((prev) => claimCase(prev, caseId, currentUser, clockTime(S2P_STORY.now)));
+    }
+    openCasePage(caseId);
   };
 
   const openDirectoryPerson = (personId: string) => {
@@ -1055,11 +1067,10 @@ export default function App() {
             currentUser={currentUser}
             cycleRan={cycleRan}
             cases={cases}
-            decisions={inboxDecisions}
             tourTargetId={activeTourTargetId}
             onNavigate={navigate}
             onOpenCase={openCasePage}
-            onOpenEmployeeProfile={openEmployeeProfile}
+            onTakeCase={takeCase}
           />
         );
       case 'ask':
@@ -1103,11 +1114,9 @@ export default function App() {
           <CasesPage
             flowId="source-to-pay"
             currentUser={currentUser}
-            cycleRan={cycleRan}
             cases={cases}
             tourTargetId={activeTourTargetId}
             onOpenCase={openCasePage}
-            onOpenEmployeeProfile={openEmployeeProfile}
           />
         );
       case 's2p-employees':
