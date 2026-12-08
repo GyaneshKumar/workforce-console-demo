@@ -43,6 +43,7 @@ import {
   mappingSummary,
   personName,
   policyDifferenceCount,
+  policyEditLines,
   reviewPolicy,
   reviewPolicyRefusal,
   SETUP_DATA_CHECKS,
@@ -316,12 +317,14 @@ const CaseFacts: React.FC<{ setup: SetupState; item: SetupInboxItem }> = ({ setu
         </>
       );
     case 'policy': {
-      const { differs, total } = policyDifferenceCount();
+      const { differs, total } = policyDifferenceCount(setup);
+      const edits = policyEditLines(setup);
       return (
         <Facts
           rows={[
             ['Pre-filled from', "The ERP's approval set-up, by document type and amount band"],
             ['Differences', `${differs} of ${total} rows, each with a reason`],
+            ['Edited by the Admin', edits.length ? edits.join('; ') : 'None: every row as suggested'],
             ['Loaded by', setup.policy.loadedById ? personName(setup.policy.loadedById) : 'Not loaded'],
             ['Reviewed by', setup.policy.reviewedById ? personName(setup.policy.reviewedById) : 'Not reviewed yet'],
             ['In force', 'From go-live, once approved'],

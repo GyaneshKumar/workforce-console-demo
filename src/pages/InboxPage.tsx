@@ -45,6 +45,8 @@ interface InboxPageProps {
   setupSection?: React.ReactNode;
   /** How many set-up items count for this person (the set-up part of the badge). */
   setupCount?: number;
+  /** During set-up, what the signed-in person holds by the set-up state ("Sponsor · ..."), which replaces the directory's roles. */
+  setupAccessLine?: string | null;
 }
 
 const DUTY_TOUR_TARGET = 'tour-inbox-duty-decision';
@@ -69,6 +71,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
   onCompleteRequest,
   setupSection = null,
   setupCount = 0,
+  setupAccessLine = null,
 }) => {
   const decisions = getDecisionsForUser({ currentUser, cycleRan, cases });
   const requests = requestsForUser(currentUser, cases);
@@ -460,7 +463,11 @@ export const InboxPage: React.FC<InboxPageProps> = ({
             <h2 id="inbox-access-title" className="wc-card-title">
               Your access
             </h2>
-            {access.length === 0 ? (
+            {setupAccessLine ? (
+              <p className="text-[14.5px]">
+                {currentUser.name}: {setupAccessLine}. Only set-up items reach this Inbox until set-up gives a role.
+              </p>
+            ) : access.length === 0 ? (
               <p className="text-[14.5px]" style={{ color: 'var(--wc-muted)' }}>
                 {currentUser.name} holds no role yet, so no case reaches this Inbox.
               </p>

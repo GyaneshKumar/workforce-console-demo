@@ -218,6 +218,11 @@ export interface SetupState {
     /** The Controller reviewed it, which sends it to the CFO as a case. */
     reviewedById: string | null;
     approvedById: string | null;
+    /**
+     * The Admin's working copy of the policy rows before it is sent, by case type: left out (or
+     * null) until "Start from the suggested policy". Each row is suggested until confirmed or edited.
+     */
+    draft?: PolicyDraft | null;
   };
   /** People (stage 6, K16): one access request per role, proposed by the first administrator and decided by the owner of the role. */
   people: SetupPeopleState;
@@ -1888,6 +1893,168 @@ function personAuthorityRows(caseType: CaseType): (AuthorityRow & { decidingRole
 
 const roleName = (roleId: RoleId) => ROLES_BY_ID[roleId].name;
 
+/* ---------- Policy draft: the Admin's edits before the policy is sent ---------- */
+
+export type PolicyRowStatus = 'suggested' | 'confirmed' | 'edited';
+
+export interface PolicyRowValues {
+  /** The amount above which a person decides; null where the decision is not by amount. */
+  limit: number | null;
+  hoursAllowed: number;
+}
+
+export interface PolicyDraftRow extends PolicyRowValues {
+  status: PolicyRowStatus;
+}
+
+export type PolicyDraft = Partial<Record<CaseType, PolicyDraftRow>>;
+
+/** Time limits the routing table allows, in hours. */
+export const POLICY_TIME_LIMIT_CHOICES: readonly number[] = [4, 8, 24, 48, 72];
+
+/** The deciding role of a policy row: a person's role, or for owner-decided rows the owner rule from the access data. */
+function policyDecidingRoleId(r: AuthorityRow): RoleId | null {
+  if (r.decidingRoleId === 'digital-employee') return null;
+  if (r.decidingRoleId === 'owner-of-role-concerned') return ROLES_BY_ID.controller.id;
+  return r.decidingRoleId;
+}
+
+/** The amount band the Admin may move: the lowest band a person decides, bounded by the next band. Null when not by amount. */
+export function policyLimitBounds(caseType: CaseType): { min: number; max: number | null } | null {
+  if (caseType === 'invoice-match-exception' || caseType === 'agent-incident') return null;
+  const rows = personAuthorityRows(caseType);
+  if (rows.length === 0) return null;
+  const next = rows[1];
+  const max = next ? next.min - 1 : rows[0].max;
+  return { min: 0, max };
+}
+
+/** The suggested values for a row, from the authority and routing tables. */
+export function suggestedPolicyValues(caseType: CaseType): PolicyRowValues {
+  const first = personAuthorityRows(caseType)[0];
+  const routing = ROUTING_ROWS.find((r) => r.caseType === caseType);
+  return {
+    limit: policyLimitBounds(caseType) && first ? first.min : null,
+    hoursAllowed: routing?.timeLimitHours ?? DEFAULT_TIME_LIMIT_HOURS,
+  };
+}
+
+/** The values a row carries now: the Admin's draft where there is one, else the suggestion. */
+export function policyRowValues(state: Pick<SetupState, 'policy'> | null, caseType: CaseType): PolicyRowValues {
+  const d = state?.policy.draft?.[caseType];
+  return d ? { limit: d.limit, hoursAllowed: d.hoursAllowed } : suggestedPolicyValues(caseType);
+}
+
+/** The case types the policy covers, in table order. */
+export function policyCaseTypes(): CaseType[] {
+  return ROUTING_ROWS.filter((r) => !POLICY_EXCLUDED.includes(r.caseType)).map((r) => r.caseType);
+}
+
+/** Rows the Admin has not confirmed or edited yet. */
+export function suggestedPolicyRowCount(state: SetupState): number {
+  const draft = state.policy.draft;
+  if (!draft) return policyCaseTypes().length;
+  return policyCaseTypes().filter((c) => draft[c]?.status !== 'confirmed' && draft[c]?.status !== 'edited').length;
+}
+
+/** Rows whose values the Admin changed from the suggestion. */
+export function editedPolicyRows(state: Pick<SetupState, 'policy'>): CaseType[] {
+  const draft = state.policy.draft;
+  if (!draft) return [];
+  return policyCaseTypes().filter((c) => {
+    const d = draft[c];
+    const s = suggestedPolicyValues(c);
+    return d && (d.limit !== s.limit || d.hoursAllowed !== s.hoursAllowed);
+  });
+}
+
+function draftRefusal(state: SetupState, personId: string): string | null {
+  if (state.policy.loadedById) return 'Policy version 1 is sent; a change is a new version.';
+  if (!setupHolds(state, personId, POLICY_CHAIN.loads)) return `Only an ${roleName(POLICY_CHAIN.loads)} prepares the approval policy.`;
+  return null;
+}
+
+/** The Admin starts from the suggested policy: every row filled from the ERP and the authority table, marked suggested. */
+export function startSuggestedPolicy(state: SetupState, personId: string): SetupStep {
+  const refusal = draftRefusal(state, personId) ?? (state.policy.draft ? 'The suggested policy is already started.' : null);
+  if (refusal) return refuse(refusal);
+  const draft: PolicyDraft = {};
+  for (const c of policyCaseTypes()) draft[c] = { ...suggestedPolicyValues(c), status: 'suggested' };
+  return {
+    ok: true,
+    next: { ...state, policy: { ...state.policy, draft } },
+    log: { event: `Approval policy version 1 started from the suggested policy: ${policyCaseTypes().length} rows to confirm or edit`, timestamp: `${POLICY_LOG_DAY} · 09:05` },
+  };
+}
+
+/** Why a row's values are not allowed, or null. */
+export function policyValuesRefusal(caseType: CaseType, values: PolicyRowValues): string | null {
+  const bounds = policyLimitBounds(caseType);
+  if (!POLICY_TIME_LIMIT_CHOICES.includes(values.hoursAllowed)) return 'Choose a time limit from the list.';
+  if (!bounds) return values.limit === null ? null : 'This decision is not by amount.';
+  if (values.limit === null || !Number.isFinite(values.limit) || values.limit < bounds.min) return 'Enter an amount of 0 or more.';
+  if (bounds.max !== null && values.limit > bounds.max) return `The limit must stay at or below ${money(bounds.max)}, where the next band starts.`;
+  return null;
+}
+
+/** The Admin edits one row (amount limit and time limit) or confirms it as suggested. */
+export function setPolicyRow(state: SetupState, personId: string, caseType: CaseType, values: PolicyRowValues | 'confirm'): SetupStep {
+  const refusal = draftRefusal(state, personId) ?? (state.policy.draft?.[caseType] ? null : 'Start from the suggested policy first.');
+  if (refusal) return refuse(refusal);
+  const current = state.policy.draft![caseType]!;
+  const v = values === 'confirm' ? { limit: current.limit, hoursAllowed: current.hoursAllowed } : values;
+  const bad = policyValuesRefusal(caseType, v);
+  if (bad) return refuse(bad);
+  const s = suggestedPolicyValues(caseType);
+  const changed = v.limit !== s.limit || v.hoursAllowed !== s.hoursAllowed;
+  const row: PolicyDraftRow = { ...v, status: changed ? 'edited' : 'confirmed' };
+  const kind = POLICY_KIND_LABELS[caseType] ?? caseType;
+  return {
+    ok: true,
+    next: { ...state, policy: { ...state.policy, draft: { ...state.policy.draft, [caseType]: row } } },
+    log: {
+      event: changed
+        ? `Policy row edited: ${kind}, ${v.limit === null ? 'any amount' : `above ${money(v.limit)}`}, time limit ${v.hoursAllowed}h`
+        : `Policy row confirmed as suggested: ${kind}`,
+      timestamp: `${POLICY_LOG_DAY} · 09:10`,
+    },
+  };
+}
+
+/** The Admin confirms every row still marked suggested, as it stands. */
+export function confirmSuggestedPolicyRows(state: SetupState, personId: string): SetupStep {
+  let next = state;
+  for (const c of policyCaseTypes()) {
+    const d = next.policy.draft?.[c];
+    if (d && d.status === 'suggested') {
+      const step = setPolicyRow(next, personId, c, 'confirm');
+      if (!step.ok) return step;
+      next = step.next;
+    }
+  }
+  if (next === state) return refuse('No row is waiting to be confirmed.');
+  return { ok: true, next, log: { event: 'Remaining suggested policy rows confirmed as suggested', timestamp: `${POLICY_LOG_DAY} · 09:15` } };
+}
+
+/** "Above $25,000" with the policy's values. */
+function limitText(caseType: CaseType, limit: number | null): string {
+  if (caseType === 'invoice-match-exception') return `Any difference not ${S2P_STORY.tolerance}`;
+  return limit && limit > 0 ? `Above ${money(limit)}` : 'Any amount';
+}
+
+/** One line per edited row, for the request RUL-0001 and the go-live check: "Supplier claim: above $5,000, 48h". */
+export function policyEditLines(state: Pick<SetupState, 'policy'>): string[] {
+  return editedPolicyRows(state).map((c) => {
+    const v = policyRowValues(state, c);
+    return `${POLICY_KIND_LABELS[c] ?? c}: ${limitText(c, v.limit).toLowerCase()}, ${v.hoursAllowed}h`;
+  });
+}
+
+/** The amount at which a case of this type goes to a person, as the approved policy sets it (the authority table outside set-up). */
+export function policyLimitFor(state: Pick<SetupState, 'policy'> | null, caseType: CaseType): number | null {
+  return policyRowValues(state, caseType).limit;
+}
+
 export interface PolicyLine {
   /** The band, when the decision has more than one. */
   band: string | null;
@@ -1907,6 +2074,12 @@ export interface PolicyRow {
   whoDecides: PolicyLine[];
   /** The role a case goes to after the time limit: the deciding role's role above. */
   ifNoAnswer: PolicyLine[];
+  /** Second approver, from the authority table ("None"). */
+  secondApprover: string;
+  limit: number | null;
+  hoursAllowed: number;
+  /** In the Admin's draft: suggested, confirmed or edited; null before the draft starts. */
+  status: PolicyRowStatus | null;
 }
 
 /** One line without a band when every band gives the same answer. */
@@ -1915,20 +2088,27 @@ function collapseSame(lines: PolicyLine[]): PolicyLine[] {
 }
 
 /** Policy version 1, one row per kind of decision, read from the authority and routing tables. */
-export function approvalPolicyRows(): PolicyRow[] {
+export function approvalPolicyRows(state: Pick<SetupState, 'policy'> | null = null): PolicyRow[] {
   return ROUTING_ROWS.filter((r) => !POLICY_EXCLUDED.includes(r.caseType)).map((routing) => {
     const caseType = routing.caseType;
-    const rows = personAuthorityRows(caseType);
+    const authority = AUTHORITY_ROWS.filter((r) => r.caseType === caseType && !r.noCaseRaised && r.decidingRoleId !== 'digital-employee').sort((a, b) => a.min - b.min);
+    const personRows = personAuthorityRows(caseType);
+    // A row decided by the owner of the role concerned (a digital employee incident) names the role the owner rule gives.
+    // A row decided by the owner of the role concerned (a digital employee incident) is read through the owner rule.
+    const rows = (personRows.length > 0 ? personRows : authority).filter((r) => policyDecidingRoleId(r) !== null);
+    const deciderOf = (r: AuthorityRow): RoleId => policyDecidingRoleId(r) ?? 'controller';
     const split = rows.length > 1;
     const erp = SETUP_ERP_APPROVALS[caseType];
-    const first = rows[0];
-    const policy =
-      caseType === 'invoice-match-exception'
-        ? `Any difference not ${S2P_STORY.tolerance}`
-        : first && first.min > 0
-          ? `Above ${money(first.min)}`
-          : 'Any amount';
+    const values = policyRowValues(state, caseType);
+    const policy = limitText(caseType, values.limit);
+    const firstSecond = rows.find((r) => r.secondApproverRoleId);
     return {
+      secondApprover: firstSecond?.secondApproverRoleId
+        ? `${roleName(firstSecond.secondApproverRoleId)}${firstSecond.secondApproverWhen === 'always' ? '' : ', in some cases'}`
+        : 'None',
+      limit: values.limit,
+      hoursAllowed: values.hoursAllowed,
+      status: state?.policy.draft?.[caseType]?.status ?? null,
       caseType,
       kind: POLICY_KIND_LABELS[caseType] ?? caseType,
       erpToday: erp?.erpToday ?? 'No rule',
@@ -1936,15 +2116,18 @@ export function approvalPolicyRows(): PolicyRow[] {
       differs: erp?.differs ?? false,
       reason: erp?.differs ? (erp.reason ?? null) : null,
       whoDecides: rows.map((r) => {
-        const decider = roleName(r.decidingRoleId);
+        if (r.decidingRoleId === 'owner-of-role-concerned') return { band: null, text: 'Owner of the role the digital employee holds', note: r.note ?? null };
+        const decider = roleName(deciderOf(r));
         const second =
           r.secondApproverRoleId && r.secondApproverWhen === 'always' ? `, then ${roleName(r.secondApproverRoleId)} as second approver` : '';
         const note = r.note && !r.note.startsWith(decider) ? r.note : null;
-        return { band: split ? policyBandLabel(r) : null, text: `${decider}${second}`, note };
+        const band = split ? (r === rows[0] && values.limit !== null ? policyBandLabel({ min: values.limit, max: r.max }) : policyBandLabel(r)) : null;
+        return { band, text: `${decider}${second}`, note };
       }),
       ifNoAnswer: collapseSame(
         rows.map((r) => {
-          const above = ROLES_BY_ID[r.decidingRoleId].roleAboveId;
+          if (r.decidingRoleId === 'owner-of-role-concerned') return { band: null, text: 'The role above the owner', note: null };
+          const above = ROLES_BY_ID[deciderOf(r)].roleAboveId;
           return { band: split ? policyBandLabel(r) : null, text: above ? roleName(above) : 'No role above', note: null };
         }),
       ),
@@ -1967,7 +2150,7 @@ export interface RoutingTableRow {
 }
 
 /** The routing table for the same kinds of decision, read from the routing rows. */
-export function routingTableRows(): RoutingTableRow[] {
+export function routingTableRows(state: Pick<SetupState, 'policy'> | null = null): RoutingTableRow[] {
   return ROUTING_ROWS.filter((r) => !POLICY_EXCLUDED.includes(r.caseType)).map((r) => {
     const deciders = [...new Set(personAuthorityRows(r.caseType).map((a) => roleName(a.decidingRoleId)))];
     const outcomes = r.outcomes.map((o) => OUTCOME_WORDS[o]).join(', ');
@@ -1977,15 +2160,15 @@ export function routingTableRows(): RoutingTableRow[] {
       decidingRoles: joinAnd(deciders),
       scopeFrom: r.scopeFrom === 'category' ? 'Category of the case' : 'Stage and entity',
       informed: r.informedRoleIds.length > 0 ? joinAnd(r.informedRoleIds.map(roleName)) : 'Nobody',
-      timeLimit: `${r.timeLimitHours}h`,
+      timeLimit: `${policyRowValues(state, r.caseType).hoursAllowed}h`,
       outcomes: outcomes.charAt(0).toUpperCase() + outcomes.slice(1),
     };
   });
 }
 
 /** "7 of 11 rows" differ from the ERP. */
-export function policyDifferenceCount(): { differs: number; total: number } {
-  const rows = approvalPolicyRows();
+export function policyDifferenceCount(state: Pick<SetupState, 'policy'> | null = null): { differs: number; total: number } {
+  const rows = approvalPolicyRows(state);
   return { differs: rows.filter((r) => r.differs).length, total: rows.length };
 }
 
@@ -2001,6 +2184,9 @@ function chainRefusal(state: SetupState, personId: string, roleId: RoleId, verb:
 export function loadPolicyRefusal(state: SetupState, personId: string): string | null {
   if (state.policy.loadedById) return 'Policy version 1 is loaded.';
   if (!setupHolds(state, personId, POLICY_CHAIN.loads)) return `Only an ${roleName(POLICY_CHAIN.loads)} loads the approval policy.`;
+  if (!state.policy.draft) return 'Start from the suggested policy first.';
+  const left = suggestedPolicyRowCount(state);
+  if (left > 0) return `${left} ${left === 1 ? 'row is' : 'rows are'} still suggested: confirm or edit each before sending.`;
   return null;
 }
 
@@ -2008,12 +2194,13 @@ export function loadPolicyRefusal(state: SetupState, personId: string): string |
 export function loadPolicy(state: SetupState, personId: string): SetupStep {
   const refusal = loadPolicyRefusal(state, personId);
   if (refusal) return refuse(refusal);
-  const { differs, total } = policyDifferenceCount();
+  const { differs, total } = policyDifferenceCount(state);
+  const edited = editedPolicyRows(state).length;
   return {
     ok: true,
     next: { ...state, policy: { ...state.policy, loadedById: personId } },
     log: {
-      event: `Approval policy version 1 loaded: ${total} rows, ${differs} differ from the ERP, each with a reason`,
+      event: `Approval policy version 1 sent for review: ${total} rows, ${edited} edited by the Admin, ${differs} differ from the ERP, each with a reason`,
       timestamp: `${POLICY_LOG_DAY} · 09:20`,
     },
   };
@@ -2232,6 +2419,7 @@ export function isRoleGap(state: SetupState, roleId: RoleId): boolean {
 
 /** Roles in the role map that nobody holds, in map order. */
 export function roleMapGaps(state: SetupState): RoleId[] {
+  if (state.running) return setupRoleGaps(state).map((g) => g.roleId);
   return unique(roleMapStages().flatMap((s) => s.roleIds)).filter((id) => isRoleGap(state, id));
 }
 
@@ -2541,9 +2729,73 @@ export function requestTimerText(deciderRoleId: RoleId): string {
   return `${SETUP_REQUEST_HOURS_LEFT}h left${above ? `, then ${roleName(above)}` : ''}`;
 }
 
+/**
+ * Who decides a request about role X during set-up: the role from the owner rule
+ * (`resolveOwnerDecider`, raised by the Admin) and its set-up holders (the mapping's proposal
+ * before the sponsor approves it). Never the only holder of the role concerned. Used by stages 2,
+ * 6 and 7, the role map and the set-up Inbox.
+ */
+export function setupRequestDecider(state: SetupState, roleId: RoleId): { roleId: RoleId; personIds: string[]; names: string[] } {
+  const deciderRoleId = accessRequestDeciderRoleId(roleId);
+  const holdersOf = (r: RoleId): { personId: string | null; name: string }[] =>
+    state.running && state.stage < OWNERS_NAMED_IN_STAGE
+      ? setupMapping(state).proposals.filter((h) => h.roleId === r && !h.dropped).map((h) => ({ personId: h.personId ?? null, name: h.name }))
+      : state.running
+        ? setupRoleHolders(state, r).map((h) => ({ personId: h.personId ?? null, name: h.name }))
+        : roleHolderIds(r).map((id) => ({ personId: id, name: personName(id) }));
+  const concerned = holdersOf(roleId);
+  const onlyHolder = concerned.length === 1 ? concerned[0].name : null;
+  const deciders = unique(holdersOf(deciderRoleId).filter((h) => h.name !== onlyHolder).map((h) => h.name));
+  const personIds = unique(holdersOf(deciderRoleId).filter((h) => h.name !== onlyHolder).flatMap((h) => (h.personId ? [h.personId] : [])));
+  return { roleId: deciderRoleId, personIds, names: deciders };
+}
+
 /** The owner who decides a role's request, by name when the owning role has a holder: "Claire Bennett". */
 export function accessRequestDeciderNames(state: SetupState, roleId: RoleId): string[] {
-  return setupRoleHolderIds(state, accessRequestDeciderRoleId(roleId)).map(personName);
+  return setupRequestDecider(state, roleId).names;
+}
+
+/** Stage 2's summary: for each role the mapping gives, the role and people who decide its request in stage 6. */
+export function roleRequestDeciderSummary(state: SetupState): { roleId: RoleId; deciderRoleId: RoleId; names: string[] }[] {
+  const given = new Set(setupMapping(state).proposals.filter((h) => !h.dropped).map((h) => h.roleId));
+  return peopleBoardRoleIds()
+    .filter((r) => given.has(r))
+    .map((r) => {
+      const d = setupRequestDecider(state, r);
+      return { roleId: r, deciderRoleId: d.roleId, names: d.names };
+    });
+}
+
+export interface SetupRoleGap {
+  roleId: RoleId;
+  reason: string;
+}
+
+/**
+ * The one list of role gaps in set-up, with each gap's reason: a role in the process flow's role
+ * map that nobody holds or will hold. Stages 2 and 6, the role map and go-live read this.
+ */
+export function setupRoleGaps(state: SetupState): SetupRoleGap[] {
+  const mapping = setupMapping(state);
+  const proposed = new Set(mapping.proposals.filter((h) => !h.dropped).map((h) => h.roleId));
+  return unique(roleMapStages().flatMap((s) => s.roleIds)).flatMap((roleId): SetupRoleGap[] => {
+    const holders = state.running && state.stage >= OWNERS_NAMED_IN_STAGE ? setupRoleHolders(state, roleId).length : proposed.has(roleId) ? 1 : 0;
+    if (holders > 0) return [];
+    const role = ROLES_BY_ID[roleId];
+    const reason = onIamPath(state)
+      ? 'nobody holds it in the IAM tool'
+      : role.directoryGroup === null
+        ? 'the directory has no group for it'
+        : mapping.gaps.includes(roleId)
+          ? 'no kept group gives it'
+          : 'its group gives it to nobody';
+    return [{ roleId, reason }];
+  });
+}
+
+/** "Platform engineer (no kept group gives it) and AP clerk (the directory has no group for it)". */
+export function setupRoleGapText(state: SetupState): string {
+  return joinAnd(setupRoleGaps(state).map((g) => `${roleName(g.roleId)} (${g.reason})`));
 }
 
 /** The rows of a request: the proposal (or, once sent, the proposal sent) with the owner's edits applied. */
@@ -2880,7 +3132,9 @@ export function peopleCloseChecks(state: SetupState): RequestCheck[] {
       ? { tone: 'amber', blocks: true, text: `${roles(toApprove.length)} still to approve` }
       : { tone: 'ok', blocks: false, text: 'Every role with people is approved' },
   ];
-  if (empty.length) out.push({ tone: 'amber', blocks: false, text: `${roles(empty.length)} ${empty.length === 1 ? 'has' : 'have'} no people: ${joinAnd(empty.map(roleName))}` });
+  const gaps = setupRoleGaps(state);
+  void empty;
+  if (gaps.length) out.push({ tone: 'amber', blocks: false, text: `${roles(gaps.length)} ${gaps.length === 1 ? 'is a gap' : 'are gaps'}: ${setupRoleGapText(state)}` });
   if (noCover.length) out.push({ tone: 'amber', blocks: false, text: `${noCover.length === 1 ? '1 approved role has' : `${noCover.length} approved roles have`} no cover` });
   return out;
 }
@@ -4373,7 +4627,7 @@ export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck
   const openConflicts = setupMapping(state).conflicts;
   const outcomeLabel = (x: (typeof settled)[number]) =>
     conflictOutcomes(x.conflict, state).find((o) => o.id === x.decision.outcome)?.label ?? '';
-  const diff = policyDifferenceCount();
+  const diff = policyDifferenceCount(state);
   const erp = state.systems.erpTest;
   const approved = approvedAssignments(state);
   const roleWord = (ids: RoleId[]) => joinAnd(ids.map(roleName));
@@ -4427,6 +4681,7 @@ export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck
         state.policy.loadedById ? `Loaded by ${personWithRole(state.policy.loadedById)}, ${POLICY_LOADED_AT}` : 'Not loaded',
         state.policy.reviewedById ? `Reviewed by ${personWithRole(state.policy.reviewedById)}, ${POLICY_REVIEWED_AT}` : 'Not reviewed',
         state.policy.approvedById ? `Approved by ${personWithRole(state.policy.approvedById)}, ${POLICY_APPROVED_AT}` : 'Not approved',
+        policyEditLines(state).length > 0 ? `Edited by the Admin: ${policyEditLines(state).join('; ')}` : 'Every row as suggested',
       ],
       stageId: 'process-and-policy',
     },
@@ -5176,7 +5431,13 @@ export function runSetupTourAction(state: SetupState, action: SetupTourAction, l
       case 'setup-agree-snapshot':
         return [(s) => agreeOpeningSnapshot(s, who)];
       case 'setup-load-policy':
-        return [(s) => loadPolicy(s, who)];
+        // By hand: start from the suggested policy, edit one row's time limit, confirm the rest, send.
+        return [
+          (s) => (s.policy.draft ? refuse('Started.') : startSuggestedPolicy(s, who)),
+          (s) => (s.policy.draft?.['supplier-claim']?.status === 'suggested' ? setPolicyRow(s, who, 'supplier-claim', { ...policyRowValues(s, 'supplier-claim'), hoursAllowed: 48 }) : refuse('Edited.')),
+          (s) => (suggestedPolicyRowCount(s) > 0 ? confirmSuggestedPolicyRows(s, who) : refuse('Confirmed.')),
+          (s) => loadPolicy(s, who),
+        ];
       case 'setup-review-policy':
         return [(s) => reviewPolicy(s, who)];
       case 'setup-approve-policy':

@@ -12,6 +12,7 @@ import {
   roleMapColumns,
   roleMapColumnShown,
   roleMapGaps,
+  setupRoleGapText,
   roleMapStages,
   RoleMapColumn,
   RoleMapStage,
@@ -187,6 +188,11 @@ export const RoleMap: React.FC<{ setup: SetupState }> = ({ setup }) => {
             <span className="wc-chip wc-chip-bad">
               <ChipDot />
               {gaps.length} {gaps.length === 1 ? 'gap' : 'gaps'}
+            </span>
+          )}
+          {gaps.length > 0 && setup.running && (
+            <span className="text-[13px]" style={{ color: 'var(--wc-muted)' }}>
+              {setupRoleGapText(setup)}
             </span>
           )}
         </div>

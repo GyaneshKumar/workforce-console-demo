@@ -1335,7 +1335,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
       {
         stepNumber: 23,
         title: 'The approval policy is pre-filled from the ERP',
-        body: 'Back to Morgan Ellis. Each difference from the ERP is flagged with a reason. The Admin loads, the Controller reviews, the CFO approves. Load version 1, or press Next. It goes to Claire Bennett\'s Inbox.',
+        body: 'Back to Morgan Ellis. Start from the suggested policy: each row is marked suggested until the Admin confirms or edits its amount limit and time limit, and each difference from the ERP keeps its reason. Press Next to start, give supplier claims a 48h time limit, confirm the rest and send it to Claire Bennett\'s Inbox for review.',
         route: 'setup',
         setupStageId: 'process-and-policy',
         targetId: 'tour-setup-policy-version',

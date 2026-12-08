@@ -1964,6 +1964,7 @@ export default function App() {
             }
             setupSection={setupSection}
             setupCount={setupItems.length}
+            setupAccessLine={setupPersonLine(setup, currentUser.id)}
           />
         );
       case 'ask':
