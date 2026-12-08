@@ -19,6 +19,7 @@ import { TourOverlay } from './components/TourOverlay';
 import {
   getDigitalEmployeeProfile,
   getDigitalEmployeeProfileByTitle,
+  getRosterActiveEmployeesForFlow,
   SOURCE_TO_PAY_ROSTER,
 } from './data/employeeRoster';
 import {
@@ -129,6 +130,7 @@ import {
   SetupStageId,
   SetupState,
   startSetup,
+  SETUP_ORGANISATION_NAME,
   completeDirectoryStage,
   SetupStep,
   isSetupTourAction,
@@ -162,15 +164,21 @@ import {
   TourStepAction,
   TourTrackConfig,
   TourTrackId,
+  ChainedLogEntry,
 } from './types/console';
 import { countNeedsAPerson } from './utils/caseCounts';
 import { casesVisibleTo } from './utils/visibleCases';
 import { casesInView, listedCases } from './utils/casesInView';
 import { activityLogEntries, caseContext, clockTime, withEvidenceReceived } from './utils/caseView';
 import { S2P_STORY } from './data/s2pStory';
-import { demoNow, setDemoNow, setFirstDayClock } from './utils/demoClock';
-import { isLive, isSwitchedOn, SWITCH_ON_TOAST, switchOnMoreDigitalEmployees } from './domain/switchOn';
-import { appendLogs, initLedger, resetLedger, useLedger, verifyStoredLedger } from './audit/ledgerStore';
+import { demoNow, resetDemoClock, setDemoNow, setFirstDayClock } from './utils/demoClock';
+import { FirstOpenStrip, OrgStateChip } from './components/OrgStateChip';
+import { FIRST_OPEN_STRIP_KEY } from './domain/orgState';
+import { isLive, isSwitchedOn, switchedOnIds, SWITCH_ON_TOAST, switchOnMoreDigitalEmployees } from './domain/switchOn';
+import { appendLogs, initLedger, resetLedger, restoreLedger, useLedger, verifyStoredLedger } from './audit/ledgerStore';
+import { enterEmptyOrganisation, initialOrgStore, orgChipLabel, orgChipMenu, returnToLiveSample, type OrgChipAction, type OrgStore } from './domain/orgState';
+import { LiveOrganisationPage } from './pages/organisation/LiveOrganisationPage';
+import { EmptyOrganisationPrompt, LeaveSetupTourPrompt } from './components/setup/OrgStatePrompts';
 import { isoFromDateLabel, logDayLabel } from './audit/ledger';
 import { isEmployeeStopped, isProcessStopped, NO_STOPS, requestStop, withoutStoppedWork, type Stops, type StopTarget } from './access/stops';
 import { evidenceControl } from './utils/evidenceControl';
@@ -338,6 +346,22 @@ const demoResetEntry = (): LogDraft => ({
 /** The cases of the opening state: anything else in the list was raised in this demo. */
 const OPENING_CASE_IDS: ReadonlySet<string> = new Set(POST_CYCLE_CASES.map((c) => c.id));
 
+/** OP-01: the live sample organisation's own state, kept aside while the empty organisation is open. */
+interface LiveSample {
+  cases: OperationalCase[];
+  inboxDecisions: InboxDecision[];
+  proposalDecisions: ProposalDecision[];
+  businessDay: number;
+  cycleRan: boolean;
+  stops: Stops;
+  currentUser: PersonProfile;
+  ledger: ChainedLogEntry[];
+  now: string;
+}
+
+/** OP-01 rule 7: the tours that run on the live sample and put it back when they end. */
+const RESTORING_TOURS: readonly TourTrackId[] = ['source-to-pay', 'more-digital-employees'];
+
 export default function App() {
   const initialLocation = useMemo(() => parseHashLocation(), []);
   const [currentRoute, setCurrentRoute] = useState<RouteId>(initialLocation.route);
@@ -348,17 +372,14 @@ export default function App() {
   const [setupStageId, setSetupStageId] = useState<SetupStageId | null>(
     initialLocation.setupStageId ?? null
   );
-  const [setup, setSetup] = useState<SetupState>(() =>
-    initialLocation.route === 'setup' ? startSetup() : SETUP_INITIAL
-  );
+  // OP-01: the app always opens on the live sample organisation; the empty one is entered by choice.
+  const [setup, setSetup] = useState<SetupState>(SETUP_INITIAL);
   const [selectedDirectoryPersonId, setSelectedDirectoryPersonId] = useState<string | null>(null);
   // K14: stage 1's connection details, kept across a refresh; each save, test and step is logged.
   const directoryConnection = useDirectoryConnection((log) =>
     appendChangeLog({ process: 'source-to-pay', department: 'Oversight', event: log.event, tab: 'Activity', timestamp: log.timestamp, outcome: log.outcome }),
   );
-  const [currentUser, setCurrentUser] = useState<PersonProfile>(() =>
-    initialLocation.route === 'setup' ? (findSetupAdmin() ?? PEOPLE[0]) : PEOPLE[0]
-  );
+  const [currentUser, setCurrentUser] = useState<PersonProfile>(PEOPLE[0]);
   const [businessDay, setBusinessDay] = useState<number>(1);
   const [cycleRan, setCycleRan] = useState<boolean>(false);
   const [llmMode, setLlmMode] = useState<LlmMode>('Recorded');
@@ -468,6 +489,26 @@ export default function App() {
   const [tourStepIndex, setTourStepIndex] = useState<number>(0);
   /** UI-14: starting the onboarding tour from a used demo asks to reset first. */
   const [setupTourPromptOpen, setSetupTourPromptOpen] = useState<boolean>(false);
+  // OP-01: the live sample and the set-up are stored separately; the live sample is kept while the empty organisation is open.
+  const [orgStore, setOrgStore] = useState<OrgStore<LiveSample>>(initialOrgStore<LiveSample>);
+  const [emptyPromptFor, setEmptyPromptFor] = useState<'setup' | 'tour' | null>(null);
+  const [leaveSetupTourOpen, setLeaveSetupTourOpen] = useState<boolean>(false);
+  const [tourRestore, setTourRestore] = useState<LiveSample | null>(null);
+  const [firstOpenStrip, setFirstOpenStrip] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(FIRST_OPEN_STRIP_KEY) === null;
+    } catch {
+      return false;
+    }
+  });
+  const dismissFirstOpenStrip = () => {
+    setFirstOpenStrip(false);
+    try {
+      localStorage.setItem(FIRST_OPEN_STRIP_KEY, '1');
+    } catch {
+      // Storage blocked: the strip stays hidden for this visit.
+    }
+  };
 
   const activeTourTrack = useMemo(
     () => TOUR_TRACKS.find((t) => t.id === activeTourId) ?? TOUR_TRACKS[0],
@@ -585,14 +626,6 @@ export default function App() {
     navigate('directory');
   };
 
-  // Set-up starts by any route (first set-up address with no set-up progress) as the Admin.
-  // Later person switches inside set-up are kept.
-  useEffect(() => {
-    if (currentRoute !== 'setup' || setup.running) return;
-    setSetup(startSetup());
-    const admin = findSetupAdmin();
-    if (admin) setCurrentUser(admin);
-  }, [currentRoute, setup.running]);
 
   /** EO-02: shown once to each person with a role, the first time they sign in after go-live. */
   const [welcomeFirst, setWelcomeFirst] = useState<boolean>(false);
@@ -713,24 +746,92 @@ export default function App() {
     }
   };
 
-  /** "Start as a new organisation": fresh set-up state, signed in as the Admin, on the stage list. */
-  const handleStartSetup = () => {
+  /** OP-01: what the live sample holds, kept aside while the empty organisation is open (or a tour runs). */
+  const liveSampleNow = (): LiveSample => ({
+    cases,
+    inboxDecisions,
+    proposalDecisions,
+    businessDay,
+    cycleRan,
+    stops,
+    currentUser,
+    ledger: [...ledger],
+    now: demoNow(),
+  });
+
+  /** OP-01: puts a kept live sample back exactly as it was. */
+  const restoreLiveSample = (live: LiveSample) => {
+    setCases(live.cases);
+    setInboxDecisions(live.inboxDecisions);
+    setProposalDecisions(live.proposalDecisions);
+    setBusinessDay(live.businessDay);
+    setCycleRan(live.cycleRan);
+    setStops(live.stops);
+    setCurrentUser(live.currentUser);
+    caseDecisions.reset();
+    void restoreLedger(live.ledger);
+    resetDemoClock();
+    setDemoNow(live.now);
+  };
+
+  /**
+   * OP-01 rule 3: the empty organisation (Norvik on Monday 1 June), fresh set-up, signed in as the
+   * Admin. The live sample is kept aside the first time; "Start set-up again" keeps it as it was.
+   */
+  const openEmptyOrganisation = () => {
+    if (orgStore.open === 'live-sample') setOrgStore((prev) => enterEmptyOrganisation(prev, liveSampleNow()));
+    // The set-up log starts clean; the live sample's log is kept with it.
+    void resetLedger(demoResetEntry(), LOG_ENTRIES_BASE);
     setSetup(startSetup());
     directoryConnection.reset();
     const admin = findSetupAdmin();
     if (admin) setCurrentUser(admin);
+    setSetupStageId(null);
+  };
+
+  /** OP-01 rule 4: back to the live sample organisation, as it was left. */
+  const handleReturnToLive = () => {
+    const { store, restore } = returnToLiveSample(orgStore);
+    setOrgStore(store);
+    setSetup(SETUP_INITIAL);
+    directoryConnection.reset();
+    setSetupStageId(null);
+    if (restore) restoreLiveSample(restore);
+    else setCurrentUser(PEOPLE[0]);
+    setLeaveSetupTourOpen(false);
+    setDemoDrawerOpen(false);
+    setTourMenuOpen(false);
+    setTourOpen(false);
+    navigate('home');
+    setDemoToast('Back in the live sample organisation');
+  };
+
+  /** "Start from an empty organisation": fresh set-up state, signed in as the Admin, on the stage list. */
+  const handleStartSetup = () => {
+    openEmptyOrganisation();
+    setEmptyPromptFor(null);
     setDemoDrawerOpen(false);
     setTourMenuOpen(false);
     setTourOpen(false);
     navigate('setup');
   };
 
+  const handleOrgChipAction = (action: OrgChipAction) => {
+    if (action === 'return-to-live') handleReturnToLive();
+    else handleStartSetup();
+  };
+
+  /** OP-01 rule 3: from the live sample, the empty organisation asks once first. */
+  const askStartSetup = (then: 'setup' | 'tour') => {
+    setDemoDrawerOpen(false);
+    setTourMenuOpen(false);
+    setEmptyPromptFor(then);
+  };
+
   /** UI-14: the onboarding tour, from an empty console, as the Admin, on the stage list. */
   const startOnboardingTour = () => {
-    setSetup(startSetup());
-    directoryConnection.reset();
-    const admin = findSetupAdmin();
-    if (admin) setCurrentUser(admin);
+    openEmptyOrganisation();
+    setEmptyPromptFor(null);
     setDemoDrawerOpen(false);
     setSetupTourPromptOpen(false);
     setActiveTourId('new-organisation');
@@ -770,13 +871,6 @@ export default function App() {
     goToTourStep(index, track);
   };
 
-  /** The demo has been used: set-up started, the day moved on, a case changed or the log written to. */
-  const demoIsUsed = () => {
-    const seededIds = new Set(LOG_ENTRIES_BASE.map((e) => e.id));
-    const logUsed = ledger.some((e) => !seededIds.has(e.id) && !e.id.startsWith('log-demo-reset-'));
-    return setup.running || cycleRan || businessDay !== 1 || cases !== POST_CYCLE_CASES || stops !== NO_STOPS || logUsed;
-  };
-
   /**
    * UI-14 second track, "A new person joins": starts from a reset demo in which the joiner's
    * access is not given yet, signed in as the Admin on People and access.
@@ -807,18 +901,22 @@ export default function App() {
     }
     if (trackId === 'new-organisation') {
       setTourMenuOpen(false);
-      if (demoIsUsed()) setSetupTourPromptOpen(true);
+      // OP-01 rule 7: the set-up tour runs on the empty organisation, entered by choice.
+      if (!setup.running) askStartSetup('tour');
+      else if (setupTourContinueIndex() !== null) setSetupTourPromptOpen(true);
       else startOnboardingTour();
       return;
     }
-    // The daily tours tell the daily story: from a new organisation they start from Reset demo.
-    if (dayZero) handleResetDemo();
+    // OP-01 rule 7: the daily tours run on the live sample organisation.
+    if (setup.running) handleReturnToLive();
     const track = TOUR_TRACKS.find((t) => t.id === trackId) ?? TOUR_TRACKS[0];
+    // The CFO tour and "Three more digital employees" put the live sample back when they end.
+    setTourRestore(RESTORING_TOURS.includes(track.id) ? (setup.running ? orgStore.kept : liveSampleNow()) : null);
     const targetPerson =
       PEOPLE.find((p) => p.id === track.personaId) ??
       PEOPLE.find((p) => p.id === 'elena-marsh') ??
       PEOPLE[0];
-    if (targetPerson && currentUser.id !== targetPerson.id) {
+    if (targetPerson) {
       setCurrentUser(targetPerson);
     }
     setActiveTourId(track.id);
@@ -834,6 +932,13 @@ export default function App() {
     tourDriverRef.current += 1;
     tourBusyRef.current = false;
     setTourOpen(false);
+    // OP-01 rule 4: leaving the set-up tour midway offers to keep setting up or to go back.
+    if (activeTourId === 'new-organisation' && setup.running && tourStepIndex < activeTourTrack.steps.length - 1) setLeaveSetupTourOpen(true);
+    // OP-01 rule 7: the CFO tour and "Three more digital employees" put the live sample back.
+    if (tourRestore && RESTORING_TOURS.includes(activeTourId)) {
+      restoreLiveSample(tourRestore);
+      setTourRestore(null);
+    }
     if (activeTourTrack.steps[tourStepIndex]?.demoControlsOpen) setDemoDrawerOpen(false);
     if (activeTourId === 'admin-workflow') {
       const elena = PEOPLE.find((p) => p.id === 'elena-marsh');
@@ -1259,6 +1364,10 @@ export default function App() {
     setLeftPersonIds([]);
     void resetLedger(demoResetEntry(), LOG_ENTRIES_BASE);
     setSetup(SETUP_INITIAL);
+    setOrgStore(initialOrgStore<LiveSample>());
+    setTourRestore(null);
+    setLeaveSetupTourOpen(false);
+    resetDemoClock();
     directoryConnection.reset();
     setSetupStageId(null);
     setIntegrationsTab('native');
@@ -1734,6 +1843,17 @@ export default function App() {
   })();
 
   const renderSetupPage = () => {
+    // OP-01: in the live sample, Organisation is a working page, never the empty set-up.
+    if (!setup.running) {
+      return (
+        <LiveOrganisationPage
+          organisationName={SETUP_ORGANISATION_NAME}
+          peopleCount={PEOPLE.length}
+          employees={getRosterActiveEmployeesForFlow('source-to-pay', switchedOnIds(cases))}
+          onStartEmpty={() => askStartSetup('setup')}
+        />
+      );
+    }
     if (joiningEmployeeId) {
       return (
         <DigitalEmployeeJoiningPage
@@ -2248,6 +2368,31 @@ export default function App() {
         onOpenDemoControls={() => setDemoDrawerOpen(true)}
         onSwitchPerson={handleSelectUser}
         organisationChip={setupInProgress(setup) ? `Stage ${setup.stage + 1}` : null}
+        orgStateChip={
+          <OrgStateChip
+            label={orgChipLabel(setup)}
+            menu={orgChipMenu(setup).map((item) => ({ label: item.label, onSelect: () => handleOrgChipAction(item.action) }))}
+          />
+        }
+        topStrip={
+          firstOpenStrip ? (
+            <FirstOpenStrip
+              onTakeTour={() => {
+                dismissFirstOpenStrip();
+                setTourMenuOpen(true);
+              }}
+              onSetUpFromEmpty={() => {
+                dismissFirstOpenStrip();
+                askStartSetup('setup');
+              }}
+              onSwitchPerson={() => {
+                dismissFirstOpenStrip();
+                document.querySelector<HTMLButtonElement>('[data-tour="tour-switch-person"]')?.click();
+              }}
+              onDismiss={dismissFirstOpenStrip}
+            />
+          ) : null
+        }
         switchablePeople={switchablePeople}
         setupPersonLine={(person) => setupPersonLine(setup, person.id)}
       >
@@ -2266,7 +2411,9 @@ export default function App() {
         onSetLlmMode={setLlmMode}
         onSetDataSource={setDataSource}
         onResetDemo={handleResetDemo}
-        onStartSetup={handleStartSetup}
+        onStartSetup={() => (setup.running ? handleStartSetup() : askStartSetup('setup'))}
+        inLiveSample={!setup.running}
+        onReturnToLive={handleReturnToLive}
         evidence={evidence}
         onEvidenceReceived={() => handleEvidenceReceived(evidence.caseId, evidence.at)}
         switchedOn={isSwitchedOn(cases)}
@@ -2291,12 +2438,20 @@ export default function App() {
         <SetupTourResetPrompt
           continueStage={setupTourContinueIndex() !== null ? setup.stage + 1 : null}
           onContinue={continueOnboardingTour}
-          onResetAndStart={() => {
-            handleResetDemo();
-            startOnboardingTour();
-          }}
+          onResetAndStart={startOnboardingTour}
           onCancel={() => setSetupTourPromptOpen(false)}
         />
+      )}
+
+      {emptyPromptFor && (
+        <EmptyOrganisationPrompt
+          onConfirm={emptyPromptFor === 'tour' ? startOnboardingTour : handleStartSetup}
+          onCancel={() => setEmptyPromptFor(null)}
+        />
+      )}
+
+      {leaveSetupTourOpen && (
+        <LeaveSetupTourPrompt onKeep={() => setLeaveSetupTourOpen(false)} onReturn={handleReturnToLive} />
       )}
 
       {demoToast && (

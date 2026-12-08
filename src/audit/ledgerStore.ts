@@ -108,6 +108,14 @@ export function resetLedger(resetEntry: LogDraft, seed: readonly LogDraft[]): Pr
   });
 }
 
+/** OP-01: puts back a chain kept aside (the live sample's log on return from the empty organisation). */
+export function restoreLedger(entries: readonly ChainedLogEntry[]): Promise<void> {
+  started = true;
+  return enqueue(async () => {
+    publish([...entries]);
+  });
+}
+
 export interface LedgerVerification {
   ok: boolean;
   brokenAt?: number;
