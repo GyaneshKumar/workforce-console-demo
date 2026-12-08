@@ -101,7 +101,7 @@ function getCaseDecisionSpec(operationalCase: OperationalCase): CaseDecisionSpec
         docsHeading: 'Purchase order comparison (Order 3.1)',
         documents: [
           {
-            label: 'Inventory requisition',
+            label: 'Purchase requisition',
             content: '10,000 × NVK-IC-2207 for Plant North',
             status: 'Matches need',
             matches: true,

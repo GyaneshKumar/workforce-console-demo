@@ -379,11 +379,7 @@ export interface DigitalEmployeeProfile {
   name: string;
   title: string;
   department: Department;
-  /**
-   * Set on every profile the demo shows. Profiles without it belonged to a process
-   * that was removed; no screen lists them and prompt R2 deletes them.
-   */
-  process?: FlowId;
+  process: FlowId;
   steps: string[];
   reportsTo: string;
   reportsToRole: string;
@@ -414,7 +410,6 @@ export type NativeConnectorCategory =
   | 'ERP'
   | 'Procurement and supplier'
   | 'Trade compliance'
-  | 'Supply chain and inventory'
   | 'Data platforms'
   | 'Work and documents'
   | 'Banking and payments';

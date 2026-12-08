@@ -95,7 +95,6 @@ export const PALETTE_DIGITAL_ROLES = [
   'Sourcing analyst',
   'Onboarding specialist',
   'Trade compliance analyst',
-  'Receiving & invoice clerk',
   'Exceptions analyst',
   'Payments & close analyst',
 ] as const;
@@ -161,7 +160,7 @@ export function createSeededV0Graph(): {
       kind: 'start',
       jobTitle: 'Workflow trigger',
       systemName: 'Norvik Portal',
-      reads: 'Purchase demand signal & Inventory shortage req',
+      reads: 'Purchase demand signal & purchase request',
       produces: 'Active request',
       mayDoAlone: 'Triggers workflow intake',
       needsPersonWhen: 'Never',

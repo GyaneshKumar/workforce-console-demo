@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { DepartmentFilter, DepartmentFilterRow } from '../components/DepartmentFilterRow';
 import { SOURCE_TO_PAY_ROSTER } from '../data/employeeRoster';
-import { SOURCE_TO_PAY_PEOPLE as S2P_PEOPLE } from '../data/mockData';
+import { PEOPLE } from '../data/mockData';
 import { Department, PersonProfile } from '../types/console';
 import { pluralize } from '../utils/format';
 
@@ -57,12 +57,7 @@ function getPersonDepartment(person: PersonProfile): Department {
   if (lower.includes('trade compliance')) {
     return 'Trade compliance';
   }
-  if (
-    lower.includes('supply planner') ||
-    lower.includes('data steward') ||
-    lower.includes('receiving clerk') ||
-    lower.includes('operations')
-  ) {
+  if (lower.includes('receiving clerk') || lower.includes('operations')) {
     return 'Operations';
   }
   return 'Oversight';
@@ -87,7 +82,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
 
   useEffect(() => {
     if (!initialPersonId) return;
-    const matched = S2P_PEOPLE.find((p) => p.id === initialPersonId) ?? null;
+    const matched = PEOPLE.find((p) => p.id === initialPersonId) ?? null;
     if (matched) {
       setSelectedPerson(matched);
     }
@@ -106,7 +101,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
         return { department: dept, peopleWithReports: [], unassignedEmployees: [] };
       }
 
-      const filteredPeople = S2P_PEOPLE.filter((p) => getPersonDepartment(p) === dept);
+      const filteredPeople = PEOPLE.filter((p) => getPersonDepartment(p) === dept);
       const filteredEmployees = SOURCE_TO_PAY_ROSTER.filter((e) => e.department === dept);
 
       const visiblePeopleIds = new Set(filteredPeople.map((p) => p.id));
@@ -238,7 +233,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
   }, [selectedDept, searchQuery]);
 
   const totalEmployeesCount = SOURCE_TO_PAY_ROSTER.length;
-  const totalPeopleCount = S2P_PEOPLE.length;
+  const totalPeopleCount = PEOPLE.length;
 
   return (
     <div className="space-y-5">
@@ -752,7 +747,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
 
             {/* Reporting People & Digital Employees Section */}
             {(() => {
-              const reportingPeople = S2P_PEOPLE.filter(
+              const reportingPeople = PEOPLE.filter(
                 (p) => p.reportsToPersonId === selectedPerson.id
               );
               const reporting = SOURCE_TO_PAY_ROSTER.filter((emp) => {
