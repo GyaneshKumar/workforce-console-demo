@@ -59,11 +59,12 @@ export const StepDetailPanel: React.FC<StepDetailPanelProps> = ({
     phase === 'failed'
       ? 'Match exception'
       : phase === 'blocked'
-        ? 'Blocked'
+        ? 'Waiting on a person'
         : phase === 'running'
           ? 'Running'
           : phase === 'done'
-            ? 'Completed'
+            ? // The headline, not "Completed": some steps (6.2, 6.3) are still due after the run.
+              step.doneHeadline || 'Completed'
             : phase === 'pending'
               ? 'Pending'
               : 'Ready';
@@ -209,10 +210,10 @@ export const StepDetailPanel: React.FC<StepDetailPanelProps> = ({
           {step.blockedReason ? step.blockedReason : 'Open related operational views:'}
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
-          {step.actorKind === 'digital' && (
+          {step.digitalEmployee && (
             <button
               type="button"
-              onClick={() => onOpenEmployeeProfile(step.jobTitle)}
+              onClick={() => onOpenEmployeeProfile(step.digitalEmployee ?? step.jobTitle)}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-medium wc-btn-outline cursor-pointer"
             >
               <span>View profile</span>

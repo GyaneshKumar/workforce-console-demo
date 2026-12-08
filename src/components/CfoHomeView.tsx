@@ -1,5 +1,11 @@
 import React from 'react';
-import { S2P_STAGE_NAMES } from '../data/s2pFlowData';
+import {
+  ALL_S2P_STEPS,
+  S2P_MATCHED_TODAY,
+  S2P_STAGE_NAMES,
+  S2P_STAGES,
+  s2pLiveStepCodes,
+} from '../data/s2pFlowData';
 import { S2PStageName } from '../data/s2pStory';
 import { ArrowRight } from 'lucide-react';
 import {
@@ -20,7 +26,7 @@ import { pluralize } from '../utils/format';
 import { getDecisionsForUser } from '../utils/inboxDecisions';
 
 export interface S2PMoveSummary {
-  moveNumber: number;
+  stageNumber: number;
   name: S2PStageName;
   live: boolean;
   status: string;
@@ -46,54 +52,32 @@ const CASE_DECISION_META: Record<string, { amount: string; stepLabel: string }> 
   'S2P-3102': { amount: '$42,000 · illustrative', stepLabel: 'Order 3.1' },
 };
 
+/** What each stage card says once today's run is done, credited to a live step (build spec section 2). */
+function afterRunNote(stageIndex: number): string | null {
+  if (stageIndex === 2) {
+    const checks = ALL_S2P_STEPS.find((st) => st.code === '2.5');
+    return checks ? `${checks.doneHeadline} at ${checks.code}` : null;
+  }
+  if (stageIndex === 5) return `${S2P_MATCHED_TODAY} matched at 5.2`;
+  return null;
+}
+
+/**
+ * One card a stage for Home. Which steps are live comes from the step table in
+ * `s2pFlowData.ts`, so a person step is never credited as live.
+ */
 export function buildS2PSixMoves(cycleRan: boolean, seedWeekHistory = false): S2PMoveSummary[] {
-  const activeRun = cycleRan || seedWeekHistory;
-  return [
-    {
-      moveNumber: 1,
-      name: 'Need',
-      live: false,
-      status: activeRun ? 'Manual · req intake' : 'Not onboarded yet',
-    },
-    {
-      moveNumber: 2,
-      name: S2P_STAGE_NAMES[1],
-      live: true,
-      status: cycleRan
-        ? '2.7 live · 3 cleared'
-        : seedWeekHistory
-          ? '2.7 live · week active'
-          : '2.7 live',
-    },
-    {
-      moveNumber: 3,
-      name: 'Order',
-      live: false,
-      status: activeRun ? 'Manual · PO-4471' : 'Not onboarded yet',
-    },
-    {
-      moveNumber: 4,
-      name: 'Receive',
-      live: false,
-      status: activeRun ? 'Manual · lot L-2211' : 'Not onboarded yet',
-    },
-    {
-      moveNumber: 5,
-      name: 'Invoice',
-      live: true,
-      status: cycleRan
-        ? '5.2 live · 7 matched'
-        : seedWeekHistory
-          ? '5.2 live · week active'
-          : '5.2 live',
-    },
-    {
-      moveNumber: 6,
-      name: 'Pay',
-      live: false,
-      status: activeRun ? 'Manual · payment run' : 'Not onboarded yet',
-    },
-  ];
+  return S2P_STAGES.map((stage, i) => {
+    const liveCodes = s2pLiveStepCodes(stage.index);
+    const live = liveCodes.length > 0;
+    let status = 'Manual today';
+    if (live) {
+      const base = `${liveCodes.join(', ')} live`;
+      const note = afterRunNote(stage.index);
+      status = cycleRan && note ? `${base} · ${note}` : seedWeekHistory ? `${base} · week active` : base;
+    }
+    return { stageNumber: i + 1, name: S2P_STAGE_NAMES[i], live, status };
+  });
 }
 
 export const DigitalEmployeeTodayItem: React.FC<{
