@@ -2,6 +2,7 @@ import type { CaseRequest, CaseType, RoleId, S2PStage } from './access';
 import type { CaseActivityLine } from './caseDetail';
 import type { S2PStageWorkflow } from '../data/s2pStageWorkflows';
 import type { SetupStageId, SetupTourAction, SetupTourView } from '../data/setupData';
+import type { SetupTourMove } from '../data/setupTourMoves';
 
 /** The demo runs one process, Source to Pay. */
 export type FlowId = 'source-to-pay';
@@ -367,12 +368,49 @@ export interface TourStep {
   personId?: string;
   /** "A new person joins" (route 'ask'): the question Ask is asked on this step, as the signed-in person. */
   askQuestion?: string;
+  /**
+   * IN-01: the step is about a set-up Inbox item of the signed-in person: its row on the Inbox
+   * (`at: 'inbox'`, Next opens the case from the row) or its case page (`at: 'case'`, Next makes
+   * the decision there with `ops`, as a person would).
+   */
+  inbox?: TourInboxStep;
+  /** SU-07: what Next does on the screen itself, as a person would (outside a set-up case). */
+  uiOps?: TourUiOp[];
+  /** CSS selector of the area `uiOps` act in; default the page's main area. */
+  uiRoot?: string;
+}
+
+/** SU-07, IN-01: one thing a person does on a screen; Next repeats it visibly. */
+export type TourUiOp =
+  /** A radio button, by its value or the start of its label. */
+  | { choose: string }
+  /** A button, by the start of its text (or the whole text with `exact`); `nth` counts matches from 0. */
+  | { click: string; nth?: number; exact?: boolean }
+  /** Types into the reason field (the focused field, else the first empty one); "@name" is a text the runner takes from the data. */
+  | { fill: string }
+  /** Chooses an option of the first select inside `within`. */
+  | { select: string; within?: string }
+  /** The decision card's confirm button, once it is enabled. */
+  | { confirm: true };
+
+export interface TourInboxStep {
+  /** inbox: the row, Next opens the case from it; row: the row only, Next moves on; case: the case page. */
+  at: 'inbox' | 'row' | 'case';
+  /** The item's kind (`SetupInboxItem.kind`, or a kind still to arrive in the Inbox). */
+  kind: string;
+  roleId?: RoleId;
+  /** On the case page: what Next chooses and confirms. */
+  ops?: TourUiOp[];
+  /** Decide every item of this kind in the person's Inbox, one after another, from the Inbox. */
+  all?: boolean;
+  /** Where the step goes while this kind of item is not an Inbox case yet; Next then does `action`. */
+  fallback?: { route: RouteId; setupStageId?: SetupStageId | null; setupView?: SetupTourView; targetId: string };
 }
 
 /** "A new person joins" (UI-14 second track): sync, the blocked second role, the owner's approval. */
 export type JoinerTourAction = 'joiner-sync' | 'joiner-try-conflict' | 'joiner-approve';
 
-export type TourStepAction = 'wait-for-evidence' | 'evidence-received' | 'file-refund-claim' | SetupTourAction | JoinerTourAction;
+export type TourStepAction = 'wait-for-evidence' | 'evidence-received' | 'file-refund-claim' | SetupTourAction | SetupTourMove | JoinerTourAction;
 
 export type TourTrackId = 'source-to-pay' | 'admin-workflow' | 'new-organisation' | 'new-person-joins';
 
@@ -385,6 +423,8 @@ export interface TourTrackConfig {
   personaId: string;
   completionTitle: string;
   completionBody: string;
+  /** SU-07: every step can be done by hand ("Do it yourself, or Next"); the tour notices and moves on. */
+  selfGuided?: boolean;
   steps: TourStep[];
 }
 

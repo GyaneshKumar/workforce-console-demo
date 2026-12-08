@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { canOpenRoute } from '../access/screens';
+import { isSetupTourMove, runTourStepAction } from './setupTourMoves';
 import { PEOPLE, TOUR_TRACKS } from './mockData';
 import {
   isSetupTourAction,
@@ -22,8 +23,8 @@ function atStage(stages: number): SetupState {
   let s = startSetup();
   for (const step of track!.steps) {
     if (s.stage >= stages) break;
-    if (step.action && isSetupTourAction(step.action)) {
-      const r = runSetupTourAction(s, step.action);
+    if (step.action && (isSetupTourAction(step.action) || isSetupTourMove(step.action))) {
+      const r = runTourStepAction(s, step.action, step.personaId ?? track!.personaId);
       if (r.ok) s = r.next;
     }
   }
