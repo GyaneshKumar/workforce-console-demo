@@ -3,8 +3,9 @@
 // `setupApprovalCase()` (so through `route()`); a request sent back to the first administrator is
 // a request (R14 kind 'request'). Who may act now comes from the same set-up refusal functions
 // the case page calls, so the Inbox, the badge and the case page always agree.
-// Digital employee assignments (stage 7) are not routed here yet: they are decided on the
-// Digital employees stage until that stage's approvals are routed (K17).
+// IN-01 completed: digital employee assignments (K17), the sanctions screening connection, the
+// dry run, the stop control test, carrying out and observing go-live, the first review after one
+// month-end and the move-up decision are Inbox items too.
 // Pure: no React, no clock.
 
 import { ROLES_BY_ID } from '../data/access/roles';
@@ -14,6 +15,21 @@ import {
   accessRequestRoleIds,
   acceptGapRefusal,
   agreeSnapshotRefusal,
+  approveScreeningRefusal,
+  assignmentDeciderRoleId,
+  carryOutRefusal,
+  catalogueEntry,
+  decideAssignmentRefusal,
+  decideMoveUpRefusal,
+  dryRunRefusal,
+  firstReviewRefusal,
+  GO_LIVE_CARRIER_ROLE_ID,
+  GO_LIVE_OBSERVER_ROLE_ID,
+  GO_LIVE_TIMES,
+  observeRefusal,
+  SCREENING_APPROVER_ROLE_ID,
+  setupRoleHolderIds,
+  stopTestRefusal,
   approveErpAccessRefusal,
   approveMappingRefusal,
   approvePolicyRefusal,
@@ -42,15 +58,24 @@ import type { RoleId } from '../types/access';
 import type { OperationalCase } from '../types/console';
 import { setupApprovalCase, type SetupApprovalKind } from './setupApproval';
 
-/** What an Inbox row of set-up is: one of IN-01's approvals, or a request sent back. */
-export type SetupInboxItemKind = Exclude<SetupApprovalKind, 'agent-assignment' | 'first-review'> | 'sent-back';
+/** What an Inbox row of set-up is: one of IN-01's approvals, a request (sent back, a go-live task), or information. */
+export type SetupInboxItemKind =
+  | SetupApprovalKind
+  | 'sent-back'
+  | 'screening' // stage 7: the Controller approves the sanctions screening connection
+  | 'dry-run' // stage 8: the Admin runs the dry run
+  | 'dry-run-result' // stage 8: the dry run finished, for the holders of the roles it ran under (information)
+  | 'stop-test' // stage 8: a signer stops all, the other resumes
+  | 'carry-out' // stage 8: the Admin carries out the signed go-live
+  | 'observe' // after go-live: the Auditor records the observation
+  | 'move-up'; // the owner's role above decides a move-up
 
 export interface SetupInboxItem {
   /** The case id: "MAP-0001", "ACC-0003". Opens at #/setup/case/<id>. */
   id: string;
   kind: SetupInboxItemKind;
-  /** R14: a decision counts in the badge, so does a request. */
-  inboxKind: 'decision' | 'request';
+  /** R14: a decision counts in the badge, so does a request; information never does. */
+  inboxKind: 'decision' | 'request' | 'information';
   stageId: SetupStageId;
   /** The question on the row and the case title. */
   question: string;
@@ -64,6 +89,8 @@ export interface SetupInboxItem {
   roleId?: RoleId;
   /** Conflict key. */
   key?: string;
+  /** The digital employee assignment case (ASG-) the item is about: assignment, first review, move-up. */
+  assignmentId?: string;
   /** The people with an account who may act on it now. */
   deciderIds: string[];
   /** The role that decides, for the "why it came to you" line and the timer. */
@@ -80,6 +107,7 @@ const ISO_DAY: Readonly<Record<string, string>> = {
   'Tue 9 Jun': '2026-06-09',
   'Wed 10 Jun': '2026-06-10',
   'Thu 11 Jun': '2026-06-11',
+  'Wed 1 Jul': '2026-07-01',
 };
 
 /** "Tue 2 Jun" and "11:20" as the ISO local time route() reads. */
@@ -201,8 +229,72 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
     }
   }
 
-  // Stage 8: gaps to accept, then the two signatures.
+  // Stage 7: the sanctions screening connection, then each digital employee proposed for a role.
+  if (state.stage === 6 && !state.digital.screeningApprovedById) {
+    const screening = SETUP_SYSTEMS[2];
+    const id = 'SYS-0002';
+    const question = `Approve read access to ${screening.name}?`;
+    const record = setupApprovalCase({
+      id, kind: 'system-access', question, concernsRoleId: 'ap-lead', raisedBy: adminRaiser, raisedByLabel: adminLabel, raiserRoleIds: ['admin'],
+      raisedAt: isoAt('Tue 9 Jun', '14:00'), stage: 'invoice', stageLine: 'Set-up stage 7 · Digital employees',
+      summary: `${screening.name} reads ${screening.reads.toLowerCase()}. Read only. Once approved, every recommendation that needs it is worked out again.`,
+    });
+    items.push({ id, kind: 'screening', inboxKind: 'decision', stageId: 'digital-employees', question, sentLine: `${adminLabel} · Tue 9 Jun, 14:00`, timer: requestTimerText(SCREENING_APPROVER_ROLE_ID), record, deciderIds: whoMay(state, (p) => approveScreeningRefusal(state, p) === null), waitsOnRoleId: SCREENING_APPROVER_ROLE_ID });
+  }
+  for (const a of state.digital.assignments) {
+    const name = catalogueEntry(a.employeeId)?.name ?? a.employeeId;
+    if (a.status === 'waiting') {
+      const question = `Let the ${name} work under ${roleName(a.roleId)}?`;
+      const record = setupApprovalCase({
+        id: a.id, kind: 'agent-assignment', question, concernsRoleId: a.roleId, raisedBy: { kind: 'person', id: a.proposedById },
+        raisedByLabel: setupPersonWithLabel(state, a.proposedById), raiserRoleIds: ['admin'], raisedAt: isoAt('Tue 9 Jun', a.proposedAt),
+        stage: 'invoice', stageLine: 'Set-up stage 7 · Digital employees',
+      });
+      const decider = assignmentDeciderRoleId(a.roleId);
+      items.push({ id: a.id, kind: 'agent-assignment', inboxKind: 'decision', stageId: 'digital-employees', question, sentLine: `${setupPersonWithLabel(state, a.proposedById)} · Tue 9 Jun, ${a.proposedAt}`, timer: requestTimerText(decider), record, roleId: a.roleId, assignmentId: a.id, deciderIds: whoMay(state, (p) => decideAssignmentRefusal(state, p, a.id) === null), waitsOnRoleId: decider });
+    }
+    // First review after one month-end in "proposes only": the owner of the role keeps it or proposes a move up.
+    const reviewers = whoMay(state, (p) => firstReviewRefusal(state, p, a.id) === null);
+    if (reviewers.length > 0) {
+      const id = `REV-${a.id.replace(/^\D+/, '')}`;
+      const owner = ROLES_BY_ID[a.roleId].ownerRoleId;
+      items.push({ id, kind: 'first-review', inboxKind: 'decision', stageId: 'digital-employees', question: `Keep the ${name} in "proposes only", or propose a move up?`, sentLine: 'Month-end close · Tue 30 Jun, 18:00', timer: null, record: null, roleId: a.roleId, assignmentId: a.id, deciderIds: reviewers, waitsOnRoleId: owner });
+    }
+    if (a.moveUp?.status === 'waiting') {
+      const mu = a.moveUp;
+      items.push({
+        id: mu.id, kind: 'move-up', inboxKind: 'decision', stageId: 'digital-employees', question: `Move the ${name} up from "proposes only"?`,
+        sentLine: `${setupPersonWithLabel(state, mu.proposedById)}`, timer: state.goLive.monthEndPassed ? requestTimerText(mu.decidingRoleId) : null, record: null,
+        roleId: a.roleId, assignmentId: a.id, deciderIds: whoMay(state, (p) => decideMoveUpRefusal(state, p, mu.id) === null), waitsOnRoleId: mu.decidingRoleId,
+      });
+    }
+  }
+
+  // Stage 8: the dry run, its result for the holders, gaps to accept, the stop test, the two signatures, carrying out.
   if (state.stage === 7) {
+    const prep = (t: string) => `${adminLabel} · Wed 10 Jun, ${t}`;
+    const dryRunners = whoMay(state, (p) => dryRunRefusal(state, p) === null);
+    if (dryRunners.length > 0) {
+      items.push({ id: 'DRY-0001', kind: 'dry-run', inboxKind: 'request', stageId: 'go-live', question: 'Run the dry run on May invoices?', sentLine: `Go-live checklist · Wed 10 Jun, 08:00`, timer: null, record: null, deciderIds: dryRunners, waitsOnRoleId: GO_LIVE_CARRIER_ROLE_ID });
+    }
+    if (state.goLive.dryRunById && !state.goLive.carriedOutById) {
+      const roles = [...new Set(state.digital.assignments.filter((a) => a.status === 'approved').map((a) => a.roleId))];
+      const holders = [...new Set(roles.flatMap((r) => setupRoleHolderIds(state, r)))].filter((p) => state.accounts.some((acc) => acc.personId === p));
+      if (holders.length > 0) {
+        items.push({ id: 'DRY-0002', kind: 'dry-run-result', inboxKind: 'information', stageId: 'go-live', question: 'Compare what it would have prepared with what you did', sentLine: `${setupPersonWithLabel(state, state.goLive.dryRunById)} · Wed 10 Jun, ${GO_LIVE_TIMES.dryRun}`, timer: null, record: null, deciderIds: holders, waitsOnRoleId: roles[0] ?? null });
+      }
+    }
+    const stoppers = whoMay(state, (p) => stopTestRefusal(state, p) === null);
+    if (stoppers.length > 0) {
+      const stopped = state.goLive.stopTest.stoppedById;
+      items.push({
+        id: 'STP-0001', kind: 'stop-test', inboxKind: 'request', stageId: 'go-live',
+        question: stopped ? 'Resume after the stop control test, as second person?' : 'Stop all digital employees, as a rehearsal?',
+        sentLine: stopped ? `${setupPersonWithLabel(state, stopped)} stopped all · Wed 10 Jun, ${GO_LIVE_TIMES.stopped}` : prep('14:30'),
+        timer: null, record: null, deciderIds: stoppers, waitsOnRoleId: GO_LIVE_SIGNERS.first,
+      });
+    }
+
     for (const roleId of goLiveRoleGaps(state)) {
       if (state.goLive.acceptedGaps.some((a) => a.roleId === roleId)) continue;
       const id = `GAP-${String(goLiveRoleGaps(state).indexOf(roleId) + 1).padStart(4, '0')}`;
@@ -227,13 +319,27 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
       const deciding = second ? GO_LIVE_SIGNERS.second : GO_LIVE_SIGNERS.first;
       items.push({ id, kind: 'go-live', inboxKind: 'decision', stageId: 'go-live', question, sentLine: `${adminLabel} · Thu 11 Jun, 09:00`, timer: requestTimerText(deciding), record, deciderIds: signers, waitsOnRoleId: deciding });
     }
+    const carriers = whoMay(state, (p) => carryOutRefusal(state, p) === null);
+    if (carriers.length > 0 && state.goLive.cfoSignedById) {
+      items.push({ id: 'GOL-0002', kind: 'carry-out', inboxKind: 'request', stageId: 'go-live', question: 'Carry out the signed go-live?', sentLine: `${setupPersonWithLabel(state, state.goLive.cfoSignedById)} signed · Thu 11 Jun, ${GO_LIVE_TIMES.cfoSigned}`, timer: null, record: null, deciderIds: carriers, waitsOnRoleId: GO_LIVE_CARRIER_ROLE_ID });
+    }
+  }
+  // After go-live: the Auditor records the observation.
+  const observers = whoMay(state, (p) => observeRefusal(state, p) === null);
+  if (observers.length > 0 && state.goLive.carriedOutById) {
+    items.push({ id: 'OBS-0001', kind: 'observe', inboxKind: 'request', stageId: 'go-live', question: 'Record your observation of go-live?', sentLine: `${setupPersonWithLabel(state, state.goLive.carriedOutById)} carried it out · Thu 11 Jun, ${GO_LIVE_TIMES.carriedOut}`, timer: null, record: null, deciderIds: observers, waitsOnRoleId: GO_LIVE_OBSERVER_ROLE_ID });
   }
   return items;
 }
 
-/** IN-01: the set-up items in `personId`'s Inbox: the ones they may act on now. */
+/** IN-01: the set-up items in `personId`'s Inbox that count: the decisions and requests they may act on now. */
 export function setupInboxFor(state: SetupState, personId: string, log: LogChainCheck = null): SetupInboxItem[] {
-  return openSetupInboxItems(state, log).filter((i) => i.deciderIds.includes(personId));
+  return openSetupInboxItems(state, log).filter((i) => i.inboxKind !== 'information' && i.deciderIds.includes(personId));
+}
+
+/** IN-01 "For your information": set-up items `personId` is told about. They never count in the badge. */
+export function setupInformationFor(state: SetupState, personId: string, log: LogChainCheck = null): SetupInboxItem[] {
+  return openSetupInboxItems(state, log).filter((i) => i.inboxKind === 'information' && i.deciderIds.includes(personId));
 }
 
 /** The set-up part of the Inbox badge: decisions and requests both count (R14). */
@@ -289,6 +395,23 @@ export function setupWhyLine(item: SetupInboxItem): string {
       return `You own the ${item.roleId ? roleName(item.roleId) : ''} role, which nobody holds.`;
     case 'go-live':
       return `You hold ${roleName(item.waitsOnRoleId ?? 'controller')}, which signs go-live.`;
+    case 'screening':
+      return `You hold ${roleName(SCREENING_APPROVER_ROLE_ID)}, which approves read access to ${SETUP_SYSTEMS[2].name}.`;
+    case 'agent-assignment':
+      return `You own the ${item.roleId ? roleName(item.roleId) : ''} role it would work under.`;
+    case 'first-review':
+      return `You own the ${item.roleId ? roleName(item.roleId) : ''} role it works under, and its first month-end has passed.`;
+    case 'move-up':
+      return `You hold ${roleName(item.waitsOnRoleId ?? 'cfo')}, the role above the owner who proposed it.`;
+    case 'dry-run':
+    case 'carry-out':
+      return `You hold ${roleName(GO_LIVE_CARRIER_ROLE_ID)}, which carries out the go-live steps and never signs.`;
+    case 'dry-run-result':
+      return 'You hold the role a digital employee ran under in the dry run.';
+    case 'stop-test':
+      return 'You sign go-live, so you rehearse the stop control. A second person resumes.';
+    case 'observe':
+      return `You hold ${roleName(GO_LIVE_OBSERVER_ROLE_ID)}, which observes go-live.`;
     default:
       return 'It is waiting for a role you hold.';
   }

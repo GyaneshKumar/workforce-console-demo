@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import React, { useContext, useState } from 'react';
+import { SetupCaseOpener } from '../../components/setup/SetupCaseLink';
+import { AssignmentCaseView, MoveUpCaseView } from './SetupDigitalEmployeesPage';
 import { ChevronLeft } from 'lucide-react';
 import { CaseMeta, DecisionCard, Facts, muted } from '../../components/setup/SetupCaseParts';
 import { ChipDot, SETUP_BUTTON } from '../../components/setup/SetupStageHeader';
@@ -9,6 +11,22 @@ import {
   acceptGapRefusal,
   agreeOpeningSnapshot,
   agreeSnapshotRefusal,
+  approveScreening,
+  approveScreeningRefusal,
+  carryOutGoLive,
+  carryOutRefusal,
+  catalogueEntry,
+  dryRunRefusal,
+  firstReviewRefusal,
+  keepAfterFirstReview,
+  moveUpCase,
+  moveUpDeciderRoleId,
+  observeGoLive,
+  observeRefusal,
+  proposeMoveUp,
+  runDryRun,
+  runStopTest,
+  stopTestRefusal,
   approveErpAccess,
   approveErpAccessRefusal,
   approveMapping,
@@ -21,6 +39,7 @@ import {
   findSetupStage,
   GAP_REASON_SUGGESTION,
   GO_LIVE_SIGNERS,
+  PEOPLE_ONLY_REASON,
   mappingSummary,
   personName,
   policyDifferenceCount,
@@ -69,6 +88,26 @@ const roleName = (roleId: RoleId) => ROLES_BY_ID[roleId].name;
 export const SetupCasePage: React.FC<SetupCasePageProps> = ({ setup, personId, caseId, logCheck, statusOf, onStep, onUpdate, onOpenStage, onBackToInbox }) => {
   const item = findSetupInboxItem(setup, caseId, logCheck);
   const [error, setError] = useState<string | null>(null);
+  const openCase = useContext(SetupCaseOpener);
+
+  // K17 assignment and move-up cases keep their own case view, open or decided; the decision is made only here.
+  const assignment = setup.digital.assignments.find((a) => a.id === caseId);
+  const moveUpOf = moveUpCase(setup, caseId);
+  if (assignment || moveUpOf) {
+    const View = assignment ? AssignmentCaseView : MoveUpCaseView;
+    return (
+      <View
+        setup={setup}
+        personId={personId}
+        assignment={(assignment ?? moveUpOf)!}
+        statusOf={statusOf}
+        onStep={onStep}
+        onBack={onBackToInbox}
+        onOpenCase={openCase}
+        backLabel="Inbox"
+      />
+    );
+  }
 
   if (!item) {
     return (
@@ -98,6 +137,7 @@ export const SetupCasePage: React.FC<SetupCasePageProps> = ({ setup, personId, c
         onUpdate={onUpdate}
         onBack={onBackToInbox}
         backLabel="Inbox"
+        asCase
       />
     );
   }
@@ -189,6 +229,18 @@ function refusalFor(setup: SetupState, personId: string, item: SetupInboxItem, l
       return item.roleId ? acceptGapRefusal(setup, personId, item.roleId) : null;
     case 'go-live':
       return signGoLiveRefusal(setup, personId, log);
+    case 'screening':
+      return approveScreeningRefusal(setup, personId);
+    case 'dry-run':
+      return dryRunRefusal(setup, personId);
+    case 'stop-test':
+      return stopTestRefusal(setup, personId);
+    case 'carry-out':
+      return carryOutRefusal(setup, personId);
+    case 'observe':
+      return observeRefusal(setup, personId);
+    case 'first-review':
+      return firstReviewRefusal(setup, personId, item.assignmentId ?? '');
     default:
       return null;
   }
@@ -277,6 +329,40 @@ const CaseFacts: React.FC<{ setup: SetupState; item: SetupInboxItem }> = ({ setu
         />
       );
     }
+    case 'screening': {
+      const sys = SETUP_SYSTEMS[2];
+      return (
+        <Facts
+          rows={[
+            ['System', sys.name],
+            ['Reads', sys.reads],
+            ['Access', sys.access],
+            ['Effect', 'Every recommendation that needs it is worked out again.'],
+          ]}
+        />
+      );
+    }
+    case 'first-review': {
+      const a = setup.digital.assignments.find((x) => x.id === item.assignmentId);
+      if (!a) return null;
+      return (
+        <Facts
+          rows={[
+            ['Digital employee', catalogueEntry(a.employeeId)?.name ?? a.employeeId],
+            ['Runs under', roleName(a.roleId)],
+            ['Scope', a.scope.label],
+            ['Mode since go-live', 'Proposes only'],
+            ['A move up is decided by', roleName(moveUpDeciderRoleId(a.roleId))],
+          ]}
+        />
+      );
+    }
+    case 'dry-run-result':
+      return (
+        <p className="mt-2 text-[14px]">
+          The dry run ran on May invoices. What the digital employees would have prepared is set beside what people did. Nothing was written to the ERP. Nothing to decide.
+        </p>
+      );
     default:
       return <p className="mt-2 text-[14px]">{item.record?.summary ?? item.question}</p>;
   }
@@ -363,6 +449,80 @@ const Decision: React.FC<{
           recordedAs={recordedAs}
           onDecide={() => decide(signGoLive(setup, personId, logCheck))}
         />
+      );
+    case 'screening':
+      return (
+        <DecisionCard
+          options={[{ id: 'approve', label: 'Approve read access', effect: `The console reads ${SETUP_SYSTEMS[2].name}, read only.`, reasonRequired: false }]}
+          reasonHint="optional"
+          recordedAs={recordedAs}
+          onDecide={() => decide(approveScreening(setup, personId))}
+        />
+      );
+    case 'dry-run':
+      return (
+        <DecisionCard
+          options={[{ id: 'run', label: 'Run the dry run on May invoices', effect: 'Proposals only, compared with what people did. Nothing is written to the ERP.', reasonRequired: false }]}
+          reasonHint="optional"
+          recordedAs={recordedAs}
+          onDecide={() => decide(runDryRun(setup, personId))}
+        />
+      );
+    case 'stop-test':
+      return (
+        <DecisionCard
+          options={[
+            setup.goLive.stopTest.stoppedById
+              ? { id: 'resume', label: 'Resume, as second person', effect: 'The stop control test passes.', reasonRequired: false }
+              : { id: 'stop', label: 'Stop all digital employees, as a rehearsal', effect: 'A second person then resumes, from their Inbox.', reasonRequired: false },
+          ]}
+          reasonHint="optional"
+          recordedAs={recordedAs}
+          onDecide={() => decide(runStopTest(setup, personId))}
+        />
+      );
+    case 'carry-out':
+      return (
+        <DecisionCard
+          options={[{ id: 'carry-out', label: 'Carry out go-live', effect: 'Go-live is approved, signed by both. The first cycle runs at go-live.', reasonRequired: false }]}
+          reasonHint="optional"
+          recordedAs={recordedAs}
+          onDecide={() => decide(carryOutGoLive(setup, personId))}
+        />
+      );
+    case 'observe':
+      return (
+        <DecisionCard
+          options={[{ id: 'observe', label: 'Record the observation: no exceptions', effect: 'Your observation is on the go-live record.', reasonRequired: false }]}
+          reasonHint="optional"
+          recordedAs={recordedAs}
+          onDecide={() => decide(observeGoLive(setup, personId))}
+        />
+      );
+    case 'first-review': {
+      const a = setup.digital.assignments.find((x) => x.id === item.assignmentId);
+      if (!a) return null;
+      const peopleOnly = catalogueEntry(a.employeeId)?.maxMode === 'proposes-only';
+      return (
+        <DecisionCard
+          options={[
+            { id: 'keep', label: 'Keep in "proposes only"', effect: 'Nothing changes. People decide every case it prepares.', reasonRequired: false },
+            peopleOnly
+              ? { id: 'move-up', label: 'Propose a move up', effect: '', reasonRequired: false, unavailable: PEOPLE_ONLY_REASON }
+              : { id: 'move-up', label: 'Propose a move up', effect: `A case goes to the ${roleName(moveUpDeciderRoleId(a.roleId))}'s Inbox.`, reasonRequired: false },
+          ]}
+          reasonHint="optional"
+          recordedAs={recordedAs}
+          onDecide={(id, reason) => decide(id === 'move-up' ? proposeMoveUp(setup, personId, a.id) : keepAfterFirstReview(setup, personId, a.id, reason))}
+        />
+      );
+    }
+    case 'dry-run-result':
+      return (
+        <section className="wc-card wc-card-pad">
+          <h2 className="wc-card-title">For your information</h2>
+          <p className="mt-2 text-[13.5px]">Nothing to decide. It does not count towards your Inbox number.</p>
+        </section>
       );
     default:
       return null;

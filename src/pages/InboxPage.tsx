@@ -40,6 +40,10 @@ interface InboxPageProps {
   onTakeCase: (caseId: string) => void;
   /** Section 10, R14: "Done" or "Cannot do" on a request. Returns true when it was written. */
   onCompleteRequest: (caseId: string, requestId: string, outcome: RequestOutcome, reason: string) => boolean;
+  /** IN-01, one Inbox: the set-up items waiting for this person, shown above the daily items. */
+  setupSection?: React.ReactNode;
+  /** How many set-up items count for this person (the set-up part of the badge). */
+  setupCount?: number;
 }
 
 const DUTY_TOUR_TARGET = 'tour-inbox-duty-decision';
@@ -62,12 +66,21 @@ export const InboxPage: React.FC<InboxPageProps> = ({
   onOpenCase,
   onTakeCase,
   onCompleteRequest,
+  setupSection = null,
+  setupCount = 0,
 }) => {
   const decisions = getDecisionsForUser({ currentUser, cycleRan, cases });
   const requests = requestsForUser(currentUser, cases);
   const informed = informedCasesFor(currentUser, cases);
   const access = accessRowsFor(currentUser);
-  const headline = inboxHeadline(decisions, requests);
+  const dailyHeadline = inboxHeadline(decisions, requests);
+  const dailyEmpty = decisions.length === 0 && requests.length === 0;
+  const headline =
+    setupCount === 0
+      ? dailyHeadline
+      : dailyEmpty
+        ? `${setupCount === 1 ? 'One set-up item waits' : `${setupCount} set-up items wait`} for you.`
+        : `${dailyHeadline.replace(/\.$/, '')}, and ${setupCount} set-up ${setupCount === 1 ? 'item' : 'items'}.`;
   // IN-01 "Mark as read": kept while the Inbox is open; read items stay listed, marked read.
   const [readIds, setReadIds] = useState<ReadonlySet<string>>(() => new Set());
   const unread = informed.filter((c) => !readIds.has(c.id));
@@ -319,6 +332,8 @@ export const InboxPage: React.FC<InboxPageProps> = ({
           {headline}
         </h1>
       </div>
+
+      {setupSection}
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 items-start">
         <div className="xl:col-span-2 space-y-5 min-w-0">

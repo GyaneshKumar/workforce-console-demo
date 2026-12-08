@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { setupPersonWithLabel, SETUP_ORGANISATION_NAME, type SetupState } from '../../data/setupData';
 import { setupWhyLine, type SetupInboxItem } from '../../domain/setupInbox';
 import { muted } from './SetupCaseParts';
@@ -8,17 +8,21 @@ interface SetupInboxProps {
   personId: string;
   /** The set-up items waiting for this person (`setupInboxFor`), the same list the badge counts. */
   items: SetupInboxItem[];
+  /** "For your information" (`setupInformationFor`): listed, never counted. */
+  information?: SetupInboxItem[];
   onOpenCase: (caseId: string) => void;
 }
 
 const countWord = (n: number) => (n === 1 ? 'One' : n === 2 ? 'Two' : n === 3 ? 'Three' : String(n));
 
 /**
- * IN-01: the Inbox while Norvik is being set up. Every approval that waits for this person is a
- * row with four parts: the question, who sent it and when, why it came to them, and the time left
- * before it goes to the role above. The decision is made on the case page the row opens.
+ * IN-01: the set-up part of the one Inbox, shown above the daily items whenever set-up items
+ * wait for this person (during set-up, after go-live and in the daily story alike). Every
+ * approval is a row with four parts: the question, who sent it and when, why it came to them,
+ * and the time left before it goes to the role above. The decision is made on the case page.
  */
-export const SetupInbox: React.FC<SetupInboxProps> = ({ setup, personId, items, onOpenCase }) => {
+export const SetupInbox: React.FC<SetupInboxProps> = ({ setup, personId, items, information = [], onOpenCase }) => {
+  const [readIds, setReadIds] = useState<ReadonlySet<string>>(() => new Set());
   const decisions = items.filter((i) => i.inboxKind === 'decision');
   const requests = items.filter((i) => i.inboxKind === 'request');
   const n = items.length;
@@ -81,30 +85,58 @@ export const SetupInbox: React.FC<SetupInboxProps> = ({ setup, personId, items, 
   );
 
   return (
-    <div id="inbox-main" className="space-y-5 min-w-0 max-w-[1100px]">
-      <div className="space-y-2">
-        <div className="wc-label" style={muted}>
-          Set-up of {SETUP_ORGANISATION_NAME} · signed in as {setupPersonWithLabel(setup, personId)}
-        </div>
-        <h1 className="font-display text-[34px] leading-tight wc-wrap-anywhere" style={{ color: 'var(--wc-ink)' }}>
-          {headline}
-        </h1>
+    <section className="space-y-4 min-w-0" aria-labelledby="setup-inbox-title">
+      <div className="space-y-1">
+        <h2 id="setup-inbox-title" className="font-display text-[24px] leading-tight wc-wrap-anywhere" style={{ color: 'var(--wc-ink)' }}>
+          Set-up of {SETUP_ORGANISATION_NAME}
+        </h2>
+        <p className="text-[13.5px]" style={muted}>
+          Signed in as {setupPersonWithLabel(setup, personId)}. {headline}
+        </p>
       </div>
       {/* The onboarding tour points at the decisions when a step lands on the Inbox after a switch of person. */}
       <div data-tour="tour-setup-inbox-row">
-        {section('setup-inbox-decide', 'Needs a decision', decisions, 'Set-up approvals that are yours to make appear here. They count towards the Inbox number.')}
+        {section('setup-inbox-decide', 'Set-up · needs a decision', decisions, 'Set-up approvals that are yours to make appear here. They count towards the Inbox number.')}
       </div>
-      {section('setup-inbox-requests', 'Requests', requests, 'A request an owner sends back to you appears here. It counts towards the Inbox number.')}
-      <section className="wc-card min-w-0 overflow-hidden" style={{ padding: 0 }} aria-labelledby="setup-inbox-info">
-        <div className="px-6 py-4">
-          <h2 id="setup-inbox-info" className="wc-card-title">
-            For your information · <span className="tabular-nums">0</span>
-          </h2>
-        </div>
-        <p className="px-6 py-4 text-[14.5px]" style={{ borderTop: '1px solid var(--wc-line)', ...muted }}>
-          Things you are told about and need not decide appear here. They never count towards the Inbox number.
-        </p>
-      </section>
-    </div>
+      {requests.length > 0 && section('setup-inbox-requests', 'Set-up · requests', requests, '')}
+      {information.length > 0 && (
+        <section className="wc-card min-w-0 overflow-hidden" style={{ padding: 0 }} aria-labelledby="setup-inbox-info">
+          <div className="px-6 py-4">
+            <h2 id="setup-inbox-info" className="wc-card-title">
+              Set-up · for your information · <span className="tabular-nums">{information.filter((i) => !readIds.has(i.id)).length}</span>
+            </h2>
+          </div>
+          <ul>
+            {information.map((i) => (
+              <li key={i.id} className="px-6 py-4 flex flex-wrap items-center justify-between gap-3" style={{ borderTop: '1px solid var(--wc-line)' }}>
+                <div className="min-w-0 space-y-1">
+                  <a
+                    href={`#/setup/case/${encodeURIComponent(i.id)}`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      onOpenCase(i.id);
+                    }}
+                    className={`text-[15px] hover:underline underline-offset-4 ${readIds.has(i.id) ? '' : 'font-semibold'}`}
+                    style={{ color: 'var(--wc-ink)' }}
+                  >
+                    {i.question}
+                  </a>
+                  <div className="text-[13.5px]" style={muted}>
+                    {i.id} · sent by {i.sentLine} · {setupWhyLine(i)}
+                  </div>
+                </div>
+                {readIds.has(i.id) ? (
+                  <span className="wc-chip wc-chip-neutral">Read</span>
+                ) : (
+                  <button type="button" onClick={() => setReadIds((prev) => new Set(prev).add(i.id))} className="px-3.5 py-1.5 text-[13.5px] font-semibold wc-btn-secondary cursor-pointer">
+                    Mark as read<span className="sr-only">: {i.question}</span>
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </section>
   );
 };

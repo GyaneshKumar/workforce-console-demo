@@ -272,6 +272,8 @@ interface PeopleRequestViewProps {
   onBack: () => void;
   /** Label of the back button: "All roles" on the board, "Inbox" when opened as the case from the Inbox (IN-01). */
   backLabel?: string;
+  /** IN-01: true only on the set-up case page opened from the Inbox. Elsewhere the owner's decision is not offered. */
+  asCase?: boolean;
 }
 
 /**
@@ -279,12 +281,12 @@ interface PeopleRequestViewProps {
  * administrator prepares, sends and, after a send-back, changes and proposes again. Everyone else
  * reads it.
  */
-export const PeopleRequestView: React.FC<PeopleRequestViewProps> = ({ setup, personId, roleId, statusOf, onStep, onUpdate, onBack, backLabel = 'All roles' }) => {
+export const PeopleRequestView: React.FC<PeopleRequestViewProps> = ({ setup, personId, roleId, statusOf, onStep, onUpdate, onBack, backLabel = 'All roles', asCase = false }) => {
   const request = setup.people.requests[roleId];
   const rowState = peopleRowState(setup, roleId);
   const rows = accessRequestRows(setup, roleId);
   const iam = onIamPath(setup);
-  const owner = accessRequestRefusal(setup, personId, roleId) === null;
+  const owner = asCase && accessRequestRefusal(setup, personId, roleId) === null;
   const adminEdit = proposalEditRefusal(setup, personId, roleId) === null;
   const sendRefusal = sendAccessRequestRefusal(setup, personId, roleId);
   const [error, setError] = useState<string | null>(null);

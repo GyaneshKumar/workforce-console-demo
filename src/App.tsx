@@ -80,7 +80,7 @@ import { FirstDayInbox } from './components/setup/FirstDayInbox';
 import { SetupInbox } from './components/setup/SetupInbox';
 import { SetupCaseOpener } from './components/setup/SetupCaseLink';
 import { SetupCasePage } from './pages/setup/SetupCasePage';
-import { setupInboxCount, setupInboxFor } from './domain/setupInbox';
+import { setupInboxCount, setupInboxFor, setupInformationFor } from './domain/setupInbox';
 import {
   findSetupStage,
   claimFirstCase,
@@ -1370,20 +1370,17 @@ export default function App() {
           />
         );
       case 'inbox':
-        // IN-01: during set-up the Inbox holds the set-up approvals waiting for this person.
-        if (setupInProgress(setup) && !setup.goLive.firstDayShown) {
-          return (
-            <SetupInbox
-              setup={setup}
-              personId={currentUser.id}
-              items={setupInboxFor(setup, currentUser.id, goLiveLogCheck)}
-              onOpenCase={openSetupCase}
-            />
-          );
-        }
+        // IN-01: one Inbox. Set-up items and daily items together, during set-up, after go-live and in the daily story.
+        const setupItems = setupInboxFor(setup, currentUser.id, goLiveLogCheck);
+        const setupInformation = setupInformationFor(setup, currentUser.id, goLiveLogCheck);
+        const setupSection =
+          setupInProgress(setup) || setupItems.length > 0 || setupInformation.length > 0 ? (
+            <SetupInbox setup={setup} personId={currentUser.id} items={setupItems} information={setupInformation} onOpenCase={openSetupCase} />
+          ) : null;
         if (setup.goLive.firstDayShown) {
           const auditor = PEOPLE.find((p) => p.id === setupRoleHolderIds(setup, GO_LIVE_OBSERVER_ROLE_ID)[0]);
           return (
+            <>
             <FirstDayInbox
               setup={setup}
               personId={currentUser.id}
@@ -1396,6 +1393,8 @@ export default function App() {
               onSwitchToAuditor={auditor ? () => { setCurrentUser(auditor); navigate('logs'); } : null}
               onLeaveFirstDay={() => setSetup(leaveFirstDay)}
             />
+            {setupSection && <div className="mt-5">{setupSection}</div>}
+            </>
           );
         }
         return (
@@ -1410,6 +1409,8 @@ export default function App() {
             onCompleteRequest={(caseId, requestId, outcome, reason) =>
               lifecycle.completeRequest(caseId, requestId, currentUser, outcome, reason)
             }
+            setupSection={setupSection}
+            setupCount={setupItems.length}
           />
         );
       case 'ask':
@@ -1590,8 +1591,6 @@ export default function App() {
     }
   };
 
-  /** Menu badges read 0 only while a set-up screen is open; on the first day live they count the first day's cases. */
-  const onSetupScreen = currentRoute === 'setup';
   // K13, SU-01: during set-up Switch person offers only the people with an account, and the pane shows the stage.
   const signInIds = setupSignInIds(setup);
   const switchablePeople = signInIds ? PEOPLE.filter((p) => signInIds.includes(p.id)).sort((a, b) => signInIds.indexOf(a.id) - signInIds.indexOf(b.id)) : null;
@@ -1605,10 +1604,10 @@ export default function App() {
         onNavigate={navigate}
         currentUser={currentUser}
         businessDay={businessDay}
-        // IN-01: the badge shows the person's real count on every screen; during set-up, their set-up items.
-        inboxCount={setupInProgress(setup) && !setup.goLive.firstDayShown ? setupInboxCount(setup, currentUser.id, goLiveLogCheck) : inboxCount}
-        caseCount={onSetupScreen && !setup.goLive.firstDayShown ? 0 : needsAPersonCaseCount}
-        supervisorCount={onSetupScreen ? 0 : supervisorIncidentCount}
+        // IN-01: one Inbox, so one badge: set-up items and daily items, on every screen. Cases and Supervisor show real counts too.
+        inboxCount={setupInboxCount(setup, currentUser.id, goLiveLogCheck) + inboxCount}
+        caseCount={needsAPersonCaseCount}
+        supervisorCount={supervisorIncidentCount}
         emergencyStop={workforceStopped}
         tourTracks={TOUR_TRACKS}
         tourMenuOpen={tourMenuOpen}

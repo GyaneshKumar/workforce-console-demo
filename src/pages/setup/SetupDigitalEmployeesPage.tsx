@@ -1,4 +1,6 @@
-import React, { useEffect, useId, useState } from 'react';
+import React, { useContext, useEffect, useId, useState } from 'react';
+import { SetupCaseChip, SetupCaseOpener } from '../../components/setup/SetupCaseLink';
+import { findSetupInboxItem, setupInboxFor, setupItemFor } from '../../domain/setupInbox';
 import { ArrowLeft, ArrowRight, Check } from 'lucide-react';
 import { ChipDot, SETUP_BUTTON, SetupStageHeader } from '../../components/setup/SetupStageHeader';
 import { CaseMeta, CheckRow, DecisionCard, Facts, muted, StepBar, StepLine, UndoForTenSeconds } from '../../components/setup/SetupCaseParts';
@@ -6,7 +8,6 @@ import { ROLES_BY_ID } from '../../data/access/roles';
 import {
   addMinutes,
   approveMoveUp,
-  approveScreening,
   approveScreeningRefusal,
   AssignmentCase,
   assignmentDeciderRoleId,
@@ -30,14 +31,12 @@ import {
   GO_LIVE_STARTS,
   MONTH_END_PASSED_DAY,
   MOVE_UP_APPROVE_OPENS,
-  moveUpCase,
   moveUpDeciderRoleId,
   PEOPLE_ONLY_REASON,
   personName,
   personWithRole,
   proposalDifferences,
   proposeAssignment,
-  proposeMoveUp,
   proposeMoveUpRefusal,
   proposeRefusal,
   RECOMMENDED_AT,
@@ -58,7 +57,6 @@ import {
   setupRecommendations,
   setupRoleHolderIds,
   setupRoleHolders,
-  setupTourCaseId,
   setupTourChooseRoleId,
   SetupTourView,
   SetupStageId,
@@ -200,16 +198,19 @@ const RowState: React.FC<{
     case 'proposed': {
       const a = row.assignment;
       const withdrawBlock = withdrawAssignmentRefusal(setup, personId, a.id);
+      const assignmentItem = findSetupInboxItem(setup, a.id);
       return (
         <>
-          <span className="wc-chip wc-chip-amber">
-            <ChipDot />
-            Proposed · with {deciderName(setup, a.roleId)}
-          </span>
+          {/* IN-01: "With <name>" links to the case in the role owner's Inbox; the decision is made there. */}
+          {assignmentItem ? (
+            <SetupCaseChip item={assignmentItem} personId={personId} />
+          ) : (
+            <span className="wc-chip wc-chip-amber">
+              <ChipDot />
+              Proposed · with {deciderName(setup, a.roleId)}
+            </span>
+          )}
           <span className="flex flex-wrap gap-3 md:justify-end">
-            <button type="button" onClick={() => onOpenCase(a.id)} className={LINK} style={LINK_STYLE}>
-              See the proposal
-            </button>
             {withdrawBlock === null && (
               <button type="button" onClick={() => onStep(withdrawAssignment(setup, personId, a.id))} className={LINK} style={LINK_STYLE}>
                 Withdraw
@@ -799,7 +800,7 @@ const Counters: React.FC<{ counts: { recommended: number; proposed: number; assi
 );
 
 /** The role owner's case (o7b): the same evidence, "Approve in proposes only" or "Decline" with a reason. */
-const AssignmentCaseView: React.FC<{
+export const AssignmentCaseView: React.FC<{
   setup: SetupState;
   personId: string;
   assignment: AssignmentCase;
@@ -807,7 +808,8 @@ const AssignmentCaseView: React.FC<{
   onStep: (step: SetupStep) => void;
   onBack: () => void;
   onOpenCase: (id: string) => void;
-}> = ({ setup, personId, assignment, statusOf, onStep, onBack, onOpenCase }) => {
+  backLabel?: string;
+}> = ({ setup, personId, assignment, statusOf, onStep, onBack, onOpenCase, backLabel = 'Bring digital employees into roles' }) => {
   const rec = evaluateUnderRole(setup, assignment.employeeId, assignment.roleId);
   const entry = catalogueEntry(assignment.employeeId);
   const [undoable, setUndoable] = useState(false);
@@ -904,7 +906,7 @@ const AssignmentCaseView: React.FC<{
         title={`Let the ${rec.name} run under the ${rec.roleName} role?`}
       >
         <button type="button" onClick={onBack} className={`wc-btn-secondary ${SETUP_BUTTON} cursor-pointer`}>
-          Bring digital employees into roles
+          {backLabel}
         </button>
       </SetupStageHeader>
       <div className="mt-2.5">
@@ -1105,18 +1107,14 @@ const AssignmentCaseView: React.FC<{
                 </button>
               </p>
             ) : (
-              assignment.status === 'approved' &&
-              (moveUpBlock === null && !(rec.maxMode === 'proposes-only') ? (
-                <button
-                  type="button"
-                  onClick={() => onStep(proposeMoveUp(setup, personId, assignment.id))}
-                  className={`mt-3 wc-btn-secondary ${SETUP_BUTTON} cursor-pointer`}
-                >
-                  Propose a move-up to the {roleName(moveUpDecider)}
-                </button>
-              ) : (
-                <p className="mt-3 text-[12.5px]" style={muted}>{moveUpBlock}</p>
-              ))
+              assignment.status === 'approved' && (
+                // IN-01: a move-up is proposed from the first review in the role owner's Inbox, after one month-end.
+                <p className="mt-3 text-[12.5px]" style={muted}>
+                  {rec.maxMode === 'proposes-only' || moveUpBlock === PEOPLE_ONLY_REASON
+                    ? PEOPLE_ONLY_REASON
+                    : `After the first month-end, the first review arrives in the ${roleName(owner)}'s Inbox: keep it in "proposes only" or propose a move up.`}
+                </p>
+              )
             )}
           </section>
 
@@ -1147,7 +1145,7 @@ const AssignmentCaseView: React.FC<{
 };
 
 /** The move-up case (MUP): proposed by the role owner, decided by the owner's role above, after one month-end. */
-const MoveUpCaseView: React.FC<{
+export const MoveUpCaseView: React.FC<{
   setup: SetupState;
   personId: string;
   assignment: AssignmentCase;
@@ -1155,7 +1153,8 @@ const MoveUpCaseView: React.FC<{
   onStep: (step: SetupStep) => void;
   onBack: () => void;
   onOpenCase: (id: string) => void;
-}> = ({ setup, personId, assignment, statusOf, onStep, onBack, onOpenCase }) => {
+  backLabel?: string;
+}> = ({ setup, personId, assignment, statusOf, onStep, onBack, onOpenCase, backLabel }) => {
   const moveUp = assignment.moveUp;
   const entry = catalogueEntry(assignment.employeeId);
   if (!moveUp || !entry) return null;
@@ -1189,7 +1188,7 @@ const MoveUpCaseView: React.FC<{
         title={`Move the ${entry.name} up from "proposes only"?`}
       >
         <button type="button" onClick={onBack} className={`wc-btn-secondary ${SETUP_BUTTON} cursor-pointer`}>
-          Bring digital employees into roles
+          {backLabel ?? 'Bring digital employees into roles'}
         </button>
       </SetupStageHeader>
       <div className="mt-2.5">
@@ -1333,61 +1332,32 @@ const MoveUpCaseView: React.FC<{
  * the move-up case open from here.
  */
 export const SetupDigitalEmployeesPage: React.FC<SetupDigitalEmployeesPageProps> = ({ setup, personId, statusOf, onStep, onOpenStage, tourView = null }) => {
-  const [openCaseId, setOpenCaseId] = useState<string | null>(() => setupTourCaseId(setup, tourView));
+  // IN-01: cases (assignments, move-ups) open on the set-up case page, reached from the Inbox or a chip.
+  const openSetupCase = useContext(SetupCaseOpener);
   const [choosing, setChoosing] = useState<{ roleId: RoleId; employeeId: string | null } | null>(() => {
     const roleId = setupTourChooseRoleId(tourView);
     return roleId ? { roleId, employeeId: null } : null;
   });
-  // The onboarding tour opens the case its step shows (the role owner's case, the move-up), the choice for a role, or the list.
-  const tourCaseId = setupTourCaseId(setup, tourView);
+  // The onboarding tour opens the choice for a role, or the list.
   const tourRoleId = setupTourChooseRoleId(tourView);
   useEffect(() => {
     if (!tourView) return;
-    setOpenCaseId(tourCaseId);
     setChoosing(tourRoleId ? { roleId: tourRoleId, employeeId: null } : null);
-  }, [tourView, tourCaseId, tourRoleId]);
+  }, [tourView, tourRoleId]);
 
   const recs = setupRecommendations(setup);
   const live = recs.filter((r) => r.status === 'live');
   const designed = recs.filter((r) => r.status === 'designed');
   const counts = digitalCounts(setup);
-  const screeningBlock = approveScreeningRefusal(setup, personId);
+  const screeningCase = setupItemFor(setup, 'screening');
   const completeBlock = completeDigitalRefusal(setup);
   const stageDone = statusOf('digital-employees') === 'done';
   const nextStage = SETUP_STAGES[SETUP_STAGES.findIndex((s) => s.id === 'digital-employees') + 1];
-  const openCase = setup.digital.assignments.find((a) => a.id === openCaseId);
   const openFromCase = (id: string) => {
     setChoosing(null);
-    setOpenCaseId(id);
+    openSetupCase(id);
   };
 
-  if (openCase) {
-    return (
-      <AssignmentCaseView
-        setup={setup}
-        personId={personId}
-        assignment={openCase}
-        statusOf={statusOf}
-        onStep={onStep}
-        onBack={() => setOpenCaseId(null)}
-        onOpenCase={setOpenCaseId}
-      />
-    );
-  }
-  const openMoveUp = openCaseId ? moveUpCase(setup, openCaseId) : undefined;
-  if (openMoveUp?.moveUp) {
-    return (
-      <MoveUpCaseView
-        setup={setup}
-        personId={personId}
-        assignment={openMoveUp}
-        statusOf={statusOf}
-        onStep={onStep}
-        onBack={() => setOpenCaseId(null)}
-        onOpenCase={setOpenCaseId}
-      />
-    );
-  }
   if (choosing) {
     return (
       <ChooseForRole
@@ -1404,16 +1374,8 @@ export const SetupDigitalEmployeesPage: React.FC<SetupDigitalEmployeesPageProps>
     );
   }
 
-  const casesForYou: { id: string; title: string }[] = [
-    ...setup.digital.assignments
-      .filter((a) => decideAssignmentRefusal(setup, personId, a.id) === null)
-      .map((a) => ({ id: a.id, title: `Let the ${catalogueEntry(a.employeeId)?.name} run under the ${roleName(a.roleId)} role?` })),
-    ...setup.digital.assignments.flatMap((a) =>
-      a.moveUp && decideMoveUpRefusal(setup, personId, a.moveUp.id) === null
-        ? [{ id: a.moveUp.id, title: `Move the ${catalogueEntry(a.employeeId)?.name} up from "proposes only"?` }]
-        : [],
-    ),
-  ];
+  // IN-01: what waits for this person in this stage, each a chip to the case in their Inbox.
+  const casesForYou = setupInboxFor(setup, personId).filter((i) => i.stageId === 'digital-employees');
   const choose = (roleId: RoleId, employeeId: string | null = null) => setChoosing({ roleId, employeeId });
   const groups: { id: Recommendation['group']; label: string }[] = [
     { id: 'ready', label: 'Ready now' },
@@ -1439,12 +1401,8 @@ export const SetupDigitalEmployeesPage: React.FC<SetupDigitalEmployeesPageProps>
           <ul className="mt-2 grid gap-2">
             {casesForYou.map((a) => (
               <li key={a.id} className="flex flex-wrap items-center justify-between gap-3 text-[13.5px]">
-                <span>
-                  <span className="tabular-nums" style={muted}>{a.id}</span> {a.title}
-                </span>
-                <button type="button" onClick={() => setOpenCaseId(a.id)} className={`wc-btn-primary ${SETUP_BUTTON} cursor-pointer`}>
-                  Open<span className="sr-only"> {a.id}</span>
-                </button>
+                <span>{a.question}</span>
+                <SetupCaseChip item={a} personId={personId} />
               </li>
             ))}
           </ul>
@@ -1509,14 +1467,14 @@ export const SetupDigitalEmployeesPage: React.FC<SetupDigitalEmployeesPageProps>
                 The connection is proposed, read only. Once the {roleName(SETUP_SYSTEMS[2].approverRoleId ?? 'controller')} approves it, every
                 recommendation that needs it is worked out again.
               </p>
-              {screeningBlock ? (
-                <p className="mt-2 text-[13px]" style={muted}>
-                  {screeningBlock}
-                </p>
+              {screeningCase ? (
+                <div className="mt-3">
+                  <SetupCaseChip item={screeningCase} personId={personId} />
+                </div>
               ) : (
-                <button type="button" onClick={() => onStep(approveScreening(setup, personId))} className={`mt-3 wc-btn-primary ${SETUP_BUTTON} cursor-pointer`}>
-                  Approve {lowerFirst(SETUP_SYSTEMS[2].name)}, read only
-                </button>
+                <p className="mt-2 text-[13px]" style={muted}>
+                  {approveScreeningRefusal(setup, personId)}
+                </p>
               )}
             </section>
           )}

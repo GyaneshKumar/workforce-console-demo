@@ -163,7 +163,7 @@ export interface SetupState {
   /**
    * True once set-up has started (by "Start as a new organisation" or by opening a set-up
    * address) until Reset demo. Set-up progress is kept while the presenter visits the daily
-   * story. Menu badges read 0 only while a set-up screen is open, not for as long as this is true.
+   * story. Menu badges show real counts on set-up screens too (IN-01).
    */
   running: boolean;
   /** Number of approved set-up stages, 0 to 8 (K12 extends this to the tour's stage 9). */
@@ -229,6 +229,11 @@ export interface SetupState {
     /** Declined recommendations, with the inputs they were declined on. */
     declined: { employeeId: string; inputsKey: string; reason: string; byId: string }[];
     assignments: AssignmentCase[];
+    /**
+     * IN-01, first review after one month-end: assignment cases whose role owner chose to keep
+     * the digital employee in "proposes only". Left out until the first one is kept.
+     */
+    firstReviewKeptIds?: string[];
   };
   /** Go-live (stage 8, o8) and the first day (tour stage 9, o9a). */
   goLive: GoLiveState;
@@ -4190,6 +4195,38 @@ export function approveMoveUpRefusal(state: SetupState, personId: string, moveUp
   return null;
 }
 
+/**
+ * IN-01, "First review after 30 days": why `personId` may not review the digital employee of an
+ * approved assignment now, or null. Opens after the first month-end, for the owner of the role.
+ */
+export function firstReviewRefusal(state: SetupState, personId: string, caseId: string): string | null {
+  const c = state.digital.assignments.find((a) => a.id === caseId);
+  if (!c || c.status !== 'approved') return 'Only an approved digital employee is reviewed.';
+  if (!state.goLive.monthEndPassed) return MOVE_UP_APPROVE_OPENS;
+  if (c.moveUp) return 'The move-up is proposed.';
+  if ((state.digital.firstReviewKeptIds ?? []).includes(caseId)) return 'The review is recorded.';
+  const owner = ROLES_BY_ID[c.roleId].ownerRoleId;
+  if (!setupHolds(state, personId, owner)) return `Only the owner of the ${roleName(c.roleId)} role reviews it.`;
+  return null;
+}
+
+/** The role owner keeps the digital employee in "proposes only" after its first month-end. */
+export function keepAfterFirstReview(state: SetupState, personId: string, caseId: string, reason: string): SetupStep {
+  const refusal = firstReviewRefusal(state, personId, caseId);
+  if (refusal) return refuse(refusal);
+  const c = state.digital.assignments.find((a) => a.id === caseId)!;
+  const name = catalogueEntry(c.employeeId)?.name ?? c.employeeId;
+  const trimmed = reason.trim();
+  return {
+    ok: true,
+    next: { ...state, digital: { ...state.digital, firstReviewKeptIds: [...(state.digital.firstReviewKeptIds ?? []), caseId] } },
+    log: {
+      event: `${c.id}: ${personWithRole(personId)} reviewed the ${name} after the first month-end and kept it in "proposes only"${trimmed ? `. Reason: ${trimmed}` : ''}`,
+      timestamp: `${MONTH_END_PASSED_DAY} · 09:05`,
+    },
+  };
+}
+
 /** The decider approves the move-up: the digital employee acts within its role's limits and raises a case above them. */
 export function approveMoveUp(state: SetupState, personId: string, moveUpId: string): SetupStep {
   const refusal = approveMoveUpRefusal(state, personId, moveUpId);
@@ -4570,7 +4607,9 @@ export function signGoLiveRefusal(state: SetupState, personId: string, log: LogC
   if (g.controllerSignedById === personId || g.cfoSignedById === personId) return 'You have signed.';
   const open2 = openGoLiveChecks(goLiveChecks(state, log));
   if (open2.length > 0) return `Every check must pass or have its gap accepted first. Open: ${joinAnd(open2.map((c) => lowerFirst(c.title)))}.`;
-  if (setupHolds(state, personId, GO_LIVE_SIGNERS.first)) return g.controllerSignedById ? 'The Controller has signed.' : null;
+  if (setupHolds(state, personId, GO_LIVE_SIGNERS.first) && !g.controllerSignedById) return null;
+  // A person who holds both roles signs once, as the first signer; the second signature is someone else's.
+  if (!setupHolds(state, personId, GO_LIVE_SIGNERS.second)) return 'The Controller has signed.';
   if (!g.controllerSignedById) return `${holderText(state, GO_LIVE_SIGNERS.first).replace(/^the /, 'The ').replace(/,$/, '')} signs first.`;
   return null;
 }

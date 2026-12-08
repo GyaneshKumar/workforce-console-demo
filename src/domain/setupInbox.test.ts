@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   decideAccessRequest,
   accessRequestId,
+  approveScreening,
+  firstReviewRefusal,
+  keepAfterFirstReview,
+  proposeMoveUp,
+  setupHolds,
+  setupRoleHolderIds,
   runSetupTourAction,
   SETUP_BOOTSTRAP,
   SETUP_TOUR_SEND_BACK,
@@ -9,7 +15,7 @@ import {
   type SetupState,
   type SetupTourAction,
 } from '../data/setupData';
-import { openSetupInboxItems, setupInboxCount, setupInboxFor, setupWhyLine } from './setupInbox';
+import { openSetupInboxItems, setupInboxCount, setupInboxFor, setupInformationFor, setupWhyLine } from './setupInbox';
 
 const ELENA = SETUP_BOOTSTRAP.sponsorId;
 const MORGAN = SETUP_BOOTSTRAP.firstAdminId;
@@ -88,5 +94,82 @@ describe('IN-01: set-up approvals are Inbox items', () => {
     const admin = setupInboxFor(s, MORGAN);
     expect(admin.map((i) => [i.kind, i.inboxKind])).toEqual([['sent-back', 'request']]);
     expect(admin[0].question).toMatch(/sent Buyer back: change and propose again\?$/);
+  });
+
+  it('stages 7 and 8, and after go-live: screening, assignment, dry run, stop test, signatures, carrying out, observing, first review and move-up', () => {
+    const ok = (r: ReturnType<typeof approveScreening>) => {
+      if (!r.ok) throw new Error(r.reason);
+      return r.next;
+    };
+    let s = run(
+      toRoles(startSetup()),
+      'setup-send-conflict', 'setup-decide-conflict', 'setup-send-mapping', 'setup-approve-mapping', 'setup-test-erp', 'setup-complete-systems',
+      'setup-agree-snapshot', 'setup-load-policy', 'setup-review-policy', 'setup-approve-policy', 'setup-send-requests',
+      'setup-confirm-tour-request', 'setup-confirm-other-requests',
+    );
+    // Sanctions screening: the Controller's decision.
+    const screening = openSetupInboxItems(s).find((i) => i.kind === 'screening');
+    expect(screening?.question).toMatch(/^Approve read access to /);
+    const controller = screening?.deciderIds[0] ?? '';
+    expect(setupHolds(s, controller, 'controller')).toBe(true);
+    expect(setupInboxCount(s, MORGAN)).toBe(0);
+    const before = setupInboxCount(s, controller);
+    s = ok(approveScreening(s, controller));
+    expect(setupInboxCount(s, controller)).toBe(before - 1);
+
+    // A digital employee proposed: a decision for the owner of the role.
+    s = run(s, 'setup-propose-tour-employee');
+    const asg = openSetupInboxItems(s).find((i) => i.kind === 'agent-assignment');
+    expect(asg?.question).toMatch(/^Let the .+ work under .+\?$/);
+    expect(asg?.record?.caseType).toBe('agent-assignment');
+    expect(asg?.deciderIds).not.toContain(MORGAN);
+    const owner = asg?.deciderIds[0] ?? '';
+    const proposed = openSetupInboxItems(s).filter((i) => i.kind === 'agent-assignment').length;
+    expect(setupInboxCount(s, owner)).toBeGreaterThanOrEqual(1);
+    expect(proposed).toBe(s.digital.assignments.filter((a) => a.status === 'waiting').length);
+    s = run(s, 'setup-approve-tour-assignment');
+    expect(openSetupInboxItems(s).some((i) => i.kind === 'agent-assignment')).toBe(false);
+    s = run(s, 'setup-complete-digital');
+
+    // Stage 8: the dry run is a request for the first administrator; its result informs the holders without counting.
+    expect(setupInboxFor(s, MORGAN).map((i) => i.kind)).toContain('dry-run');
+    const adminBefore = setupInboxCount(s, MORGAN);
+    s = run(s, 'setup-dry-run');
+    expect(setupInboxCount(s, MORGAN)).toBe(adminBefore - 1);
+    const informed = openSetupInboxItems(s).find((i) => i.kind === 'dry-run-result');
+    expect(informed?.inboxKind).toBe('information');
+    const holder = informed?.deciderIds[0] ?? '';
+    expect(setupInformationFor(s, holder).map((i) => i.id)).toEqual(['DRY-0002']);
+    expect(setupInboxFor(s, holder).some((i) => i.kind === 'dry-run-result')).toBe(false);
+
+    // The stop test: a request for each signer, then the resume for the other one.
+    const stop = setupInboxFor(s, CLAIRE).find((i) => i.kind === 'stop-test');
+    expect(stop?.question).toBe('Stop all digital employees, as a rehearsal?');
+    s = run(s, 'setup-stop-and-accept-gaps');
+    const resume = openSetupInboxItems(s).find((i) => i.kind === 'stop-test');
+    expect(resume?.question).toMatch(/^Resume/);
+    expect(resume?.deciderIds).not.toContain(s.goLive.stopTest.stoppedById);
+    s = run(s, 'setup-resume-and-sign', 'setup-sign-cfo');
+    expect(openSetupInboxItems(s).some((i) => i.kind === 'go-live' || i.kind === 'stop-test')).toBe(false);
+    expect(setupInboxFor(s, MORGAN).map((i) => i.kind)).toEqual(['carry-out']);
+    s = run(s, 'setup-carry-out');
+    // After go-live: the Auditor's observation, in the same Inbox.
+    const auditor = setupRoleHolderIds(s, 'auditor')[0];
+    expect(setupInboxFor(s, auditor).map((i) => i.kind)).toEqual(['observe']);
+
+    // First review after one month-end: the owner keeps it or proposes a move up; the move-up is the role above's decision.
+    s = run(s, 'setup-take-first-case', 'setup-pass-month-end');
+    const review = setupInboxFor(s, owner).find((i) => i.kind === 'first-review');
+    expect(review?.question).toMatch(/proposes only.*move up\?$/);
+    const assignmentId = review?.assignmentId ?? '';
+    const kept = ok(keepAfterFirstReview(s, owner, assignmentId, ''));
+    expect(setupInboxFor(kept, owner).some((i) => i.id === review?.id)).toBe(false);
+    expect(firstReviewRefusal(kept, owner, assignmentId)).toBe('The review is recorded.');
+    s = ok(proposeMoveUp(s, owner, assignmentId));
+    expect(setupInboxFor(s, owner).some((i) => i.id === review?.id)).toBe(false);
+    const mup = openSetupInboxItems(s).find((i) => i.kind === 'move-up');
+    expect(mup?.deciderIds).toEqual([ELENA]);
+    s = run(s, 'setup-approve-move-up');
+    expect(openSetupInboxItems(s).some((i) => i.kind === 'move-up')).toBe(false);
   });
 });

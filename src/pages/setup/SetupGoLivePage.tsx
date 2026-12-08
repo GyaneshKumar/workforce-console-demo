@@ -1,6 +1,6 @@
 import { SetupCaseChip } from '../../components/setup/SetupCaseLink';
 import { setupItemFor } from '../../domain/setupInbox';
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useId, useState } from 'react';
 import { AlertTriangle, ArrowRight, Check, HelpCircle, X } from 'lucide-react';
 import { ChipDot, SETUP_BUTTON, SetupStageHeader } from '../../components/setup/SetupStageHeader';
 import { muted } from '../../components/setup/SetupCaseParts';
@@ -8,12 +8,10 @@ import { NORVIK_US } from '../../data/access/assignments';
 import { ROLES_BY_ID } from '../../data/access/roles';
 import {
   acceptGapRefusal,
-  carryOutGoLive,
   carryOutRefusal,
   dryRunRefusal,
   findSetupStage,
   firstCycleRefusal,
-  GAP_REASON_SUGGESTION,
   GO_LIVE_CARRIER_ROLE_ID,
   GO_LIVE_OBSERVER_ROLE_ID,
   GO_LIVE_SIGN_DAY,
@@ -25,17 +23,13 @@ import {
   goLiveScope,
   GoLiveCheck,
   LogChainCheck,
-  observeGoLive,
   observeRefusal,
   personName,
   personWithRole,
   setupRoleHolderIds,
-  runDryRun,
   runFirstCycle,
-  runStopTest,
   SETUP_BOOTSTRAP,
   SETUP_TOUR_CAPTIONS,
-  signGoLive,
   signGoLiveRefusal,
   SetupStageId,
   SetupStageStatus,
@@ -57,7 +51,6 @@ interface SetupGoLivePageProps {
   onOpenFirstDay: () => void;
 }
 
-const UNDO_SECONDS = 10;
 const roleName = (roleId: RoleId) => ROLES_BY_ID[roleId].name;
 const dayOf = (label: string) => label.replace(/^\w+ /, '');
 
@@ -94,24 +87,11 @@ const CheckItem: React.FC<{
         if (gapCase) action = <SetupCaseChip item={gapCase} personId={personId} />;
         else waitingNote = acceptGapRefusal(setup, personId, gap);
       }
-    } else if (check.id === 'stop') {
-      const refusal = stopTestRefusal(setup, personId);
-      if (refusal === null) {
-        action = (
-          <button type="button" onClick={() => onStep(runStopTest(setup, personId))} className={`mt-2.5 wc-btn-primary ${SETUP_BUTTON} cursor-pointer`}>
-            {setup.goLive.stopTest.stoppedById ? 'Resume, as second person' : 'Stop all digital employees, as a rehearsal'}
-          </button>
-        );
-      } else waitingNote = refusal;
-    } else if (check.id === 'dry-run') {
-      const refusal = dryRunRefusal(setup, personId);
-      if (refusal === null) {
-        action = (
-          <button type="button" onClick={() => onStep(runDryRun(setup, personId))} className={`mt-2.5 wc-btn-primary ${SETUP_BUTTON} cursor-pointer`}>
-            Run the dry run on May invoices
-          </button>
-        );
-      } else waitingNote = refusal;
+    } else if (check.id === 'stop' || check.id === 'dry-run') {
+      // IN-01: the stop test and the dry run are requests in the right person's Inbox; the chip opens the case.
+      const item = setupItemFor(setup, check.id === 'stop' ? 'stop-test' : 'dry-run');
+      if (item) action = <SetupCaseChip item={item} personId={personId} className="mt-2.5" />;
+      else waitingNote = check.id === 'stop' ? stopTestRefusal(setup, personId) : dryRunRefusal(setup, personId);
     } else if (stage) {
       waitingNote = `Settled in ${stage.name}.`;
     }
@@ -174,49 +154,6 @@ const CheckItem: React.FC<{
   );
 };
 
-/**
- * "Sign go-live for Invoice": pressed, then 10 seconds to undo, then recorded (the case page's
- * pattern). Leaving the page records it at once.
- */
-function usePendingSign(commit: () => void) {
-  const [pendingUntil, setPendingUntil] = useState<number | null>(null);
-  const [now, setNow] = useState(() => Date.now());
-  const commitRef = useRef(commit);
-  const pendingRef = useRef<number | null>(null);
-  useEffect(() => {
-    commitRef.current = commit;
-  }, [commit]);
-  useEffect(() => {
-    pendingRef.current = pendingUntil;
-    if (pendingUntil === null) return;
-    const tick = window.setInterval(() => setNow(Date.now()), 250);
-    const done = window.setTimeout(() => {
-      pendingRef.current = null;
-      setPendingUntil(null);
-      commitRef.current();
-    }, Math.max(0, pendingUntil - Date.now()));
-    return () => {
-      window.clearInterval(tick);
-      window.clearTimeout(done);
-    };
-  }, [pendingUntil]);
-  useEffect(
-    () => () => {
-      if (pendingRef.current !== null) commitRef.current();
-    },
-    [],
-  );
-  return {
-    pending: pendingUntil !== null,
-    secondsLeft: pendingUntil === null ? 0 : Math.max(0, Math.ceil((pendingUntil - now) / 1000)),
-    start: () => {
-      setNow(Date.now());
-      setPendingUntil(Date.now() + UNDO_SECONDS * 1000);
-    },
-    undo: () => setPendingUntil(null),
-  };
-}
-
 /** Set-up stage 8, Readiness and go-live (Iris UI-13, o8). */
 export const SetupGoLivePage: React.FC<SetupGoLivePageProps> = ({ setup, personId, statusOf, onStep, onOpenStage, logCheck = null, onOpenFirstDay }) => {
   const checks = goLiveChecks(setup, logCheck);
@@ -228,16 +165,8 @@ export const SetupGoLivePage: React.FC<SetupGoLivePageProps> = ({ setup, personI
 
   const signRefusal = signGoLiveRefusal(setup, personId, logCheck);
   const signCase = setupItemFor(setup, 'go-live', {}, logCheck);
-  const latest = useRef({ setup, personId, logCheck, onStep });
-  latest.current = { setup, personId, logCheck, onStep };
-  const sign = usePendingSign(() => {
-    const l = latest.current;
-    l.onStep(signGoLive(l.setup, l.personId, l.logCheck));
-  });
-  const undoRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (sign.pending) undoRef.current?.focus();
-  }, [sign.pending]);
+  const carryCase = setupItemFor(setup, 'carry-out', {}, logCheck);
+  const observeCase = setupItemFor(setup, 'observe', {}, logCheck);
 
   const holder = (roleId: RoleId) => setupRoleHolderIds(setup, roleId)[0];
   const carrierId = SETUP_BOOTSTRAP.firstAdminId;
@@ -348,51 +277,33 @@ export const SetupGoLivePage: React.FC<SetupGoLivePageProps> = ({ setup, personI
                   <ChipDot />
                   Go-live carried out. {GO_LIVE_STAGE_NAME} starts {scope[0].when}
                 </span>
-                {observeBlock === null && (
-                  <button type="button" onClick={() => onStep(observeGoLive(setup, personId))} className={`mt-3 w-full wc-btn-secondary ${SETUP_BUTTON} cursor-pointer`}>
-                    Record the observation: no exceptions
-                  </button>
+                {observeCase ? (
+                  <div className="mt-3">
+                    <SetupCaseChip item={observeCase} personId={personId} />
+                  </div>
+                ) : (
+                  !g.observedById && observeBlock && (
+                    <p className="mt-3 text-[13px]" style={muted}>
+                      {observeBlock}
+                    </p>
+                  )
                 )}
               </div>
             ) : bothSigned ? (
               <div className="mt-4">
-                {carryRefusal === null ? (
-                  <button type="button" onClick={() => onStep(carryOutGoLive(setup, personId))} className="w-full wc-btn-primary px-4 py-2.5 text-[14.5px] font-semibold cursor-pointer">
-                    Carry out go-live for {GO_LIVE_STAGE_NAME}
-                  </button>
+                {carryCase ? (
+                  <SetupCaseChip item={carryCase} personId={personId} />
                 ) : (
                   <p className="text-[13px]" style={muted}>
-                    Both have signed. {carrierId ? personName(carrierId) : `An ${roleName(GO_LIVE_CARRIER_ROLE_ID)}`} carries it out.
+                    Both have signed. {carryRefusal ?? ''}
                   </p>
                 )}
               </div>
-            ) : sign.pending ? (
-              <div className="mt-4 rounded-[10px] px-3.5 py-3 flex items-center justify-between gap-3" style={{ backgroundColor: 'var(--wc-primary-soft)', color: 'var(--wc-ink)' }}>
-                <span role="status" aria-live="polite" className="text-[13.5px]">
-                  <b className="font-semibold">Sign go-live for {GO_LIVE_STAGE_NAME}</b> is recorded in <span className="tabular-nums">{sign.secondsLeft}</span>{' '}
-                  {sign.secondsLeft === 1 ? 'second' : 'seconds'}.
-                </span>
-                <button ref={undoRef} type="button" onClick={sign.undo} className="wc-btn-secondary px-3.5 py-1.5 text-[13.5px] font-semibold cursor-pointer shrink-0">
-                  Undo
-                </button>
-              </div>
             ) : (
               <div className="mt-4">
-                {signRefusal === null && signCase ? (
-                  // IN-01: signing is done on the case GOL-0001, from the signer's Inbox.
-                  <SetupCaseChip item={signCase} personId={personId} />
-                ) : (
-                <button
-                  type="button"
-                  disabled={signRefusal !== null}
-                  aria-describedby="sign-note"
-                  onClick={sign.start}
-                  className={`w-full px-4 py-2.5 text-[14.5px] font-semibold ${signRefusal === null ? 'wc-btn-primary cursor-pointer' : 'wc-btn-unavailable'}`}
-                >
-                  Sign go-live for {GO_LIVE_STAGE_NAME}
-                </button>
-                )}
-                <p id="sign-note" className="mt-2.5 text-center text-[13px]" style={muted}>
+                {/* IN-01: each signer signs on the case GOL-0001, from their Inbox. */}
+                {signCase && <SetupCaseChip item={signCase} personId={personId} />}
+                <p id="sign-note" className="mt-2.5 text-[13px]" style={muted}>
                   {signRefusal ?? `You sign on the case in your Inbox. Recorded as ${personWithRole(personId)}.`}
                 </p>
               </div>
