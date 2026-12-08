@@ -1,0 +1,60 @@
+import { describe, expect, it } from 'vitest';
+import { S2P_STORY, touchlessRate } from './s2pStory';
+
+// Banned strings (build spec rohan-s2p-process.md, section 8), matched case-insensitively.
+const BANNED =
+  /four-way|4-way|broker correction|wafer|customs entry|stewardship hold|held from friday|inventory|trade-compliance|tcFlow|\(illustrative\)|on behalf of/gi;
+
+// Every .ts and .tsx file under src, as raw text, loaded only when the check runs.
+const SOURCES = import.meta.glob<string>(['/src/**/*.ts', '/src/**/*.tsx'], { query: '?raw', import: 'default' });
+const THIS_FILE = '/src/data/s2pStory.test.ts';
+
+interface BannedHit {
+  file: string;
+  line: number;
+  match: string;
+}
+
+async function findBannedStrings(): Promise<BannedHit[]> {
+  const hits: BannedHit[] = [];
+  for (const [file, load] of Object.entries(SOURCES).sort(([a], [b]) => a.localeCompare(b))) {
+    if (file === THIS_FILE) continue;
+    const lines = (await load()).split('\n');
+    lines.forEach((text, i) => {
+      for (const m of text.matchAll(BANNED)) hits.push({ file: file.slice(1), line: i + 1, match: m[0] });
+    });
+  }
+  return hits;
+}
+
+describe('S2P story figures', () => {
+  it('this week\'s invoices add up: 148 + 57 + 2 + 1 = 208', () => {
+    const w = S2P_STORY.weeklyInvoices;
+    expect(w.touchless + w.resolvedByPerson + w.waitingForReceipt + w.duplicatesStopped).toBe(w.total);
+    expect(w.total).toBe(208);
+  });
+
+  it('touchless rate is 71%', () => {
+    expect(touchlessRate()).toBe(71);
+  });
+
+  it('PO-4471 is quantity × unit price = $42,000', () => {
+    const { part, po4471 } = S2P_STORY;
+    expect(part.quantity * part.unitPrice).toBeCloseTo(42_000, 6);
+    expect(po4471.purchaseOrder.amount).toBe(42_000);
+  });
+
+  it('the duty is quantity × (landed cost with duty − unit price) = $10,500', () => {
+    const { part, po4471 } = S2P_STORY;
+    // Floating point: 5.25 − 4.20 is not exact, so compare to the cent.
+    expect(part.quantity * (part.landedCostWithDuty - part.unitPrice)).toBeCloseTo(10_500, 2);
+    expect(po4471.entrySummary.duty).toBe(10_500);
+  });
+
+  // TODO(R9): un-skip once prompt R9 "Wording sweep and banned strings" has rewritten the hits.
+  it.skip('no banned string from section 8 appears in src', async () => {
+    const hits = await findBannedStrings();
+    const report = hits.map((h) => `${h.file}:${h.line}  "${h.match}"`).join('\n');
+    expect(hits, `${hits.length} banned string(s) in src:\n${report}`).toEqual([]);
+  });
+});
