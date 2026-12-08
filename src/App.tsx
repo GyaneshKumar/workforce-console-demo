@@ -9,7 +9,7 @@
  * - Screens & Overlays Audited: HomePage, InboxPage, CasesPage, DigitalEmployeesPage, BriefPage, AskPage, SourceToPayFlowPage (By stage + Whole map + StepDetailPanel + WorkflowBuilder + Publish/History), SupervisorPage, GovernancePage, IntegrationsPage (Connectors + MCP servers + Access + Health & logs + Drawers/Modals), ChangeRequestsPage, LogsPage, ArchitecturePage, DemoDrawer, TourOverlay.
  */
 
-import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import { usePendingDecision, type PendingDecision } from './components/case/usePendingDecision';
 import { useCaseLifecycle } from './components/case/useCaseLifecycle';
 import { dayAndTime } from './domain/caseLifecycle';
@@ -75,6 +75,10 @@ import { SetupGoLivePage } from './pages/setup/SetupGoLivePage';
 import { FirstDayInbox } from './components/setup/FirstDayInbox';
 import {
   findSetupStage,
+  claimFirstCase,
+  FIRST_DAY_CASE,
+  firstDayCaseRecords,
+  withFirstDayClaim,
   type LogChainCheck,
   firstDayCases,
   firstDayDecisionsFor,
@@ -120,7 +124,7 @@ import { S2P_STORY } from './data/s2pStory';
 import { demoNow, setDemoNow } from './utils/demoClock';
 import { appendLogs, initLedger, resetLedger, useLedger, verifyStoredLedger } from './audit/ledgerStore';
 import { isoFromDateLabel, logDayLabel } from './audit/ledger';
-import { isProcessStopped, NO_STOPS, requestStop, withoutStoppedWork, type Stops, type StopTarget } from './access/stops';
+import { isEmployeeStopped, isProcessStopped, NO_STOPS, requestStop, withoutStoppedWork, type Stops, type StopTarget } from './access/stops';
 import { evidenceControl } from './utils/evidenceControl';
 import { formatProcessLabel } from './utils/format';
 import { getDecisionsForUser } from './utils/inboxDecisions';
@@ -331,7 +335,11 @@ export default function App() {
     };
   };
   // K5, K6: the demo clock and the case lifecycle (claim, release, take over, decide, time limit).
-  const lifecycle = useCaseLifecycle({ cases, setCases, setLogs: writeLogs, toast: setDemoToast });
+  const isStoppedEmployee = useCallback(
+    (employeeId: string) => isEmployeeStopped(stops, { id: employeeId, process: 'source-to-pay' }),
+    [stops],
+  );
+  const lifecycle = useCaseLifecycle({ cases, setCases, setLogs: writeLogs, toast: setDemoToast, isStopped: isStoppedEmployee });
   const [integrationsTab, setIntegrationsTab] = useState<IntegrationsTabId>('native');
   const [s2pWorkflowVersions, setS2pWorkflowVersions] = useState<S2PWorkflowVersion[]>(
     loadInitialS2PVersions
@@ -850,7 +858,9 @@ export default function App() {
     const line = updated.addedActivity?.[0];
     if (line) {
       const rows = activityLogEntries(updated, [line], `${clockTime(atIso)}:00`, PEOPLE);
-      void appendLogs(rows.map((row) => ({ ...row, at: atIso, caseId })).reverse());
+      // K8: a stopped digital employee writes no row.
+      const kept = withoutStoppedWork(rows, stops, FLOWS['source-to-pay'].activeEmployees);
+      void appendLogs(kept.map((row) => ({ ...row, at: atIso, caseId })).reverse());
     }
     setDemoToast(evidence.toast);
   };
@@ -1019,10 +1029,38 @@ export default function App() {
   /** Applies a set-up action from a stage screen and writes its log line. */
   const applySetupStep = (step: SetupStep) => {
     if (!step.ok) return;
+    const logs = [step.log, ...(step.more ?? [])];
+    // K8: a stopped digital employee raises no case and writes no row (the first cycle's finding).
+    const stopped = FLOWS['source-to-pay'].activeEmployees.find(
+      (e) => isEmployeeStopped(stops, e) && logs.some((l) => l.actor?.type === 'Digital' && l.actor.name === e.name),
+    );
+    if (stopped) {
+      setDemoToast(`${stopped.name} is stopped, so it raises no case. Resume it on Governance first.`);
+      return;
+    }
     setSetup(step.next);
-    for (const log of [step.log, ...(step.more ?? [])]) {
+    // The first case after go-live becomes a case record, so it can be taken and opened on the case page.
+    if (!setup.goLive.firstCycleRan && step.next.goLive.firstCycleRan) {
+      const raised = firstDayCaseRecords(step.next);
+      setCases((prev) => [...prev.filter((c) => !raised.some((r) => r.id === c.id)), ...raised]);
+    }
+    const claimer = step.next.goLive.firstCaseClaimedById;
+    if (claimer && !setup.goLive.firstCaseClaimedById) {
+      setCases((prev) => prev.map((c) => (c.id === FIRST_DAY_CASE.id ? withFirstDayClaim(c, claimer) : c)));
+    }
+    for (const log of logs) {
       appendChangeLog({ process: 'source-to-pay', department: 'Oversight', event: log.event, tab: 'Activity', timestamp: log.timestamp, actor: log.actor });
     }
+  };
+
+  /** "Take this case" on S2P-0001, from the first-day Inbox or the case page: one claim, written once, at the first day's time. */
+  const takeFirstDayCase = () => {
+    const step = claimFirstCase(setup, currentUser.id);
+    if (!step.ok) {
+      setDemoToast(step.reason);
+      return;
+    }
+    applySetupStep(step);
   };
 
   const renderSetupPage = () => {
@@ -1121,7 +1159,8 @@ export default function App() {
             <FirstDayInbox
               setup={setup}
               personId={currentUser.id}
-              onStep={applySetupStep}
+              onTakeCase={takeFirstDayCase}
+              onOpenCase={openCasePage}
               onSwitchToAuditor={auditor ? () => { setCurrentUser(auditor); navigate('logs'); } : null}
               onLeaveFirstDay={() => setSetup(leaveFirstDay)}
             />
@@ -1172,7 +1211,7 @@ export default function App() {
             pending={caseDecisions.pending}
             onDecide={startCaseDecision}
             onUndo={caseDecisions.undo}
-            onTakeCase={(id) => lifecycle.take(id, currentUser)}
+            onTakeCase={(id) => (id === FIRST_DAY_CASE.id ? takeFirstDayCase() : lifecycle.take(id, currentUser))}
             onReleaseCase={(id) => lifecycle.release(id, currentUser)}
             onTakeOverCase={(id, reason) => lifecycle.takeOver(id, currentUser, reason)}
             onOpenCase={openCasePage}

@@ -24,23 +24,94 @@ const SOURCES = walk(SRC)
   .filter((f) => /\.(ts|tsx)$/.test(f) && !/\.test\.|testkit/.test(f))
   .map((f) => ({ file: relative(SRC, f).replace(/\\/g, '/'), text: readFileSync(f, 'utf8') }));
 
-const FIELD = /(?:^|[{,(]\s*)\s*(decidingRoleId|secondApproverRoleId|secondApproval|informedRoleIds|timeLimitAt)\??\s*:\s*([^,;]*)/g;
+const NAMES = 'decidingRoleId|secondApproverRoleId|secondApproval|informedRoleIds|timeLimitAt';
+/** `field: value` in an object literal. */
+const FIELD = new RegExp(`(?:^|[{,(]\\s*)\\s*(${NAMES})\\??\\s*:\\s*([^,;]*)`, 'g');
+/** Shorthand `{ field }` / `{ ..., field, ... }`: the value is the local binding of the same name. */
+const SHORTHAND = new RegExp(`(?<=[{,]\\s*)(${NAMES})(?=\\s*(?:,|}))`, 'g');
+/** `x.field = value`, `x.field ??= value`, `x['field'] = value`. */
+const MEMBER = new RegExp(`(?:\\.\\s*(${NAMES})|\\[\\s*['"\`](${NAMES})['"\`]\\s*\\])\\s*(?:\\?\\?=|\\|\\|=|&&=|=(?![=>]))\\s*([^;\\n]*)`, 'g');
+/** `Object.assign(x, { ... })` and `Reflect.set(x, 'field', ...)` would hide a write from the scan: refused outright. */
+const HIDDEN = new RegExp(`Reflect\\.set\\([^)]*['"\`](${NAMES})['"\`]|defineProperty\\([^)]*['"\`](${NAMES})['"\`]`);
 
-/** Every `field: value` in the app's source, outside types and the access tables. */
-function writes(): string[] {
-  const out: string[] = [];
-  for (const { file, text } of SOURCES) {
-    if (file.startsWith('types/') || file.startsWith('data/access/')) continue;
-    for (const line of text.split('\n')) {
-      if (/^\s*(\/\/|\*)/.test(line)) continue;
-      for (const m of line.matchAll(FIELD)) {
-        const value = m[2].trim();
-        if (/^(RoleId|string)\b/.test(value)) continue; // a type, not a value
-        out.push(`${file} ${m[1]}: ${value}`);
+/** Source without comments: block comments and whole-line `//` comments become blank, keeping line count. */
+function stripComments(text: string): string {
+  return text
+    .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
+    .split('\n')
+    .map((l) => (/^\s*\/\//.test(l) ? '' : l))
+    .join('\n');
+}
+
+/** The `{`...`}` around `at`, or null. */
+function enclosingBraces(text: string, at: number): { open: number; close: number } | null {
+  let depth = 0;
+  let open = -1;
+  for (let i = at - 1; i >= 0; i -= 1) {
+    if (text[i] === '}') depth += 1;
+    else if (text[i] === '{') {
+      if (depth === 0) {
+        open = i;
+        break;
       }
+      depth -= 1;
     }
   }
-  return out;
+  if (open < 0) return null;
+  depth = 0;
+  for (let i = open + 1; i < text.length; i += 1) {
+    if (text[i] === '{') depth += 1;
+    else if (text[i] === '}') {
+      if (depth === 0) return { open, close: i };
+      depth -= 1;
+    }
+  }
+  return null;
+}
+
+/** A shorthand inside a destructuring pattern (`const { field } = c`, `({ field }) =>`, `({ field }: P)`) is a read. */
+function isDestructuring(text: string, braces: { open: number; close: number }): boolean {
+  const before = text.slice(Math.max(0, braces.open - 12), braces.open);
+  const after = text.slice(braces.close + 1, braces.close + 8);
+  return /\b(?:const|let|var)\s*$/.test(before) || /^\s*=(?![=>])/.test(after) || /^\s*\)?\s*(?:=>|:)/.test(after);
+}
+
+/** The values a local name is given in a file: `const name = v`, `let name: T = v`, `name = v`. */
+function bindingsOf(text: string, name: string): string[] {
+  const decl = new RegExp(`\\b(?:const|let|var)\\s+${name}\\b(?:\\s*:[^=;]+)?\\s*=(?![=>])\\s*([^;\\n]*)`, 'g');
+  const assign = new RegExp(`(?<![.\\w]\\s*)\\b${name}\\s*=(?![=>])\\s*([^;\\n]*)`, 'g');
+  const values = [...text.matchAll(decl), ...text.matchAll(assign)].map((m) => m[1].trim());
+  return [...new Set(values)];
+}
+
+/** Every write to the routed fields in one file: `field: value`, shorthand `{ field }` (with its binding) and `x.field = value`. */
+export function writesIn(file: string, source: string): string[] {
+  const text = stripComments(source);
+  const out: string[] = [];
+  for (const line of text.split('\n')) {
+    for (const m of line.matchAll(FIELD)) {
+      const value = m[2].trim();
+      if (/^(RoleId|string)\b/.test(value)) continue; // a type, not a value
+      out.push(`${file} ${m[1]}: ${value}`);
+    }
+  }
+  for (const m of text.matchAll(SHORTHAND)) {
+    const braces = enclosingBraces(text, m.index);
+    if (!braces || isDestructuring(text, braces)) continue;
+    // A type literal (`{ decidingRoleId; ... }`) has no shorthand; a shorthand value comes from a local binding.
+    const values = bindingsOf(text, m[1]);
+    if (values.length === 0) out.push(`${file} ${m[1]}: (shorthand with no local binding)`);
+    for (const v of values) out.push(`${file} ${m[1]}: ${v}`);
+  }
+  for (const m of text.matchAll(MEMBER)) out.push(`${file} ${m[1] ?? m[2]}: ${m[3].trim()}`);
+  const hidden = HIDDEN.exec(text);
+  if (hidden) out.push(`${file} ${hidden[1] ?? hidden[2]}: (written through Reflect.set or defineProperty)`);
+  return [...new Set(out)];
+}
+
+/** Every write in the app's source, outside types and the access tables. */
+function writes(): string[] {
+  return SOURCES.filter(({ file }) => !file.startsWith('types/') && !file.startsWith('data/access/')).flatMap(({ file, text }) => writesIn(file, text));
 }
 
 /**
@@ -54,6 +125,8 @@ const LISTED = new Set([
   'access/route.ts informedRoleIds: ranUnder ? [ranUnder] : []',
   'access/route.ts informedRoleIds: informedFor(row',
   'access/route.ts timeLimitAt: addHoursIso(facts.raisedAt',
+  'access/route.ts decidingRoleId: resolveOwnerDecider(facts.concernsRoleId',
+  'access/route.ts decidingRoleId: authority.decidingRoleId',
   // The seed: `secondRoleId` is route()'s `secondApprover`.
   'data/s2pCases.ts secondApproval: { roleId: secondRoleId } } : {})',
   // A8: the first approval hands the case to the second approver route() set on the record.
@@ -70,18 +143,46 @@ const LISTED = new Set([
   'pages/CasePage.tsx decidingRoleId: currentRoleId',
 ]);
 
+/** A listed write: the write starts with one of the listed entries. */
+const isListed = (w: string) => [...LISTED].some((l) => w.startsWith(l));
+
+describe('QA 7: the scan finds every way of writing a routed field', () => {
+  const found = (src: string) => writesIn('x.ts', src).map((w) => w.slice('x.ts '.length));
+  it('finds `field: value`', () => {
+    expect(found("const c = { id: 'a', decidingRoleId: 'cfo' };")).toEqual(["decidingRoleId: 'cfo' }"]);
+  });
+  it('finds a shorthand property, with the value of its local binding', () => {
+    expect(found("const decidingRoleId = 'cfo';\nconst c = { id: 'a', decidingRoleId };")).toEqual(["decidingRoleId: 'cfo'"]);
+    expect(found("let timeLimitAt = '2026-11-18T08:00';\nreturn {\n  ...c,\n  timeLimitAt,\n};")).toEqual(["timeLimitAt: '2026-11-18T08:00'"]);
+  });
+  it('finds `x.field = value`, `x.field ??= value` and `x["field"] = value`', () => {
+    expect(found("c.decidingRoleId = 'cfo';")).toEqual(["decidingRoleId: 'cfo'"]);
+    expect(found("c.secondApproval ??= { roleId: 'cfo' };")).toEqual(["secondApproval: { roleId: 'cfo' }"]);
+    expect(found("c['informedRoleIds'] = ['admin'];")).toEqual(["informedRoleIds: ['admin']"]);
+  });
+  it('finds a write hidden behind Reflect.set', () => {
+    expect(found("Reflect.set(c, 'timeLimitAt', later);")).toEqual(['timeLimitAt: (written through Reflect.set or defineProperty)']);
+  });
+  it('reads are not writes: destructuring, comparisons, arrow parameters, comments', () => {
+    expect(found('const { decidingRoleId, timeLimitAt } = c;')).toEqual([]);
+    expect(found("if (c.decidingRoleId === 'cfo') return;")).toEqual([]);
+    expect(found('const f = ({ decidingRoleId }: P) => decidingRoleId;')).toEqual([]);
+    expect(found("// c.decidingRoleId = 'cfo';\n/* decidingRoleId: 'cfo' */")).toEqual([]);
+  });
+});
+
 describe('QA 7: route() is the only writer of who decides and the time limit', () => {
   it('every value written to these fields is route() output, a copy, or a listed time-limit step', () => {
     const unexpected = writes().filter((w) => {
       const value = w.slice(w.indexOf(': ') + 2);
-      return !FROM_ROUTE.test(value) && !LISTED.has(w);
+      return !FROM_ROUTE.test(value) && !isListed(w);
     });
     expect(unexpected).toEqual([]);
   });
 
   it('the listed steps are still in the source (the list is not stale)', () => {
     const all = new Set(writes());
-    for (const w of LISTED) expect(all.has(w), w).toBe(true);
+    for (const w of LISTED) expect([...all].some((x) => x.startsWith(w)), w).toBe(true);
   });
 
   it('no time limit is a literal: every addHoursIso takes its hours from the routing row or a variable', () => {

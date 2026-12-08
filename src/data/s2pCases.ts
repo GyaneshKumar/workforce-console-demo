@@ -36,7 +36,7 @@ const at = (hhmm: string, day = '2026-11-17') => `${day}T${hhmm}`;
 const hhmmOf = (iso: string) => iso.slice(11, 16);
 
 
-interface SeedInput {
+export interface SeedInput {
   id: string;
   title: string;
   caseType: CaseType;
@@ -67,7 +67,7 @@ interface SeedInput {
  * A case row: decider, second approver, informed roles and time limit from `route()` (K4),
  * the one place that sets them; "Decides" text from the roles.
  */
-function seedCase(input: SeedInput): OperationalCase {
+export function seedCase(input: SeedInput): OperationalCase {
   const routed = route({
     caseType: input.caseType,
     stage: input.stage,
@@ -152,7 +152,7 @@ export function caseTypeLabel(caseType: CaseType): string {
 }
 
 /** A digital employee as a raiser: the role it runs under comes from the roster (K3). */
-function digitalRaiser(id: string): NonNullable<OperationalCase['raisedBy']> {
+export function digitalRaiser(id: string): NonNullable<OperationalCase['raisedBy']> {
   const profile = getDigitalEmployeeProfile(id);
   if (!profile) throw new Error(`No digital employee ${id}`);
   return { kind: 'digital', id, runningUnderRoleId: profile.runsUnderRoleId };

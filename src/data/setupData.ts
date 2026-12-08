@@ -12,6 +12,9 @@ import { money, S2P_STORY } from './s2pStory';
 import { CONFLICT_PAIRS } from './access/conflicts';
 import { ROLES, ROLES_BY_ID } from './access/roles';
 import { PEOPLE } from './mockData';
+import { digitalRaiser, seedCase } from './s2pCases';
+import { TO_DECIDE_STATUS } from './access/caseNames';
+import type { OperationalCase } from '../types/console';
 import {
   CatalogueEntry,
   Recommendation,
@@ -1943,6 +1946,8 @@ export function completePeopleStage(state: SetupState): SetupStep {
 /* ---------- Stage 7: Digital employees (o7, o7b) ---------- */
 
 export const DIGITAL_LOG_DAY = 'Tue 9 Jun';
+/** The digital employees stage's day, as an ISO date. */
+const DIGITAL_DAY_DATE = '2026-06-09';
 export const RECOMMENDED_AT = '15:50';
 export const RECOMMENDED_ON = '9 Jun';
 const DATA_READ_ON = SNAPSHOT_AGREED_ON;
@@ -2316,7 +2321,18 @@ export function proposeMoveUp(state: SetupState, personId: string, caseId: strin
   if (refusal) return refuse(refusal);
   const c = state.digital.assignments.find((a) => a.id === caseId)!;
   const raiserRoles = unique(ROLE_ASSIGNMENTS.filter((a) => a.personId === personId).map((a) => a.roleId));
-  const decidingRoleId = resolveOwnerDecider(c.roleId, raiserRoles).decidingRoleId;
+  // Who decides comes from route(), like every case: the owner rule for an agent-move-up row.
+  const routed = route({
+    caseType: 'agent-move-up',
+    stage: 'invoice',
+    entity: NORVIK_US,
+    raisedAt: `${DIGITAL_DAY_DATE}T${c.proposedAt}`,
+    raisedBy: { kind: 'person', id: personId },
+    concernsRoleId: c.roleId,
+    raiserRoleIds: raiserRoles,
+  });
+  if (!routed.decidingRoleId) throw new Error('A move-up is decided by a person');
+  const decidingRoleId = routed.decidingRoleId;
   const moveUpId = `MUP-${String(state.digital.assignments.filter((a) => a.moveUp).length + 1).padStart(4, '0')}`;
   const holder = roleHolderIds(decidingRoleId)[0];
   const name = catalogueEntry(c.employeeId)?.name ?? c.employeeId;
@@ -2904,6 +2920,9 @@ function firstDayCase(routed: Routed) {
   };
 }
 
+/** The first day live, Mon 15 June, as an ISO date. */
+const FIRST_DAY_DATE = '2026-06-15';
+
 /** The first finding of the first cycle: a duplicate invoice stopped before the payment proposal. Placeholder figures (D5). */
 export const FIRST_DAY_CASE = firstDayCase(
   route({
@@ -2911,10 +2930,49 @@ export const FIRST_DAY_CASE = firstDayCase(
     stage: 'invoice',
     amount: 8900,
     entity: NORVIK_US,
-    raisedAt: '2026-06-15T08:14',
+    raisedAt: `${FIRST_DAY_DATE}T${GO_LIVE_TIMES.firstCase}`,
     raisedBy: { kind: 'digital', id: 'emp-match-assistant', runningUnderRoleId: digitalEmployeeRoleIdById('emp-match-assistant') },
   }),
 );
+
+/**
+ * The first day's cases as case records, routed by route() like every other case (through
+ * seedCase), so the AP lead can take one and open it on the case page. Not listed with the
+ * daily story's cases.
+ */
+export function firstDayCaseRecords(state: SetupState): OperationalCase[] {
+  return firstDayCases(state).map((c) => ({
+    ...seedCase({
+      id: c.id,
+      title: c.question,
+      caseType: 'duplicate-invoice',
+      stage: 'invoice',
+      stageLine: `${stageLabel('invoice')} 5.1`,
+      department: 'Accounts payable',
+      raisedBy: digitalRaiser(c.employeeId),
+      raisedByLabel: catalogueEntry(c.employeeId)?.name ?? c.employeeId,
+      raisedAt: `${FIRST_DAY_DATE}T${c.raisedAt}`,
+      amount: c.amount,
+      status: TO_DECIDE_STATUS,
+      severity: 'Medium',
+      needsDecision: true,
+      businessDeadline: null,
+      summary: `${c.kind} ${money(c.amount)}: ${c.facts}. ${c.policy}.`,
+      proposedAction: 'Stopped before the payment proposal. A person decides whether it is a duplicate.',
+      listed: false,
+      updatedAt: c.raisedAt,
+    }),
+    // [decide] The first day sits outside the demo clock, which stays on the daily story and never
+    // moves back to June: the record carries no running time limit, so it neither shows as passed
+    // nor escalates when time is moved forward. The first-day Inbox shows the routed limit.
+    timeLimitAt: null,
+  }));
+}
+
+/** The first case taken on the first day: claimed at its own time, as the set-up log says. */
+export function withFirstDayClaim(c: OperationalCase, personId: string): OperationalCase {
+  return { ...c, claimedBy: { personId, at: GO_LIVE_TIMES.claimed }, updatedAt: GO_LIVE_TIMES.claimed };
+}
 
 /** What the first cycle did, as on the "First cycle" card. Placeholder figures (D5). */
 export function firstCycleFigures(state: SetupState): { label: string; value: number }[] {

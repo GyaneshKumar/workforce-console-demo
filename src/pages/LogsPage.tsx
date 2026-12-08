@@ -200,9 +200,10 @@ export const LogsPage: React.FC<LogsPageProps> = ({ viewer, entries, cases, tour
         >
           <span>
             <b className="font-semibold">
-              {verified.result.ok ? `${verified.result.report}, checked at ${verified.at}.` : `Chain broken, checked at ${verified.at}.`}
+              {verified.result.ok ? `${verified.result.report}.` : `Chain broken, checked at ${verified.at}.`}
             </b>{' '}
-            {verified.result.recomputed} entries recomputed from the first entry on {verified.result.firstEntryOn}.{' '}
+            {verified.result.recomputed} entries recomputed from the first entry on {verified.result.firstEntryOn}
+            {verified.result.ok ? `, checked at ${verified.at}.` : '.'}{' '}
             {verified.result.ok ? 'None changed, none missing.' : `First entry that does not match: ${verified.result.brokenAt ?? 'unknown'}.`}
           </span>
           <span className="text-[13px]">Checked by {verified.by}</span>

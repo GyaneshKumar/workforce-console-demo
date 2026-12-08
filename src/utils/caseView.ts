@@ -536,6 +536,7 @@ export function activityLogEntries(
       ...base,
       actor: people.find((p) => p.id === actor.personId)?.name ?? actor.personId,
       actorType: 'Person',
+      actorPersonId: actor.personId,
       actorRole: ROLES_BY_ID[actor.roleId].name,
       outcome: personOutcome,
     };

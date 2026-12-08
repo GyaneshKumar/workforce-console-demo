@@ -231,7 +231,11 @@ export function decideCase(
   nowIso: string,
   people: readonly NamedPerson[],
   /** R8: what the person filled in beside the outcome (the call-back fields). */
-  inputs: { callBack?: CallBack } = {},
+  inputs: {
+    callBack?: CallBack;
+    /** K8: is this digital employee stopped? A stopped one raises no case and writes no line; the person still decides. */
+    isStopped?: (employeeId: string) => boolean;
+  } = {},
 ): LifecycleResult {
   const target = cases.find((c) => c.id === caseId);
   if (!target) return { ok: false, why: 'This case no longer exists.' };
@@ -240,8 +244,9 @@ export function decideCase(
   const actor = { personId: person.id, roleId: gate.roleId };
   const at = activityTime(nowIso);
   const state = { ...caseTypeState(target), ...(inputs.callBack ? { callBack: inputs.callBack } : {}) };
-  const result = decide(state, outcomeId, actor, reason, at);
-  if (!result.ok) return { ok: false, why: result.why };
+  const decided = decide(state, outcomeId, actor, reason, at);
+  if (!decided.ok) return { ok: false, why: decided.why };
+  const result = withoutStoppedEmployees(decided, inputs.isStopped);
   const who = named(person.id, gate.roleId, people);
   const choiceLabel = result.outcome.label;
   // R8: the call-back is kept on the case and written to Logs as its own line, before the decision.
@@ -320,6 +325,22 @@ export function decideCase(
     });
   }
   return { ok: true, cases: all, events, ...(followOnId ? { followOnId } : {}) };
+}
+
+/**
+ * K8 with R8: the decision stands, but a stopped digital employee does not carry out its part.
+ * Its lines are left off the case (so they are not written to Logs) and it raises no follow-on case.
+ */
+function withoutStoppedEmployees(
+  result: Extract<DecideResult, { ok: true }>,
+  isStopped: ((employeeId: string) => boolean) | undefined,
+): Extract<DecideResult, { ok: true }> {
+  if (!isStopped) return result;
+  const activity = result.activity.filter((l) => !(l.actor?.kind === 'digital' && isStopped(l.actor.employeeId)));
+  const followOnStopped = result.followOn?.raisedBy.kind === 'digital' && isStopped(result.followOn.raisedBy.id);
+  if (activity.length === result.activity.length && !followOnStopped) return result;
+  const { followOn, ...rest } = result;
+  return { ...rest, activity, ...(followOn && !followOnStopped ? { followOn } : {}) };
 }
 
 /** R8: "Rafael Costa (Supplier master lead) confirmed a call-back with Dana Wu at 11:20." as a Logs row. */

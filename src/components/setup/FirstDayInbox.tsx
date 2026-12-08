@@ -4,7 +4,6 @@ import { ROLES_BY_ID } from '../../data/access/roles';
 import { money } from '../../data/s2pStory';
 import {
   catalogueEntry,
-  claimFirstCase,
   claimFirstCaseRefusal,
   FIRST_DAY_LABEL,
   FIRST_CYCLE_AT,
@@ -16,7 +15,6 @@ import {
   SETUP_TOUR_CAPTIONS,
   SETUP_TOUR_STAGE_COUNT,
   SetupState,
-  SetupStep,
 } from '../../data/setupData';
 import { ChipDot, SETUP_BUTTON } from './SetupStageHeader';
 import { muted } from './SetupCaseParts';
@@ -25,7 +23,10 @@ import { TourCaption } from './TourCaption';
 interface FirstDayInboxProps {
   setup: SetupState;
   personId: string;
-  onStep: (step: SetupStep) => void;
+  /** "Take this case": claims the first case for the signed-in AP lead. */
+  onTakeCase: () => void;
+  /** "Open case": the case page of a first-day case. */
+  onOpenCase: (caseId: string) => void;
   /** "Switch to the Auditor": signs in as the Auditor and opens Logs. */
   onSwitchToAuditor: (() => void) | null;
   /** Back to the daily story (Tue 17 Nov) in the Inbox. */
@@ -35,7 +36,7 @@ interface FirstDayInboxProps {
 const article = (word: string) => (/^[AEIOU]/.test(word) ? 'an' : 'a');
 
 /** The Inbox on the first day live (Iris UI-13, o9a): the first case in the AP lead queue and the "First cycle" card. */
-export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, onStep, onSwitchToAuditor, onLeaveFirstDay }) => {
+export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, onTakeCase, onOpenCase, onSwitchToAuditor, onLeaveFirstDay }) => {
   const all = firstDayCases(setup);
   const mine = firstDayDecisionsFor(setup, personId);
   const figures = firstCycleFigures(setup);
@@ -95,10 +96,17 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, o
                             {c.hoursLeft}h left
                           </span>
                           {!claimedBy && refusal === null && (
-                            <button type="button" onClick={() => onStep(claimFirstCase(setup, personId))} className={`wc-btn-primary ${SETUP_BUTTON} cursor-pointer`}>
+                            <button type="button" onClick={onTakeCase} className={`wc-btn-primary ${SETUP_BUTTON} cursor-pointer`}>
                               Take this case
                             </button>
                           )}
+                          <button
+                            type="button"
+                            onClick={() => onOpenCase(c.id)}
+                            className={`${claimedBy ? 'wc-btn-primary' : 'wc-btn-secondary'} ${SETUP_BUTTON} cursor-pointer`}
+                          >
+                            Open case
+                          </button>
                         </div>
                       </div>
                       <div className="mt-2.5 flex flex-wrap gap-2">

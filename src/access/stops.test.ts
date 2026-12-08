@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { FLOWS, LOG_ENTRIES_CYCLE } from '../data/mockData';
+import { FLOWS, LOG_ENTRIES_CYCLE, PEOPLE, POST_CYCLE_CASES } from '../data/mockData';
+import { decideCase, lifecycleLogEntries } from '../domain/caseLifecycle';
 import {
   isEmployeeStopped,
   NO_STOPS,
@@ -111,5 +112,31 @@ describe('K8 stop and resume', () => {
     expect(rows.some((r) => r.actor === 'Exceptions analyst')).toBe(false);
     expect(rows.length).toBe(LOG_ENTRIES_CYCLE.filter((r) => r.actor !== 'Exceptions analyst').length);
     expect(withoutStoppedWork(LOG_ENTRIES_CYCLE, NO_STOPS, employees)).toHaveLength(LOG_ENTRIES_CYCLE.length);
+  });
+});
+
+describe('K8 with R8: a stopped digital employee raises no case and writes no line; people still decide', () => {
+  const NOW = '2026-11-17T11:30';
+  const priya = { id: 'priya-raman' };
+  const analyst = 'emp-trade-compliance-analyst';
+
+  it('Accept China origin with the Trade compliance analyst stopped: the decision stands, no S2P-6110, no digital line', () => {
+    const r = decideCase(POST_CYCLE_CASES, 'S2P-6105', priya, 'accept-declared-origin', 'China.', NOW, PEOPLE, {
+      isStopped: (id) => id === analyst,
+    });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.followOnId).toBeUndefined();
+    expect(r.cases.some((c) => c.id === 'S2P-6110')).toBe(false);
+    expect(r.cases.find((c) => c.id === 'S2P-6105')?.status).not.toBe('Needs a person');
+    expect(r.events.some((e) => e.actor?.kind === 'digital')).toBe(false);
+    expect(r.events.some((e) => e.actor?.kind === 'person' && e.actor.personId === 'priya-raman')).toBe(true);
+    const logs = lifecycleLogEntries(r.events, r.cases, PEOPLE, (id) => id, 'log-t');
+    expect(logs.some((l) => l.actorType === 'Digital')).toBe(false);
+  });
+
+  it('with nobody stopped the same decision raises S2P-6110', () => {
+    const r = decideCase(POST_CYCLE_CASES, 'S2P-6105', priya, 'accept-declared-origin', 'China.', NOW, PEOPLE, { isStopped: () => false });
+    expect(r.ok && r.followOnId).toBe('S2P-6110');
   });
 });

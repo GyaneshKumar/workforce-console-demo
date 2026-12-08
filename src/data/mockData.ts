@@ -27,6 +27,9 @@ import {
   s2pNotLiveStepsLabel,
   s2pStagesAsFlowStages,
 } from './s2pFlowData';
+import { resolveOwnerDecider } from './access/authority';
+import { ROLE_ASSIGNMENTS } from './access/assignments';
+import { ROLES_BY_ID } from './access/roles';
 import { briefAttentionItems, S2P_HISTORY_CASES, S2P_LISTED_CASES, S2P_SEEDED_CASES, withHolderNames } from './s2pCases';
 import { money, S2P_STORY } from './s2pStory';
 
@@ -509,6 +512,15 @@ export const CHANGE_REQUESTS_INITIAL: ChangeRequestItem[] = [
 
 // K7: seeded Logs rows. Each carries its demo-clock time (`at`); the ledger chains them at first
 // load (src/audit/ledger.ts) and writes the date, the checksum and the hashes.
+/** The role that approves Morgan Ellis's limit change on Invoice 5.2 (the AP lead's limits): the owner of the role, from resolveOwnerDecider. */
+const MORGAN_LIMIT_CHANGE_APPROVER =
+  ROLES_BY_ID[
+    resolveOwnerDecider(
+      'ap-lead',
+      ROLE_ASSIGNMENTS.filter((a) => a.personId === 'morgan-ellis').map((a) => a.roleId),
+    ).decidingRoleId
+  ].name;
+
 export const LOG_ENTRIES_BASE: LogDraft[] = [
   {
     id: 'log-s2p-base-3',
@@ -533,8 +545,9 @@ export const LOG_ENTRIES_BASE: LogDraft[] = [
     department: 'Oversight',
     actor: 'Morgan Ellis',
     actorType: 'Person',
-    event: 'Limit change approved: Invoice 5.2 auto-match tolerance maintained at $25 / 1% and dual-control cash release cap set at $25,000 (illustrative)',
-    outcome: 'Verified',
+    // An Admin proposes a limit change and never approves it (A2): the approver is the owner of the role concerned.
+    event: `Limit change proposed: Invoice 5.2 auto-match tolerance maintained at $25 / 1% and dual-control cash release cap set at $25,000 (illustrative). Approver: ${MORGAN_LIMIT_CHANGE_APPROVER}`,
+    outcome: 'Completed',
   },
   {
     id: 'log-s2p-base-2',
