@@ -420,6 +420,10 @@ export function lifecycleLogEntries(
         id: `${idPrefix}-${e.caseId}-${i}`,
         tab: 'Activity' as const,
         timestamp: logTimestamp(e.atIso),
+        // K7: the demo-clock time and the case, so the log can date the row and show it to
+        // exactly the people who may view the case.
+        at: e.atIso,
+        caseId: e.caseId,
         flow: 'Source to Pay',
         process: c?.process ?? 'source-to-pay',
         department: c?.department ?? 'Procurement',
@@ -432,7 +436,7 @@ export function lifecycleLogEntries(
       if (a.kind === 'digital') {
         return { ...base, actor: employeeName(a.employeeId), actorType: 'Digital', actorRole: `running under ${roleName(a.runningUnderRoleId)}` };
       }
-      return { ...base, actor: nameOf(a.personId, people), actorType: 'Person', actorRole: roleName(a.roleId) };
+      return { ...base, actor: nameOf(a.personId, people), actorType: 'Person', actorRole: roleName(a.roleId), actorPersonId: a.personId };
     })
     .reverse();
 }
