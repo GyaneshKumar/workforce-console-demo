@@ -20,6 +20,14 @@ interface TourOverlayProps {
    * Inbox item); null falls back to `targetId` and `targetHeadings`.
    */
   resolveTarget?: (step: TourStep) => HTMLElement | null;
+  /**
+   * What the tour is doing while it carries out the step after a Next, or null. While set, Next
+   * is disabled, reads "Working…" and this line says what is happening; it is available again
+   * the moment the step is done.
+   */
+  working?: string | null;
+  /** A line about the tour's state the presenter changed (another person signed in), or null. */
+  notice?: string | null;
 }
 
 
@@ -89,6 +97,8 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
   track,
   stepIndex,
   onStepChange,
+  working = null,
+  notice = null,
   onPickAnotherTour,
   onClose,
   onBackToHome,
@@ -250,9 +260,9 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
   // One listener for as long as the tour is open, in the capture phase, reading the latest props
   // from a ref: a listener re-added on every render is dropped when another Escape handler (Demo
   // controls) re-renders the app before this one runs.
-  const keyStateRef = useRef({ isComplete, stepIndex, onStepChange, onClose });
+  const keyStateRef = useRef({ isComplete, stepIndex, onStepChange, onClose, working });
   useEffect(() => {
-    keyStateRef.current = { isComplete, stepIndex, onStepChange, onClose };
+    keyStateRef.current = { isComplete, stepIndex, onStepChange, onClose, working };
   });
   useEffect(() => {
     if (!open) return;
@@ -275,7 +285,8 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
         now.onClose();
       } else if (action === 'next' && !now.isComplete) {
         e.preventDefault();
-        now.onStepChange(now.stepIndex + 1);
+        // Refused while the step is being carried out, as the disabled Next shows.
+        if (now.working === null) now.onStepChange(now.stepIndex + 1);
       } else if (action === 'back' && now.stepIndex > 0) {
         e.preventDefault();
         now.onStepChange(now.stepIndex - 1);
@@ -294,7 +305,7 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
       primaryRef.current?.focus({ preventScroll: true });
     }, 60);
     return () => window.clearTimeout(timer);
-  }, [open, stepIndex, isComplete]);
+  }, [open, stepIndex, isComplete, working]);
 
   // Give focus back to where it was before the tour opened (the Tour pill) when it closes.
   useEffect(() => {
@@ -605,14 +616,28 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
               <button
                 ref={primaryRef}
                 type="button"
+                disabled={working !== null}
+                aria-describedby={working !== null ? 'tour-step-working' : undefined}
                 onClick={() => onStepChange(stepIndex + 1)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[13px] font-semibold wc-btn-primary cursor-pointer"
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[13px] font-semibold ${
+                  working !== null ? 'wc-btn-unavailable cursor-wait' : 'wc-btn-primary cursor-pointer'
+                }`}
               >
-                <span>{isLast ? 'Finish' : 'Next'}</span>
-                <ArrowRight size={15} aria-hidden="true" />
+                <span>{working !== null ? 'Working…' : isLast ? 'Finish' : 'Next'}</span>
+                {working === null && <ArrowRight size={15} aria-hidden="true" />}
               </button>
             </div>
           </div>
+          {notice !== null && working === null && (
+            <p role="status" className="text-[12.5px] leading-snug" style={{ color: 'var(--wc-ink)' }}>
+              {notice}
+            </p>
+          )}
+          {working !== null && (
+            <p id="tour-step-working" role="status" className="text-[12.5px] leading-snug" style={{ color: 'var(--wc-muted)' }}>
+              {working} Next is available when this is done.
+            </p>
+          )}
         </div>
       </div>
     </div>
