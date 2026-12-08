@@ -4,7 +4,6 @@ export const NATIVE_CONNECTOR_CATEGORIES: NativeConnectorCategory[] = [
   'ERP',
   'Procurement and supplier',
   'Trade compliance',
-  'Supply chain and inventory',
   'Data platforms',
   'Work and documents',
   'Banking and payments',
@@ -20,7 +19,7 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     status: 'Native connector',
     usedFor: 'Material master, purchase orders, goods receipts and invoice ledger',
     reads: [
-      'Material master, plant stock balances and MRP requirements',
+      'Material master and purchasing info records',
       'Purchase orders, goods receipts and open vendor ledger items',
       'Vendor master and payment block indicators',
     ],
@@ -31,9 +30,7 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     ],
     authMethod: 'OAuth 2.0 client credentials via SAP BTP Cloud Connector',
     digitalEmployees: [
-      'Replenishment planner',
       'Onboarding specialist',
-      'Receiving & invoice clerk',
       'Exceptions analyst',
       'Payments & close analyst',
     ],
@@ -44,23 +41,19 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     name: 'Oracle E-Business Suite',
     category: 'ERP',
     status: 'In the demo',
-    usedFor: 'Norvik plant stock balances, supplier master, receipts and AP invoices',
+    usedFor: 'Norvik supplier master, purchase orders, receipts and AP invoices',
     reads: [
-      'On-hand stock and open supply across Plant North, Plant Central, and Plant South',
       'Supplier master, bank accounts and approved supplier list (ASL)',
       'Purchase orders, receiving transactions and AP invoice distributions',
     ],
     writes: [
-      'Replenishment requisitions and draft POs for buyer sign-off',
+      'Purchase requisitions and draft POs for buyer sign-off',
       'Provisional supplier master records after Onboarding specialist checks',
       'Invoice hold releases and GL coding proposals',
     ],
     authMethod: 'Service account with scoped Oracle REST Data Services & mTLS',
     digitalEmployees: [
-      'Inventory data quality analyst',
-      'Replenishment planner',
       'Onboarding specialist',
-      'Receiving & invoice clerk',
       'Exceptions analyst',
       'Payments & close analyst',
     ],
@@ -71,9 +64,8 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     name: 'Oracle Fusion Cloud ERP',
     category: 'ERP',
     status: 'Native connector',
-    usedFor: 'Cloud purchasing, inventory balances and subledger payables',
+    usedFor: 'Cloud purchasing, receipts and subledger payables',
     reads: [
-      'Inventory organization balances and min-max thresholds',
       'Supplier site profiles, tax registrations and banking details',
       'Payables invoices, receipts and ledger period close status',
     ],
@@ -84,7 +76,6 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     ],
     authMethod: 'OAuth 2.0 JWT bearer assertion via Oracle IDCS',
     digitalEmployees: [
-      'Replenishment planner',
       'Onboarding specialist',
       'Exceptions analyst',
       'Payments & close analyst',
@@ -98,7 +89,7 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     status: 'Native connector',
     usedFor: 'Subsidiary purchase orders, item receipts and vendor bills',
     reads: [
-      'Item locations, reorder points and open transfer orders',
+      'Item records and open purchase order lines',
       'Vendor records, currency schedules and approval hierarchies',
       'Vendor bills, item receipts and open payables aging',
     ],
@@ -109,7 +100,6 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     authMethod: 'OAuth 2.0 M2M certificate authentication (RESTlets & SuiteTalk)',
     digitalEmployees: [
       'Buying assistant',
-      'Receiving & invoice clerk',
       'Exceptions analyst',
     ],
   },
@@ -119,20 +109,17 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     name: 'Microsoft Dynamics 365',
     category: 'ERP',
     status: 'Native connector',
-    usedFor: 'Supply chain warehouse stock, vendor collaboration and AP journals',
+    usedFor: 'Purchase orders, vendor collaboration and AP journals',
     reads: [
-      'On-hand inventory by site, warehouse and safety stock policy',
       'Confirmed purchase orders, product receipts and vendor invoices',
       'Vendor bank account workflows and financial dimensions',
     ],
     writes: [
-      'Planned order firming proposals and draft vendor invoice journals',
+      'Draft vendor invoice journals',
       'Hold flags when three-way match tolerance is exceeded',
     ],
     authMethod: 'Microsoft Entra ID app registration with least-privilege RBAC',
     digitalEmployees: [
-      'Inventory data quality analyst',
-      'Replenishment planner',
       'Exceptions analyst',
     ],
   },
@@ -144,16 +131,15 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     status: 'On request',
     usedFor: 'Discrete manufacturing BOM demand, shop receipts and supplier payables',
     reads: [
-      'BOM component allocations, warehouse lots and work-order demand',
+      'Lots received against purchase orders',
       'PO schedules, ASN receipts and supplier quality records',
     ],
     writes: [
-      'Shortage requisition proposals and invoice variance flags',
+      'Invoice variance flags',
     ],
     authMethod: 'ION API Gateway OAuth 2.0 service token',
     digitalEmployees: [
-      'Replenishment planner',
-      'Receiving & invoice clerk',
+      'Exceptions analyst',
     ],
   },
 
@@ -187,9 +173,9 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     name: 'Coupa',
     category: 'Procurement and supplier',
     status: 'In the demo',
-    usedFor: 'Shortage requisitions, supplier onboarding checks and PO dispatch',
+    usedFor: 'Requisitions, supplier onboarding checks and PO dispatch',
     reads: [
-      'Approved shortage requisitions, supplier risk profiles and contracts',
+      'Approved requisitions, supplier risk profiles and contracts',
       'Supplier portal submissions (banking, tax ID and origin declarations)',
       'Contract price schedules for NX-800 module sourcing',
     ],
@@ -203,7 +189,6 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
       'Sourcing analyst',
       'Onboarding specialist',
       'Buying assistant',
-      'Replenishment planner',
     ],
   },
   {
@@ -332,89 +317,6 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     ],
   },
 
-  // Supply chain and inventory
-  {
-    id: 'nc-kinaxis',
-    initials: 'KX',
-    name: 'Kinaxis',
-    category: 'Supply chain and inventory',
-    status: 'Native connector',
-    usedFor: 'Multi-plant supply/demand pegging, lead-time alerts and shortage scenarios',
-    reads: [
-      'Multi-echelon component supply pegging and weeks-of-cover projections',
-      'Supplier allocation constraints and plant build schedules',
-    ],
-    writes: [
-      'Shortage risk annotations and replenishment scenario inputs',
-    ],
-    authMethod: 'OAuth 2.0 client credentials with scenario-scoped permissions',
-    digitalEmployees: [
-      'Inventory risk analyst',
-      'Replenishment planner',
-      'Daily briefing assistant',
-    ],
-  },
-  {
-    id: 'nc-blue-yonder',
-    initials: 'BY',
-    name: 'Blue Yonder',
-    category: 'Supply chain and inventory',
-    status: 'Native connector',
-    usedFor: 'Demand forecasts, safety stock targets and warehouse dispatch status',
-    reads: [
-      'Statistical component demand forecasts and safety stock buffers',
-      'Inbound shipment ETAs and warehouse put-away queues',
-    ],
-    writes: [
-      'Replenishment order proposals within buyer autonomy limits',
-    ],
-    authMethod: 'Luminate Platform OAuth 2.0 service principal',
-    digitalEmployees: [
-      'Inventory risk analyst',
-      'Replenishment planner',
-    ],
-  },
-  {
-    id: 'nc-o9',
-    initials: 'o9',
-    name: 'o9',
-    category: 'Supply chain and inventory',
-    status: 'On request',
-    usedFor: 'Integrated business planning signals and supplier capacity risk flags',
-    reads: [
-      'S&OP component demand consensus and allocation gap alerts',
-      'Alternative supplier qualification readiness signals',
-    ],
-    writes: [
-      'Assessed shortage mitigation summaries for supply planners',
-    ],
-    authMethod: 'OAuth 2.0 bearer token scoped to planning tenant',
-    digitalEmployees: [
-      'Inventory risk analyst',
-      'Daily briefing assistant',
-    ],
-  },
-  {
-    id: 'nc-manhattan',
-    initials: 'MH',
-    name: 'Manhattan',
-    category: 'Supply chain and inventory',
-    status: 'Native connector',
-    usedFor: 'Bin-level warehouse counts, receiving docks and ASN exceptions',
-    reads: [
-      'Bin inventory balances, quarantine holds and cycle-count adjustments',
-      'Receiving dock logs and short-shipped lot discrepancies',
-    ],
-    writes: [
-      'Stock verification flags for Inventory data quality analyst review',
-    ],
-    authMethod: 'REST OAuth 2.0 service account scoped per plant',
-    digitalEmployees: [
-      'Inventory data quality analyst',
-      'Receiving & invoice clerk',
-    ],
-  },
-
   // Data platforms
   {
     id: 'nc-databricks',
@@ -422,22 +324,17 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     name: 'Databricks',
     category: 'Data platforms',
     status: 'In the demo',
-    usedFor: 'Trusted inventory snapshots, supplier risk tables and audit analytics',
+    usedFor: 'Supplier risk tables, invoice match history and audit analytics',
     reads: [
-      'Verified Plant North, Plant Central, and Plant South inventory position tables',
       'Lead-time variance, scrap rates and supplier on-time metrics',
-      'Cross-process exception telemetry for daily executive briefs',
+      'Source to Pay exception telemetry for the daily brief',
     ],
     writes: [
-      'Trusted position checkpoint stamps and anomaly check flags',
-      'Daily brief rollup snapshots after Stage 3 sign-off',
+      'Anomaly check flags on supplier and invoice records',
+      'Daily brief rollup snapshots',
     ],
     authMethod: 'Service principal OAuth M2M token scoped to Unity Catalog',
     digitalEmployees: [
-      'Inventory data quality analyst',
-      'Inventory enquiries assistant',
-      'Inventory risk analyst',
-      'Daily briefing assistant',
       'Supervisor',
     ],
   },
@@ -449,7 +346,7 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     status: 'Native connector',
     usedFor: 'Governed ERP snapshots, historical spend marts and SLA reporting',
     reads: [
-      'Curated inventory, PO and invoice match history tables',
+      'Curated PO and invoice match history tables',
       'Supplier quality and delivery variance benchmarks',
     ],
     writes: [
@@ -457,8 +354,6 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     ],
     authMethod: 'Key-pair RSA authentication with dedicated read role',
     digitalEmployees: [
-      'Inventory enquiries assistant',
-      'Daily briefing assistant',
       'Supervisor',
     ],
   },
@@ -468,9 +363,9 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     name: 'Google BigQuery',
     category: 'Data platforms',
     status: 'Native connector',
-    usedFor: 'Cross-plant stock telemetry, invoice exception cohorts and KPI queries',
+    usedFor: 'Invoice exception cohorts and KPI queries',
     reads: [
-      'Partitioned stock ledger tables and procurement cycle-time marts',
+      'Procurement cycle-time marts',
       'Compliance hold analytics and variance trend datasets',
     ],
     writes: [
@@ -478,8 +373,7 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     ],
     authMethod: 'Workload Identity Federation service account with dataset IAM',
     digitalEmployees: [
-      'Inventory enquiries assistant',
-      'Daily briefing assistant',
+      'Supervisor',
     ],
   },
 
@@ -560,7 +454,6 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     digitalEmployees: [
       'Onboarding specialist',
       'Trade compliance analyst',
-      'Daily briefing assistant',
     ],
   },
   {
@@ -578,8 +471,6 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     ],
     authMethod: 'OAuth 2.0 Bot Token scoped to approved operations channels',
     digitalEmployees: [
-      'Daily briefing assistant',
-      'Inventory enquiries assistant',
       'Supervisor',
     ],
   },
@@ -589,16 +480,15 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     name: 'Microsoft Teams',
     category: 'Work and documents',
     status: 'Native connector',
-    usedFor: 'Plant daily briefs, buyer alerts and exception triage messages',
+    usedFor: 'Daily briefs, buyer alerts and exception triage messages',
     reads: [
-      'Reply threads in plant supply and finance review channels',
+      'Reply threads in procurement and finance review channels',
     ],
     writes: [
       'Morning brief cards and deep links to Console Inbox decisions',
     ],
     authMethod: 'Microsoft Graph OAuth 2.0 webhook & bot registration',
     digitalEmployees: [
-      'Daily briefing assistant',
       'Supervisor',
     ],
   },
@@ -671,7 +561,6 @@ export const ODOO_LIVE_CONNECTOR: NativeConnectorRecord = {
     'Sourcing analyst',
     'Onboarding specialist',
     'Buying assistant',
-    'Receiving & invoice clerk',
     'Exceptions analyst',
     'Payments & close analyst',
   ],

@@ -76,7 +76,6 @@ function nativeStatusDot(status: NativeConnectorRecord['status']): string {
 }
 
 const SERVER_CAPABILITY_HINTS: Record<string, string> = {
-  'mcp-inventory-position': 'stock & replenishment',
   'mcp-supplier-master': 'onboarding write',
   'mcp-invoice-match': 'propose match',
   'mcp-payments-file': 'create payment proposal',

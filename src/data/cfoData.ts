@@ -1,4 +1,5 @@
 import { FlowId, RouteId } from '../types/console';
+import { SUPERVISOR_INCIDENTS } from './mockData';
 
 export interface CfoValueTile {
   id: string;
@@ -24,7 +25,8 @@ export interface CfoEndToEndStep {
   title: string;
   stageLabel: string;
   statusTone: 'sage' | 'tan';
-  digitalEmployee: string;
+  /** Absent where people do the step today (manual). */
+  digitalEmployee?: string;
   decidedBy: string;
 }
 
@@ -131,7 +133,6 @@ export const CFO_END_TO_END_STORY: CfoEndToEndStep[] = [
     title: 'Received, lot L-2211',
     stageLabel: 'Receive 4.1',
     statusTone: 'sage',
-    digitalEmployee: 'Receiving & invoice clerk',
     decidedBy: 'Tom Gallagher',
   },
   {
@@ -172,14 +173,14 @@ export const CFO_CONTROLS_SUMMARY: CfoControlItem[] = [
   {
     id: 'ctrl-limits',
     headline: '2 limits changed with approval',
-    detail: 'Safety-stock alert and Pay 6.1 duty rule updated with human sign-off · illustrative',
+    detail: 'Match tolerance and Pay 6.1 duty rule updated with human sign-off',
     tone: 'navy',
     targetRoute: 'governance',
   },
   {
     id: 'ctrl-sup',
-    headline: 'Supervisor: 1 incident open',
-    detail: 'Source 2.7 bank callback & lot L-2211 duty variance under active review',
+    headline: `Supervisor: ${SUPERVISOR_INCIDENTS.length} ${SUPERVISOR_INCIDENTS.length === 1 ? 'incident' : 'incidents'} open`,
+    detail: SUPERVISOR_INCIDENTS.map((i) => i.title).join(' · '),
     tone: 'tan',
     targetRoute: 'supervisor',
   },

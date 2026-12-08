@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { OctagonAlert, ShieldCheck } from 'lucide-react';
 import { DepartmentFilter, DepartmentFilterRow } from '../components/DepartmentFilterRow';
-import { FLOWS, SOURCE_TO_PAY_PEOPLE } from '../data/mockData';
+import { FLOWS, PEOPLE } from '../data/mockData';
 import { formatProcessLabel } from '../utils/format';
 
 interface GovernancePageProps {
@@ -64,7 +64,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({
                   color: 'var(--wc-navy-muted)',
                 }}
               >
-                Applies to all processes
+                Applies to all of Source to Pay
               </span>
             </div>
             <p className="text-[15px] mt-1 leading-relaxed wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
@@ -194,7 +194,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({
           <div className="min-w-0">
             <h3 className="font-display text-[20px] font-medium wc-wrap-anywhere">People and access</h3>
             <p className="text-[13px] mt-0.5 wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-              Named people accountable for sign-off, stewardship, engineering delivery, and audit.
+              Named people accountable for sign-off, administration, engineering delivery, and audit.
             </p>
           </div>
           <span
@@ -205,7 +205,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({
               color: 'var(--wc-navy-muted)',
             }}
           >
-            Applies to all processes
+            Applies to all of Source to Pay
           </span>
         </div>
 
@@ -221,7 +221,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({
               </tr>
             </thead>
             <tbody>
-              {SOURCE_TO_PAY_PEOPLE.map((person) => (
+              {PEOPLE.map((person) => (
                 <tr key={person.id}>
                   <td className="py-3 pr-4 font-medium wc-sticky-col min-w-[180px] whitespace-nowrap">
                     {person.name}

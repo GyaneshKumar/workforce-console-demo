@@ -58,7 +58,7 @@ export const S2P_STAGES: S2PStage[] = [
     name: 'Need',
     resultBeforeRun: 'Manual today · 12 reqs',
     resultAfterRun: '12 needs · NVK-IC-2207 shortage req · 2 pending',
-    incomingChip: 'From Inventory Act: shortage requisition (10,000 × NVK-IC-2207)',
+    incomingChip: 'Purchase request (10,000 × NVK-IC-2207)',
     outgoingChip: 'To stage 2: approved requisition',
     steps: [
       {
@@ -72,7 +72,7 @@ export const S2P_STAGES: S2PStage[] = [
         forwardHandOff: 'shortage need',
         plainSentence:
           'A requester or plant planner specifies the bought-in part, quantity, delivery plant, and target date — e.g. 10,000 × NVK-IC-2207 driver chips for NX-800 module assembly at Plant North.',
-        reads: 'NX-800 module bill of materials, Plant North schedule, Inventory shortage alert',
+        reads: 'NX-800 module bill of materials, Plant North schedule',
         produces: 'Draft purchase request',
         authorityLabel: 'Decision made here',
         authorityDetail: 'Requester confirms operational need and 3-week delivery target.',
@@ -93,7 +93,7 @@ export const S2P_STAGES: S2PStage[] = [
         live: false,
         forwardHandOff: 'budget-checked requisition',
         plainSentence:
-          'Buying assistant receives shortage requisitions (including Inventory 3.1 NVK-IC-2207 for 10,000 units), checks cost-centre budget ($42,000 illustrative), and prepares submission.',
+          'Buying assistant receives purchase requests (including NVK-IC-2207 for 10,000 units), checks cost-centre budget ($42,000 illustrative), and prepares submission.',
         reads: 'Draft purchase request, shortage hand-off, department budget ledger',
         produces: 'Validated requisition packet',
         authorityLabel: 'May do alone',
@@ -372,7 +372,7 @@ export const S2P_STAGES: S2PStage[] = [
     resultBeforeRun: 'Manual today · lot L-2211',
     resultAfterRun: 'Lot L-2211 (10,000 units) at Plant North',
     incomingChip: 'From stage 3: PO-4471',
-    outgoingChip: 'To Inventory: received lot with origin',
+    outgoingChip: 'To stage 5: received lot with origin',
     steps: [
       {
         id: '4.1',
@@ -381,15 +381,15 @@ export const S2P_STAGES: S2PStage[] = [
         title: 'Confirm receipt or service delivered',
         actorKind: 'person',
         jobTitle: 'Requester',
-        secondaryRole: 'Plant North receiving · chased by Receiving & invoice clerk',
+        secondaryRole: 'Plant North receiving',
         live: true,
         plainSentence:
-          'Confirms 10,000 units of NVK-IC-2207 received at Plant North (lot L-2211), carrying origin and tariff code HTS 8542.39 (illustrative), and hands off to Inventory.',
+          'Confirms 10,000 units of NVK-IC-2207 received at Plant North (lot L-2211), carrying origin and tariff code HTS 8542.39 (illustrative).',
         reads: 'PO-4471, Plant North delivery docket, customs origin & HTS 8542.39 (illustrative)',
         produces: 'Goods receipt note (lot L-2211 · HTS 8542.39 illustrative)',
         authorityLabel: 'Decision made here',
         authorityDetail: 'Receiving clerk confirms physical arrival, lot L-2211, and origin metadata at Plant North.',
-        workings: 'Records 10,000 units in lot L-2211 with tariff code HTS 8542.39 (illustrative) and sends "To Inventory: received lot with origin".',
+        workings: 'Records 10,000 units in lot L-2211 with tariff code HTS 8542.39 (illustrative) and hands the received lot with origin to Invoice.',
         countBeforeRun: '0 pending decisions',
         countAfterRun: 'Lot L-2211 (10,000 units) · 1 pending',
         doneHeadline: '10,000 units · L-2211',
@@ -439,7 +439,7 @@ export const S2P_STAGES: S2PStage[] = [
         stageIndex: 5,
         title: 'Capture and validate invoice',
         actorKind: 'digital',
-        jobTitle: 'Receiving & invoice clerk',
+        jobTitle: 'Exceptions analyst',
         live: false,
         plainSentence:
           'Extracts invoice lines ($42,000 illustrative) and pairs the customs entry (HTS 8542.39 illustrative) ahead of four-way matching.',

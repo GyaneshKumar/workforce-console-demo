@@ -22,7 +22,7 @@ import {
   getRosterActiveEmployeesForFlow,
   getRosterDesignedEmployeesForFlow,
 } from './employeeRoster';
-import { S2P_PERSONA_IDS } from './access/assignments';
+import { money, S2P_STORY } from './s2pStory';
 
 export const BUSINESS_DAYS: Record<number, { chip: string; short: string; date: string }> = {
   1: { chip: 'Day 1 - Tue 17 Nov', short: 'Day 1', date: 'Tue 17 Nov' },
@@ -35,12 +35,12 @@ export const PEOPLE: PersonProfile[] = [
     name: 'Elena Marsh',
     initials: 'EM',
     role: 'CFO',
-    scope: 'Norvik Technologies · All processes · Read and decide',
-    sees: 'Enterprise value metrics, escalated financial & trade decisions, cross-plant working-capital exposure, and governance oversight.',
-    does: 'Reviews week-level digital workforce value, decides escalated sourcing, duty, and restock exceptions, and oversees policy controls.',
+    scope: 'CFO · all of Source to Pay',
+    sees: 'Source to Pay value metrics, escalated financial & trade decisions, working-capital exposure, and governance oversight.',
+    does: 'Reviews week-level digital workforce value, decides escalated sourcing and duty exceptions, and oversees policy controls.',
     avatarTone: 'navy',
     accessLevel: 'Chief Financial Officer',
-    permissions: 'Read all processes · Decide escalations · Oversight',
+    permissions: 'Read all of Source to Pay · Decide escalations · Oversight',
     lastActive: 'Signed in now',
   },
   {
@@ -48,8 +48,8 @@ export const PEOPLE: PersonProfile[] = [
     name: 'Morgan Ellis',
     initials: 'ME',
     role: 'Admin',
-    scope: 'Governance board · All flows',
-    sees: 'Every process flow, supervisor health, governance limits, change pipeline, and full tamper-evident logs.',
+    scope: 'Governance board · Source to Pay',
+    sees: 'The Source to Pay flow, supervisor health, governance limits, change pipeline, and full tamper-evident logs.',
     does: 'Edits workflows, runs cycles, sets autonomy limits, triggers emergency stop controls, and approves structural changes.',
     avatarTone: 'navy',
     accessLevel: 'Admin, can edit workflows',
@@ -57,63 +57,11 @@ export const PEOPLE: PersonProfile[] = [
     lastActive: 'Today 08:29',
   },
   {
-    id: 'dana-whitfield',
-    name: 'Dana Whitfield',
-    initials: 'DW',
-    role: 'Supply planner',
-    scope: 'Inventory · Plant North and Plant Central',
-    sees: 'Plant North & Plant Central stock positions, Inventory risk analyst cases, Replenishment planner proposals, and Daily briefing assistant digests.',
-    does: 'Approves shortage requisitions (e.g. NVK-IC-2207 driver chip for NX-800 module) above threshold and clears replenishment orders.',
-    avatarTone: 'sage',
-    accessLevel: 'Flow Operator',
-    permissions: 'Approve cases · Query Inventory enquiries assistant · Read briefs',
-    lastActive: 'Today 08:15',
-  },
-  {
-    id: 'luis-ortega',
-    name: 'Luis Ortega',
-    initials: 'LO',
-    role: 'Supply planner',
-    scope: 'Inventory · Plant South',
-    sees: 'Plant South exceptions, cover alerts, Replenishment planner order drafts, and Inventory data quality analyst holds.',
-    does: 'Releases held replenishment orders for Plant South and resolves test-fixture transfer discrepancies.',
-    avatarTone: 'blue',
-    accessLevel: 'Flow Operator',
-    permissions: 'Approve South cases · Query Inventory enquiries assistant',
-    lastActive: 'Today 08:02',
-  },
-  {
-    id: 'mei-tanaka',
-    name: 'Mei Tanaka',
-    initials: 'MT',
-    role: 'Data steward',
-    scope: 'Inventory & Source to Pay · Data quality',
-    sees: 'Inventory data quality analyst position checks (such as lot L-2211 origin conflicts), master-data mismatches, and Onboarding specialist verification holds.',
-    does: 'Reconciles lot origin and unit conflicts, validates vendor tax records, and signs off trusted stock baselines.',
-    avatarTone: 'tan',
-    accessLevel: 'Data Governance',
-    permissions: 'Resolve data holds · Edit master rules',
-    lastActive: 'Yesterday 17:40',
-  },
-  {
-    id: 'arjun-mehta',
-    name: 'Arjun Mehta',
-    initials: 'AM',
-    role: 'Inventory lead',
-    scope: 'Inventory · Plant North, Plant Central, Plant South',
-    sees: 'Cross-plant stock balance across Plant North, Plant Central, and Plant South, plus Supervisor summaries.',
-    does: 'Rebalances critical NX-800 module components across plants and sets safety-stock policy overrides.',
-    avatarTone: 'navy',
-    accessLevel: 'Process Owner',
-    permissions: 'Rebalance stock · Approve policy exceptions',
-    lastActive: 'Today 07:50',
-  },
-  {
     id: 'claire-bennett',
     name: 'Claire Bennett',
     initials: 'CB',
     role: 'Controller',
-    scope: 'Source to Pay · Norvik Technologies',
+    scope: 'Source to Pay · Pay',
     reportsToPersonId: 'elena-marsh',
     sees: 'Pay 6.3 payment batch releases, Pay 6.1 four-way match duty variances, and Source to Pay governance health.',
     does: 'Performs dual-control cash release above $25,000, oversees duty accruals, and approves Finance control rules.',
@@ -127,7 +75,7 @@ export const PEOPLE: PersonProfile[] = [
     name: 'Priya Raman',
     initials: 'PR',
     role: 'Trade compliance lead',
-    scope: 'Source to Pay & Inventory · Trade compliance',
+    scope: 'Source to Pay · Trade compliance',
     sees: 'Country-of-origin conflicts (lot L-2211 China vs Malaysia), ownership & tariff screening (HTS 8542.39), and four-way match customs duty variances.',
     does: 'Reviews wafer-origin evidence from suppliers, approves customs broker corrections, and clears trade compliance holds.',
     avatarTone: 'tan',
@@ -166,7 +114,7 @@ export const PEOPLE: PersonProfile[] = [
     name: 'Hannah Brooks',
     initials: 'HB',
     role: 'Category manager',
-    scope: 'Procurement · Source to Pay 2.1',
+    scope: 'Source to Pay · Source and onboard · Semiconductors',
     sees: 'Sourcing recommendations, bid comparisons, second-source commercial dossiers, and category purchase orders.',
     does: 'Selects qualified second-source suppliers at Source 2.1 and approves category sourcing commitments.',
     avatarTone: 'navy',
@@ -179,7 +127,7 @@ export const PEOPLE: PersonProfile[] = [
     name: 'Leila Haddad',
     initials: 'LH',
     role: 'Category manager',
-    scope: 'Procurement · Source to Pay 2.1 · Packaging and indirect',
+    scope: 'Source to Pay · Source and onboard · Packaging and indirect',
     sees: 'Sourcing recommendations, bid comparisons and supplier awards for the Packaging and indirect category.',
     does: 'Selects suppliers and approves sourcing recommendations and awards for Packaging and indirect at Source 2.1.',
     avatarTone: 'sage',
@@ -192,7 +140,7 @@ export const PEOPLE: PersonProfile[] = [
     name: 'Rafael Costa',
     initials: 'RC',
     role: 'Supplier master lead',
-    scope: 'Procurement · Source to Pay 2.7',
+    scope: 'Source to Pay · Source and onboard',
     sees: 'Supplier onboarding packs, tax & insurance checks, trade screening clearances, and bank callback verification holds.',
     does: 'Approves verified supplier master records at Source 2.7 and lifts bank-verification payment holds after callback checks.',
     avatarTone: 'navy',
@@ -205,7 +153,7 @@ export const PEOPLE: PersonProfile[] = [
     name: 'Owen Carter',
     initials: 'OC',
     role: 'Procurement operations lead',
-    scope: 'Procurement · Source to Pay 1.2 & 3.1',
+    scope: 'Source to Pay · Order',
     sees: 'Shortage requisitions (Source 1.2), draft purchase orders (Order 3.1), and PO approvals above the $4,000 automated limit and $25,000 buyer cap.',
     does: 'Approves purchase orders (such as PO-4471 at $42,000 illustrative) above the buyer limit and oversees Buying assistant requisition & PO drafting.',
     avatarTone: 'navy',
@@ -218,12 +166,12 @@ export const PEOPLE: PersonProfile[] = [
     name: 'Nadia Reyes',
     initials: 'NR',
     role: 'Buyer',
-    scope: 'Procurement · Source to Pay 3.1',
+    scope: 'Source to Pay · Order',
     sees: 'Approved requisitions, draft purchase orders from the Buying assistant, and supplier order confirmations.',
-    does: 'Places purchase orders within the $25,000 buyer cap and sends larger orders to the Procurement operations lead.',
+    does: `Places purchase orders within the ${money(S2P_STORY.buyerLimit)} buyer limit and sends larger orders to the Procurement operations lead for approval.`,
     avatarTone: 'blue',
     accessLevel: 'Buyer',
-    permissions: 'Place POs within the buyer cap',
+    permissions: 'Place POs within the buyer limit',
     lastActive: 'Today 08:22',
   },
   {
@@ -231,7 +179,7 @@ export const PEOPLE: PersonProfile[] = [
     name: 'David Patel',
     initials: 'DP',
     role: 'AP lead',
-    scope: 'Accounts payable · Pay 6.1',
+    scope: 'Source to Pay · Invoice',
     sees: 'Four-way match queues, invoice receipt pairings, customs duty variances, and AP exception packets.',
     does: 'Approves matched variance resolutions, oversees invoice pairing, and coordinates customs duty corrections.',
     avatarTone: 'blue',
@@ -244,7 +192,7 @@ export const PEOPLE: PersonProfile[] = [
     name: 'Tom Gallagher',
     initials: 'TG',
     role: 'Receiving clerk',
-    scope: 'Operations · Plant North dock',
+    scope: 'Source to Pay · Receive · Plant North dock',
     sees: 'Plant North inbound deliveries, lot receipt logs (e.g. L-2211), and goods receipt exceptions.',
     does: 'Confirms physical goods arrivals, records lot origin & HTS tariff codes, and clears dock receipt holds.',
     avatarTone: 'sage',
@@ -252,28 +200,6 @@ export const PEOPLE: PersonProfile[] = [
     permissions: 'Record receipts · Log lot metadata',
     lastActive: 'Today 08:16',
   },
-];
-
-/**
- * Ids of the people the demo lists outside the sign-in picker: the Source to Pay people
- * with access roles, plus Sam Okafor (Engineer), who owns connectors and ships rule changes
- * (build spec 3.2). Prompt R2 deletes the four people of removed processes from PEOPLE,
- * and this filter with them.
- */
-export const SOURCE_TO_PAY_PERSON_IDS: readonly string[] = [...S2P_PERSONA_IDS, 'sam-okafor'];
-
-export const SOURCE_TO_PAY_PEOPLE: PersonProfile[] = PEOPLE.filter((p) =>
-  SOURCE_TO_PAY_PERSON_IDS.includes(p.id)
-);
-
-export const NORVIK_CAST = [
-  { name: 'Claire Bennett', role: 'Controller', scope: 'Norvik Technologies · Pay 6.3 release' },
-  { name: 'Priya Raman', role: 'Trade compliance lead', scope: 'Norvik Technologies · Origin & Duty' },
-  { name: 'David Patel', role: 'AP lead', scope: 'Norvik Technologies · Pay 6.1' },
-  { name: 'Hannah Brooks', role: 'Category manager', scope: 'Norvik Technologies · Source 2.1' },
-  { name: 'Rafael Costa', role: 'Supplier master lead', scope: 'Norvik Technologies · Source 2.7' },
-  { name: 'Owen Carter', role: 'Procurement operations lead', scope: 'Norvik Technologies · Source 1.2 & Order 3.1' },
-  { name: 'Tom Gallagher', role: 'Receiving clerk', scope: 'Norvik Technologies · Plant North' },
 ];
 
 export const FLOWS: Record<FlowId, FlowConfig> = {
@@ -297,7 +223,7 @@ export const FLOWS: Record<FlowId, FlowConfig> = {
         id: 's2p-stage-1',
         index: 1,
         name: 'Need',
-        summary: 'Capture operational purchase needs — including shortage requisitions from Inventory — before sourcing begins.',
+        summary: 'Capture operational purchase needs before sourcing begins.',
         notOnboardedChips: ['1.1 Purchase need capture — Not onboarded yet'],
         steps: [
           {
@@ -309,7 +235,7 @@ export const FLOWS: Record<FlowId, FlowConfig> = {
             lane: 'Person',
             live: false,
             handOffTo: 'Source stage',
-            handOffLabel: 'Requisition 10,000 × NVK-IC-2207 (from Inventory Act)',
+            handOffLabel: 'Requisition 10,000 × NVK-IC-2207',
             workings: 'Not onboarded yet. Captures Plant North shortage requisition for 10,000 × NVK-IC-2207 driver chips (for the NX-800 module) in Norvik ERP.',
             note: 'Not onboarded yet',
           },
@@ -464,7 +390,7 @@ export const FLOWS: Record<FlowId, FlowConfig> = {
         id: 's2p-stage-4',
         index: 4,
         name: 'Receive',
-        summary: 'Log goods receipts at Plant North with lot origin & tariff codes and hand off to Inventory.',
+        summary: 'Log goods receipts at Plant North with lot origin & tariff codes.',
         notOnboardedChips: [
           '4.1 Delivery receipt — Not onboarded yet',
           '4.2 Inspection & variance — Not onboarded yet',
@@ -479,7 +405,7 @@ export const FLOWS: Record<FlowId, FlowConfig> = {
             lane: 'Person',
             live: false,
             handOffTo: '4.2',
-            handOffLabel: 'To Inventory: received lot with origin',
+            handOffLabel: 'Received lot with origin',
             workings: 'Not onboarded yet. Logs 10,000 units of NVK-IC-2207 at Plant North, lot L-2211, carrying origin & tariff code HTS 8542.39 (illustrative).',
             note: 'Not onboarded yet',
           },
@@ -782,16 +708,17 @@ export const HANDLED_WITHOUT_YOU_TODAY: HandledAutoItem[] = [
   },
 ];
 
+/** Exactly one open incident (build spec section 6, last bullet). */
 export const SUPERVISOR_INCIDENTS: SupervisorIncident[] = [
   {
     id: 'inc-s2p-bank',
-    title: 'Supplier bank verification & origin duty variance (Source 2.7 / Pay 6.1)',
+    title: 'Onboarding specialist asked for bank details by email for Kestrel Components',
     detail:
-      'Tembusu Microdevices Sdn Bhd payment remains blocked pending Rafael Costa bank callback verification, and lot L-2211 customs entry introduced $10,500 (illustrative) additional duty routed to Priya Raman and David Patel.',
+      'Rule: bank details are collected only through the supplier form. Stopped before sending.',
     process: 'source-to-pay',
-    department: 'Trade compliance',
+    department: 'Procurement',
     severity: 'High',
-    owner: 'Priya Raman',
+    owner: 'Rafael Costa',
   },
 ];
 
@@ -1052,7 +979,7 @@ export const ARCHITECTURE_LAYERS: ArchitectureLayer[] = [
     boxes: [
       {
         name: 'Human decision makers',
-        does: 'Elena Marsh, Morgan Ellis, Dana Whitfield, Luis Ortega, Mei Tanaka, Arjun Mehta, Claire Bennett, Priya Raman, Hannah Brooks, Rafael Costa, Owen Carter, and David Patel review escalated cases.',
+        does: 'Elena Marsh, Morgan Ellis, Claire Bennett, Priya Raman, Hannah Brooks, Leila Haddad, Rafael Costa, Owen Carter, and David Patel review escalated cases.',
       },
       {
         name: 'Autonomy & spend limits',
@@ -1076,7 +1003,7 @@ export const ARCHITECTURE_LAYERS: ArchitectureLayer[] = [
       },
       {
         name: 'Stage & hand-off router',
-        does: 'Routes cases cleanly between Inventory and Source to Pay (e.g. shortage requisitions and received lots with origin).',
+        does: 'Routes cases cleanly between the six Source to Pay stages (e.g. a received lot with origin passed from Receive to Invoice).',
       },
       {
         name: 'Tamper-evident ledger',
@@ -1096,7 +1023,7 @@ export const ARCHITECTURE_LAYERS: ArchitectureLayer[] = [
       },
       {
         name: 'Designed roster',
-        does: 'Sourcing analyst, Buying assistant, Receiving & invoice clerk, Payments & close analyst, Data steward assistant, Cycle count clerk, Inventory policy planner, Supplier follow-up specialist, and Operations control specialist.',
+        does: 'Sourcing analyst, Buying assistant, and Payments & close analyst.',
       },
     ],
   },
@@ -1104,15 +1031,15 @@ export const ARCHITECTURE_LAYERS: ArchitectureLayer[] = [
     id: 'arch-4',
     layerNumber: 'Layer 4',
     title: 'Capabilities',
-    purpose: 'Reusable, deterministic checks and bounded reasoning modules shared across flows.',
+    purpose: 'Reusable, deterministic checks and bounded reasoning modules shared across Source to Pay steps.',
     boxes: [
       {
         name: 'Validation & matching rules',
-        does: 'Lot origin verification, bank-mandate verification, days-of-cover math, and four-way tolerance matching.',
+        does: 'Lot origin verification, bank-mandate verification, duplicate invoice detection, and four-way tolerance matching.',
       },
       {
         name: 'Structured query & brief builder',
-        does: 'Turns trusted ledgers into grounded answers (Inventory enquiries assistant) and single-page morning digests (Daily briefing assistant).',
+        does: 'Turns trusted ledgers into grounded answers (Ask) and single-page morning digests (Brief).',
       },
       {
         name: 'Language model switch',
@@ -1124,11 +1051,11 @@ export const ARCHITECTURE_LAYERS: ArchitectureLayer[] = [
     id: 'arch-5',
     layerNumber: 'Layer 5',
     title: 'Systems of record',
-    purpose: 'Existing enterprise ERPs, warehouse ledgers, customs filings, and supplier portals that remain the source of truth.',
+    purpose: 'Existing enterprise ERPs, customs filings, and supplier portals that remain the source of truth.',
     boxes: [
       {
-        name: 'Plant ERP & WMS',
-        does: 'Stores Plant North, Plant Central, and Plant South balances, lot metadata, and committed orders.',
+        name: 'Norvik ERP',
+        does: 'Stores purchase orders, goods receipts at the Plant North and Plant South docks, and lot metadata.',
       },
       {
         name: 'Norvik AP & supplier registry',
@@ -1313,8 +1240,7 @@ export const CONNECTORS_INITIAL: SystemConnector[] = [
     owner: 'Sam Okafor',
     endpointLabel: 'internal://norvik-erp-gateway/v2',
     scopesGranted: [
-      'inventory.stock.read',
-      'replenishment.po.propose',
+      'purchase-order.read',
       'ap.invoice.read',
       'goods-receipt.read',
     ],
@@ -1642,48 +1568,7 @@ export const MCP_SERVERS_INITIAL: McpServerRecord[] = [
 ];
 
 export const ACCESS_MATRIX_INITIAL: Record<string, Record<string, AccessLevel>> = {
-  'emp-sentry': {
-    'mcp-inventory-position': 'Read',
-    'mcp-supplier-master': 'None',
-    'mcp-invoice-match': 'None',
-    'mcp-payments-file': 'None',
-    'mcp-payment-release': 'None',
-    'mcp-document-intake': 'None',
-  },
-  'emp-lantern': {
-    'mcp-inventory-position': 'Read',
-    'mcp-supplier-master': 'None',
-    'mcp-invoice-match': 'None',
-    'mcp-payments-file': 'None',
-    'mcp-payment-release': 'None',
-    'mcp-document-intake': 'None',
-  },
-  'emp-scout': {
-    'mcp-inventory-position': 'Read',
-    'mcp-supplier-master': 'None',
-    'mcp-invoice-match': 'None',
-    'mcp-payments-file': 'None',
-    'mcp-payment-release': 'None',
-    'mcp-document-intake': 'None',
-  },
-  'emp-herald': {
-    'mcp-inventory-position': 'Read',
-    'mcp-supplier-master': 'None',
-    'mcp-invoice-match': 'None',
-    'mcp-payments-file': 'None',
-    'mcp-payment-release': 'None',
-    'mcp-document-intake': 'None',
-  },
-  'emp-depot': {
-    'mcp-inventory-position': 'Propose',
-    'mcp-supplier-master': 'Read',
-    'mcp-invoice-match': 'None',
-    'mcp-payments-file': 'None',
-    'mcp-payment-release': 'None',
-    'mcp-document-intake': 'None',
-  },
   'emp-onboarding-assistant': {
-    'mcp-inventory-position': 'None',
     'mcp-supplier-master': 'Write',
     'mcp-invoice-match': 'None',
     'mcp-payments-file': 'None',
@@ -1691,7 +1576,6 @@ export const ACCESS_MATRIX_INITIAL: Record<string, Record<string, AccessLevel>> 
     'mcp-document-intake': 'Read',
   },
   'emp-match-assistant': {
-    'mcp-inventory-position': 'None',
     'mcp-supplier-master': 'Read',
     'mcp-invoice-match': 'Propose',
     'mcp-payments-file': 'Propose',
@@ -1699,7 +1583,6 @@ export const ACCESS_MATRIX_INITIAL: Record<string, Record<string, AccessLevel>> 
     'mcp-document-intake': 'Read',
   },
   'emp-trade-compliance-analyst': {
-    'mcp-inventory-position': 'Read',
     'mcp-supplier-master': 'Read',
     'mcp-invoice-match': 'Read',
     'mcp-payments-file': 'None',

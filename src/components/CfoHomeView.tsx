@@ -6,6 +6,7 @@ import {
   CFO_VALUE_TILES,
 } from '../data/cfoData';
 import { DIGITAL_EMPLOYEES_ROSTER } from '../data/employeeRoster';
+import { SUPERVISOR_INCIDENTS } from '../data/mockData';
 import {
   DigitalEmployeeRecord,
   InboxDecision,
@@ -24,12 +25,9 @@ export interface S2PMoveSummary {
 }
 
 const PRIORITY_EMPLOYEE_ORDER = [
-  'emp-depot',
   'emp-onboarding-assistant',
   'emp-trade-compliance-analyst',
   'emp-match-assistant',
-  'emp-sentry',
-  'emp-scout',
 ];
 
 export function selectTopSixEmployees(employees: DigitalEmployeeRecord[]): DigitalEmployeeRecord[] {
@@ -522,7 +520,9 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
               <div className="flex items-center justify-between gap-2 text-[12.5px] py-0.5">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <span className="wc-dot wc-dot-tan shrink-0" />
-                  <span className="truncate">1 supervisor incident open</span>
+                  <span className="truncate">
+                    {pluralize(SUPERVISOR_INCIDENTS.length, 'supervisor incident')} open
+                  </span>
                 </div>
                 <button
                   type="button"
@@ -588,15 +588,21 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
               >
                 <div>
                   <span style={{ color: 'var(--wc-navy-muted)' }}>Digital: </span>
-                  <button
-                    type="button"
-                    onClick={() => onOpenEmployeeProfile(step.digitalEmployee)}
-                    className="font-medium underline underline-offset-2 text-left cursor-pointer"
-                    style={{ color: 'var(--wc-navy)' }}
-                    title={step.digitalEmployee}
-                  >
-                    {step.digitalEmployee}
-                  </button>
+                  {step.digitalEmployee ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenEmployeeProfile(step.digitalEmployee ?? '')}
+                      className="font-medium underline underline-offset-2 text-left cursor-pointer"
+                      style={{ color: 'var(--wc-navy)' }}
+                      title={step.digitalEmployee}
+                    >
+                      {step.digitalEmployee}
+                    </button>
+                  ) : (
+                    <span className="font-medium" style={{ color: 'var(--wc-navy)' }}>
+                      Manual today
+                    </span>
+                  )}
                 </div>
                 <div>
                   <span style={{ color: 'var(--wc-navy-muted)' }}>Person: </span>
