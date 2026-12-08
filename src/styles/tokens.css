@@ -25,6 +25,8 @@
   --wc-muted: #5D667A;
   --wc-line: #E4E7EE;
   --wc-line-strong: #CDD2DD;
+  /* Input boundary (WCAG 1.4.11): 3.15:1 on --wc-ground, 3.38:1 on --wc-card. Only for form fields; card and table lines stay light. */
+  --wc-input-line: #848C9C;
   --wc-primary: #2240C4;
   --wc-primary-soft: #EAEEFC;
   --wc-accent: #C9801A;

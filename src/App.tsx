@@ -86,6 +86,7 @@ import { SetupInbox } from './components/setup/SetupInbox';
 import { SetupCaseOpener } from './components/setup/SetupCaseLink';
 import { SetupCasePage } from './pages/setup/SetupCasePage';
 import { openSetupInboxItems, setupInboxCount, setupInboxFor, setupInformationFor, setupItemWith } from './domain/setupInbox';
+import { tourAllProgressText } from './data/setupTourProgress';
 import { isSetupTourMove, runSetupTourMove, tourActionDone, TOUR_DECISION_ACTIONS } from './data/setupTourMoves';
 import { openCaseFromRow, runTourUiOps, setupInboxRow, waitFor } from './components/tourDriver';
 import { DigitalEmployeeJoiningPage } from './pages/setup/DigitalEmployeeJoiningPage';
@@ -1962,8 +1963,15 @@ export default function App() {
   const inboxCount = useMemo(() => inboxBadgeFor(currentUser, viewCases, lifecycle.now), [currentUser, viewCases, lifecycle.now]);
   // A tour caption that states a count reads it from the cases on screen (TourStep.liveText).
   // The set-up tour's closing card names what is still waiting, and for whom (each in that person's Inbox).
+  // A step that decides every item of a kind (`inbox.all`) shows where it stands, so each Next visibly moves the card on.
+  const allStep = tourOpen ? activeTourTrack.steps[tourStepIndex] : undefined;
+  const allOpen = allStep?.inbox?.all ? setupInboxFor(setup, currentUser.id, goLiveLogCheck).filter((i) => i.kind === allStep.inbox?.kind).sort((a, b) => Number(b.id === setupCaseId) - Number(a.id === setupCaseId)) : [];
+  const [allStart, setAllStart] = useState({ key: '', total: 0 });
+  const allKey = allStep?.inbox?.all ? `${activeTourTrack.id}:${tourStepIndex}` : '';
+  if (allStart.key !== allKey || allOpen.length > allStart.total) setAllStart({ key: allKey, total: allOpen.length });
+  const allProgress = allStep?.inbox?.all ? tourAllProgressText(setup, currentUser.id, allStep.inbox.kind, allOpen, allStart.total) : null;
   const tourTrackShown = useMemo(() => {
-    const steps = activeTourTrack.steps.map((st) => (st.liveText ? { ...st, ...st.liveText(viewCases) } : st));
+    const steps = activeTourTrack.steps.map((st, i) => (st.liveText ? { ...st, ...st.liveText(viewCases) } : i === tourStepIndex && allProgress ? { ...st, body: `${st.body} ${allProgress}${allProgress.endsWith("?") ? "" : "."}` } : st));
     const stillWaiting =
       activeTourTrack.id === 'new-organisation'
         ? openSetupInboxItems(setup, goLiveLogCheck).filter((i) => i.inboxKind !== 'information')
@@ -1973,7 +1981,7 @@ export default function App() {
         ? `${activeTourTrack.completionBody} Still waiting: ${stillWaiting.map((i) => `${i.id}, "${i.question}", ${i.deciderIds.length > 0 ? `in ${setupItemWith(i)}'s Inbox` : `with ${setupItemWith(i)}`}`).join('; ')}.`
         : activeTourTrack.completionBody;
     return { ...activeTourTrack, steps, completionBody };
-  }, [activeTourTrack, viewCases, lifecycle.now, setup, goLiveLogCheck]);
+  }, [activeTourTrack, viewCases, lifecycle.now, setup, goLiveLogCheck, tourStepIndex, allProgress]);
 
   const needsAPersonCaseCount = useMemo(
     () => countNeedsAPerson(listedCases(casesVisibleTo(currentUser, viewCases, 'source-to-pay')), 'source-to-pay'),
