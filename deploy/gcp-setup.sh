@@ -2,19 +2,26 @@
 # Creates the hosted demo's GCP pieces: VM, firewall, load balancer with IAP, two routes, certificate,
 # and a $50 budget. Run from a workstation with gcloud signed in, only after Gyanesh's yes.
 #
-#   PROJECT=ga-p2p-workforce-proto DEMO_HOST=demo.example.com ODOO_HOST=odoo.example.com \
+#   PROJECT=ga-p2p-workforce-proto [DEMO_HOST=demo.example.com ODOO_HOST=odoo.example.com] \
 #   ALLOWED_USERS="user:a@example.com,user:b@example.com" BILLING_ACCOUNT=XXXXXX-XXXXXX-XXXXXX \
-#   ALERT_EMAILS_CHANNEL="" bash deploy/gcp-setup.sh
+#   bash deploy/gcp-setup.sh
 #
 # IAP and accounts outside a Google Workspace organization (for example gmail.com) need your own OAuth
 # client: create one (APIs & Services > Credentials > OAuth client ID, type Web) and pass
 # IAP_CLIENT_ID and IAP_CLIENT_SECRET. Inside one organization, IAP's Google-managed client is enough.
 set -euo pipefail
-: "${PROJECT:?}" "${DEMO_HOST:?}" "${ODOO_HOST:?}" "${ALLOWED_USERS:?}" "${BILLING_ACCOUNT:?}"
+: "${PROJECT:?}" "${ALLOWED_USERS:?}" "${BILLING_ACCOUNT:?}"
 REGION=${REGION:-us-west1}; ZONE=${ZONE:-us-west1-b}; NAME=norvik-demo
 g() { gcloud --project "$PROJECT" "$@"; }
 
 g services enable compute.googleapis.com iap.googleapis.com billingbudgets.googleapis.com secretmanager.googleapis.com
+
+# The public address comes first, so temporary nip.io names can be built from it when no domain is given.
+g compute addresses create "$NAME-ip" --global
+IP=$(g compute addresses describe "$NAME-ip" --global --format 'value(address)')
+DEMO_HOST=${DEMO_HOST:-demo.$IP.nip.io}
+ODOO_HOST=${ODOO_HOST:-odoo.$IP.nip.io}
+echo "Hosts: $DEMO_HOST and $ODOO_HOST at $IP"
 
 # VM: no inbound from the internet; an ephemeral address for outbound (image pulls) only.
 g compute instances create "$NAME" --zone "$ZONE" --machine-type e2-medium \
@@ -52,7 +59,6 @@ g compute url-maps add-path-matcher "$NAME-lb" --global --path-matcher-name demo
   --path-rules "/mcp=$NAME-mcp,/mcp/*=$NAME-mcp,/.well-known/*=$NAME-mcp,/oauth/*=$NAME-mcp" --new-hosts "$DEMO_HOST"
 g compute ssl-certificates create "$NAME-cert" --global --domains "$DEMO_HOST,$ODOO_HOST"
 g compute target-https-proxies create "$NAME-https" --url-map "$NAME-lb" --ssl-certificates "$NAME-cert" --global
-g compute addresses create "$NAME-ip" --global
 g compute forwarding-rules create "$NAME-fr" --global --load-balancing-scheme EXTERNAL_MANAGED \
   --target-https-proxy "$NAME-https" --ports 443 --address "$NAME-ip"
 
@@ -64,11 +70,11 @@ gcloud billing budgets create --billing-account "$BILLING_ACCOUNT" --display-nam
 
 NUM=$(g projects describe "$PROJECT" --format 'value(projectNumber)')
 SID=$(g compute backend-services describe "$NAME-app" --global --format 'value(id)')
-IP=$(g compute addresses describe "$NAME-ip" --global --format 'value(address)')
 cat <<DONE
 
 Created. Next:
-  1. DNS: point $DEMO_HOST and $ODOO_HOST at $IP (the certificate turns active once both resolve).
+  1. DNS: point $DEMO_HOST and $ODOO_HOST at $IP (nip.io names already do). The certificate turns
+     active once both resolve, which can take 15 to 60 minutes.
   2. On the VM:  gcloud compute ssh $NAME --zone $ZONE --tunnel-through-iap
      then clone the repo and run:
      DEMO_HOST=$DEMO_HOST ODOO_HOST=$ODOO_HOST IAP_AUDIENCE=/projects/$NUM/global/backendServices/$SID bash deploy/vm-setup.sh
