@@ -51,6 +51,43 @@ describe('S2P story figures', () => {
     expect(po4471.entrySummary.duty).toBe(10_500);
   });
 
+  // The sum tests above let compensating errors through; these pin each figure.
+  it('pins each weekly invoice figure', () => {
+    expect({ ...S2P_STORY.weeklyInvoices }).toEqual({
+      total: 208,
+      touchless: 148,
+      resolvedByPerson: 57,
+      waitingForReceipt: 2,
+      duplicatesStopped: 1,
+    });
+  });
+
+  it('pins the part quantity, unit price and landed cost with duty', () => {
+    expect(S2P_STORY.part.quantity).toBe(10_000);
+    expect(S2P_STORY.part.unitPrice).toBe(4.2);
+    expect(S2P_STORY.part.landedCostWithDuty).toBe(5.25);
+  });
+
+  it('the duty payment has its own date, Fri 20 Nov', () => {
+    const { dutyPayment } = S2P_STORY.po4471;
+    expect(dutyPayment.paidOn).toBe('Fri 20 Nov');
+    expect(dutyPayment.text).toBe('$10,500, paid Fri 20 Nov as declared');
+    expect(S2P_STORY.timeline.find((r) => r.event === 'Duty of $10,500 paid as declared')?.when).toBe('Fri 20 Nov');
+  });
+
+  it('is read-only for consumers (checked by the compiler in npm run lint)', () => {
+    // Never called: each line must fail to compile, or @ts-expect-error fails the lint.
+    const mutate = () => {
+      // @ts-expect-error part is read-only
+      S2P_STORY.part.quantity = 1;
+      // @ts-expect-error paymentRun is read-only
+      S2P_STORY.paymentRun.amount = 1;
+      // @ts-expect-error weeklyInvoices is read-only
+      S2P_STORY.weeklyInvoices.total = 1;
+    };
+    expect(typeof mutate).toBe('function');
+  });
+
   // TODO(R9): un-skip once prompt R9 "Wording sweep and banned strings" has rewritten the hits.
   it.skip('no banned string from section 8 appears in src', async () => {
     const hits = await findBannedStrings();

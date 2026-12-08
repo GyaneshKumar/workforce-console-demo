@@ -1,40 +1,37 @@
-import type { CaseOutcome, RoutingRow } from '../../types/access';
+import type { CaseOutcome, RoleId, RoutingRow } from '../../types/access';
 
-// Routing table: one row per case type. The full table (informed roles per case type)
-// is on the access review page; this file holds only what the build spec states.
-// Rows with an empty informedRoleIds are waiting for that table, not "nobody informed".
+// Routing table (build spec, section 7, A1), row for row. One row per case type.
+// The role a case goes to after the time limit is the deciding role's roleAboveId.
+// Outcome ids are generic; labels per case type belong to Rohan's caseTypes.ts.
+// The CFO is informed nowhere: the CFO already sees every open case read-only.
 
 export const DEFAULT_TIME_LIMIT_HOURS = 24;
 
-const ALL_OUTCOMES: CaseOutcome[] = ['approve', 'reject', 'send-back'];
+const ALL: CaseOutcome[] = ['approve', 'reject', 'send-back'];
+const NO_SEND_BACK: CaseOutcome[] = ['approve', 'reject'];
 
 const row = (
   caseType: RoutingRow['caseType'],
   scopeFrom: RoutingRow['scopeFrom'],
-  informedRoleIds: RoutingRow['informedRoleIds'] = [],
-): RoutingRow => ({
-  caseType,
-  scopeFrom,
-  informedRoleIds,
-  timeLimitHours: DEFAULT_TIME_LIMIT_HOURS,
-  outcomes: ALL_OUTCOMES,
-});
+  informedRoleIds: RoleId[],
+  outcomes: CaseOutcome[],
+): RoutingRow => ({ caseType, scopeFrom, informedRoleIds, timeLimitHours: DEFAULT_TIME_LIMIT_HOURS, outcomes });
 
 export const ROUTING_ROWS: RoutingRow[] = [
-  row('sourcing-recommendation', 'category'),
-  row('supplier-award', 'category'),
-  row('supplier-activation', 'process'),
-  row('supplier-bank-change', 'process'),
-  row('po-above-buyer-cap', 'process'),
-  row('invoice-match-exception', 'process'),
-  row('duplicate-invoice', 'process'),
-  row('invoice-without-po', 'cost-centre', ['ap-lead']),
-  row('duty-correction', 'process'),
-  row('supplier-claim', 'process'),
-  row('payment-run-release', 'process'),
-  row('config-change', 'process'),
-  row('access-request', 'process'),
-  row('agent-assignment', 'process'),
-  row('agent-move-up', 'process'),
-  row('go-live', 'process'),
+  row('sourcing-recommendation', 'category', ['procurement-operations-lead'], ALL),
+  row('supplier-award', 'category', ['supplier-master-lead'], ALL),
+  row('supplier-activation', 'process', ['category-manager'], ALL),
+  row('supplier-bank-change', 'process', ['ap-lead'], ALL),
+  row('po-above-buyer-cap', 'process', ['category-manager'], ALL),
+  row('invoice-match-exception', 'process', [], ALL),
+  row('duplicate-invoice', 'process', [], NO_SEND_BACK),
+  row('invoice-without-po', 'process', ['ap-lead'], ALL),
+  row('duty-correction', 'process', ['ap-lead'], ALL),
+  row('supplier-claim', 'process', ['category-manager'], ALL),
+  row('payment-run-release', 'process', ['ap-lead'], NO_SEND_BACK),
+  row('config-change', 'process', ['admin'], NO_SEND_BACK),
+  row('access-request', 'process', ['admin'], NO_SEND_BACK),
+  row('agent-assignment', 'process', ['admin'], NO_SEND_BACK),
+  row('agent-move-up', 'process', ['admin', 'auditor'], NO_SEND_BACK),
+  row('go-live', 'process', ['admin', 'auditor'], NO_SEND_BACK),
 ];

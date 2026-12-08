@@ -3,9 +3,11 @@ import type { Permission, RoleId } from '../../types/access';
 import { AUTHORITY_ROWS } from './authority';
 import { ACCEPTED_CONFLICT_PAIRS, CONFLICT_PAIRS } from './conflicts';
 import { ROLES } from './roles';
+import { ROUTING_ROWS } from './routing';
 
-// Value pins for the K1 access data: explicit expected tables, no snapshot files.
-// A wrongly edited value in authority.ts, conflicts.ts or roles.ts turns one of these red.
+// Value pins for the access data (K1, amended by K1b from section 7 of the access spec):
+// explicit expected tables, no snapshot files. A wrongly edited value in authority.ts,
+// routing.ts, conflicts.ts or roles.ts turns one of these red.
 // To change a value on purpose, change it here as well, against the access spec.
 
 describe('authority table values', () => {
@@ -23,6 +25,7 @@ describe('authority table values', () => {
       ['duty-correction', 1_000, 25_000, 'trade-compliance-lead', null, null],
       ['duty-correction', 25_000, 100_000, 'controller', 'trade-compliance-lead', 'always'],
       ['duty-correction', 100_000, null, 'cfo', null, null],
+      ['po-above-buyer-cap', 0, 25_000, 'buyer', null, null],
       ['po-above-buyer-cap', 25_000, null, 'procurement-operations-lead', null, null],
       ['sourcing-recommendation', 0, null, 'category-manager', null, null],
       ['supplier-award', 0, null, 'category-manager', null, null],
@@ -31,8 +34,7 @@ describe('authority table values', () => {
       ['invoice-match-exception', 0, null, 'ap-lead', null, null],
       ['duplicate-invoice', 0, null, 'ap-lead', null, null],
       ['supplier-claim', 0, null, 'ap-lead', null, null],
-      ['invoice-without-po', 0, 5_000, 'budget-owner', null, null],
-      ['invoice-without-po', 5_000, 50_000, 'budget-owner', null, null],
+      ['invoice-without-po', 0, 50_000, 'budget-owner', null, null],
       ['invoice-without-po', 50_000, null, 'cfo', null, null],
       ['payment-run-release', 0, 1_000_000, 'controller', 'cfo', 'changed-bank-account'],
       ['payment-run-release', 1_000_000, null, 'controller', 'cfo', 'always'],
@@ -41,6 +43,62 @@ describe('authority table values', () => {
       ['agent-assignment', 0, null, 'owner-of-role-concerned', null, null],
       ['agent-move-up', 0, null, 'owner-of-role-concerned', null, null],
       ['go-live', 0, null, 'controller', 'cfo', 'always'],
+    ]);
+  });
+
+  it('has exactly these notes and no-case flags', () => {
+    const owner =
+      'Owner of the role concerned; if the person who raised it holds the owner role, the role above it. ' +
+      'A change concerning the CFO role is decided by the Controller';
+    const notes = AUTHORITY_ROWS.map((r) => [r.caseType, r.max, r.note ?? null, r.noCaseRaised ?? false]);
+    expect(notes).toEqual([
+      ['duty-correction', 1_000, 'Digital employee within its limit', false],
+      ['duty-correction', 25_000, null, false],
+      ['duty-correction', 100_000, null, false],
+      ['duty-correction', null, null, false],
+      ['po-above-buyer-cap', 25_000, 'Within the buyer limit: the Buyer issues the PO and no case is raised', true],
+      ['po-above-buyer-cap', null, null, false],
+      ['sourcing-recommendation', null, 'Category manager for the category', false],
+      ['supplier-award', null, 'Category manager for the category', false],
+      ['supplier-activation', null, null, false],
+      ['supplier-bank-change', null, 'In practice: Treasury', false],
+      ['invoice-match-exception', null, null, false],
+      ['duplicate-invoice', null, null, false],
+      ['supplier-claim', null, null, false],
+      ['invoice-without-po', 50_000, null, false],
+      ['invoice-without-po', null, null, false],
+      ['payment-run-release', 1_000_000, 'CFO second approval if the run holds a first payment to a changed bank account', false],
+      ['payment-run-release', null, null, false],
+      ['config-change', null, owner, false],
+      ['access-request', null, owner, false],
+      ['agent-assignment', null, owner, false],
+      ['agent-move-up', null, owner, false],
+      ['go-live', null, null, false],
+    ]);
+  });
+});
+
+describe('routing table values (A1)', () => {
+  it('has exactly these rows: case type, scope from, informed roles, time limit hours, outcomes', () => {
+    const ARS = ['approve', 'reject', 'send-back'];
+    const AR = ['approve', 'reject'];
+    expect(ROUTING_ROWS.map((r) => [r.caseType, r.scopeFrom, r.informedRoleIds, r.timeLimitHours, r.outcomes])).toEqual([
+      ['sourcing-recommendation', 'category', ['procurement-operations-lead'], 24, ARS],
+      ['supplier-award', 'category', ['supplier-master-lead'], 24, ARS],
+      ['supplier-activation', 'process', ['category-manager'], 24, ARS],
+      ['supplier-bank-change', 'process', ['ap-lead'], 24, ARS],
+      ['po-above-buyer-cap', 'process', ['category-manager'], 24, ARS],
+      ['invoice-match-exception', 'process', [], 24, ARS],
+      ['duplicate-invoice', 'process', [], 24, AR],
+      ['invoice-without-po', 'process', ['ap-lead'], 24, ARS],
+      ['duty-correction', 'process', ['ap-lead'], 24, ARS],
+      ['supplier-claim', 'process', ['category-manager'], 24, ARS],
+      ['payment-run-release', 'process', ['ap-lead'], 24, AR],
+      ['config-change', 'process', ['admin'], 24, AR],
+      ['access-request', 'process', ['admin'], 24, AR],
+      ['agent-assignment', 'process', ['admin'], 24, AR],
+      ['agent-move-up', 'process', ['admin', 'auditor'], 24, AR],
+      ['go-live', 'process', ['admin', 'auditor'], 24, AR],
     ]);
   });
 });
@@ -58,7 +116,13 @@ describe('conflict pair values', () => {
   });
 
   it('has exactly these accepted (flagged, not blocking) pairs', () => {
-    expect(ACCEPTED_CONFLICT_PAIRS.map((p) => [p.a, p.b])).toEqual([['supplier-master-lead', 'controller']]);
+    expect(ACCEPTED_CONFLICT_PAIRS.map((p) => [p.a, p.b, p.compensatingControl])).toEqual([
+      [
+        'supplier-master-lead',
+        'controller',
+        'A payment run holding a first payment to a changed bank account needs the CFO as second approver.',
+      ],
+    ]);
   });
 });
 
@@ -71,7 +135,8 @@ describe('role permission values', () => {
     'stop.all', 'stop.process', 'stop.agent',
     'log.verify',
   ];
-  const DECIDING: Permission[] = [...READ, 'case.claim', 'case.decide', 'case.takeover', 'stop.process', 'stop.agent'];
+  // A6: stop.all and stop.process for CFO, Controller and Admin only; other deciding roles stop.agent.
+  const DECIDING: Permission[] = [...READ, 'case.claim', 'case.decide', 'case.takeover', 'stop.agent'];
 
   const expected: Record<RoleId, Permission[]> = {
     cfo: FINANCE_APPROVER,
@@ -99,5 +164,15 @@ describe('role permission values', () => {
     const actual = Object.fromEntries(ROLES.map((r) => [r.id, [...r.permissions].sort()]));
     const want = Object.fromEntries(Object.entries(expected).map(([id, perms]) => [id, [...perms].sort()]));
     expect(actual).toEqual(want);
+  });
+
+  it('only CFO, Controller and Admin hold stop.all or stop.process; every role holds ask.use', () => {
+    for (const perm of ['stop.all', 'stop.process'] as const) {
+      expect(ROLES.filter((r) => r.permissions.includes(perm)).map((r) => r.id), perm).toEqual(['cfo', 'controller', 'admin']);
+    }
+    expect(ROLES.filter((r) => r.permissions.includes('stop.agent')).map((r) => r.id).sort()).toEqual(
+      ROLES.filter((r) => r.decidesCases || r.id === 'admin').map((r) => r.id).sort(),
+    );
+    expect(ROLES.every((r) => r.permissions.includes('ask.use'))).toBe(true);
   });
 });

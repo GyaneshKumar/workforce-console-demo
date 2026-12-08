@@ -153,30 +153,39 @@ function units(n: number): string {
   return n.toLocaleString('en-US');
 }
 
-// Values used in more than one place below, defined once.
-const PAYMENT_RUN: PaymentRun = { date: 'Fri 20 Nov', invoices: 186, amount: 612_400, held: 3, heldReason: 'a bank change' };
+// Values used in more than one place below, defined once. `as const` keeps them read-only
+// for consumers of S2P_STORY.
+const PAYMENT_RUN = {
+  date: 'Fri 20 Nov',
+  invoices: 186,
+  amount: 612_400,
+  held: 3,
+  heldReason: 'a bank change',
+} as const satisfies PaymentRun;
+/** The day the duty is paid as declared. Its own date: same day as the supplier payment run, not tied to it. */
+const DUTY_PAYMENT_DATE = 'Fri 20 Nov';
 const TOLERANCE = 'within $25 or 1%, whichever is lower';
 const BUYER_LIMIT = 25_000;
-const PART: Part = {
+const PART = {
   number: 'NVK-IC-2207',
   name: 'driver chip',
   quantity: 10_000,
   unitPrice: 4.2,
   landedCostWithDuty: 5.25,
-};
+} as const satisfies Part;
 const PO_NUMBER = 'PO-4471';
 const PO_AMOUNT = 42_000;
 const DUTY = 10_500;
 const LOT = 'L-2211';
 const LOT_FLAG = 'origin under review';
 const LAST_FILING_DATE = '8 Sep 2027';
-const WEEKLY_INVOICES: WeeklyInvoices = {
+const WEEKLY_INVOICES = {
   total: 208,
   touchless: 148,
   resolvedByPerson: 57,
   waitingForReceipt: 2,
   duplicatesStopped: 1,
-};
+} as const satisfies WeeklyInvoices;
 
 /** Share of this week's invoices matched without a person, in whole percent: 71. */
 export function touchlessRate(): number {
@@ -248,9 +257,9 @@ export const S2P_STORY = {
     },
     dutyPayment: {
       amount: DUTY,
-      paidOn: PAYMENT_RUN.date,
+      paidOn: DUTY_PAYMENT_DATE,
       basis: 'as declared',
-      text: `${money(DUTY)}, paid ${PAYMENT_RUN.date} as declared`,
+      text: `${money(DUTY)}, paid ${DUTY_PAYMENT_DATE} as declared`,
     },
     lastFilingDate: { date: LAST_FILING_DATE, text: `Claim can be filed until ${LAST_FILING_DATE}` },
   },
@@ -332,7 +341,7 @@ export const S2P_STORY = {
       historyCase: null,
     },
     {
-      when: PAYMENT_RUN.date,
+      when: DUTY_PAYMENT_DATE,
       stage: 'Pay',
       step: null,
       event: `Duty of ${money(DUTY)} paid as declared`,
