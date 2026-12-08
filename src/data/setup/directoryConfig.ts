@@ -639,7 +639,10 @@ export const DIRECTORY_PATH_OPTIONS: readonly { id: DirectoryPath; label: string
 
 /** "What happens when the test passes" (Entra path). */
 export const ENTRA_WHAT_HAPPENS: readonly { label: string; value: string }[] = [
-  { label: 'The sync reads', value: 'People and the groups the search finds, with category and legal entity from the attributes you chose' },
+  {
+    label: 'The sync reads',
+    value: 'Group names and member counts first. People, with category and legal entity from the attributes you chose, only for the groups you keep in stage 2',
+  },
   { label: 'Gives access to', value: 'Nobody. Roles come in stage 2, people are approved in stage 6' },
   { label: 'Never reads', value: 'Passwords or mailboxes' },
   { label: 'Changes', value: 'Nothing in the directory' },

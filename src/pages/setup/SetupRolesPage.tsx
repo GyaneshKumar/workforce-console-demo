@@ -292,7 +292,7 @@ const ChooseGroups: React.FC<{
               id="setup-group-filter"
               value={filter}
               onChange={(e) => {
-                setFilter(e.target.value as GroupFilter);
+                setFilter(FILTERS.find((f) => f.id === e.target.value)?.id ?? 'suggested-kept');
                 setShown(PAGE);
               }}
               className={SELECT}
@@ -794,7 +794,7 @@ const RoleSelect: React.FC<{
       id={id}
       value={value ?? ''}
       disabled={disabled}
-      onChange={(e) => onChange(e.target.value === '' ? null : (e.target.value as GroupRoleChoice))}
+      onChange={(e) => onChange(e.target.value === 'people-only' ? 'people-only' : (GROUP_ROLE_IDS.find((r) => r === e.target.value) ?? null))}
       className={`${SELECT} w-full min-w-[170px]`}
       style={selectStyle(highlight)}
     >
@@ -869,7 +869,7 @@ const Translate: React.FC<{
                 const s = SETUP_GROUP_SUGGESTIONS[groupId];
                 const people = mapping.people.filter((p) => p.groupIds.includes(groupId) && setup.roles.leftOut[p.key] === undefined).length;
                 const conflicts = mapping.conflicts.filter((x) => x.groupIds.includes(groupId));
-                const hasRole = c.roleId && c.roleId !== 'people-only';
+                const roleId = c.roleId && c.roleId !== 'people-only' ? c.roleId : null;
                 const note = !c.roleId
                   ? s
                     ? {
@@ -907,22 +907,22 @@ const Translate: React.FC<{
                       ))}
                     </td>
                     <td className="px-3 py-2.5 align-top">
-                      {hasRole ? (
+                      {roleId ? (
                         <>
                           <label htmlFor={`scope-${groupId}`} className="sr-only">
                             Where the scope given by {groupId} comes from
                           </label>
                           <select
                             id={`scope-${groupId}`}
-                            value={c.scopeFrom ?? suggestedScopeFrom(c.roleId as RoleId)}
+                            value={c.scopeFrom ?? suggestedScopeFrom(roleId)}
                             disabled={Boolean(editRefusal)}
-                            onChange={(e) => onUpdate((st) => setGroupScope(st, groupId, e.target.value as ScopeFrom))}
+                            onChange={(e) => onUpdate((st) => setGroupScope(st, groupId, SCOPE_FROM_OPTIONS.find((o) => o === e.target.value) ?? suggestedScopeFrom(roleId)))}
                             className={`${SELECT} w-full min-w-[190px]`}
                             style={selectStyle(false)}
                           >
                             {SCOPE_FROM_OPTIONS.map((o) => (
                               <option key={o} value={o}>
-                                {scopeFromLabel(c.roleId as RoleId, o)}
+                                {scopeFromLabel(roleId, o)}
                               </option>
                             ))}
                           </select>
@@ -1009,7 +1009,12 @@ const Translate: React.FC<{
           <p style={{ color: 'var(--wc-muted)' }}>
             {mapping.noCover.length === 0
               ? 'Every role with a holder has a cover.'
-              : mapping.noCover.map((r) => `${roleName(r)} (cover: ${roleName(roleOwnerAndCover(r).coverRoleId as RoleId)})`).join(', ')}
+              : mapping.noCover
+                  .map((r) => {
+                    const cover = roleOwnerAndCover(r).coverRoleId;
+                    return cover ? `${roleName(r)} (cover: ${roleName(cover)})` : roleName(r);
+                  })
+                  .join(', ')}
           </p>
         </Card>
         <Card title="Role owners this names">

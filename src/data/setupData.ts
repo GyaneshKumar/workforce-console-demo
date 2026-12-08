@@ -1009,6 +1009,13 @@ export function setupHolds(state: SetupState, personId: string, roleId: RoleId):
   return setupRoleHolderIds(state, roleId).includes(personId);
 }
 
+/** Where a role's people come from, for the People stage: the kept groups that give it, or the IAM tool on path B. */
+export function roleSourceText(state: SetupState, roleId: RoleId): string {
+  if (onIamPath(state)) return state.iam ? state.iam.tool : 'the IAM tool';
+  const groups = setupMatchedGroups(state).filter((g) => g.roleId === roleId).map((g) => g.groupId);
+  return groups.length === 0 ? 'no group' : groups.join(', ');
+}
+
 /** Kept groups that give a role (read and translated), with the number of people each gives it to. */
 export function setupMatchedGroups(state: SetupState): { groupId: string; roleId: RoleId; people: number }[] {
   const mapping = setupMapping(state);
@@ -1308,7 +1315,8 @@ export function conflictChoiceRefusal(state: SetupState, personId: string, key: 
 export function decideConflict(state: SetupState, personId: string, key: string, outcomeId: ConflictOutcomeId, reason: string): SetupStep {
   const refusal = conflictChoiceRefusal(state, personId, key);
   if (refusal) return refuse(refusal);
-  const conflict = openConflict(state, key)!;
+  const conflict = openConflict(state, key);
+  if (!conflict) return refuse('This conflict is settled.');
   const outcome = conflictOutcomes(conflict, state).find((o) => o.id === outcomeId);
   if (!outcome) return refuse('Choose an outcome to continue.');
   const trimmed = reason.trim();
@@ -1362,7 +1370,7 @@ export function mappingSummary(state: SetupState): string {
   const people = new Set(mapping.proposals.filter((h) => !h.dropped).map((h) => h.personKey)).size;
   if (onIamPath(state)) {
     const published = state.iam?.publishedRoleIds.length ?? 0;
-    return `role catalogue matched: ${roles} of ${published} published roles in use, held by ${people} people`;
+    return `${roles} of ${published} published roles in use, held by ${people} people`;
   }
   const groups = setupMatchedGroups(state).length;
   return `${groups} ${groups === 1 ? 'group gives' : 'groups give'} ${roles} console roles to ${people} people`;
@@ -3932,7 +3940,8 @@ export function runSetupTourAction(state: SetupState, action: SetupTourAction, l
         return setupMapping(state).conflicts.map((c) => (s: SetupState) => sendConflictToDecider(s, who, c.key));
       case 'setup-decide-conflict':
         return setupMapping(state).conflicts.map((c) => (s: SetupState) => {
-          const keep = c.roleIds.includes('ap-lead') ? SETUP_TOUR_CONFLICT_OUTCOME : (`keep:${c.roleIds[0]}` as ConflictOutcomeId);
+          const first: ConflictOutcomeId = `keep:${c.roleIds[0]}`;
+          const keep = c.roleIds.includes('ap-lead') ? SETUP_TOUR_CONFLICT_OUTCOME : first;
           return decideConflict(s, who, c.key, keep, '');
         });
       case 'setup-send-mapping':

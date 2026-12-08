@@ -32,6 +32,7 @@ import {
   SetupStageStatus,
   SetupState,
   SetupStep,
+  roleSourceText,
 } from '../../data/setupData';
 import type { RoleId } from '../../types/access';
 
@@ -100,7 +101,7 @@ const AccessRequestView: React.FC<{
   const ids = accessRequestRoleIds(setup);
   const index = ids.indexOf(roleId);
   const raisedBy = setup.people.sentById ? `Raised by ${personWithRole(setup.people.sentById)}` : '';
-  const group = ROLES_BY_ID[roleId].directoryGroup;
+  const source = roleSourceText(setup, roleId);
   const others = ids.filter((id) => id !== roleId && accessRequestDeciderRoleId(id) === decider);
   const done = request && request.status !== 'waiting';
   const n = members.length;
@@ -144,7 +145,7 @@ const AccessRequestView: React.FC<{
               <h2 id="holders-title" className="wc-card-title">
                 Who would hold the role
               </h2>
-              {group && <span className="text-[13px]" style={muted}>From group {group}</span>}
+              <span className="text-[13px]" style={muted}>From {source}</span>
             </div>
             <div className="relative overflow-x-auto">
               <table className="w-full mt-2 text-[13px] border-collapse min-w-[560px]">
@@ -346,7 +347,7 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
         </span>
       </SetupStageHeader>
       <p className="mt-2 max-w-[760px] text-[14px]" style={muted}>
-        Each group the sync matched becomes one access request for the owner of its role. The Admin sends the requests
+        Each role the mapping gives becomes one access request for the owner of the role. The Admin sends the requests
         and cannot confirm them. Nobody has access until the owner of the role confirms.
       </p>
 
@@ -374,7 +375,7 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
               <tr className="wc-label text-left">
                 <th scope="col" className="font-semibold px-5 py-2">Request</th>
                 <th scope="col" className="font-semibold px-3 py-2">Role</th>
-                <th scope="col" className="font-semibold px-3 py-2">From group</th>
+                <th scope="col" className="font-semibold px-3 py-2">From</th>
                 <th scope="col" className="font-semibold px-3 py-2">People</th>
                 <th scope="col" className="font-semibold px-3 py-2">Decides</th>
                 <th scope="col" className="font-semibold px-3 py-2">State</th>
@@ -390,7 +391,7 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
                   <tr key={id} style={{ borderTop: '1px solid var(--wc-line)' }}>
                     <td className="px-5 py-3 tabular-nums whitespace-nowrap" style={muted}>{accessRequestId(setup, id)}</td>
                     <th scope="row" className="px-3 py-3 text-left text-[14px] font-semibold">{roleName(id)}</th>
-                    <td className="px-3 py-3">{ROLES_BY_ID[id].directoryGroup}</td>
+                    <td className="px-3 py-3">{roleSourceText(setup, id)}</td>
                     <td className="px-3 py-3 tabular-nums">{count}</td>
                     <td className="px-3 py-3">{deciderText(setup, id)}</td>
                     <td className="px-3 py-3">

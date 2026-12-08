@@ -132,10 +132,13 @@ export function suggestGroups(directory: NorvikDirectory): Record<string, GroupS
     if (!rule) continue;
     // Job titles are part of what the sync reads about a group's owner and size; read here for the reason only.
     const members = group.memberCount <= 50 ? directory.membersOf(group.id) : [];
-    const matching = rule.title ? members.filter((m) => rule.title!.test(m.jobTitle)).length : 0;
+    const title = rule.title;
+    const matching = title ? members.filter((m) => title.test(m.jobTitle)).length : 0;
     const why =
-      rule.title && members.length > 0 && matching * 2 >= members.length && matching > 0
-        ? `${matching} of ${members.length} members have ${rule.titleText} in their title`
+      title && members.length > 0 && matching * 2 >= members.length && matching > 0
+        ? members.length === 1
+          ? `its only member has ${rule.titleText} in their title`
+          : `${matching} of ${members.length} members have ${rule.titleText} in their title`
         : `name contains ${rule.token}`;
     const caution = group.mailEnabled
       ? 'check: it looks like a mail list'
