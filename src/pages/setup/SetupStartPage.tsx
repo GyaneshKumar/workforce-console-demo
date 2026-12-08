@@ -4,23 +4,24 @@ import { StageCircle } from '../../components/setup/StageRibbon';
 import { TourCaption } from '../../components/setup/TourCaption';
 import { PEOPLE } from '../../data/mockData';
 import {
-  SETUP_ADMIN_NOTE,
-  SETUP_ADMIN_NOTE_TWO,
+  setupAdminNote,
   SETUP_DATE_LABEL,
   SETUP_ORGANISATION_NAME,
   SETUP_SPONSOR,
   SETUP_STAGES,
-  SETUP_STANDING_START,
+  setupStanding,
   SETUP_START_INTRO,
   SETUP_TOUR_CAPTIONS,
   SETUP_TOUR_STAGE_COUNT,
   SetupStageId,
   SetupStage,
   SetupStageStatus,
+  SetupState,
 } from '../../data/setupData';
 import { PersonProfile } from '../../types/console';
 
 interface SetupStartPageProps {
+  setup: SetupState;
   statusOf: (stageId: SetupStageId) => SetupStageStatus;
   onOpenStage: (stageId: SetupStageId) => void;
   /** Label of the button on the current stage's row ("Open Directory" once Directory has started). */
@@ -29,7 +30,8 @@ interface SetupStartPageProps {
 
 const personById = (id: string): PersonProfile | undefined => PEOPLE.find((p) => p.id === id);
 
-export const SetupStartPage: React.FC<SetupStartPageProps> = ({ statusOf, onOpenStage, actionLabelOf }) => {
+export const SetupStartPage: React.FC<SetupStartPageProps> = ({ setup, statusOf, onOpenStage, actionLabelOf }) => {
+  const standingNow = setupStanding(setup);
   const admins = SETUP_SPONSOR.adminIds
     .map(personById)
     .filter((p): p is PersonProfile => Boolean(p));
@@ -41,13 +43,13 @@ export const SetupStartPage: React.FC<SetupStartPageProps> = ({ statusOf, onOpen
     },
     {
       label: 'Roles with an owner',
-      value: `${SETUP_STANDING_START.rolesWithOwner} of ${SETUP_STANDING_START.rolesTotal}`,
+      value: `${standingNow.rolesWithOwner} of ${standingNow.rolesTotal}`,
     },
-    { label: 'Systems connected', value: String(SETUP_STANDING_START.systemsConnected) },
-    { label: 'Rules approved', value: SETUP_STANDING_START.rulesApproved },
+    { label: 'Systems connected', value: String(standingNow.systemsConnected) },
+    { label: 'Rules approved', value: standingNow.rulesApproved },
     {
       label: 'Digital employees running',
-      value: String(SETUP_STANDING_START.digitalEmployeesRunning),
+      value: String(standingNow.digitalEmployeesRunning),
     },
   ];
 
@@ -60,9 +62,9 @@ export const SetupStartPage: React.FC<SetupStartPageProps> = ({ statusOf, onOpen
       />
 
       <div className="wc-label">{SETUP_DATE_LABEL} · Source to Pay</div>
-      <h2 className="font-display text-[34px] leading-tight mt-1.5" style={{ color: 'var(--wc-ink)' }}>
+      <h1 className="font-display text-[34px] leading-tight mt-1.5" style={{ color: 'var(--wc-ink)' }}>
         Set up {SETUP_ORGANISATION_NAME}
-      </h2>
+      </h1>
       <p className="mt-1.5 max-w-[760px] text-[14.5px]" style={{ color: 'var(--wc-muted)' }}>
         {SETUP_START_INTRO}
       </p>
@@ -160,8 +162,7 @@ export const SetupStartPage: React.FC<SetupStartPageProps> = ({ statusOf, onOpen
               className="mt-3 pt-3 text-[13px]"
               style={{ color: 'var(--wc-muted)', borderTop: '1px solid var(--wc-line)' }}
             >
-              {admins.length > 1 ? `${SETUP_ADMIN_NOTE_TWO} ` : ''}
-              {SETUP_ADMIN_NOTE}
+              {setupAdminNote(admins.length)}
             </p>
           </section>
         </div>

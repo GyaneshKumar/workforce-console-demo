@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { ArrowRight } from 'lucide-react';
 import { StageRibbon } from '../../components/setup/StageRibbon';
 import { TourCaption } from '../../components/setup/TourCaption';
 import { PEOPLE } from '../../data/mockData';
@@ -22,6 +23,8 @@ interface SetupDirectoryPageProps {
   onChooseSource: (source: DirectorySourceId) => void;
   onTestConnection: () => void;
   onSyncNow: () => void;
+  /** "Map roles and scope": approves Directory after the first sync and opens Roles and scope. */
+  onMapRoles: () => void;
 }
 
 export const SetupDirectoryPage: React.FC<SetupDirectoryPageProps> = ({
@@ -30,6 +33,7 @@ export const SetupDirectoryPage: React.FC<SetupDirectoryPageProps> = ({
   onChooseSource,
   onTestConnection,
   onSyncNow,
+  onMapRoles,
 }) => {
   const { source, connectionTest, syncCount } = setup.directory;
   const chosen = DIRECTORY_SOURCES.find((s) => s.id === source) ?? DIRECTORY_SOURCES[0];
@@ -81,14 +85,14 @@ export const SetupDirectoryPage: React.FC<SetupDirectoryPageProps> = ({
       <StageRibbon statusOf={statusOf} />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2
+        <h1
           ref={headingRef}
           tabIndex={-1}
           className="font-display text-[34px] leading-tight focus:outline-none"
           style={{ color: 'var(--wc-ink)' }}
         >
           Connect the directory
-        </h2>
+        </h1>
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
@@ -112,7 +116,7 @@ export const SetupDirectoryPage: React.FC<SetupDirectoryPageProps> = ({
       </div>
       {!simulated && (
         <p id="setup-directory-why" className="mt-1.5 text-[13px] text-right" style={{ color: 'var(--wc-muted)' }}>
-          Choose Directory groups to test or sync. This demo simulates Microsoft Entra ID only.
+          This demo simulates Microsoft Entra ID only. Choose Directory groups to test or sync.
         </p>
       )}
 
@@ -246,6 +250,16 @@ export const SetupDirectoryPage: React.FC<SetupDirectoryPageProps> = ({
                   ? 'Run the first sync'
                   : 'Test the connection, then run the first sync'}
               </p>
+              {synced && (
+                <button
+                  type="button"
+                  onClick={onMapRoles}
+                  className="mt-3.5 wc-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 text-[13.5px] font-semibold cursor-pointer whitespace-nowrap"
+                >
+                  {statusOf('directory') === 'done' ? 'Open Roles and scope' : 'Map roles and scope'}
+                  <ArrowRight size={15} aria-hidden="true" />
+                </button>
+              )}
             </section>
           </div>
         )}

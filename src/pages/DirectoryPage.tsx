@@ -16,6 +16,8 @@ import { SOURCE_TO_PAY_ROSTER } from '../data/employeeRoster';
 import { PEOPLE } from '../data/mockData';
 import { Department, PersonProfile } from '../types/console';
 import { pluralize } from '../utils/format';
+import { describeAccess } from '../access/describe';
+import { personLineFor } from '../utils/personLine';
 
 interface DirectoryPageProps {
   initialPersonId?: string | null;
@@ -168,7 +170,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
       const matchesPerson = (p: PersonProfile) =>
         !query ||
         p.name.toLowerCase().includes(query) ||
-        p.role.toLowerCase().includes(query) ||
+        describeAccess(p).roleNames.toLowerCase().includes(query) ||
         p.scope.toLowerCase().includes(query);
 
       const matchesEmp = (emp: (typeof SOURCE_TO_PAY_ROSTER)[number]) =>
@@ -367,7 +369,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                               </span>
                               <span className="wc-badge-data inline-flex items-center gap-1">
                                 <User size={12} aria-hidden="true" />
-                                <span>{person.role}</span>
+                                <span>{describeAccess(person).roleNames}</span>
                               </span>
                             </div>
                             <div className="text-[13px] wc-wrap-anywhere mt-0.5" style={{ color: 'var(--wc-navy-muted)' }}>
@@ -418,7 +420,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                                         </span>
                                         <span className="wc-badge-data inline-flex items-center gap-1">
                                           <User size={12} aria-hidden="true" />
-                                          <span>{sub.person.role}</span>
+                                          <span>{describeAccess(sub.person).roleNames}</span>
                                         </span>
                                       </div>
                                       <div className="text-[13px] wc-wrap-anywhere mt-0.5" style={{ color: 'var(--wc-navy-muted)' }}>
@@ -670,8 +672,8 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                   <h3 className="font-display text-[20px] font-medium wc-wrap-anywhere">
                     {selectedPerson.name}
                   </h3>
-                  <div className="text-[13px] capitalize wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-                    {selectedPerson.role} · {getPersonDepartment(selectedPerson)}
+                  <div className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+                    {describeAccess(selectedPerson).roleNames} · {getPersonDepartment(selectedPerson)}
                   </div>
                 </div>
               </div>
@@ -691,7 +693,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                 <div className="text-[12px] font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
                   Scope of responsibility
                 </div>
-                <p className="font-medium leading-relaxed wc-wrap-anywhere">{selectedPerson.scope}</p>
+                <p className="font-medium leading-relaxed wc-wrap-anywhere">{personLineFor(selectedPerson)}</p>
               </div>
 
               <div className="space-y-1.5">
@@ -707,10 +709,10 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                 >
                   <div className="font-medium flex items-center gap-1.5">
                     <KeyRound size={15} style={{ color: 'var(--wc-navy-muted)' }} />
-                    <span>{selectedPerson.accessLevel}</span>
+                    <span>{describeAccess(selectedPerson).accessLevel}</span>
                   </div>
                   <div className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-                    {selectedPerson.permissions}
+                    {describeAccess(selectedPerson).sentences.permissions}
                   </div>
                 </div>
               </div>
@@ -721,7 +723,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                   <span>What this person sees</span>
                 </div>
                 <p className="wc-tile-cream p-3 text-[13px] leading-relaxed wc-wrap-anywhere">
-                  {selectedPerson.sees}
+                  {describeAccess(selectedPerson).sentences.sees}
                 </p>
               </div>
 
@@ -731,7 +733,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                   <span>What this person does</span>
                 </div>
                 <p className="wc-tile-cream p-3 text-[13px] leading-relaxed wc-wrap-anywhere">
-                  {selectedPerson.does}
+                  {describeAccess(selectedPerson).sentences.does.join(' ')}
                 </p>
               </div>
 
@@ -781,7 +783,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                             <div className="flex items-center gap-2 min-w-0">
                               <User size={15} className="shrink-0" style={{ color: 'var(--wc-navy-muted)' }} />
                               <span className="font-medium wc-wrap-anywhere">{sub.name}</span>
-                              <span className="wc-badge-data capitalize shrink-0">{sub.role}</span>
+                              <span className="wc-badge-data shrink-0">{describeAccess(sub).roleNames}</span>
                             </div>
                             <ChevronRight size={15} className="shrink-0" />
                           </button>

@@ -1,0 +1,180 @@
+import React, { useEffect, useId, useRef, useState } from 'react';
+import {
+  canSubmitDecision,
+  decisionButtonLabel,
+  reasonHint,
+  type DecisionChoice,
+} from '../../utils/caseView';
+import type { PendingDecision } from './usePendingDecision';
+
+export type DecisionCardMode =
+  | { kind: 'decide' }
+  /** The person may not decide: the reason comes from can(). */
+  | { kind: 'read-only'; reason: string }
+  /** The case is no longer waiting on a person. */
+  | { kind: 'closed'; status: string; line?: string };
+
+interface DecisionCardProps {
+  mode: DecisionCardMode;
+  choices: DecisionChoice[];
+  /** "Priya Raman (Trade compliance lead)". */
+  recordedAs: string;
+  pending: PendingDecision | null;
+  onSubmit: (choice: DecisionChoice, reason: string) => void;
+  onUndo: () => void;
+}
+
+function secondsLeft(pending: PendingDecision): number {
+  return Math.max(0, Math.ceil((pending.writeAt - Date.now()) / 1000));
+}
+
+/** The undo bar shown for ten seconds after a decision is pressed. */
+const UndoBar: React.FC<{ pending: PendingDecision; onUndo: () => void }> = ({ pending, onUndo }) => {
+  const [left, setLeft] = useState(() => secondsLeft(pending));
+  const undoRef = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    undoRef.current?.focus();
+    const timer = window.setInterval(() => setLeft(secondsLeft(pending)), 250);
+    return () => window.clearInterval(timer);
+  }, [pending]);
+  return (
+    <div
+      className="mt-3 rounded-[10px] px-3.5 py-3 flex items-center justify-between gap-3"
+      style={{ backgroundColor: 'var(--wc-primary-soft)', color: 'var(--wc-ink)' }}
+    >
+      <span role="status" aria-live="polite" className="text-[13.5px]">
+        <b className="font-semibold">{pending.label}</b> is recorded in{' '}
+        <span className="tabular-nums">{left}</span> {left === 1 ? 'second' : 'seconds'}.
+      </span>
+      <button
+        ref={undoRef}
+        type="button"
+        onClick={onUndo}
+        className="wc-btn-secondary px-3.5 py-1.5 text-[13.5px] font-semibold cursor-pointer shrink-0"
+      >
+        Undo
+      </button>
+    </div>
+  );
+};
+
+/** The sticky "Your decision" card (iris-ui-ux.md section 4, item 4). */
+export const DecisionCard: React.FC<DecisionCardProps> = ({
+  mode,
+  choices,
+  recordedAs,
+  pending,
+  onSubmit,
+  onUndo,
+}) => {
+  const [selected, setSelected] = useState<DecisionChoice | null>(null);
+  const [reason, setReason] = useState('');
+  const groupName = useId();
+  const reasonId = useId();
+
+  if (mode.kind !== 'decide' && !pending) {
+    return (
+      <section className="wc-card wc-card-pad" aria-labelledby={`${groupName}-h`}>
+        <h2 id={`${groupName}-h`} className="wc-label">
+          Decision
+        </h2>
+        {mode.kind === 'closed' ? (
+          <>
+            <p className="mt-2 text-[14.5px] font-semibold">{mode.status}</p>
+            {mode.line && (
+              <p className="mt-1 text-[13px]" style={{ color: 'var(--wc-muted)' }}>
+                {mode.line}
+              </p>
+            )}
+          </>
+        ) : (
+          <p className="mt-2 text-[14.5px]">{mode.reason}</p>
+        )}
+      </section>
+    );
+  }
+
+  const ready = canSubmitDecision(selected, reason);
+
+  return (
+    <section className="wc-card-next wc-card-pad" aria-labelledby={`${groupName}-h`}>
+      <h2 id={`${groupName}-h`} className="wc-label" style={{ color: 'var(--wc-primary)' }}>
+        Your decision
+      </h2>
+      <fieldset className="grid gap-2 mt-3 text-[13.5px]" disabled={pending !== null}>
+        <legend className="sr-only">Choose an outcome</legend>
+        {choices.map((choice) => {
+          const checked = selected?.outcome === choice.outcome;
+          return (
+            <label
+              key={choice.outcome}
+              className="rounded-[10px] px-3 py-2.5 cursor-pointer block"
+              style={{
+                border: `1px solid ${checked ? 'var(--wc-primary)' : 'var(--wc-line-strong)'}`,
+                backgroundColor: checked ? 'var(--wc-primary-soft)' : 'var(--wc-card)',
+              }}
+            >
+              <span className="flex items-center justify-between gap-3">
+                <b className="font-semibold">{choice.label}</b>
+                <input
+                  type="radio"
+                  name={groupName}
+                  value={choice.outcome}
+                  checked={checked}
+                  onChange={() => setSelected(choice)}
+                  className="w-4 h-4 shrink-0 cursor-pointer"
+                  style={{ accentColor: 'var(--wc-primary)' }}
+                />
+              </span>
+              <span className="block mt-0.5" style={{ color: 'var(--wc-muted)' }}>
+                {choice.effect}
+              </span>
+            </label>
+          );
+        })}
+      </fieldset>
+
+      <label htmlFor={reasonId} className="block mt-3.5 text-[13.5px] font-semibold">
+        Reason{' '}
+        <span className="font-normal" style={{ color: 'var(--wc-muted)' }}>
+          · {selected ? (selected.reasonRequired ? `required to ${selected.label.toLowerCase()}` : 'optional') : reasonHint(choices)}
+        </span>
+      </label>
+      <textarea
+        id={reasonId}
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+        disabled={pending !== null}
+        placeholder="Say why, for the audit trail"
+        rows={2}
+        className="mt-1.5 w-full rounded-[9px] px-3 py-2 text-[13.5px] resize-y"
+        style={{ border: '1px solid var(--wc-line-strong)', backgroundColor: 'var(--wc-card)', color: 'var(--wc-ink)' }}
+      />
+
+      {pending ? (
+        <UndoBar
+          pending={pending}
+          onUndo={() => {
+            // Undo clears the chosen outcome; the reason stays for a second try.
+            setSelected(null);
+            onUndo();
+          }}
+        />
+      ) : (
+        <button
+          type="button"
+          disabled={!ready}
+          onClick={() => {
+            if (selected && ready) onSubmit(selected, reason.trim());
+          }}
+          className={`mt-3 w-full px-4 py-2.5 text-[14.5px] font-semibold ${ready ? 'wc-btn-primary cursor-pointer' : 'wc-btn-unavailable'}`}
+        >
+          {selected && !ready ? 'Give a reason to continue' : decisionButtonLabel(selected)}
+        </button>
+      )}
+      <p className="mt-2 text-[13px] text-center" style={{ color: 'var(--wc-muted)' }}>
+        You can undo for 10 seconds. Recorded as {recordedAs}.
+      </p>
+    </section>
+  );
+};

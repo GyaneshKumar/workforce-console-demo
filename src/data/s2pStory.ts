@@ -1,6 +1,5 @@
 // The Source to Pay story: one source of truth for the seeded dates, amounts,
 // document numbers and names (build spec rohan-s2p-process.md, section 3).
-// Nothing reads this yet; prompt R9 replaces hard-coded copies with imports from here.
 
 /** Stage names, in order (build spec, section 2). */
 export type S2PStageName = 'Need' | 'Source and onboard' | 'Order' | 'Receive' | 'Invoice' | 'Pay';
@@ -11,8 +10,10 @@ export interface PaymentRun {
   invoices: number;
   /** USD. */
   amount: number;
-  /** Invoices held out of the run. */
+  /** Invoices held out of the run. They are inside `invoices` (section 12, R3). */
   held: number;
+  /** USD, the held invoices together: Orrin Plastics, 3 invoices (section 12, R3). */
+  heldAmount: number;
   heldReason: string;
 }
 
@@ -105,6 +106,8 @@ export interface HomeTile {
 export interface ControlHeld {
   label: string;
   count: number;
+  /** Section 3.5: the bank change row is amber until the Controller approves S2P-6109. */
+  tone: 'ok' | 'amber';
 }
 
 export interface StageStripRow {
@@ -124,6 +127,12 @@ export interface S2PStory {
   po4471: Po4471;
   timeline: readonly TimelineRow[];
   weeklyInvoices: WeeklyInvoices;
+  /** Section 13.2: what "this week" means. The words on screen stay "this week". */
+  weekLabel: string;
+  /** Section 13.2: the 08:20 batch recorded in S2P-6107. Never shown as "matched today". */
+  matchedInBatch0820: number;
+  /** USD, the 08:20 batch together (section 4.7). */
+  matchedInBatch0820Amount: number;
   homeTiles: {
     matched: HomeTile;
     screenings: HomeTile;
@@ -160,6 +169,7 @@ const PAYMENT_RUN = {
   invoices: 186,
   amount: 612_400,
   held: 3,
+  heldAmount: 18_240,
   heldReason: 'a bank change',
 } as const satisfies PaymentRun;
 /** The day the duty is paid as declared. Its own date: same day as the supplier payment run, not tied to it. */
@@ -360,6 +370,9 @@ export const S2P_STORY = {
 
   // 3.4 Counts: "Invoices this week"
   weeklyInvoices: WEEKLY_INVOICES,
+  weekLabel: 'the last 7 days',
+  matchedInBatch0820: 7,
+  matchedInBatch0820Amount: 66_610,
 
   // 3.5 Home figures: tiles
   homeTiles: {
@@ -391,10 +404,11 @@ export const S2P_STORY = {
 
   // 3.5 Home figures: controls held this week
   controlsHeld: [
-    { label: 'segregation-of-duties breaks', count: 0 },
-    { label: 'duplicate invoices stopped', count: 2 },
-    { label: 'bank detail change verified by call-back', count: 1 },
-    { label: 'supervisor incident open', count: 1 },
+    // Section 12, R1 and R2: one duplicate (S2P-6108); the bank change waits for its call-back.
+    { label: 'segregation-of-duties breaks', count: 0, tone: 'ok' },
+    { label: 'duplicate invoices stopped', count: WEEKLY_INVOICES.duplicatesStopped, tone: 'ok' },
+    { label: 'bank detail change waiting for call-back', count: 1, tone: 'amber' },
+    { label: 'supervisor incident open', count: 1, tone: 'amber' },
   ],
 
   // 3.5 Home figures: stage strip

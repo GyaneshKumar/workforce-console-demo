@@ -1,12 +1,12 @@
 import { AUTHORITY_ROWS, ownerDecidingRoleId } from '../data/access/authority';
 import { ROLES, ROLES_BY_ID } from '../data/access/roles';
 import { ROUTING_ROWS } from '../data/access/routing';
-import { PEOPLE } from '../data/mockData';
+import { FLOWS, PEOPLE } from '../data/mockData';
 import { money } from '../data/s2pStory';
 import type { AuthorityRow, CaseType, Permission, RoleAssignment, RoleId, Scope } from '../types/access';
 import { assignmentsOf, rolesOf, type AccessPerson } from './can';
 import { scopeDimensionPhrase } from './scope';
-import { joinAnd, joinOr, stagesPhrase } from './wording';
+import { joinAnd, joinOr, stageLabel, stagesPhrase } from './wording';
 
 // A9: the display facts about a person's access, derived from roles, scope and the
 // authority table, so profile text no longer has to be typed by hand. Every amount comes
@@ -394,4 +394,52 @@ export function describeAccess(person: AccessPerson & { name?: string }): Access
 /** Work tied to a stage (receipts, purchase needs, POs) is placed in the person's stages; admin and audit work is not. */
 function isStageWork(work: string): boolean {
   return work !== ROLE_WORK.admin && work !== ROLE_WORK.auditor && work !== ROLE_WORK['platform-engineer'];
+}
+
+// ---- Short person line (Iris I3, cycle 3 ruling) ----
+
+/** The process flow the console runs, read from the flow data (Source to Pay is the only one). */
+const PROCESS_FLOW_NAME = FLOWS['source-to-pay'].name;
+
+/**
+ * [decide] Characters that fit in two rendered lines of the narrowest place the line is shown
+ * (the signed-in block in the left pane, 12px text). Above it the line would wrap to three.
+ */
+export const PERSON_LINE_MAX_CHARS = 44;
+
+/**
+ * The short line under a person's name: role, then scope, never the role twice. Built from
+ * the person's roles and assignment scope, not from the stored display text.
+ * "CFO · all of Source to Pay", "Admin · configuration only",
+ * "Trade compliance lead · Source to Pay", "AP lead · Source to Pay · Invoice and Pay".
+ * When the full line would need more than two rendered lines, it keeps the role and the
+ * process flow only.
+ */
+export function shortPersonLine(person: AccessPerson): string {
+  const roleIds = rolesOf(person);
+  if (roleIds.length === 0) return 'No role';
+  const roleText = joinAnd(roleIds.map((id) => ROLES_BY_ID[id].name));
+  const roles = roleIds.map((id) => ROLES_BY_ID[id]);
+  const configuresOnly = roles.every(
+    (r) => !r.decidesCases && (r.permissions.includes('config.propose') || r.permissions.includes('integrations.manage')),
+  );
+  if (configuresOnly) {
+    // Admin and Platform engineer: they configure the console and see no business work as their own.
+    return `${roleText} · configuration only`;
+  }
+  const scopes = assignmentsOf(person).map((a) => a.scope);
+  const everything = scopes.some((s) => s.stages === 'all' && s.categories === 'all' && s.entities === 'all');
+  if (roles.every((r) => r.readOnly)) return `${roleText} · all of ${PROCESS_FLOW_NAME}, read only`;
+  if (everything) return `${roleText} · all of ${PROCESS_FLOW_NAME}`;
+
+  const stages = [...new Set(scopes.flatMap((s) => (s.stages === 'all' ? [] : s.stages)))];
+  const categories = [...new Set(scopes.flatMap((s) => (s.categories === 'all' ? [] : s.categories)))];
+  const anyAllStages = scopes.some((s) => s.stages === 'all');
+  const anyAllCategories = scopes.some((s) => s.categories === 'all');
+  const details: string[] = [];
+  if (!anyAllStages && stages.length > 0) details.push(joinAnd(stages.map(stageLabel)));
+  if (!anyAllCategories && categories.length > 0) details.push(joinAnd(categories));
+  const short = `${roleText} · ${PROCESS_FLOW_NAME}`;
+  const full = [short, ...details].join(' · ');
+  return full.length <= PERSON_LINE_MAX_CHARS ? full : short;
 }

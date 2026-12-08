@@ -5,7 +5,10 @@ import {
   S2P_CONTROL_STEP_CODES,
   S2P_STAGE_NAMES,
   S2P_STAGES,
+  s2pRunSummary,
+  s2pWholeMapEdges,
 } from './s2pFlowData';
+import { S2P_STORY } from './s2pStory';
 import {
   createDefaultS2PStageWorkflows,
   savedVersionsMatchProcess,
@@ -244,5 +247,64 @@ describe('Digital employee profiles match the steps they perform', () => {
       'Buying assistant': ['3.1'],
       'Payments & close analyst': ['6.1'],
     });
+  });
+});
+
+describe('Whole map arrows (analyst answers 13.1)', () => {
+  const edges = s2pWholeMapEdges(S2P_STAGES);
+  const solid = edges.filter((e) => e.kind !== 'back');
+  const find = (from: string, to: string) => edges.find((e) => e.from === from && e.to === to);
+
+  it('draws the main path, the stage 2 branch and its rejoin with their labels', () => {
+    expect(find('1.3', '3.1')).toMatchObject({ kind: 'main', label: 'supplier and price already agreed' });
+    expect(find('1.3', '2.1')).toMatchObject({ kind: 'branch', label: 'new supplier or new price' });
+    expect(find('2.7', '3.1')).toMatchObject({ kind: 'branch', label: 'supplier active' });
+    expect(find('2.7', '2.3')).toMatchObject({ kind: 'back', label: 'sent back for documents' });
+    for (const [a, b] of [['2.1', '2.2'], ['2.2', '2.3'], ['2.3', '2.4'], ['2.4', '2.5'], ['2.5', '2.6'], ['2.6', '2.7']]) {
+      expect(find(a, b)).toBeDefined();
+    }
+  });
+
+  it('can trace 1.3 to 3.1 without entering stage 2', () => {
+    const outside = solid.filter((e) => !e.from.startsWith('2.') && !e.to.startsWith('2.'));
+    const seen = new Set(['1.3']);
+    const queue = ['1.3'];
+    while (queue.length) {
+      const cur = queue.shift()!;
+      outside.filter((e) => e.from === cur && !seen.has(e.to)).forEach((e) => {
+        seen.add(e.to);
+        queue.push(e.to);
+      });
+    }
+    expect(seen.has('3.1')).toBe(true);
+  });
+
+  it('has no arrow into or out of 2.8 and 2.9', () => {
+    expect(edges.filter((e) => ['2.8', '2.9'].includes(e.from) || ['2.8', '2.9'].includes(e.to))).toEqual([]);
+  });
+});
+
+describe('Step counts after the run (analyst answers 13.2)', () => {
+  const step = (id: string) => ALL_S2P_STEPS.find((s) => s.id === id)!;
+
+  it('uses the analyst wording', () => {
+    expect(step('1.3').countAfterRun).toBe('9 approved today · 3 with budget owners');
+    expect(step('2.4').countAfterRun).toBe('2 forms in progress · 1 complete');
+    expect(step('2.5').countAfterRun).toBe('1 new supplier checked today · 0 hits');
+    expect(step('2.8').countAfterRun).toBe('37 re-screened this week · 0 hits');
+    expect(step('6.3').countAfterRun).toBe("Waiting for Friday's release");
+    expect(step('6.4').countAfterRun).toBe('Reconciled to Mon 16 Nov');
+  });
+
+  it('shows no "matched today" figure', () => {
+    for (const s of ALL_S2P_STEPS) {
+      expect(s.countBeforeRun).not.toMatch(/matched today/i);
+      expect(s.countAfterRun).not.toMatch(/matched today/i);
+    }
+    const line = s2pRunSummary();
+    expect(line).not.toMatch(/matched today/i);
+    expect(line).toContain(`08:20 batch of ${S2P_STORY.matchedInBatch0820} invoices`);
+    expect(line).toContain('S2P-6107');
+    expect(line).toContain(`${S2P_STORY.weeklyInvoices.touchless} of ${S2P_STORY.weeklyInvoices.total} matched without a person this week`);
   });
 });

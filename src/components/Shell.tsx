@@ -21,13 +21,16 @@ import {
 } from 'lucide-react';
 import { ROUTE_PATHS, ROUTE_TITLES, PEOPLE } from '../data/mockData';
 import { findSetupStage, SetupStageId } from '../data/setupData';
-import { personLine } from '../utils/personLine';
+import { personLineFor } from '../utils/personLine';
+import { canOpenRoute } from '../access/screens';
 import { PersonProfile, RouteId, TourTrackConfig, TourTrackId } from '../types/console';
 
 interface ShellProps {
   currentRoute: RouteId;
   /** Set-up stage open at #/setup/<stage>; null or absent on the stage list. */
   setupStageId?: SetupStageId | null;
+  /** Case page (#/cases/<id>): the case id is the last crumb. */
+  caseCrumb?: string | null;
   onNavigate: (route: RouteId) => void;
   currentUser: PersonProfile;
   businessDay: number;
@@ -54,6 +57,12 @@ interface SubNavItem {
 }
 
 const ICON_SIZE = 17;
+
+const MY_WORK_ITEMS: SubNavItem[] = [
+  { id: 'home', label: 'Home', icon: <Home size={ICON_SIZE} /> },
+  { id: 'inbox', label: 'Inbox', icon: <Inbox size={ICON_SIZE} /> },
+  { id: 'ask', label: 'Ask', icon: <MessageSquareText size={ICON_SIZE} /> },
+];
 
 const S2P_ITEMS: SubNavItem[] = [
   { id: 's2p-flow', label: 'Flow', icon: <GitBranch size={ICON_SIZE} /> },
@@ -96,9 +105,19 @@ function breadcrumbFor(route: RouteId, setupStageId?: SetupStageId | null): stri
   }
 }
 
+/**
+ * The page's h1 when the page brings none of its own (I7): its menu label. The case page and
+ * the set-up screens open with their own h1, so the Shell adds none there.
+ */
+function pageTitleFor(route: RouteId, hasCaseCrumb: boolean): string | null {
+  if (route === 'setup' || hasCaseCrumb) return null;
+  const crumbs = breadcrumbFor(route);
+  return crumbs[crumbs.length - 1];
+}
+
 /** Role and scope line for a person: the role once, then the scope. */
 function roleAndScope(person: PersonProfile): string {
-  return personLine(person.role, person.scope);
+  return personLineFor(person);
 }
 
 /** Pages that sit under a menu item without being one: the item stays highlighted. */
@@ -133,6 +152,7 @@ const Initials: React.FC<{ person: PersonProfile; size: number }> = ({ person, s
 export const Shell: React.FC<ShellProps> = ({
   currentRoute,
   setupStageId,
+  caseCrumb,
   onNavigate,
   currentUser,
   inboxCount,
@@ -284,8 +304,9 @@ export const Shell: React.FC<ShellProps> = ({
     badge?: React.ReactNode,
     nested?: boolean
   ) => {
-    const exact = currentRoute === route;
-    const active = exact || NAV_PARENT[currentRoute] === route;
+    // Set-up is not a page in the pane, so nothing there is highlighted on a set-up screen.
+    const exact = currentRoute !== 'setup' && currentRoute === route;
+    const active = exact || (currentRoute !== 'setup' && NAV_PARENT[currentRoute] === route);
     return (
       <a
         key={route}
@@ -312,6 +333,12 @@ export const Shell: React.FC<ShellProps> = ({
       </a>
     );
   };
+
+  // The pane lists only pages the person can open; a group with none loses its label (Iris, 8 Dec).
+  const canOpen = (item: SubNavItem) => canOpenRoute(currentUser, item.id).allowed;
+  const myWorkItems = MY_WORK_ITEMS.filter(canOpen);
+  const s2pItems = S2P_ITEMS.filter(canOpen);
+  const oversightItems = OVERSIGHT_ITEMS.filter(canOpen);
 
   const navContent = (
     <div className="flex flex-col h-full min-h-0">
@@ -350,19 +377,25 @@ export const Shell: React.FC<ShellProps> = ({
 
       <nav aria-label="Primary" className="flex-1 min-h-0 overflow-y-auto px-3.5 pb-3">
         {/* My work */}
-        <div className="wc-label px-2.5 pt-1 pb-1.5">My work</div>
-        <div className="space-y-0.5">
-          {renderNavItem('home', 'Home', <Home size={ICON_SIZE} />)}
-          {renderNavItem(
-            'inbox',
-            'Inbox',
-            <Inbox size={ICON_SIZE} />,
-            renderBadge(inboxCount, true, 'waiting for you')
-          )}
-          {renderNavItem('ask', 'Ask', <MessageSquareText size={ICON_SIZE} />)}
-        </div>
+        {myWorkItems.length > 0 && (
+          <>
+            <div className="wc-label px-2.5 pt-1 pb-1.5">My work</div>
+            <div className="space-y-0.5">
+              {myWorkItems.map((item) =>
+                renderNavItem(
+                  item.id,
+                  item.label,
+                  item.icon,
+                  item.id === 'inbox' ? renderBadge(inboxCount, true, 'waiting for you') : undefined
+                )
+              )}
+            </div>
+          </>
+        )}
 
         {/* Process flow */}
+        {s2pItems.length > 0 && (
+          <>
         <div className="wc-label px-2.5 pt-5 pb-1.5">Process flow</div>
         <div
           className="rounded-[10px] px-1.5 pt-1.5 pb-2"
@@ -380,7 +413,7 @@ export const Shell: React.FC<ShellProps> = ({
             className="ml-3.5 pl-2 space-y-px"
             style={{ borderLeft: '1px solid var(--wc-line-strong)' }}
           >
-            {S2P_ITEMS.map((item) =>
+            {s2pItems.map((item) =>
               renderNavItem(
                 item.id,
                 item.label,
@@ -391,28 +424,25 @@ export const Shell: React.FC<ShellProps> = ({
             )}
           </div>
         </div>
+          </>
+        )}
 
         {/* Oversight */}
-        <div className="wc-label px-2.5 pt-5 pb-1.5">Oversight</div>
-        <div className="space-y-0.5">
-          {OVERSIGHT_ITEMS.filter((item) => {
-            if (item.id !== 'integrations') return true;
-            const role = currentUser.role.toLowerCase();
-            return (
-              role === 'admin' ||
-              role === 'engineer' ||
-              role === 'auditor' ||
-              role === 'cfo'
-            );
-          }).map((item) =>
-            renderNavItem(
-              item.id,
-              item.label,
-              item.icon,
-              item.id === 'supervisor' ? renderBadge(supervisorCount, false, 'open incident') : undefined
-            )
-          )}
-        </div>
+        {oversightItems.length > 0 && (
+          <>
+            <div className="wc-label px-2.5 pt-5 pb-1.5">Oversight</div>
+            <div className="space-y-0.5">
+              {oversightItems.map((item) =>
+                renderNavItem(
+                  item.id,
+                  item.label,
+                  item.icon,
+                  item.id === 'supervisor' ? renderBadge(supervisorCount, false, 'open incident') : undefined
+                )
+              )}
+            </div>
+          </>
+        )}
       </nav>
 
       {/* Signed-in person */}
@@ -435,8 +465,10 @@ export const Shell: React.FC<ShellProps> = ({
     </div>
   );
 
-  const crumbs = breadcrumbFor(currentRoute, setupStageId);
-  const crumbText = crumbs.join(' / ');
+  const crumbs = caseCrumb
+    ? [...breadcrumbFor(currentRoute, setupStageId), caseCrumb]
+    : breadcrumbFor(currentRoute, setupStageId);
+  const pageTitle = pageTitleFor(currentRoute, Boolean(caseCrumb));
 
   return (
     <div
@@ -498,30 +530,34 @@ export const Shell: React.FC<ShellProps> = ({
             >
               <Menu size={18} />
             </button>
-            <nav aria-label="Breadcrumb" className="min-w-0" title={crumbText}>
-              {/* From lg up the crumbs run as one line of text that ends in an ellipsis when it does not fit. */}
-              <ol
-                className="flex flex-wrap items-center gap-x-2 min-w-0 text-[13.5px] lg:block lg:truncate"
-                style={{ color: 'var(--wc-muted)' }}
-              >
+            {/* Breadcrumb only, never a heading (I7). The last crumb stays whole; parent crumbs
+                shorten first with an ellipsis and keep their full text in a title. Below xl, a
+                long trail shows only the immediate parent and the last crumb (Iris, 8 Dec). */}
+            <nav aria-label="Breadcrumb" className="min-w-0">
+              <ol className="flex items-center gap-x-2 min-w-0 text-[13.5px]" style={{ color: 'var(--wc-muted)' }}>
                 {crumbs.map((crumb, i) => {
                   const last = i === crumbs.length - 1;
-                  return (
-                    <li key={`${crumb}-${i}`} className="flex items-center gap-2 min-w-0 lg:inline">
-                      {last ? (
-                        <h1
-                          className="text-[13.5px] font-semibold truncate lg:inline"
-                          style={{ color: 'var(--wc-ink)' }}
-                          aria-current="page"
-                        >
+                  if (last) {
+                    return (
+                      <li key={`${crumb}-${i}`} className="shrink-0 whitespace-nowrap">
+                        <span className="font-semibold" style={{ color: 'var(--wc-ink)' }} aria-current="page">
                           {crumb}
-                        </h1>
-                      ) : (
-                        <>
-                          <span>{crumb}</span>
-                          <span aria-hidden="true" className="lg:mx-2">/</span>
-                        </>
-                      )}
+                        </span>
+                      </li>
+                    );
+                  }
+                  const immediateParent = i === crumbs.length - 2;
+                  return (
+                    <li
+                      key={`${crumb}-${i}`}
+                      className={`${immediateParent ? 'flex' : 'hidden xl:flex'} items-center gap-2 min-w-[3ch] shrink`}
+                    >
+                      <span className="truncate" title={crumb}>
+                        {crumb}
+                      </span>
+                      <span aria-hidden="true" className="shrink-0">
+                        /
+                      </span>
                     </li>
                   );
                 })}
@@ -731,7 +767,14 @@ export const Shell: React.FC<ShellProps> = ({
         )}
 
         {/* Active page */}
-        <main className="flex-1 min-w-0 pt-2 pb-8">{children}</main>
+        <main className="flex-1 min-w-0 pt-2 pb-8">
+          {pageTitle && (
+            <h1 className="font-display text-[34px] leading-tight mb-4 wc-wrap-anywhere" style={{ color: 'var(--wc-ink)' }}>
+              {pageTitle}
+            </h1>
+          )}
+          {children}
+        </main>
       </div>
     </div>
   );

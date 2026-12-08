@@ -29,6 +29,7 @@ import {
   s2pNotLiveStepsLabel,
   s2pStagesAsFlowStages,
 } from './s2pFlowData';
+import { briefAttentionItems, S2P_HISTORY_CASES, S2P_LISTED_CASES, S2P_SEEDED_CASES, withHolderNames } from './s2pCases';
 import { money, S2P_STORY } from './s2pStory';
 
 export const BUSINESS_DAYS: Record<number, { chip: string; short: string; date: string }> = {
@@ -64,6 +65,20 @@ export const PEOPLE: PersonProfile[] = [
     lastActive: 'Today 08:29',
   },
   {
+    // Second Admin (Iris I1, Rohan section 12): named by the sponsor with Morgan Ellis, takes no action in the tour.
+    id: 'yusuf-demir',
+    name: 'Yusuf Demir',
+    initials: 'YD',
+    role: 'Admin',
+    scope: 'Admin · configuration only',
+    sees: 'Roles, assignments, directory groups and the configuration of Source to Pay.',
+    does: 'Identity and access manager. Proposes changes to people, access and configuration; decides no cases.',
+    avatarTone: 'sage',
+    accessLevel: 'Identity and access manager',
+    permissions: 'Configuration only',
+    lastActive: 'Today 08:05',
+  },
+  {
     id: 'claire-bennett',
     name: 'Claire Bennett',
     initials: 'CB',
@@ -84,17 +99,17 @@ export const PEOPLE: PersonProfile[] = [
     role: 'Trade compliance lead',
     scope: 'Source to Pay · Trade compliance',
     sees: 'Country-of-origin conflicts (lot L-2211 China vs Malaysia), ownership & tariff screening (HTS 8542.39), and landed cost check duty differences (Invoice 5.4).',
-    does: 'Reviews wafer-origin evidence from suppliers, approves customs broker corrections, and clears trade compliance holds.',
+    does: 'Reviews origin evidence from suppliers, decides whether to claim back the duty on the entry summary, and clears trade compliance holds.',
     avatarTone: 'tan',
     accessLevel: 'Trade Compliance Lead',
-    permissions: 'Clear trade holds · Approve broker corrections',
+    permissions: 'Clear trade holds · Approve refund claims',
     lastActive: 'Today 08:19',
   },
   {
     id: 'sam-okafor',
     name: 'Sam Okafor',
     initials: 'SO',
-    role: 'Engineer',
+    role: 'Platform engineer',
     scope: 'Data platform · Digital workforce build',
     sees: 'Stage diagrams, step workings, failed run diagnostics, change requests, Native connectors registry, and system architecture.',
     does: 'Delivers approved change requests, inspects run traces, and promotes designed employees.',
@@ -209,6 +224,10 @@ export const PEOPLE: PersonProfile[] = [
   },
 ];
 
+/** The Brief's "Needs human attention" list, built from the seeded cases of section 3.4. */
+export const BRIEF_ATTENTION_ITEMS: string[] = briefAttentionItems(S2P_SEEDED_CASES, PEOPLE);
+const OPEN_DUTY_CLAIMS = S2P_SEEDED_CASES.filter((c) => c.caseType === 'duty-correction' && c.status === 'Needs a person');
+
 export const FLOWS: Record<FlowId, FlowConfig> = {
   'source-to-pay': {
     id: 'source-to-pay',
@@ -265,43 +284,35 @@ export const FLOWS: Record<FlowId, FlowConfig> = {
     briefByDay: {
       1: {
         dayLabel: 'Day 1 - Tue 17 Nov',
-        headline: 'Norvik Technologies weekly baseline: 148 invoices matched cleanly and 37 compliance screenings completed; PO-4471 $10,500 (illustrative) duty difference waiting on the Trade compliance lead.',
+        headline: `Norvik Technologies this week: ${S2P_STORY.homeTiles.touchless.value} of invoices touchless (${S2P_STORY.homeTiles.touchless.note}), cost per invoice ${S2P_STORY.homeTiles.costPerInvoice.value} (${S2P_STORY.homeTiles.costPerInvoice.note}), duplicate invoices stopped ${S2P_STORY.weeklyInvoices.duplicatesStopped} this week, duty refund claims open ${OPEN_DUTY_CLAIMS.length} (${money(OPEN_DUTY_CLAIMS.reduce((sum, c) => sum + (c.amount ?? 0), 0))}).`,
         authoredBy: 'Cycle Summary · Verified by Supervisor',
         highlights: [
-          'Source and onboard 2.8: Onboarding specialist completed 37 supplier re-screenings; Tembusu Microdevices Sdn Bhd passed checks with payment held pending bank callback.',
-          'Invoice 5.2: Exceptions analyst cleared 148 supplier invoices within $25 / 1% tolerance, including PO-4471 ($42,000 illustrative) to Tembusu Microdevices.',
-          'Invoice 5.4: Customs entry on lot L-2211 flagged $10,500 (illustrative) additional duty vs $0 (illustrative) model; broker correction drafted for approval.',
+          `Source and onboard 2.8: Onboarding specialist re-screened ${S2P_STORY.homeTiles.screenings.value} active suppliers this week with 0 hits.`,
+          `Invoice 5.2: Exceptions analyst matched ${S2P_STORY.weeklyInvoices.touchless} of ${S2P_STORY.weeklyInvoices.total} invoices this week without a person, ${S2P_STORY.tolerance}, including ${S2P_STORY.po4471.supplier.shortName}'s ${money(S2P_STORY.po4471.supplierInvoice.amount)} invoice for ${S2P_STORY.po4471.purchaseOrder.number}.`,
+          `Invoice 5.4: the landed cost check found a ${money(S2P_STORY.po4471.entrySummary.duty)} duty line on the entry summary for lot ${S2P_STORY.po4471.goodsReceipt.lot} that the landed cost did not include.`,
         ],
-        attentionItems: [
-          'Priya Raman (Trade compliance lead): decide the $10,500 (illustrative) duty difference on PO-4471 / Lot L-2211.',
-          'Rafael Costa: confirm second-source supplier master & bank callback for Tembusu Microdevices (S2P-6104).',
-          'Owen Carter: review PO-4471 $42,000 (illustrative) buyer limit escalation (S2P-3102).',
-        ],
+        attentionItems: BRIEF_ATTENTION_ITEMS,
         plantOrSegmentNotes: [
-          { label: 'Source and onboard 2.8 (Live)', note: '37 screenings cleared · Tembusu Microdevices approved pending bank callback' },
-          { label: 'Invoice 5.2 (Live)', note: '148 invoices matched' },
-          { label: 'Invoice 5.4 (Live)', note: '$10,500 (illustrative) duty difference routed to the Trade compliance lead' },
+          { label: 'Source and onboard 2.8 (Live)', note: `${S2P_STORY.homeTiles.screenings.value} re-screened this week · 0 hits` },
+          { label: 'Invoice 5.2 (Live)', note: `${S2P_STORY.weeklyInvoices.touchless} of ${S2P_STORY.weeklyInvoices.total} invoices matched without a person this week` },
+          { label: 'Invoice 5.4 (Live)', note: `${money(S2P_STORY.po4471.entrySummary.duty)} duty difference routed to the Trade compliance lead` },
           { label: s2pNotLiveStepsLabel(), note: 'Done by people, a system job or the supplier, or designed and not onboarded yet' },
         ],
       },
       2: {
         dayLabel: 'Day 2 - Wed 18 Nov',
-        headline: 'Norvik Technologies: Onboarding specialist cleared 3 suppliers (Tembusu Microdevices held on bank verification); Exceptions analyst matched the PO-4471 invoice and Trade compliance analyst routed the $10,500 (illustrative) duty difference to the Trade compliance lead.',
+        headline: `Norvik Technologies: Exceptions analyst matched the ${S2P_STORY.po4471.purchaseOrder.number} invoice and the Trade compliance analyst routed the ${money(S2P_STORY.po4471.entrySummary.duty)} duty difference to the Trade compliance lead.`,
         authoredBy: 'Cycle Summary · Verified by Supervisor',
         highlights: [
-          'Source and onboard 2.5: Onboarding specialist checked 4 supplier packs; Tembusu Microdevices Sdn Bhd passed trade compliance ownership & Malaysia origin declaration and was approved by Rafael Costa (Supplier master lead), with payment blocked until bank verified.',
-          'Invoice 5.2: Exceptions analyst cleared 7 three-way matches ($66,610 illustrative total) within $25 / 1% tolerance, including Tembusu Microdevices supplier invoice ($42,000 illustrative on PO-4471).',
-          'Invoice 5.4: Customs entry on lot L-2211 showed $10,500 (illustrative) additional duty vs $0 (illustrative) landed cost model; routed to the Trade compliance lead, Priya Raman.',
+          'Source and onboard 2.5: Onboarding specialist checked Kestrel Components (tax ID, sanctions screening and duplicates, 0 hits); activation waits for the Supplier master lead.',
+          `Invoice 5.2: Exceptions analyst matched ${S2P_STORY.matchedInBatch0820} invoices (${money(S2P_STORY.matchedInBatch0820Amount)} together) ${S2P_STORY.tolerance}, including ${S2P_STORY.po4471.supplier.shortName}'s ${money(S2P_STORY.po4471.supplierInvoice.amount)} invoice for ${S2P_STORY.po4471.purchaseOrder.number}.`,
+          `Invoice 5.4: the entry summary for lot ${S2P_STORY.po4471.goodsReceipt.lot} declares China origin and ${money(S2P_STORY.po4471.entrySummary.duty)} additional duty; routed to the Trade compliance lead, Priya Raman.`,
         ],
-        attentionItems: [
-          'Priya Raman: request wafer-origin evidence from Tembusu Microdevices for lot L-2211 and propose broker correction ($10,500 illustrative duty).',
-          'Rafael Costa: confirm bank-letter callback for Tembusu Microdevices before lifting payment block.',
-          'David Patel & Tom Gallagher: confirm Plant North dock receipt for PO-4478.',
-        ],
+        attentionItems: BRIEF_ATTENTION_ITEMS,
         plantOrSegmentNotes: [
-          { label: 'Source and onboard 2.5 (Live)', note: '3 auto-cleared · Tembusu Microdevices approved (payment hold pending bank check)' },
-          { label: 'Invoice 5.2 (Live)', note: 'PO-4471 invoice matched and scheduled' },
-          { label: 'Invoice 5.4 (Live)', note: '$10,500 (illustrative) duty difference routed to the Trade compliance lead' },
+          { label: 'Source and onboard 2.5 (Live)', note: 'Kestrel Components checked · 0 hits · waiting for activation' },
+          { label: 'Invoice 5.2 (Live)', note: `${S2P_STORY.po4471.purchaseOrder.number} invoice matched and scheduled` },
+          { label: 'Invoice 5.4 (Live)', note: `${money(S2P_STORY.po4471.entrySummary.duty)} duty difference routed to the Trade compliance lead` },
           { label: s2pNotLiveStepsLabel(), note: 'Done by people, a system job or the supplier, or designed and not onboarded yet' },
         ],
       },
@@ -309,112 +320,45 @@ export const FLOWS: Record<FlowId, FlowConfig> = {
   },
 };
 
-export const POST_CYCLE_CASES: OperationalCase[] = [
-  {
-    id: 'S2P-6104',
-    flowId: 'source-to-pay',
-    process: 'source-to-pay',
-    department: 'Procurement',
-    title: 'Approve the second source Tembusu Microdevices for NVK-IC-2207?',
-    scope: 'Source and onboard 2.7',
-    type: 'Supplier onboarding',
-    status: 'Needs a person',
-    severity: 'High',
-    assignedTo: 'Rafael Costa',
-    digitalEmployee: 'Onboarding specialist',
-    summary: 'Sanctions, tax, duplicate, insurance, ownership screening, and Malaysia origin declaration cleared ($42,000 illustrative). Rafael Costa (Supplier master lead) approved Tembusu Microdevices, with payment blocked until bank verification completes.',
-    proposedAction: 'Complete out-of-band bank callback verification before lifting payment block.',
-    updatedAt: '08:20',
-  },
-  {
-    id: 'S2P-6105',
-    flowId: 'source-to-pay',
-    process: 'source-to-pay',
-    department: 'Trade compliance',
-    title: 'Approve a $10,500 (illustrative) broker correction on PO-4471 / Lot L-2211?',
-    scope: 'Invoice 5.4',
-    type: 'Compliance hold',
-    status: 'Needs a person',
-    severity: 'High',
-    assignedTo: 'Priya Raman',
-    digitalEmployee: 'Trade compliance analyst',
-    summary: 'PO ($42,000 illustrative), Plant North receipt (10,000 units), and Tembusu Microdevices invoice ($42,000 illustrative) match, so invoice is released. Customs entry includes $10,500 (illustrative) additional duty not in landed cost model ($0 illustrative).',
-    proposedAction: 'Request wafer-origin evidence from Tembusu Microdevices, propose broker correction, and route to AP lead David Patel for approval.',
-    updatedAt: '08:18',
-  },
-  {
-    id: 'S2P-3102',
-    flowId: 'source-to-pay',
-    process: 'source-to-pay',
-    department: 'Procurement',
-    title: 'Raise the PO-4471 value to $42,000 (illustrative) above the $25,000 buyer limit?',
-    scope: 'Order 3.1',
-    type: 'Purchase order',
-    status: 'Needs a person',
-    severity: 'High',
-    assignedTo: 'Owen Carter',
-    digitalEmployee: 'Buying assistant',
-    summary: 'PO-4471 for 10,000 × NVK-IC-2207 ($42,000 illustrative) exceeds the $25,000 Procurement buyer limit and requires Procurement operations lead approval.',
-    proposedAction: 'Approve PO-4471 at $42,000 (illustrative) and issue to Tembusu Microdevices Sdn Bhd.',
-    updatedAt: '08:17',
-  },
-  {
-    id: 'S2P-6106',
-    flowId: 'source-to-pay',
-    process: 'source-to-pay',
-    department: 'Accounts payable',
-    title: 'PO-4478 — Awaiting Plant South dock receipt for test sockets (Invoice 5.2)',
-    scope: 'Invoice 5.2',
-    type: 'Three-way match',
-    status: 'In progress',
-    severity: 'Low',
-    assignedTo: 'Tom Gallagher',
-    digitalEmployee: 'Exceptions analyst',
-    summary: 'Invoice received for $3,420 (illustrative) test sockets; awaiting receiving dock log in step 4.1.',
-    proposedAction: 'Confirm pallet arrival at Plant South dock.',
-    updatedAt: '08:16',
-  },
-  {
-    id: 'S2P-6107',
-    flowId: 'source-to-pay',
-    process: 'source-to-pay',
-    department: 'Accounts payable',
-    title: 'PO-4471 supplier invoice ($42,000 illustrative) & 6 routine invoices matched under tolerance',
-    scope: 'Invoice 5.2',
-    type: 'Three-way match',
-    status: 'Resolved',
-    severity: 'Low',
-    assignedTo: 'Auto-cleared',
-    digitalEmployee: 'Exceptions analyst',
-    summary: 'PO, receipt, and invoice lines aligned within $25 / 1% across $66,610 (illustrative) total invoice value.',
-    proposedAction: 'Released for next Norvik payment batch (controller sign-off required above $25,000).',
-    updatedAt: '08:10',
-  },
-];
+/**
+ * The listed Source to Pay cases (build spec rohan-s2p-process.md, section 3.4, built in
+ * s2pCases.ts): the seven open and recent cases, then the 57 match exceptions resolved this
+ * week. `assignedTo` names the people who hold each case's deciding role.
+ */
+export const POST_CYCLE_CASES: OperationalCase[] = S2P_LISTED_CASES.map((c) => withHolderNames(c, PEOPLE));
 
+/** Decisions people made: today's resolved match exceptions, then the closed history cases. */
 export const INBOX_DECISIONS_INITIAL: InboxDecision[] = [
-  {
-    id: 'dec-t2',
-    period: 'Today',
-    flowName: 'Source to Pay',
-    process: 'source-to-pay',
-    department: 'Procurement',
-    caseTitle: 'Tembusu Microdevices Sdn Bhd supplier master approval (Source and onboard 2.7)',
-    decidedBy: 'Rafael Costa',
-    outcome: 'Approved supplier master with payment hold until bank verification completes',
-    timestamp: 'Today · 08:08',
-  },
-  {
-    id: 'dec-e2',
-    period: 'Earlier',
-    flowName: 'Source to Pay',
-    process: 'source-to-pay',
-    department: 'Procurement',
-    caseTitle: 'Pay 6.2 dual-control payment release ($31,400 illustrative batch)',
-    decidedBy: 'Claire Bennett',
-    outcome: 'Approved treasury release after three-way match verification',
-    timestamp: 'Mon 16 Nov · 14:12',
-  },
+  ...POST_CYCLE_CASES.filter(
+    (c) => c.status === 'Resolved' && c.needsDecision && c.raisedAt?.startsWith(S2P_STORY.now.slice(0, 10))
+  )
+    .sort((a, b) => (b.raisedAt ?? '').localeCompare(a.raisedAt ?? ''))
+    .map(
+      (c): InboxDecision => ({
+        id: `dec-${c.id}`,
+        period: 'Today',
+        flowName: 'Source to Pay',
+        process: 'source-to-pay',
+        department: c.department,
+        caseTitle: c.title,
+        decidedBy: c.assignedTo,
+        outcome: 'Resolved',
+        timestamp: `Today · ${c.raisedAt?.slice(11, 16) ?? ''}`,
+      })
+    ),
+  ...S2P_HISTORY_CASES.map((c) => withHolderNames(c, PEOPLE)).map(
+    (c): InboxDecision => ({
+      id: `dec-${c.id}`,
+      period: 'Earlier',
+      flowName: 'Source to Pay',
+      process: 'source-to-pay',
+      department: c.department,
+      caseTitle: c.title,
+      decidedBy: c.assignedTo,
+      outcome: 'Approved',
+      timestamp: c.updatedAt,
+    })
+  ),
 ];
 
 export const INBOX_DECISIONS_AFTER_CYCLE: InboxDecision[] = [
@@ -426,7 +370,7 @@ export const HANDLED_WITHOUT_YOU_TODAY: HandledAutoItem[] = [
     id: 'auto-s2p-1',
     process: 'source-to-pay',
     department: 'Accounts payable',
-    title: '148 invoices matched within $25 / 1% tolerance',
+    title: `${S2P_STORY.weeklyInvoices.touchless} invoices matched ${S2P_STORY.tolerance}`,
     detail: 'Exceptions analyst matched PO, receipt, and invoice lines across Invoice 5.2 without human rework (including PO-4471 supplier invoice).',
     examplesRoute: 's2p-cases',
   },
@@ -434,7 +378,7 @@ export const HANDLED_WITHOUT_YOU_TODAY: HandledAutoItem[] = [
     id: 'auto-s2p-2',
     process: 'source-to-pay',
     department: 'Trade compliance',
-    title: '37 compliance screenings',
+    title: `${S2P_STORY.homeTiles.screenings.value} ${S2P_STORY.homeTiles.screenings.label}`,
     detail: 'Onboarding specialist completed ownership, sanctions, and country-of-origin checks across Source and onboard 2.5 and 2.8.',
     examplesRoute: 's2p-cases',
   },
@@ -496,10 +440,10 @@ export const PROPOSAL_DECISIONS_POST_CYCLE: ProposalDecision[] = [
     employeeName: 'Trade compliance analyst',
     process: 'source-to-pay',
     department: 'Trade compliance',
-    proposal: 'Investigate $10,500 (illustrative) customs duty difference on lot L-2211 and propose broker correction',
+    proposal: 'Investigate the $10,500 duty difference on the entry summary for lot L-2211 and propose a refund claim',
     person: 'Priya Raman',
     decision: 'Adjusted',
-    reason: 'Requested wafer-origin evidence from Tembusu Microdevices and prepared broker correction for AP lead David Patel.',
+    reason: 'Requested origin evidence from Tembusu Microdevices before deciding whether to claim back the duty.',
     time: '08:22',
   },
   {
@@ -518,10 +462,10 @@ export const PROPOSAL_DECISIONS_POST_CYCLE: ProposalDecision[] = [
     employeeName: 'Onboarding specialist',
     process: 'source-to-pay',
     department: 'Procurement',
-    proposal: 'Approve Tembusu Microdevices Sdn Bhd (Malaysia origin declared) with payment blocked pending bank verification',
+    proposal: 'Check Kestrel Components before activation: tax ID, sanctions screening and duplicates',
     person: 'Rafael Costa',
     decision: 'Approved',
-    reason: 'Sanctions, tax, duplicate, insurance, and ownership screening passed; bank callback scheduled.',
+    reason: 'Checks passed with 0 hits. Activation is decided separately in S2P-6104.',
     time: '08:25',
   },
 ];
@@ -569,14 +513,14 @@ export const LOG_ENTRIES_BASE: LogEntry[] = [
   {
     id: 'log-s2p-base-3',
     tab: 'Activity',
-    timestamp: '08:18:15',
+    timestamp: '07:30:15',
     flow: 'Source to Pay',
     process: 'source-to-pay',
     department: 'Procurement',
-    actor: 'Rafael Costa',
-    actorType: 'Person',
-    event: 'Source and onboard 2.7: Approved supplier master for Tembusu Microdevices Sdn Bhd; retained payment hold pending bank callback verification',
-    outcome: 'Completed',
+    actor: 'Onboarding specialist',
+    actorType: 'Digital',
+    event: `Source and onboard 2.9: Bank detail change for Orrin Plastics received; ${S2P_STORY.paymentRun.held} invoices held until it is verified by call-back`,
+    outcome: 'Escalated',
     checksum: 'chk-2c94',
   },
   {
@@ -667,9 +611,9 @@ export const LOG_ENTRIES_POST_CYCLE: LogEntry[] = [
     flow: 'Source to Pay',
     process: 'source-to-pay',
     department: 'Procurement',
-    actor: 'Rafael Costa',
-    actorType: 'Person',
-    event: 'Source and onboard 2.7: Approved supplier master for Tembusu Microdevices Sdn Bhd (payment blocked until bank verified)',
+    actor: 'Onboarding specialist',
+    actorType: 'Digital',
+    event: 'Source and onboard 2.5: Checked Kestrel Components: tax ID, sanctions screening and duplicates, 0 hits',
     outcome: 'Completed',
     checksum: 'chk-e17a',
   },
@@ -682,8 +626,8 @@ export const LOG_ENTRIES_POST_CYCLE: LogEntry[] = [
     department: 'Procurement',
     actor: 'Onboarding specialist',
     actorType: 'Digital',
-    event: 'Source and onboard 2.5: Cleared 3 supplier packs; placed payment hold on Tembusu Microdevices pending bank callback',
-    outcome: 'Escalated',
+    event: 'Source and onboard 2.3: Collected the supplier documents for Kestrel Components',
+    outcome: 'Completed',
     checksum: 'chk-c89e',
   },
   {
@@ -861,8 +805,9 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
       {
         stepNumber: 5,
         title: 'A person decides',
-        body: 'The $10,500 duty variance decision arrives in the Inbox with the Trade compliance analyst recommendation, the rules and the lot evidence ready for David Patel.',
+        body: `The ${money(S2P_STORY.po4471.entrySummary.duty)} duty refund decision arrives in the Inbox of Priya Raman (Trade compliance lead) with the Trade compliance analyst's evidence. The tour now signs in as Priya, who decides it.`,
         route: 'inbox',
+        personaId: 'priya-raman',
         targetId: 'tour-inbox-duty-decision',
         targetLabel: 'Inbox · Duty decision',
       },
@@ -884,7 +829,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
     personaId: 'morgan-ellis',
     completionTitle: 'Workflow editing complete',
     completionBody:
-      'You saw how admins unlock workflow editing, wire decisions and approvals with rules, and version changes—nothing was saved during this walkthrough.',
+      'You saw how admins unlock workflow editing, wire decisions and approvals with rules, and version changes. Nothing was saved during this walkthrough.',
     steps: [
       {
         stepNumber: 1,

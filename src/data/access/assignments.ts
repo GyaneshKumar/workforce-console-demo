@@ -22,6 +22,7 @@ export const S2P_PERSONA_IDS = [
   'nadia-reyes',
   'tom-gallagher',
   'morgan-ellis',
+  'yusuf-demir',
   'ingrid-larsen',
   // Interim ruling K2 (Lead), confirmed in the access spec section 8: Sam Okafor holds Platform engineer.
   'sam-okafor',
@@ -95,6 +96,8 @@ export const ROLE_ASSIGNMENTS: RoleAssignment[] = [
   },
   // Admin: all, configuration only (the limit is in the role's permissions)
   { personId: 'morgan-ellis', roleId: 'admin', scope: ALL, source: 'directory' },
+  // Second Admin (Iris I1, Rohan section 12): Yusuf Demir, Identity and access manager.
+  { personId: 'yusuf-demir', roleId: 'admin', scope: ALL, source: 'directory' },
   // Auditor: all, read only (the limit is in the role's permissions)
   { personId: 'ingrid-larsen', roleId: 'auditor', scope: ALL, source: 'directory' },
   // Interim ruling K2 (Lead), confirmed in the access spec section 8, K2: Platform engineer,

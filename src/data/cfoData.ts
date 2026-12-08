@@ -10,16 +10,6 @@ export interface CfoValueTile {
   process: FlowId;
 }
 
-export interface CfoDecisionItem {
-  id: string;
-  question: string;
-  amount: string;
-  proposedBy: string;
-  stepLabel: string;
-  process: FlowId;
-  targetRoute: RouteId;
-}
-
 export interface CfoEndToEndStep {
   stepNumber: number;
   title: string;
@@ -78,36 +68,6 @@ export const CFO_VALUE_TILES: CfoValueTile[] = [
     note: 'to your teams, not headcount',
     sparkline: [52, 64, 71, 84, 92, 105, 118, 126],
     process: 'source-to-pay',
-  },
-];
-
-export const CFO_NEEDS_DECISION: CfoDecisionItem[] = [
-  {
-    id: 'cfo-dec-1',
-    question: 'Approve the second source Tembusu Microdevices for NVK-IC-2207?',
-    amount: '$42,000 · illustrative',
-    proposedBy: 'Onboarding specialist',
-    stepLabel: 'Source and onboard 2.7',
-    process: 'source-to-pay',
-    targetRoute: 's2p-cases',
-  },
-  {
-    id: 'cfo-dec-2',
-    question: 'Approve a $10,500 broker correction on PO-4471 / Lot L-2211?',
-    amount: '$10,500 · illustrative',
-    proposedBy: 'Trade compliance analyst',
-    stepLabel: 'Invoice 5.4',
-    process: 'source-to-pay',
-    targetRoute: 's2p-cases',
-  },
-  {
-    id: 'cfo-dec-3',
-    question: 'Raise the PO-4471 value to $42,000 above the $25,000 buyer limit?',
-    amount: '$42,000 · illustrative',
-    proposedBy: 'Buying assistant',
-    stepLabel: 'Order 3.1',
-    process: 'source-to-pay',
-    targetRoute: 's2p-cases',
   },
 ];
 

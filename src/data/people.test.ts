@@ -28,9 +28,16 @@ function listedNames(text: string): string[] {
 }
 
 describe('people (build spec 3.2)', () => {
-  it('lists the 13 Source to Pay people, Sam Okafor included', () => {
-    expect(PEOPLE).toHaveLength(13);
+  it('lists the 14 Source to Pay people, Sam Okafor and the second Admin Yusuf Demir included', () => {
+    expect(PEOPLE).toHaveLength(14);
     expect(keptNames.has('Sam Okafor')).toBe(true);
+    expect(PEOPLE.find((p) => p.id === 'yusuf-demir')).toMatchObject({
+      name: 'Yusuf Demir',
+      initials: 'YD',
+      role: 'Admin',
+      scope: 'Admin · configuration only',
+      accessLevel: 'Identity and access manager',
+    });
   });
 
   it('carries the scope texts of section 3.2', () => {
