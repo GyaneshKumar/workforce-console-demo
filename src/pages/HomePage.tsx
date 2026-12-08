@@ -8,12 +8,12 @@ import {
   selectTopSixEmployees,
 } from '../components/CfoHomeView';
 import { SOURCE_TO_PAY_ROSTER } from '../data/employeeRoster';
-import { BUSINESS_DAYS, FLOWS } from '../data/mockData';
-import { InboxDecision, OperationalCase, PersonProfile, RouteId } from '../types/console';
+import { BUSINESS_DAYS, FLOWS, PEOPLE } from '../data/mockData';
+import { OperationalCase, PersonProfile, RouteId } from '../types/console';
 import { formatProcessLabel } from '../utils/format';
-import { caseFilterCounts, homeDecisionsHeadline, teamDecisionsFor } from '../data/s2pCases';
+import { caseFilterCounts, timeLeftLabel } from '../data/s2pCases';
+import { decisionRowLine, homeCountsFor, waitingOn } from '../data/cfoData';
 import { S2P_STORY } from '../data/s2pStory';
-import { getDecisionsForUser } from '../utils/inboxDecisions';
 import { holdsRole } from '../access/can';
 import { personLineFor } from '../utils/personLine';
 import { casesVisibleTo } from '../utils/visibleCases';
@@ -24,9 +24,6 @@ interface HomePageProps {
   cycleRan: boolean;
   emergencyStop: boolean;
   cases: OperationalCase[];
-  decisions: InboxDecision[];
-  dutyDecisionOutcome: 'pending' | 'approved' | 'rejected';
-  limitsChangedCount?: number;
   tourTargetId?: string;
   onRunCycle: () => void;
   onNavigate: (route: RouteId) => void;
@@ -40,9 +37,6 @@ export const HomePage: React.FC<HomePageProps> = ({
   cycleRan,
   emergencyStop,
   cases,
-  decisions,
-  dutyDecisionOutcome,
-  limitsChangedCount = 2,
   tourTargetId,
   onRunCycle,
   onNavigate,
@@ -55,16 +49,13 @@ export const HomePage: React.FC<HomePageProps> = ({
   const scopedEmployees = FLOWS['source-to-pay'].activeEmployees;
   const scopedCases = cases.filter((c) => c.process === 'source-to-pay');
 
-  const needsYouList = getDecisionsForUser({
-    currentUser,
-    cycleRan,
-    cases,
-  });
-  // What waits with others: open decisions this person does not hold (same rule as the CFO view),
-  // among the cases the person may see (UI-05: nobody sees a case outside their scope).
+  // Same selectors as Inbox (the toDecide queue) and Cases (the cases the person may see), so
+  // "Waiting for you" is the Inbox and the two tiles add up to the Cases "Needs a person" count.
+  const counts = homeCountsFor(currentUser, cases, 'others');
+  const needsYouList = counts.forYou;
+  const waitingWithOthers = counts.withOthers;
+  const headline = counts.headline;
   const visibleCases = casesVisibleTo(currentUser, scopedCases, 'source-to-pay');
-  const waitingWithOthers = teamDecisionsFor(currentUser, visibleCases);
-  const headline = homeDecisionsHeadline(currentUser, visibleCases, 'others');
   const resolvedThisWeek = caseFilterCounts(visibleCases).resolved;
   const matchedTile = S2P_STORY.homeTiles.matched;
   const topSixEmployees = selectTopSixEmployees(scopedEmployees);
@@ -74,16 +65,9 @@ export const HomePage: React.FC<HomePageProps> = ({
     return (
       <CfoHomeView
         currentUser={currentUser}
-        businessDay={businessDay}
-        cycleRan={cycleRan}
         emergencyStop={emergencyStop}
         cases={cases}
-        decisions={decisions}
-        dutyDecisionOutcome={dutyDecisionOutcome}
-        scopedEmployees={scopedEmployees}
-        limitsChangedCount={limitsChangedCount}
         tourTargetId={tourTargetId}
-        onRunCycle={onRunCycle}
         onNavigate={onNavigate}
         onOpenCase={onOpenCase}
         onOpenEmployeeProfile={onOpenEmployeeProfile}
@@ -111,9 +95,9 @@ export const HomePage: React.FC<HomePageProps> = ({
           <div className="text-[13px] font-medium wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
             {dayMeta.chip} · {personLineFor(currentUser)}
           </div>
-          <h2 className="font-display text-[28px] font-medium leading-tight wc-wrap-anywhere">
+          <h1 className="font-display text-[28px] font-medium leading-tight wc-wrap-anywhere">
             Good morning, {firstName}
-          </h2>
+          </h1>
           <p className="text-[15px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
             {emergencyStop ? 'Digital employees are paused under Governance emergency stop.' : headline}
           </p>
@@ -277,7 +261,8 @@ export const HomePage: React.FC<HomePageProps> = ({
                       </div>
                       <div className="text-[15px] font-medium wc-wrap-anywhere">{item.title}</div>
                       <div className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-                        {item.proposedAction}
+                        {decisionRowLine(item, PEOPLE)}
+                        {timeLeftLabel(item) && ` · ${timeLeftLabel(item)} left`}
                       </div>
                     </div>
                     <button
@@ -322,7 +307,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                       <div className="text-[13px] mt-0.5 flex items-start gap-2" style={{ color: 'var(--wc-navy-muted)' }}>
                         <UserCheck size={16} className="shrink-0 mt-0.5" />
                         <span className="wc-wrap-anywhere">
-                          Waiting on {item.assignedTo} · Sent by{' '}
+                          Waiting on {waitingOn(item, PEOPLE)} · Sent by{' '}
                           {item.digitalEmployee ? (
                             <button
                               type="button"
