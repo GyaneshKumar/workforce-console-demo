@@ -2,26 +2,32 @@ import React from 'react';
 import { ArrowRight } from 'lucide-react';
 import { SetupWaitingList } from '../../components/setup/SetupWaitingList';
 import { StageCircle } from '../../components/setup/StageRibbon';
-import { TourCaption } from '../../components/setup/TourCaption';
+import { StageWhoActs } from '../../components/setup/StageWhoActs';
 import { RoleMap } from '../../components/setup/RoleMap';
-import { PEOPLE } from '../../data/mockData';
 import {
-  setupAdminNote,
+  GO_LIVE_STARTS,
+  OWNERS_NAMED_IN_STAGE,
+  PEOPLE_CONFIRMED_IN_STAGE,
+  personName,
+  SETUP_ACCOUNT_DUTIES,
   SETUP_DATE_LABEL,
   SETUP_ORGANISATION_NAME,
-  SETUP_SPONSOR,
+  SETUP_SIGN_IN_INTRO,
+  SETUP_SIGN_IN_NOTE_BEFORE_OWNERS,
+  SETUP_SIGN_IN_NOTE_BEFORE_PEOPLE,
   SETUP_STAGES,
+  setupInProgress,
+  setupPersonLabel,
   setupStanding,
   SETUP_START_INTRO,
-  SETUP_TOUR_CAPTIONS,
-  SETUP_TOUR_STAGE_COUNT,
+  SETUP_START_INTRO_UNDER_WAY,
   SetupStageId,
   SetupStage,
   SetupStageStatus,
   SetupState,
   setupWaitingFor,
 } from '../../data/setupData';
-import { PersonProfile } from '../../types/console';
+import { joinAnd } from '../../access/wording';
 
 interface SetupStartPageProps {
   setup: SetupState;
@@ -33,23 +39,76 @@ interface SetupStartPageProps {
   actionLabelOf: (stage: SetupStage) => string;
 }
 
-const personById = (id: string): PersonProfile | undefined => PEOPLE.find((p) => p.id === id);
+const ACCOUNT_KIND_LABEL = {
+  'first-admin': 'First administrator',
+  sponsor: 'Sponsor',
+  'role-owner': 'Role owner',
+  member: 'Confirmed',
+} as const;
+
+/** K13, SU-02: who can sign in at this point of set-up, read from the accounts, never typed. */
+const WhoCanSignIn: React.FC<{ setup: SetupState }> = ({ setup }) => {
+  const beforeOwners = setup.stage < OWNERS_NAMED_IN_STAGE;
+  const rows = setup.accounts.filter((a) => a.kind !== 'member');
+  const members = setup.accounts.filter((a) => a.kind === 'member');
+  const note = !setupInProgress(setup)
+    ? null
+    : beforeOwners
+      ? SETUP_SIGN_IN_NOTE_BEFORE_OWNERS
+      : setup.stage < PEOPLE_CONFIRMED_IN_STAGE
+        ? SETUP_SIGN_IN_NOTE_BEFORE_PEOPLE
+        : null;
+  return (
+    <section className="wc-card wc-card-pad" aria-labelledby="setup-sign-in-title">
+      <h3 id="setup-sign-in-title" className="wc-card-title">
+        {setupInProgress(setup) ? 'Who can sign in today' : 'Who could sign in during set-up'}
+      </h3>
+      <p className="mt-1.5 text-[13px]" style={{ color: 'var(--wc-muted)' }}>
+        {beforeOwners
+          ? SETUP_SIGN_IN_INTRO
+          : `${setup.accounts.length} people: the two invitation accounts and the role owners named in stage ${OWNERS_NAMED_IN_STAGE}${members.length ? `, and the people confirmed in stage ${PEOPLE_CONFIRMED_IN_STAGE}` : ''}.`}
+      </p>
+      <dl className="mt-3 grid grid-cols-[118px_1fr] gap-x-2.5 gap-y-2.5 text-[13px]">
+        {rows.map((account) => (
+          <React.Fragment key={account.personId}>
+            <dt style={{ color: 'var(--wc-muted)' }}>{ACCOUNT_KIND_LABEL[account.kind]}</dt>
+            <dd>
+              <span className="font-semibold" style={{ color: 'var(--wc-ink)' }}>
+                {personName(account.personId)}
+              </span>
+              <span className="block" style={{ color: 'var(--wc-muted)' }}>
+                {account.kind === 'first-admin' || (account.kind === 'sponsor' && beforeOwners)
+                  ? SETUP_ACCOUNT_DUTIES[account.kind]
+                  : setupPersonLabel(setup, account.personId)}
+              </span>
+            </dd>
+          </React.Fragment>
+        ))}
+        {members.length > 0 && (
+          <>
+            <dt style={{ color: 'var(--wc-muted)' }}>Confirmed</dt>
+            <dd>{joinAnd(members.map((m) => personName(m.personId)))}</dd>
+          </>
+        )}
+      </dl>
+      {note && (
+        <p
+          className="mt-3 px-3 py-2.5 rounded-[9px] text-[13px]"
+          style={{ backgroundColor: 'var(--wc-accent-soft)', color: 'var(--wc-accent-ink)' }}
+        >
+          {note}
+        </p>
+      )}
+    </section>
+  );
+};
 
 export const SetupStartPage: React.FC<SetupStartPageProps> = ({ setup, personId, statusOf, onOpenStage, actionLabelOf }) => {
   const standingNow = setupStanding(setup);
-  const admins = SETUP_SPONSOR.adminIds
-    .map(personById)
-    .filter((p): p is PersonProfile => Boolean(p));
-  const sponsor = personById(SETUP_SPONSOR.sponsorId);
+  const live = setup.running && !setupInProgress(setup);
   const standing: { label: string; value: string }[] = [
-    {
-      label: 'People with access',
-      value: `${admins.length} ${admins.length === 1 ? 'Admin' : 'Admins'}`,
-    },
-    {
-      label: 'Roles with an owner',
-      value: `${standingNow.rolesWithOwner} of ${standingNow.rolesTotal}`,
-    },
+    { label: 'Roles with an owner', value: `${standingNow.rolesWithOwner} of ${standingNow.rolesTotal}` },
+    { label: 'People with access', value: String(setup.accounts.length) },
     { label: 'Systems connected', value: String(standingNow.systemsConnected) },
     { label: 'Rules approved', value: standingNow.rulesApproved },
     {
@@ -60,18 +119,16 @@ export const SetupStartPage: React.FC<SetupStartPageProps> = ({ setup, personId,
 
   return (
     <div className="max-w-[1180px]">
-      <TourCaption
-        stage={SETUP_TOUR_CAPTIONS.start.stage}
-        of={SETUP_TOUR_STAGE_COUNT}
-        text={SETUP_TOUR_CAPTIONS.start.text}
-      />
-
       <div className="wc-label">{SETUP_DATE_LABEL} · Source to Pay</div>
       <h1 className="font-display text-[34px] leading-tight mt-1.5" style={{ color: 'var(--wc-ink)' }}>
-        Set up {SETUP_ORGANISATION_NAME}
+        {live ? 'Organisation set-up' : `Set up ${SETUP_ORGANISATION_NAME}`}
       </h1>
       <p className="mt-1.5 max-w-[760px] text-[14.5px]" style={{ color: 'var(--wc-muted)' }}>
-        {SETUP_START_INTRO}
+        {live
+          ? `${SETUP_ORGANISATION_NAME} went live on ${GO_LIVE_STARTS}. Every stage and the signed go-live record stay open here.`
+          : setup.stage === 0
+            ? SETUP_START_INTRO
+            : SETUP_START_INTRO_UNDER_WAY}
       </p>
 
       <div className="mt-[18px] grid gap-5 items-start xl:grid-cols-[minmax(0,1fr)_372px]">
@@ -99,9 +156,7 @@ export const SetupStartPage: React.FC<SetupStartPageProps> = ({ setup, personId,
                     <p className="text-[13px]" style={{ color: 'var(--wc-muted)' }}>
                       {stage.what}
                     </p>
-                    <p className="text-[13px] mt-0.5" style={{ color: 'var(--wc-muted)' }}>
-                      Done by: {stage.doneBy}
-                    </p>
+                    <StageWhoActs setup={setup} stageId={stage.id} />
                   </div>
                 </div>
                 {status === 'current' && (
@@ -134,6 +189,7 @@ export const SetupStartPage: React.FC<SetupStartPageProps> = ({ setup, personId,
 
         <div className="grid gap-4">
           <SetupWaitingList items={setupWaitingFor(setup, personId)} onOpenStage={onOpenStage} />
+          <WhoCanSignIn setup={setup} />
           <section className="wc-card wc-card-pad">
             <h3 className="wc-card-title">Where Norvik stands</h3>
             <dl className="mt-3 grid gap-2.5 text-[13px]">
@@ -144,32 +200,6 @@ export const SetupStartPage: React.FC<SetupStartPageProps> = ({ setup, personId,
                 </div>
               ))}
             </dl>
-          </section>
-
-          <section className="wc-card wc-card-pad">
-            <h3 className="wc-card-title">Admins named by the sponsor</h3>
-            <dl className="mt-3 grid grid-cols-[118px_1fr] gap-x-2.5 gap-y-2 text-[13px]">
-              {admins.map((admin, i) => (
-                <React.Fragment key={admin.id}>
-                  <dt style={{ color: 'var(--wc-muted)' }}>{i === 0 ? 'Admin' : 'Second Admin'}</dt>
-                  <dd>{admin.name}</dd>
-                </React.Fragment>
-              ))}
-              {sponsor && (
-                <>
-                  <dt style={{ color: 'var(--wc-muted)' }}>Named by</dt>
-                  <dd>
-                    {sponsor.name} ({sponsor.role})
-                  </dd>
-                </>
-              )}
-            </dl>
-            <p
-              className="mt-3 pt-3 text-[13px]"
-              style={{ color: 'var(--wc-muted)', borderTop: '1px solid var(--wc-line)' }}
-            >
-              {setupAdminNote(admins.length)}
-            </p>
           </section>
         </div>
       </div>

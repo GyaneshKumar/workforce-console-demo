@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { RotateCcw } from 'lucide-react';
-import { personName, SETUP_SPONSOR } from '../../data/setupData';
+import { personName, SETUP_BOOTSTRAP } from '../../data/setupData';
 
 interface SetupTourResetPromptProps {
   onResetAndStart: () => void;
@@ -63,7 +63,7 @@ export const SetupTourResetPrompt: React.FC<SetupTourResetPromptProps> = ({ onRe
         </h2>
         <p id="setup-tour-reset-body" className="mt-2 text-[14px] leading-relaxed" style={{ color: 'var(--wc-ink)' }}>
           Set up a new organisation starts from an empty console. This demo has already been used, so Reset demo clears what
-          was done and the log, then the tour starts as {personName(SETUP_SPONSOR.adminIds[0])}, the Admin.
+          was done and the log, then the tour starts as {personName(SETUP_BOOTSTRAP.firstAdminId)}, the first administrator.
         </p>
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <button

@@ -7,15 +7,9 @@ interface TourCaptionProps {
   text: string;
 }
 
-/** Blue caption bar at the top of a tour screen: "Tour · stage 1 of 9" and one sentence. */
-export const TourCaption: React.FC<TourCaptionProps> = ({ stage, of, text }) => (
-  <p
-    className="mb-3.5 px-4 py-2.5 rounded-[10px] text-[13px] leading-snug"
-    style={{ backgroundColor: 'var(--wc-primary-soft)', color: 'var(--wc-primary)' }}
-  >
-    <b className="font-semibold mr-2">
-      Tour · stage {stage} of {of}
-    </b>
-    {text}
-  </p>
-);
+/**
+ * SU-01: the blue "Tour · stage N of 9" caption bar has left the set-up pages. The tour's words
+ * are shown only by the tour overlay while a tour runs (SU-07). This renders nothing and stays
+ * only until the Directory page, rebuilt in K14, drops its import; delete it then.
+ */
+export const TourCaption: React.FC<TourCaptionProps> = () => null;

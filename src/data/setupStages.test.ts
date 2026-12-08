@@ -7,7 +7,7 @@ import {
   canOpenSetupStage,
   completeDirectoryStage,
   completeSystemsStage,
-  conflictDeciderRoleId,
+  conflictDeciderId,
   conflictOutcomes,
   decideConflict,
   directoryConflictRule,
@@ -52,7 +52,7 @@ function afterDirectory(): SetupState {
 function afterRoles(): SetupState {
   let s = afterDirectory();
   s = ok(sendConflictToDecider(s, MORGAN));
-  s = ok(decideConflict(s, CLAIRE, 'keep-ap-lead', ''));
+  s = ok(decideConflict(s, ELENA, 'keep-ap-lead', ''));
   s = ok(sendMappingForApproval(s, MORGAN));
   return ok(approveMapping(s, ELENA));
 }
@@ -140,9 +140,9 @@ describe('Roles and scope: mapping', () => {
 });
 
 describe('Roles and scope: the conflict and the approval', () => {
-  it('finds the AP lead and Supplier master lead pair, decided by the owner of both roles', () => {
+  it('finds the AP lead and Supplier master lead pair, decided by the sponsor (K13: nobody holds a role yet)', () => {
     expect(directoryConflictRule().number).toBe(1);
-    expect(conflictDeciderRoleId()).toBe('controller');
+    expect(conflictDeciderId()).toBe('elena-marsh');
     expect(holdsRole({ id: CLAIRE }, 'controller')).toBe(true);
     expect(conflictOutcomes().map((o) => o.label)).toEqual([
       'Keep AP lead only',
@@ -151,38 +151,41 @@ describe('Roles and scope: the conflict and the approval', () => {
     ]);
   });
 
-  it('does not let the Admin choose the outcome; the Admin sends it to the Controller', () => {
+  // K13: nobody holds a role in stage 2, so the sponsor (Elena Marsh) decides the conflict and
+  // approves the mapping; the Controller does not exist in the console yet.
+  it('does not let the first administrator choose the outcome; it goes to the sponsor', () => {
     const s = afterDirectory();
     const refused = decideConflict(ok(sendConflictToDecider(s, MORGAN)), MORGAN, 'keep-ap-lead', '');
     expect(refused.ok).toBe(false);
-    expect(sendConflictToDecider(s, CLAIRE).ok).toBe(false);
-    // The Controller cannot choose before the Admin sends it.
-    expect(decideConflict(s, CLAIRE, 'keep-ap-lead', '')).toEqual({
+    expect(sendConflictToDecider(s, ELENA).ok).toBe(false);
+    // The sponsor cannot choose before the first administrator sends it.
+    expect(decideConflict(s, ELENA, 'keep-ap-lead', '')).toEqual({
       ok: false,
-      reason: 'The Admin has not sent this choice yet.',
+      reason: 'The first administrator has not sent this choice yet.',
     });
     const sent = ok(sendConflictToDecider(s, MORGAN));
-    const decided = ok(decideConflict(sent, CLAIRE, 'keep-supplier-master-lead', ''));
-    expect(decided.roles.conflict).toMatchObject({ outcome: 'keep-supplier-master-lead', decidedById: CLAIRE });
+    expect(decideConflict(sent, CLAIRE, 'keep-ap-lead', '').ok).toBe(false);
+    const decided = ok(decideConflict(sent, ELENA, 'keep-supplier-master-lead', ''));
+    expect(decided.roles.conflict).toMatchObject({ outcome: 'keep-supplier-master-lead', decidedById: ELENA });
   });
 
   it('needs a reason for the 30-day exception', () => {
     const sent = ok(sendConflictToDecider(afterDirectory(), MORGAN));
-    expect(decideConflict(sent, CLAIRE, 'exception', '  ').ok).toBe(false);
-    const step = decideConflict(sent, CLAIRE, 'exception', 'Cover until 30 June');
+    expect(decideConflict(sent, ELENA, 'exception', '  ').ok).toBe(false);
+    const step = decideConflict(sent, ELENA, 'exception', 'Cover until 30 June');
     expect(ok(step).roles.conflict.reason).toBe('Cover until 30 June');
   });
 
-  it('keeps "Send mapping for approval" unavailable until the conflict is settled, then sends a case to the CFO', () => {
+  it('keeps "Send mapping for approval" unavailable until the conflict is settled, then sends a case to the sponsor', () => {
     const sent = ok(sendConflictToDecider(afterDirectory(), MORGAN));
     expect(sendMappingForApproval(sent, MORGAN)).toEqual({
       ok: false,
       reason: 'Settle the conflict to send the mapping.',
     });
-    const settled = ok(decideConflict(sent, CLAIRE, 'keep-ap-lead', ''));
+    const settled = ok(decideConflict(sent, ELENA, 'keep-ap-lead', ''));
     expect(sendMappingForApproval(settled, CLAIRE).ok).toBe(false);
     const step = sendMappingForApproval(settled, MORGAN);
-    expect(step.ok && step.log.event).toContain('Elena Marsh (CFO)');
+    expect(step.ok && step.log.event).toContain('Elena Marsh · sponsor');
     const mapped = ok(step);
     expect(mapped.roles.mapping).toBe('sent');
     expect(approveMapping(mapped, MORGAN).ok).toBe(false);

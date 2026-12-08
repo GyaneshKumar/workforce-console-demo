@@ -49,7 +49,7 @@ function ok(step: SetupStep): SetupState {
 function afterData(): SetupState {
   let s = ok(completeDirectoryStage(runDirectorySync(startSetup()).next));
   s = ok(sendConflictToDecider(s, MORGAN));
-  s = ok(decideConflict(s, CLAIRE, 'keep-ap-lead', ''));
+  s = ok(decideConflict(s, ELENA, 'keep-ap-lead', ''));
   s = ok(sendMappingForApproval(s, MORGAN));
   s = ok(approveMapping(s, ELENA));
   s = ok(recordErpTest(s, erpTestResultFrom({ ok: false, reason: 'No gateway.' })));

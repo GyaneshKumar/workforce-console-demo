@@ -193,10 +193,12 @@ describe('Set-up cases reach the person who decides them', () => {
     if (rec && rec.group === 'ready') expect(setupWaitingFor(s, CONTROLLER).map((i) => i.id)).toContain('ASG-0002');
   });
 
-  it('lists the conflict choice for the Controller once the Admin has sent it', () => {
+  // K13: the sponsor decides the stage 2 conflict; no Controller exists yet.
+  it('lists the conflict choice for the sponsor once the first administrator has sent it', () => {
     const s0 = startSetup();
     const s: SetupState = { ...s0, stage: 1, roles: { ...s0.roles, conflict: { ...s0.roles.conflict, sentToDecider: true } } };
-    expect(setupWaitingFor(s, CONTROLLER).map((i) => i.stageId)).toContain('roles-and-scope');
+    expect(setupWaitingFor(s, 'elena-marsh').map((i) => i.stageId)).toContain('roles-and-scope');
+    expect(setupWaitingFor(s, CONTROLLER).some((i) => i.id === 'Conflict')).toBe(false);
     expect(setupWaitingFor(s, ADMIN).some((i) => i.id === 'Conflict')).toBe(false);
   });
 

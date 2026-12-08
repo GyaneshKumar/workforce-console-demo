@@ -11,13 +11,10 @@ import {
   firstDayCases,
   personName,
   POLICY_APPROVED_AT,
-  SETUP_TOUR_CAPTIONS,
-  SETUP_TOUR_STAGE_COUNT,
   SetupState,
 } from '../../data/setupData';
 import { ChipDot, SETUP_BUTTON } from './SetupStageHeader';
 import { muted } from './SetupCaseParts';
-import { TourCaption } from './TourCaption';
 
 interface FirstDayInboxProps {
   setup: SetupState;
@@ -50,7 +47,6 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, d
 
   return (
     <div className="max-w-[1180px]">
-      <TourCaption stage={SETUP_TOUR_CAPTIONS['first-day'].stage} of={SETUP_TOUR_STAGE_COUNT} text={SETUP_TOUR_CAPTIONS['first-day'].text} />
       <div className="wc-label">{FIRST_DAY_LABEL} · first day live</div>
       <h1 className="font-display text-[34px] leading-tight mt-1.5" style={{ color: 'var(--wc-ink)' }}>
         {headline}
