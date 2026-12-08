@@ -4,6 +4,10 @@
  *   npm run demo:build   rebuild from scratch: fresh database, setup, full seed, then save a snapshot
  *   npm run demo:reset   restore the snapshot in seconds (Odoo is stopped for the copy)
  *
+ * Inside the hosted gateway container there is no Docker: RESET_MODE=direct restores the
+ * snapshot with psql over the internal network (PGHOST, PGUSER, PGPASSWORD) while Odoo keeps
+ * running; Odoo reconnects and reloads its caches on the next request.
+ *
  * The snapshot is a Postgres template database ("norvik_snapshot") beside "norvik".
  * The gateway's live state file (agents' cases and audit) is cleared at the same time.
  * Sandbox only: refuses to run when ODOO_URL's host is not on SANDBOX_HOSTS.
@@ -43,7 +47,14 @@ function clearLiveState() {
   rmSync(liveStatePath(), { force: true });
 }
 
+async function restoreDirect() {
+  const run = (sql: string) => sh('psql', ['-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c', sql], { quiet: true });
+  run('DROP DATABASE IF EXISTS norvik WITH (FORCE)');
+  run('CREATE DATABASE norvik TEMPLATE norvik_snapshot OWNER odoo');
+}
+
 async function restore() {
+  if (process.env.RESET_MODE === 'direct') return restoreDirect();
   sh('docker', ['compose', 'stop', 'odoo'], { quiet: true });
   psql('DROP DATABASE IF EXISTS norvik WITH (FORCE)');
   psql('CREATE DATABASE norvik TEMPLATE norvik_snapshot OWNER odoo');
@@ -57,8 +68,10 @@ async function main() {
   if (!isAllowedHost(url, readConfig().sandboxHosts)) throw new Error(`Refusing: ${url} is not a sandbox host.`);
 
   if (mode === 'build') {
+    // COMPOSE_FILE picks the stack (local by default, deploy/docker-compose.prod.yml on the VM).
+    // Only Odoo and its database come up here; the hosted gateway needs .env.odoo, written by setup.
     sh('docker', ['compose', 'down', '-v']);
-    sh('docker', ['compose', 'up', '-d']);
+    sh('docker', ['compose', 'up', '-d', 'odoo']);
     await waitForOdoo(url);
     sh('npx', ['tsx', 'gateway/seed/setup-odoo.ts']);
     sh('npx', ['tsx', 'gateway/seed/seed-odoo.ts']);

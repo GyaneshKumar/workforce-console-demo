@@ -47,6 +47,8 @@ else:
     user.group_ids = [(6, 0, [g.id for g in groups])]
 
 admin = env.ref("base.user_admin")
+if globals().get("ADMIN_PASSWORD"):
+    admin.password = ADMIN_PASSWORD
 expires = datetime.now() + timedelta(days=KEY_DAYS)
 Keys = env["res.users.apikeys"].sudo()
 Keys.search([("name", "in", ["norvik-gateway", "norvik-seed"])]).unlink()

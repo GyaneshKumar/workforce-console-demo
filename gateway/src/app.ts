@@ -1,4 +1,6 @@
 import express from 'express';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 import { CallLog } from './callLog.ts';
 import type { GatewayConfig } from './config.ts';
 import { ConnectorRegistry } from './connectors.ts';
@@ -45,6 +47,16 @@ export function createApp(config: GatewayConfig, opts: { fetchImpl?: typeof fetc
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: { code: 'not_found', message: 'No such gateway route.' } });
   });
+
+  // In the hosted demo the gateway also serves the built console (dist/).
+  const staticDir = config.staticDir;
+  if (staticDir && existsSync(path.join(staticDir, 'index.html'))) {
+    app.use(express.static(staticDir, { index: 'index.html', maxAge: '1h' }));
+    app.get(/^(?!\/(api|mcp)(\/|$)).*/, (_req, res) => {
+      res.set('Cache-Control', 'no-store');
+      res.sendFile(path.join(staticDir, 'index.html'));
+    });
+  }
 
   return app;
 }

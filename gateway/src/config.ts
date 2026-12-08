@@ -27,6 +27,8 @@ export interface GatewayConfig {
   mcpToken: string | null;
   /** Interface to listen on. Localhost unless hosting puts a proxy in front. */
   host: string;
+  /** Built console to serve (hosted demo). Unset locally, where Vite serves it. */
+  staticDir: string | null;
 }
 
 export function readConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig {
@@ -46,6 +48,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig 
     demoResetCommand: env.DEMO_RESET_CMD || null,
     mcpToken: env.MCP_TOKEN || null,
     host: env.GATEWAY_HOST || '127.0.0.1',
+    staticDir: env.STATIC_DIR || null,
   };
 }
 
