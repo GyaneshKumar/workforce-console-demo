@@ -16,7 +16,6 @@ const listedFor = (personId: string) => {
 const EXPECTED: [string, number, number, number, number, number, number, number, string[] | null][] = [
   ['elena-marsh', 4, 1, 0, 0, 59, 64, 4, null],
   ['morgan-ellis', 4, 1, 0, 0, 59, 64, 4, null],
-  ['yusuf-demir', 4, 1, 0, 0, 59, 64, 4, null],
   ['claire-bennett', 4, 1, 0, 0, 59, 64, 4, null],
   ['priya-raman', 4, 1, 0, 0, 59, 64, 4, null],
   ['ingrid-larsen', 4, 1, 0, 0, 59, 64, 4, null],

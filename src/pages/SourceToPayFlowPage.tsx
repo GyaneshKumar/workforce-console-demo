@@ -1052,7 +1052,7 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
                     </h3>
                   </div>
                   <p className="text-[12px]" style={{ color: 'var(--wc-navy-muted)' }}>
-                    Drag nodes to reposition, drag from an output handle to an input handle to connect, or click any element to edit its properties.
+                    Drag nodes to reposition, drag from an output handle to an input handle to connect, or select any element to edit its properties.
                   </p>
                 </div>
 
@@ -1223,7 +1223,7 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
                 </div>
 
                 <div className="text-[13px] font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
-                  Click any step to inspect rules &amp; workings
+                  Select any step to inspect rules &amp; workings
                 </div>
               </div>
 

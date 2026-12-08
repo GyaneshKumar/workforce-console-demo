@@ -553,7 +553,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
             <div className="min-w-0">
               <h2 className="font-display text-[20px] font-medium wc-wrap-anywhere">Business system connectors</h2>
               <p className="text-[13px] mt-0.5 wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-                Click any system row to inspect granted scopes, run a connection test, or disable access.
+                Select any system row to inspect granted scopes, run a connection test, or disable access.
               </p>
             </div>
             <span className="text-[13px] tabular-nums shrink-0" style={{ color: 'var(--wc-navy-muted)' }}>
@@ -777,7 +777,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
             <div className="min-w-0">
               <h2 className="font-display text-[20px] font-medium">Digital employee tool access</h2>
               <p className="text-[13px] mt-0.5" style={{ color: 'var(--wc-navy-muted)' }}>
-                Click any cell to propose a change with a reason. Segregation of duties is checked first, and the owner of the role approves it.
+                Select any cell to propose a change with a reason. Segregation of duties is checked first, and the owner of the role approves it.
               </p>
             </div>
             <button
@@ -869,17 +869,8 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
       {/* TAB 4: HEALTH AND LOGS */}
       {activeTab === 'health' && (
         <div className="space-y-5">
-          {/* Health Overview with Illustrative Data tag */}
           <section className="wc-card p-6 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h2 className="font-display text-[20px] font-medium">
-                  Connector and native connector health
-                </h2>
-                <span className="wc-badge-data">Illustrative data</span>
-              </div>
-
-            </div>
+            <h2 className="font-display text-[20px] font-medium">Connector and native connector health</h2>
 
             {/* Connectors Health */}
             <div className="space-y-2.5">

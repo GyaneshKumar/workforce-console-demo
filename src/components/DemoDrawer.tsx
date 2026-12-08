@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { Building2, Calendar, Clock, Database, FileCheck2, RotateCcw, X } from 'lucide-react';
 import { BUSINESS_DAYS } from '../data/mockData';
+import { personName, SETUP_BOOTSTRAP } from '../data/setupData';
 import { DataSource, LlmMode } from '../types/console';
 import type { EvidenceControl } from '../utils/evidenceControl';
 import { useModalFocus } from './useModalFocus';
@@ -253,7 +254,7 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
             <span>New organisation</span>
           </div>
           <p className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-            Opens the set-up of Norvik Technologies as an empty organisation, signed in as the Admin. Reset demo returns to the daily story.
+            Opens the set-up of Norvik Technologies as an empty organisation, signed in as {personName(SETUP_BOOTSTRAP.firstAdminId)}, the first administrator. Only they and {personName(SETUP_BOOTSTRAP.sponsorId)}, the sponsor, can sign in yet. Reset demo returns to the daily story.
           </p>
           <button
             type="button"

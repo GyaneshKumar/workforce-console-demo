@@ -1,4 +1,17 @@
-import { Edge, Node } from '@xyflow/react';
+/** A node and an arrow of the workflow graph (the shape the retired canvas library used). */
+interface GraphNode<D> {
+  id: string;
+  type?: string;
+  position: { x: number; y: number };
+  data: D;
+}
+interface GraphEdge<D> {
+  id: string;
+  source: string;
+  target: string;
+  type?: string;
+  data?: D;
+}
 import {
   isS2POngoingStep,
   s2pWholeMapEdges,
@@ -51,8 +64,8 @@ export interface S2PGraphEdgeData extends Record<string, unknown> {
   dashed: boolean;
 }
 
-export type S2PFlowNode = Node<S2PGraphNodeData>;
-export type S2PFlowEdge = Edge<S2PGraphEdgeData>;
+export type S2PFlowNode = GraphNode<S2PGraphNodeData>;
+export type S2PFlowEdge = GraphEdge<S2PGraphEdgeData>;
 
 export interface WorkflowVersionRecord {
   versionNumber: number;

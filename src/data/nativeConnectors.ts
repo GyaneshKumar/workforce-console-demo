@@ -487,7 +487,7 @@ export const NATIVE_CONNECTORS: NativeConnectorRecord[] = [
     writes: [
       'Morning brief cards and deep links to Console Inbox decisions',
     ],
-    authMethod: 'Microsoft Graph OAuth 2.0 webhook & bot registration',
+    authMethod: 'Microsoft Graph OAuth 2.0 webhook and app registration',
     digitalEmployees: [
       'Supervisor',
     ],

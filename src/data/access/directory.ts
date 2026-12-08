@@ -142,7 +142,6 @@ export const NORVIK_DIRECTORY: readonly DirectoryRecord[] = [
   // Moved from the Receiving dock to Buying: in the Buyers group, out of the Receiving group.
   person(DIRECTORY_MOVER_ID, 'Buyer', 'Procurement', [groupOf('buyer')], { managerId: 'owen-carter', changedOn: 'Mon 16 Nov' }),
   person('morgan-ellis', 'Workforce Console administrator', 'IT', [groupOf('admin')]),
-  person('yusuf-demir', 'Identity and access manager', 'IT', [groupOf('admin')]),
   person('ingrid-larsen', 'Internal auditor', 'Internal audit', [groupOf('auditor')]),
   person('sam-okafor', 'Platform engineer', 'IT', [groupOf('platform-engineer')]),
   // In the directory, in no group the console maps: no console access.

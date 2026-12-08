@@ -282,7 +282,7 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
                           {selectedNode.performerName}
                         </option>
                       )}
-                    <optgroup label="People in Directory">
+                    <optgroup label="People in the directory">
                       {PEOPLE.map((p) => (
                         <option key={p.id} value={p.name}>
                           {p.name} ({p.role})
@@ -586,13 +586,13 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
                   className="w-full px-2.5 py-1.5 text-[13px] wc-control"
                   style={inputStyle}
                 >
-                  <option value="">-- Select approver --</option>
+                  <option value="">Select approver</option>
                   {selectedNode.approver &&
                     !directoryNames.includes(selectedNode.approver) &&
                     !PERSON_ROLES.includes(selectedNode.approver) && (
                       <option value={selectedNode.approver}>{selectedNode.approver}</option>
                     )}
-                  <optgroup label="People in Directory">
+                  <optgroup label="People in the directory">
                     {PEOPLE.map((p) => (
                       <option key={p.id} value={p.name}>
                         {p.name} ({p.role})
@@ -668,7 +668,7 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
                         </option>
                       ))}
                     </optgroup>
-                    <optgroup label="People in Directory">
+                    <optgroup label="People in the directory">
                       {PEOPLE.map((p) => (
                         <option key={p.id} value={p.name}>
                           {p.name} ({p.role})

@@ -159,8 +159,8 @@ describe('Every Home line about a case follows its current status', () => {
 });
 
 describe('Home for everyone agrees with Inbox and Cases', () => {
-  it('has 14 people', () => {
-    expect(PEOPLE).toHaveLength(14);
+  it('has 13 people (the second Admin is withdrawn)', () => {
+    expect(PEOPLE).toHaveLength(13);
   });
 
   for (const { name, cases } of dutyStates()) {

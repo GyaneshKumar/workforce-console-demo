@@ -415,24 +415,16 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
 
       {/* Section 8: Measures */}
       <section className="wc-card p-5 sm:p-6 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-display text-[20px] font-medium flex items-center gap-2">
-            <TrendingUp size={18} style={{ color: 'var(--wc-navy-muted)' }} />
-            <span>Measures</span>
-          </h3>
-          <span className="wc-badge-data">Illustrative</span>
-        </div>
+        <h3 className="font-display text-[20px] font-medium flex items-center gap-2">
+          <TrendingUp size={18} style={{ color: 'var(--wc-navy-muted)' }} />
+          <span>Measures</span>
+        </h3>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           {profile.measures.map((m, i) => (
             <div key={i} className="wc-tile-cream p-4 space-y-1 min-w-0">
-              <div className="flex items-center justify-between gap-2">
-                <div className="text-[13px] font-medium leading-tight" style={{ color: 'var(--wc-navy-muted)' }}>
-                  {m.label}
-                </div>
-                <span className="text-[11px]" style={{ color: 'var(--wc-navy-muted)' }}>
-                  illustrative
-                </span>
+              <div className="text-[13px] font-medium leading-tight" style={{ color: 'var(--wc-navy-muted)' }}>
+                {m.label}
               </div>
               <div className="font-display text-[22px] font-medium tabular-nums">{m.value}</div>
               {m.trend && (

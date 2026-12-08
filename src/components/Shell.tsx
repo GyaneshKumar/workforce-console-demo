@@ -191,9 +191,11 @@ export const Shell: React.FC<ShellProps> = ({
   const personItemRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
   const drawerCloseRef = useRef<HTMLButtonElement | null>(null);
+  const drawerRef = useRef<HTMLElement | null>(null);
   const drawerWasOpen = useRef(false);
 
-  // Mobile nav drawer: focus moves into it on open, Escape closes it, focus returns to the menu button.
+  // Mobile nav drawer: focus moves into it on open, Tab stays within it, Escape closes it, focus
+  // returns to the menu button.
   useEffect(() => {
     if (!mobileMenuOpen) {
       if (drawerWasOpen.current) menuButtonRef.current?.focus();
@@ -206,6 +208,25 @@ export const Shell: React.FC<ShellProps> = ({
       if (e.key === 'Escape') {
         e.preventDefault();
         setMobileMenuOpen(false);
+        return;
+      }
+      if (e.key !== 'Tab' || !drawerRef.current) return;
+      const focusable = Array.from(
+        drawerRef.current.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((el) => el.offsetParent !== null);
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      const inside = active instanceof Node && drawerRef.current.contains(active);
+      if (e.shiftKey && (active === first || !inside)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (active === last || !inside)) {
+        e.preventDefault();
+        first.focus();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -373,10 +394,11 @@ export const Shell: React.FC<ShellProps> = ({
   const s2pItems = S2P_ITEMS.filter(canOpen);
   const oversightItems = OVERSIGHT_ITEMS.filter(canOpen);
 
-  const navContent = (
+  // In the mobile drawer the brand row leaves room on the right for the close button.
+  const renderNavContent = (inDrawer: boolean) => (
     <div className="flex flex-col h-full min-h-0">
       {/* Brand */}
-      <div className="px-4 pt-5 pb-3">
+      <div className={`${inDrawer ? 'pl-4 pr-14' : 'px-4'} pt-5 pb-3`}>
         <a
           href={ROUTE_PATHS.home}
           onClick={(e) => {
@@ -518,7 +540,7 @@ export const Shell: React.FC<ShellProps> = ({
         className="hidden lg:flex flex-col w-[248px] xl:w-[256px] shrink-0 sticky top-0 h-screen"
         style={{ backgroundColor: 'var(--wc-card)', borderRight: '1px solid var(--wc-line)' }}
       >
-        {navContent}
+        {renderNavContent(false)}
       </aside>
 
       {/* Mobile nav drawer */}
@@ -530,6 +552,7 @@ export const Shell: React.FC<ShellProps> = ({
             onClick={() => setMobileMenuOpen(false)}
           />
           <aside
+            ref={drawerRef}
             aria-label="Console navigation"
             role="dialog"
             aria-modal="true"
@@ -546,7 +569,7 @@ export const Shell: React.FC<ShellProps> = ({
             >
               <X size={18} />
             </button>
-            {navContent}
+            {renderNavContent(true)}
           </aside>
         </div>
       )}

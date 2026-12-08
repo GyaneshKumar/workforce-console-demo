@@ -1,7 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { ArrowRight, Check } from 'lucide-react';
 import { StageRibbon } from '../../components/setup/StageRibbon';
-import { TourCaption } from '../../components/setup/TourCaption';
 import { ROLES_BY_ID } from '../../data/access/roles';
 import {
   DIRECTORY_SYNC_RESULT,
@@ -1086,11 +1085,6 @@ export const SetupDirectoryPage: React.FC<SetupDirectoryPageProps> = ({
 
   return (
     <div className="max-w-[1180px]">
-      <TourCaption
-        stage={SETUP_TOUR_CAPTIONS.directory.stage}
-        of={SETUP_TOUR_STAGE_COUNT}
-        text={SETUP_TOUR_CAPTIONS.directory.text}
-      />
       <StageRibbon statusOf={statusOf} />
 
       <h1

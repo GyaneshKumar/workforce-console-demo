@@ -78,9 +78,9 @@ describe('K9: a configuration change needs a second person', () => {
     expect(configChangesOf(done.cases)[0].state).toBe('Rejected');
   });
 
-  it('an Admin never approves: Yusuf Demir, the other Admin, is refused', () => {
+  it('an Admin never approves: Morgan Ellis, the Admin, is refused', () => {
     const { record } = proposeWorkflow(5);
-    expect(decisionGate({ id: 'yusuf-demir' }, { ...record, claimedBy: { personId: 'yusuf-demir' } }, '').ok).toBe(false);
+    expect(decisionGate({ id: 'morgan-ellis' }, { ...record, claimedBy: { personId: 'morgan-ellis' } }, '').ok).toBe(false);
   });
 
   it('a tool-access change is proposed by the Platform engineer for the owner of the role the employee runs under', () => {

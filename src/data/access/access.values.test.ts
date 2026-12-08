@@ -215,7 +215,6 @@ describe('role assignment values', () => {
       ['nadia-reyes', 'buyer', [['order'], 'all', US], 'directory', false, null],
       ['tom-gallagher', 'receiving-clerk', [['receive'], 'all', US], 'directory', false, null],
       ['morgan-ellis', 'admin', ['all', 'all', 'all'], 'directory', false, null],
-      ['yusuf-demir', 'admin', ['all', 'all', 'all'], 'directory', false, null],
       ['ingrid-larsen', 'auditor', ['all', 'all', 'all'], 'directory', false, null],
       ['sam-okafor', 'platform-engineer', ['all', 'all', 'all'], 'directory', false, null],
     ]);

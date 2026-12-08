@@ -68,20 +68,6 @@ export const PEOPLE: PersonProfile[] = [
     lastActive: 'Today 08:29',
   },
   {
-    // Second Admin (Iris I1, Rohan section 12): named by the sponsor with Morgan Ellis, takes no action in the tour.
-    id: 'yusuf-demir',
-    name: 'Yusuf Demir',
-    initials: 'YD',
-    role: 'Admin',
-    scope: 'Admin · configuration only',
-    sees: 'Roles, assignments, directory groups and the configuration of Source to Pay.',
-    does: 'Identity and access manager. Proposes changes to people, access and configuration; decides no cases.',
-    avatarTone: 'sage',
-    accessLevel: 'Identity and access manager',
-    permissions: 'Configuration only',
-    lastActive: 'Today 08:05',
-  },
-  {
     id: 'claire-bennett',
     name: 'Claire Bennett',
     initials: 'CB',

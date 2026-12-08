@@ -29,16 +29,12 @@ function listedNames(text: string): string[] {
 }
 
 describe('people (build spec 3.2)', () => {
-  it('lists the 14 Source to Pay people, Sam Okafor and the second Admin Yusuf Demir included', () => {
-    expect(PEOPLE).toHaveLength(14);
+  // The second Admin, Yusuf Demir, is withdrawn (Kiran 9.2, Iris "Read this first"): one Admin, Morgan Ellis.
+  it('lists the 13 Source to Pay people, Sam Okafor included and no second Admin', () => {
+    expect(PEOPLE).toHaveLength(13);
     expect(keptNames.has('Sam Okafor')).toBe(true);
-    expect(PEOPLE.find((p) => p.id === 'yusuf-demir')).toMatchObject({
-      name: 'Yusuf Demir',
-      initials: 'YD',
-      role: 'Admin',
-      scope: 'Admin · configuration only',
-      accessLevel: 'Identity and access manager',
-    });
+    expect(PEOPLE.find((p) => p.id === 'yusuf-demir')).toBeUndefined();
+    expect(PEOPLE.filter((p) => p.role === 'Admin').map((p) => p.id)).toEqual(['morgan-ellis']);
   });
 
   it('carries the scope texts of section 3.2', () => {
