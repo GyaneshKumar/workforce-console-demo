@@ -102,8 +102,10 @@ export function caseAccessResource(
   caseId: string,
   facts: CaseFacts,
   routed: RoutedCase,
-  record?: Pick<OperationalCase, 'escalatedToRoleId' | 'escalatedBecause' | 'preparedByPersonId' | 'firstApproval'>,
+  record?: Pick<OperationalCase, 'escalatedToRoleId' | 'escalatedBecause' | 'preparedByPersonId' | 'firstApproval' | 'requests'>,
 ): AccessResource {
+  // Access spec section 10, R14: the role an open request is addressed to may view the case.
+  const requested = [...new Set((record?.requests ?? []).filter((r) => !r.done).map((r) => r.toRoleId))];
   return {
     caseId,
     caseType: facts.caseType,
@@ -118,6 +120,7 @@ export function caseAccessResource(
     ...(record?.escalatedBecause ? { escalatedBecause: record.escalatedBecause } : {}),
     ...(record?.preparedByPersonId ? { preparedByPersonId: record.preparedByPersonId } : {}),
     ...(record?.firstApproval ? { firstApproverPersonId: record.firstApproval.personId } : {}),
+    ...(requested.length ? { requestedRoleIds: requested } : {}),
   };
 }
 

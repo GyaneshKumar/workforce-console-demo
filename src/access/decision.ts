@@ -19,6 +19,8 @@ export type OutsideOwnRow =
   | { because: 'time-limit'; fromRoleId: RoleId }
   /** A holder of the role above took it over before the time limit. */
   | { because: 'take-over'; fromRoleId: RoleId }
+  /** Section 10.3 c: nobody holds the deciding role, so the case went at once to the role above. */
+  | { because: 'no-holder'; fromRoleId: RoleId }
   /** The person decides under a cover assignment. */
   | { because: 'cover'; fromRoleId: RoleId };
 
@@ -107,6 +109,7 @@ export function outsideOwnRow(person: AccessPerson, c: OperationalCase): Outside
 export function outsideOwnRowPhrase(o: OutsideOwnRow): string {
   if (o.because === 'take-over') return `it was taken over from the ${roleName(o.fromRoleId)}`;
   if (o.because === 'time-limit') return `it was escalated from the ${roleName(o.fromRoleId)} after the time limit`;
+  if (o.because === 'no-holder') return `no one holds the ${roleName(o.fromRoleId)} role`;
   return `you decide as cover for the ${roleName(o.fromRoleId)}`;
 }
 

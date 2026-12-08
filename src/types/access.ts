@@ -20,7 +20,9 @@ export type Permission =
   | 'stop.all' | 'stop.process' | 'stop.agent'
   | 'log.view' | 'log.verify' | 'ask.use'
   // Access spec section 8, K3: who sees the Integrations page, and who may propose a change there.
-  | 'integrations.view' | 'integrations.manage';
+  | 'integrations.view' | 'integrations.manage'
+  // Access spec section 10, R14: complete a request addressed to a role the person holds, in scope.
+  | 'request.complete';
 
 export interface Scope {
   stages: S2PStage[] | 'all';
@@ -35,10 +37,16 @@ export interface Role {
   ownerRoleId: RoleId;                // decides who holds this role
   roleAboveId: RoleId | null;         // where a case goes after the time limit
   directoryGroup: string | null;      // 'SG-AP-Leads'; null = gap
-  decidesCases: boolean;              // false for admin, auditor, buyer, receiving-clerk
+  decidesCases: boolean;              // false for admin, auditor, receiving-clerk (buyer: section 10.1, one row)
   readOnly?: boolean;                 // auditor
   /** Stages where the role does work that no step of the process names (AP clerk: Invoice). */
   supportsStages?: S2PStage[];
+  /**
+   * Access spec section 10.1: a role that holds the decide permissions only for these case
+   * types (the Buyer confirms draft purchase orders and decides nothing else). Left out: the
+   * authority table alone says what the role decides.
+   */
+  decidesOnlyCaseTypes?: CaseType[];
 }
 
 export interface RoleAssignment {
@@ -54,7 +62,9 @@ export type CaseType =
   | 'sourcing-recommendation' | 'supplier-award' | 'supplier-activation' | 'supplier-bank-change'
   | 'po-above-buyer-cap' | 'invoice-match-exception' | 'duplicate-invoice' | 'invoice-without-po'
   | 'duty-correction' | 'supplier-claim' | 'payment-run-release'
-  | 'config-change' | 'access-request' | 'agent-assignment' | 'agent-move-up' | 'go-live';
+  | 'config-change' | 'access-request' | 'agent-assignment' | 'agent-move-up' | 'go-live'
+  // Access spec section 10.1 and 10.3 a.
+  | 'draft-po-confirmation' | 'agent-incident';
 
 /**
  * Who decides a row (A2). Besides a role or a digital employee acting within its limit,
@@ -63,8 +73,11 @@ export type CaseType =
  */
 export type DecidingParty = RoleId | 'digital-employee' | 'owner-of-role-concerned';
 
-/** The four case types decided by the owner of the role concerned (A2). They carry `concernsRoleId`. */
-export type OwnerDecidedCaseType = 'config-change' | 'access-request' | 'agent-assignment' | 'agent-move-up';
+/**
+ * The case types decided by the owner of the role concerned (A2, and section 10.3 a for
+ * `agent-incident`). They carry `concernsRoleId`.
+ */
+export type OwnerDecidedCaseType = 'config-change' | 'access-request' | 'agent-assignment' | 'agent-move-up' | 'agent-incident';
 
 export interface AuthorityRow {       // one row answers: who decides this?
   caseType: CaseType;
@@ -98,6 +111,32 @@ export interface RoutingRow {
   informedRoleIds: RoleId[];
   timeLimitHours: number;             // 24 unless stated, counted from raisedAt
   outcomes: CaseOutcome[];
+  /**
+   * Section 10.3 a: the holders of the role the case concerns (`concernsRoleId`) are informed
+   * as well as `informedRoleIds` (an `agent-incident`: the role the digital employee runs under).
+   */
+  informsRoleConcerned?: true;
+}
+
+/** Section 10, R14: the three kinds of Inbox item. Decisions and requests count in the badge. */
+export type InboxKind = 'decision' | 'request' | 'information';
+
+/**
+ * Section 10, R14: a task a digital employee or a person asks a role to do on an existing case.
+ * Not a decision, no authority row. Held on the case (`OperationalCase.requests`).
+ */
+export interface CaseRequest {
+  id: string;
+  toRoleId: RoleId;
+  text: string;
+  raisedBy: { kind: 'digital' | 'person'; id: string; runningUnderRoleId?: RoleId };
+  /** ISO local time "YYYY-MM-DDTHH:MM". */
+  raisedAt: string;
+  /** ISO local time. After it an open request also appears for the role above (R14). */
+  dueAt: string;
+  done?: { personId: string; at: string; outcome: 'done' | 'cannot'; reason?: string };
+  /** The button that does the work, "Record the receipt". Left out: "Mark as done". */
+  actionLabel?: string;
 }
 
 export interface ConflictPair { a: RoleId | 'any-deciding-role' | 'any-other-role'; b: RoleId; reason: string; }
@@ -185,6 +224,7 @@ const CASE_TYPE_KEYS: Record<CaseType, true> = {
   'duplicate-invoice': true, 'invoice-without-po': true, 'duty-correction': true,
   'supplier-claim': true, 'payment-run-release': true, 'config-change': true,
   'access-request': true, 'agent-assignment': true, 'agent-move-up': true, 'go-live': true,
+  'draft-po-confirmation': true, 'agent-incident': true,
 };
 export const ALL_CASE_TYPES = Object.keys(CASE_TYPE_KEYS) as CaseType[];
 
@@ -197,7 +237,7 @@ const CASE_STATUS_KEYS: Record<CaseStatusName, true> = {
 export const ALL_CASE_STATUSES = Object.keys(CASE_STATUS_KEYS) as CaseStatusName[];
 
 export const OWNER_DECIDED_CASE_TYPES: readonly OwnerDecidedCaseType[] = [
-  'config-change', 'access-request', 'agent-assignment', 'agent-move-up',
+  'config-change', 'access-request', 'agent-assignment', 'agent-move-up', 'agent-incident',
 ];
 
 /**
@@ -247,7 +287,7 @@ export interface AccessResource {
    * Why the case moved to `escalatedToRoleId`, used only for the wording of reasons.
    * Default 'time-limit'. K5 passes 'take-over' when it sets `escalatedToRoleId` on a take-over.
    */
-  escalatedBecause?: 'time-limit' | 'take-over';
+  escalatedBecause?: 'time-limit' | 'take-over' | 'no-holder';
   /**
    * The second approver's role for this case, from `route()` (A8 `secondApproval.roleId`).
    * K5 grant: its holders may view the case whatever their stage. K4 passes it.
@@ -291,4 +331,11 @@ export interface AccessResource {
   integrationEntry?: boolean;
   /** `log.view`: the person who acted in the log entry. K7: the actor always sees the entry. K7 passes it. */
   actorPersonId?: string;
+  /**
+   * Section 10, R14: the roles open requests on this case are addressed to. The K5 view grant
+   * extends to them for this case.
+   */
+  requestedRoleIds?: readonly RoleId[];
+  /** `request.complete`: the role the request is addressed to. Required by `request.complete`. */
+  requestToRoleId?: RoleId;
 }

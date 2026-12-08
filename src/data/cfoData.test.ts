@@ -49,11 +49,12 @@ function dutyStates(): { name: string; cases: OperationalCase[] }[] {
 }
 
 describe('Home for the CFO (UI-06)', () => {
+  // Access spec section 10.3 a: the Supervisor incident S2P-6103 is a fifth decision, with the Controller.
   it('headline count equals the decision rows and the Cases "Needs a person" count', () => {
     const counts = homeCountsFor(ELENA, POST_CYCLE_CASES, 'your team');
-    expect(counts.headline).toBe('Nothing needs you right now. Four decisions are with your team.');
+    expect(counts.headline).toBe('Nothing needs you right now. Five decisions are with your team.');
     expect(counts.forYou).toHaveLength(0);
-    expect(counts.withOthers.map((c) => c.id)).toEqual(['S2P-6109', 'S2P-6105', 'S2P-6104', 'S2P-3102']);
+    expect(counts.withOthers.map((c) => c.id)).toEqual(['S2P-6109', 'S2P-6105', 'S2P-6104', 'S2P-6103', 'S2P-3102']);
     expect(counts.needsAPerson).toBe(countNeedsAPerson(casesVisibleTo(ELENA, POST_CYCLE_CASES, 'source-to-pay'), 'source-to-pay'));
     expect(counts.withOthers).toHaveLength(counts.needsAPerson);
   });
@@ -64,6 +65,8 @@ describe('Home for the CFO (UI-06)', () => {
       ["Source and onboard · with Supplier master lead · unclaimed · then Controller as second approver · before Friday's run", '20h left', null],
       ['Invoice · with Trade compliance lead · Priya Raman · duty paid Friday', '21h left', '$10,500'],
       ['Source and onboard · with Supplier master lead · unclaimed · first order waiting', '22h left', null],
+      // Access spec section 10.3 a: the Supervisor incident, decided by the owner of Supplier master lead.
+      ['Source and onboard · with Controller · unclaimed', '22h left', null],
       ['Order · with Procurement operations lead · Owen Carter', '23h left', '$31,800'],
     ]);
   });
@@ -72,7 +75,10 @@ describe('Home for the CFO (UI-06)', () => {
     const rows = homeCountsFor(ELENA, POST_CYCLE_CASES, 'your team').withOthers;
     const stages = homeStages(POST_CYCLE_CASES, rows, PEOPLE);
     expect(stages.map((s) => s.line)).toEqual(S2P_STORY.stageStrip.map((r) => r.line));
-    expect(stages.map((s) => s.waiting.map((w) => w.text).join('; ') || null)).toEqual(S2P_STORY.stageStrip.map((r) => r.waiting));
+    // Access spec section 10.3 a: the Supervisor incident adds one waiting on the Controller at Source and onboard.
+    expect(stages.map((s) => s.waiting.map((w) => w.text).join('; ') || null)).toEqual(
+      S2P_STORY.stageStrip.map((r) => (r.waiting === '2 waiting on Supplier master lead' ? `${r.waiting}; 1 waiting on Controller` : r.waiting)),
+    );
     expect(stages.flatMap((s) => s.waiting).reduce((n, w) => n + w.count, 0)).toBe(rows.length);
   });
 
@@ -143,10 +149,11 @@ describe('Every Home line about a case follows its current status', () => {
     }
   });
 
-  it('after the claim is filed: three decisions, nothing waiting at Invoice', () => {
+  // Access spec section 10.3 a: four, with the Supervisor incident S2P-6103.
+  it('after the claim is filed: four decisions, nothing waiting at Invoice', () => {
     const filed = dutyStates().find((s) => s.name === 'claim filed')!.cases;
     const counts = homeCountsFor(ELENA, filed, 'your team');
-    expect(counts.headline).toBe('Nothing needs you right now. Three decisions are with your team.');
+    expect(counts.headline).toBe('Nothing needs you right now. Four decisions are with your team.');
     const invoice = homeStages(filed, counts.withOthers, PEOPLE).find((s) => s.name === 'Invoice')!;
     expect(invoice.waiting).toEqual([]);
   });

@@ -6,8 +6,11 @@ import {
   SUPERVISOR_INCIDENTS,
   SUPERVISOR_RULES,
 } from '../data/mockData';
-import { Department, DigitalEmployeeRecord, ProposalDecision } from '../types/console';
+import { Department, DigitalEmployeeRecord, OperationalCase, ProposalDecision } from '../types/console';
 import { ROLES_BY_ID } from '../data/access/roles';
+import { holdersOf } from '../access/can';
+import { actingRoleOf } from '../access/decision';
+import { PEOPLE } from '../data/mockData';
 import { formatProcessLabel, pluralize } from '../utils/format';
 
 interface SupervisorPageProps {
@@ -16,6 +19,19 @@ interface SupervisorPageProps {
   proposalDecisions: ProposalDecision[];
   tourTargetId?: string;
   onOpenEmployeeProfile: (employeeIdOrTitle: string) => void;
+  /** Access spec section 10.3 a: each incident is an `agent-incident` case, decided on the case page. */
+  cases: readonly OperationalCase[];
+  onOpenCase: (caseId: string) => void;
+}
+
+/** "With Claire Bennett (Controller)": who the incident case waits on now, or its state once decided. */
+function incidentCaseLine(c: OperationalCase): string {
+  const roleId = c.status === 'Needs a person' ? actingRoleOf(c) : null;
+  if (!roleId) return c.status;
+  const names = holdersOf(roleId)
+    .map((id) => PEOPLE.find((p) => p.id === id)?.name)
+    .filter((n): n is string => Boolean(n));
+  return `With ${names.length ? `${names.join(', ')} (${ROLES_BY_ID[roleId].name})` : ROLES_BY_ID[roleId].name}`;
 }
 
 export const SupervisorPage: React.FC<SupervisorPageProps> = ({
@@ -24,6 +40,8 @@ export const SupervisorPage: React.FC<SupervisorPageProps> = ({
   proposalDecisions,
   tourTargetId,
   onOpenEmployeeProfile,
+  cases,
+  onOpenCase,
 }) => {
   const [departmentFilter, setDepartmentFilter] = useState<DepartmentFilter>('All');
 
@@ -212,12 +230,28 @@ export const SupervisorPage: React.FC<SupervisorPageProps> = ({
                     {inc.detail}
                   </div>
                 </div>
-                <span className="wc-badge shrink-0">
-                  <span className={`wc-dot ${inc.severity === 'High' ? 'wc-dot-brick' : 'wc-dot-tan'}`} />
-                  <span>
-                    {inc.severity}
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <span className="wc-badge">
+                    <span className={`wc-dot ${inc.severity === 'High' ? 'wc-dot-brick' : 'wc-dot-tan'}`} />
+                    <span>{inc.severity}</span>
                   </span>
-                </span>
+                  {(() => {
+                    const incidentCase = inc.caseId ? cases.find((c) => c.id === inc.caseId) : undefined;
+                    if (!incidentCase) return null;
+                    return (
+                      <a
+                        href={`#/cases/${encodeURIComponent(incidentCase.id)}`}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          onOpenCase(incidentCase.id);
+                        }}
+                        className="wc-chip wc-chip-primary hover:underline underline-offset-4"
+                      >
+                        {incidentCase.id} · {incidentCaseLine(incidentCase)}
+                      </a>
+                    );
+                  })()}
+                </div>
               </div>
             ))}
           </div>

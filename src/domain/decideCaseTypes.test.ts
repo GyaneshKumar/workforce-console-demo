@@ -163,9 +163,10 @@ describe('bank change on the seeded cases: second approver, badges and Home', ()
     const claimed = ok(claim(POST_CYCLE_CASES, 'S2P-6109', rafael, NOW, PEOPLE)).cases;
     expect(decideCase(claimed, 'S2P-6109', rafael, 'confirm-call-back-and-approve', '', NOW, PEOPLE).ok).toBe(false);
   });
-  it('after Rafael approves: Claire 1, Rafael 1; the Pay line still holds 3', () => {
+  // Access spec section 10.3 a: Claire also decides the Supervisor incident S2P-6103.
+  it('after Rafael approves: Claire 2, Rafael 1; the Pay line still holds 3', () => {
     const cases = firstApproved();
-    expect(casesToDecideFor(claire, cases).map((c) => c.id)).toEqual(['S2P-6109']);
+    expect(casesToDecideFor(claire, cases).map((c) => c.id)).toEqual(['S2P-6109', 'S2P-6103']);
     expect(casesToDecideFor(rafael, cases).map((c) => c.id)).toEqual(['S2P-6104']);
     expect(payStageLine(cases)).toBe('Next run Fri · 186 invoices, 3 held for a bank change');
     expect(caseTypeChoices(BANK_DETAIL_CHANGE, caseTypeState(byId(cases, 'S2P-6109'))).map((c) => c.id)).toEqual([
@@ -193,7 +194,8 @@ describe('bank change on the seeded cases: second approver, badges and Home', ()
       label: 'bank detail change verified by call-back',
       tone: 'ok',
     });
-    expect(caseFilterCounts(done)).toMatchObject({ needsAPerson: 3, resolved: 60 });
+    // Access spec section 10.3 a: with the Supervisor incident S2P-6103.
+    expect(caseFilterCounts(done)).toMatchObject({ needsAPerson: 4, resolved: 60 });
   });
 });
 

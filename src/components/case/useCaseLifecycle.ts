@@ -13,6 +13,7 @@ import {
   takeOver,
   type LifecycleResult,
 } from '../../domain/caseLifecycle';
+import { completeRequest, type RequestOutcome } from '../../domain/caseRequests';
 import type { AccessPerson } from '../../access/can';
 import type { CallBack } from '../../domain/decide';
 import type { LogEntry, OperationalCase } from '../../types/console';
@@ -117,7 +118,13 @@ export function useCaseLifecycle(input: {
     },
     [cases, now, setCases, setLogs, toast],
   );
+  /** Access spec section 10, R14: "Done" or "Cannot do" on a request in the Inbox. */
+  const completeRequestNow = useCallback(
+    (caseId: string, requestId: string, person: AccessPerson, outcome: RequestOutcome, reason: string) =>
+      commit(completeRequest(cases, caseId, requestId, person, outcome, reason, now, PEOPLE), 'request'),
+    [cases, now, commit],
+  );
   const reset = useCallback(() => resetDemoClock(), []);
 
-  return { now, take, release: releaseCase, takeOver: takeOverCase, check, decideNow, moveTimeForward, reset };
+  return { now, take, release: releaseCase, takeOver: takeOverCase, check, decideNow, moveTimeForward, completeRequest: completeRequestNow, reset };
 }

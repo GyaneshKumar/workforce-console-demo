@@ -8,11 +8,12 @@ import { NORVIK_US, PURCHASING_CATEGORIES, ROLE_ASSIGNMENTS } from './access/ass
 import { IN_PROGRESS_FILTER_STATUSES, TO_DECIDE_STATUS } from './access/caseNames';
 import { ROLES_BY_ID } from './access/roles';
 import { DEFAULT_TIME_LIMIT_HOURS } from './access/routing';
-import { route } from '../access/route';
+import { addHoursIso, route } from '../access/route';
 import { getDigitalEmployeeProfile } from './employeeRoster';
 import { money, S2P_STORY } from './s2pStory';
 import { demoNow } from '../utils/demoClock';
-import type { AccessResource, CaseStatusName, CaseType, RoleId, S2PStage } from '../types/access';
+import type { AccessResource, CaseRequest, CaseStatusName, CaseType, RoleId, S2PStage } from '../types/access';
+import type { CaseActivityLine } from '../types/caseDetail';
 import type { Department, OperationalCase } from '../types/console';
 
 /** Every open case has this time limit from "raised at" (section 3.4); route() reads the routing table. */
@@ -61,6 +62,12 @@ export interface SeedInput {
   relatedIds?: string[];
   listed?: boolean;
   updatedAt?: string;
+  /** A2, section 10.3 a: the role an owner-decided case concerns. */
+  concernsRoleId?: RoleId;
+  /** Section 10, R14: requests on the case, to a role. */
+  requests?: CaseRequest[];
+  /** Activity written on the case when it was raised, newest first (cases with no case page seed). */
+  activity?: CaseActivityLine[];
 }
 
 /**
@@ -77,6 +84,7 @@ export function seedCase(input: SeedInput): OperationalCase {
     raisedAt: input.raisedAt,
     raisedBy: input.raisedBy,
     needsDecision: input.needsDecision,
+    ...(input.concernsRoleId ? { concernsRoleId: input.concernsRoleId } : {}),
   });
   const decidingRoleId = routed.decidingRoleId;
   const secondRoleId = routed.secondApprover;
@@ -117,6 +125,14 @@ export function seedCase(input: SeedInput): OperationalCase {
     needsDecision: input.needsDecision,
     decidingRoleId,
     ...(secondRoleId ? { secondApproval: { roleId: secondRoleId } } : {}),
+    // Section 10.3 c: nobody holds the deciding role, so the case is with the role above at once.
+    ...(open && routed.escalatedToRoleId
+      ? { escalatedToRoleId: routed.escalatedToRoleId, escalatedBecause: 'no-holder' as const }
+      : {}),
+    ...(routed.noHolderLine ? { noHolderLine: routed.noHolderLine } : {}),
+    ...(input.concernsRoleId ? { concernsRoleId: input.concernsRoleId } : {}),
+    ...(input.requests ? { requests: input.requests } : {}),
+    ...(input.activity ? { addedActivity: input.activity } : {}),
     informedRoleIds: routed.informedRoleIds,
     decidesText,
     ...(input.claimedBy ? { claimedBy: input.claimedBy } : {}),
@@ -147,6 +163,8 @@ export function caseTypeLabel(caseType: CaseType): string {
     'agent-assignment': 'Digital employee assignment',
     'agent-move-up': 'Digital employee move-up',
     'go-live': 'Go-live of a stage',
+    'draft-po-confirmation': 'Draft purchase order confirmation',
+    'agent-incident': 'Supervisor incident',
   };
   return labels[caseType];
 }
@@ -161,7 +179,17 @@ export function digitalRaiser(id: string): NonNullable<OperationalCase['raisedBy
 const ONBOARDING = digitalRaiser('emp-onboarding-assistant');
 const TRADE = digitalRaiser('emp-trade-compliance-analyst');
 const EXCEPTIONS = digitalRaiser('emp-match-assistant');
+const SUPERVISOR = digitalRaiser('emp-supervisor');
 const SEMICONDUCTORS = PURCHASING_CATEGORIES[0];
+const ONBOARDING_NAME = getDigitalEmployeeProfile(ONBOARDING.id)?.name ?? 'Onboarding specialist';
+
+/** Section 10.3 a: the Supervisor incident on the Onboarding specialist, as a case. The Supervisor page links to it. */
+export const SUPERVISOR_INCIDENT_CASE_ID = 'S2P-6103';
+const INCIDENT_AT = at('09:12');
+
+/** Section 10.3 b: the dock receipt for PO-4478, a request to the Receiving clerk on S2P-6106. */
+export const DOCK_RECEIPT_REQUEST_ID = 'REQ-6106-1';
+const DOCK_ASKED_AT = at(STORY.waitingForReceipt.askedAt);
 
 /** The seven listed cases of section 3.4, in table order. */
 export const S2P_SEEDED_CASES: readonly OperationalCase[] = [
@@ -266,6 +294,18 @@ export const S2P_SEEDED_CASES: readonly OperationalCase[] = [
     businessDeadline: null,
     summary: `Two invoices for ${PO_4478_WAITING.number}, ${money(PO_4478_WAITING.amount)} together, match the purchase order. The Plant South dock has not recorded the receipt. The Exceptions analyst asked the dock at 08:05 and will match the invoices when the receipt is recorded.`,
     proposedAction: 'No decision needed yet',
+    // Section 10.3 b: the ask to the dock is a request to the Receiving clerk role, in its Inbox.
+    requests: [
+      {
+        id: DOCK_RECEIPT_REQUEST_ID,
+        toRoleId: 'receiving-clerk',
+        text: `Record the receipt for ${PO_4478_WAITING.number} at ${STORY.waitingForReceipt.dock}`,
+        actionLabel: 'Record the receipt',
+        raisedBy: { ...EXCEPTIONS },
+        raisedAt: DOCK_ASKED_AT,
+        dueAt: addHoursIso(DOCK_ASKED_AT, DEFAULT_TIME_LIMIT_HOURS),
+      },
+    ],
   }),
   seedCase({
     id: 'S2P-6107',
@@ -306,6 +346,39 @@ export const S2P_SEEDED_CASES: readonly OperationalCase[] = [
     summary:
       'An exact duplicate is stopped without a person. If only some of the details had matched, the case would have gone to the AP lead.',
     proposedAction: `The second invoice was not posted. ${DUPLICATE.supplier} was told that ${DUPLICATE.invoice} is already scheduled for ${DUPLICATE.dueOn}.`,
+  }),
+];
+
+/**
+ * Access spec section 10.3 a: open cases that section 10 adds to the opening state, beside the
+ * seven of section 3.4. Today one: the Supervisor incident on the Onboarding specialist.
+ */
+export const S2P_SECTION10_CASES: readonly OperationalCase[] = [
+  seedCase({
+    id: SUPERVISOR_INCIDENT_CASE_ID,
+    title: `Resume the ${ONBOARDING_NAME} after it asked ${KESTREL.supplier} for bank details by email?`,
+    caseType: 'agent-incident',
+    stage: 'source',
+    stageLine: 'Source and onboard 2.3',
+    department: 'Procurement',
+    raisedBy: { ...SUPERVISOR },
+    raisedByLabel: 'Supervisor',
+    raisedAt: INCIDENT_AT,
+    // Section 10.3 a: the owner of the role the digital employee runs under decides.
+    concernsRoleId: ONBOARDING.runningUnderRoleId,
+    status: 'Needs a person',
+    severity: 'High',
+    needsDecision: true,
+    businessDeadline: null,
+    summary: `The ${ONBOARDING_NAME} wrote to ${KESTREL.supplier} asking for bank details by email. Rule: bank details are collected only through the supplier form. The Supervisor stopped the email before it was sent and holds the ${ONBOARDING_NAME}'s supplier emails until a person decides.`,
+    proposedAction: `Resume: the ${ONBOARDING_NAME} sends supplier emails again. Keep paused: its supplier emails stay held. Ask for a fix: the Platform engineer is asked to correct it.`,
+    activity: [
+      {
+        at: hhmmOf(INCIDENT_AT),
+        actor: { kind: 'digital', employeeId: SUPERVISOR.id, runningUnderRoleId: SUPERVISOR.runningUnderRoleId ?? 'admin' },
+        text: `stopped an email from the ${ONBOARDING_NAME} to ${KESTREL.supplier} asking for bank details, and held its supplier emails. Rule: bank details are collected only through the supplier form.`,
+      },
+    ],
   }),
 ];
 
@@ -413,8 +486,8 @@ export function resolvedMatchExceptions(): OperationalCase[] {
 /** The ids shown in the Cases list behind "57 more resolved this week · Show all". */
 export const S2P_MORE_RESOLVED_IDS: ReadonlySet<string> = new Set(resolvedMatchExceptions().map((c) => c.id));
 
-/** Every listed case: the seven of section 3.4, then the 57 resolved match exceptions. */
-export const S2P_LISTED_CASES: readonly OperationalCase[] = [...S2P_SEEDED_CASES, ...resolvedMatchExceptions()];
+/** Every listed case: the seven of section 3.4, the section 10 case, then the 57 resolved match exceptions. */
+export const S2P_LISTED_CASES: readonly OperationalCase[] = [...S2P_SEEDED_CASES, ...S2P_SECTION10_CASES, ...resolvedMatchExceptions()];
 
 /** Any case by id, history cases included (for Related). */
 export function findS2PCase(id: string): OperationalCase | undefined {
@@ -471,7 +544,13 @@ export function caseAccessResource(c: OperationalCase): AccessResource {
     ...(c.escalatedBecause ? { escalatedBecause: c.escalatedBecause } : {}),
     ...(c.preparedByPersonId ? { preparedByPersonId: c.preparedByPersonId } : {}),
     ...(c.firstApproval ? { firstApproverPersonId: c.firstApproval.personId } : {}),
+    ...(openRequestRoleIds(c).length ? { requestedRoleIds: openRequestRoleIds(c) } : {}),
   };
+}
+
+/** Section 10, R14: the roles open requests on the case are addressed to. */
+function openRequestRoleIds(c: OperationalCase): RoleId[] {
+  return [...new Set((c.requests ?? []).filter((r) => !r.done).map((r) => r.toRoleId))];
 }
 
 /** True when the case waits for a person's decision. */

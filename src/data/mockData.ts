@@ -30,7 +30,7 @@ import {
 import { resolveOwnerDecider } from './access/authority';
 import { ROLE_ASSIGNMENTS } from './access/assignments';
 import { ROLES_BY_ID } from './access/roles';
-import { briefAttentionItems, S2P_HISTORY_CASES, S2P_LISTED_CASES, S2P_SEEDED_CASES, withHolderNames } from './s2pCases';
+import { briefAttentionItems, countWord, S2P_HISTORY_CASES, S2P_LISTED_CASES, S2P_SECTION10_CASES, S2P_SEEDED_CASES, SUPERVISOR_INCIDENT_CASE_ID, teamDecisionsFor, withHolderNames } from './s2pCases';
 import { money, S2P_STORY } from './s2pStory';
 import { RECORDED_ANSWERS } from './askAnswers';
 import type { RoleId } from '../types/access';
@@ -214,7 +214,7 @@ export const PEOPLE: PersonProfile[] = [
 ];
 
 /** The Brief's "Needs human attention" list, built from the seeded cases of section 3.4. */
-export const BRIEF_ATTENTION_ITEMS: string[] = briefAttentionItems(S2P_SEEDED_CASES, PEOPLE);
+export const BRIEF_ATTENTION_ITEMS: string[] = briefAttentionItems([...S2P_SEEDED_CASES, ...S2P_SECTION10_CASES], PEOPLE);
 const OPEN_DUTY_CLAIMS = S2P_SEEDED_CASES.filter((c) => c.caseType === 'duty-correction' && c.status === 'Needs a person');
 
 export const FLOWS: Record<FlowId, FlowConfig> = {
@@ -384,6 +384,8 @@ export const SUPERVISOR_INCIDENTS: SupervisorIncident[] = [
     department: 'Procurement',
     severity: 'High',
     owner: 'Rafael Costa',
+    // Access spec section 10.3 a: decided on its case, in the Inbox of the owner of the role concerned.
+    caseId: SUPERVISOR_INCIDENT_CASE_ID,
   },
 ];
 
@@ -794,7 +796,8 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
       },
       {
         stepNumber: 2,
-        title: 'Four decisions, none of them yours',
+        // Access spec section 10: derived, so it follows the opening cases (five with the Supervisor incident).
+        title: `${countWord(teamDecisionsFor({ id: 'elena-marsh' }, POST_CYCLE_CASES).length)} decisions, none of them yours`,
         body: 'Each decision sits with the role that has the authority. A case reaches the CFO only in her amount band or when the roles below miss the time limit.',
         route: 'home',
         targetId: 'tour-home-decisions',

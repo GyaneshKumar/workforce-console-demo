@@ -33,6 +33,8 @@ const CASE_TYPE_WORDS: Record<CaseType, { verb: string; object: string }> = {
   'agent-assignment': { verb: 'approves', object: 'digital employee assignments' },
   'agent-move-up': { verb: 'approves', object: 'digital employee move-ups' },
   'go-live': { verb: 'approves', object: 'go-live of a stage' },
+  'draft-po-confirmation': { verb: 'confirms', object: 'draft purchase orders' },
+  'agent-incident': { verb: 'decides', object: 'Supervisor incidents' },
 };
 
 /** The work a role does when no case is raised (the Buyer's own POs come from the authority table). */
@@ -69,6 +71,7 @@ const PERMISSION_LABELS: Record<Permission, string> = {
   'ask.use': 'Use Ask',
   'integrations.view': 'See integrations',
   'integrations.manage': 'Propose integration changes',
+  'request.complete': 'Complete requests to own roles',
 };
 
 export interface AmountBand {
@@ -306,7 +309,9 @@ export function describeAccess(person: AccessPerson & { name?: string }): Access
       const raised = rows.filter((r) => !r.noCaseRaised);
       if (raised.length > 0) decides.push(describeRows(caseType, roleId, raised, assignment, false));
       // A band that raises no case is the role's own work (the Buyer's POs up to the buyer limit).
-      for (const row of rows.filter((r) => r.noCaseRaised)) {
+      // Section 10.1: a no-case band above another band (a draft above the buyer limit) is raised
+      // as another case type, so it is nobody's own work.
+      for (const row of rows.filter((r) => r.noCaseRaised && r.min === 0)) {
         ownWork.push(`places ${CASE_TYPE_WORDS[caseType].object}${withSpace(bandText({ min: row.min, max: row.max }))}`);
       }
       const seconded = AUTHORITY_ROWS.filter((r) => r.caseType === caseType && r.secondApproverRoleId === roleId);

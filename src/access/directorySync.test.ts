@@ -173,9 +173,9 @@ describe('access requests (K10 walk-through)', () => {
     expect(holdersOf('ap-lead')).toEqual(['david-patel', DIRECTORY_JOINER_ID]);
     const amara = queueFor({ id: DIRECTORY_JOINER_ID }, POST_CYCLE_CASES);
     const david = queueFor({ id: 'david-patel' }, POST_CYCLE_CASES);
-    const ids = (q: typeof amara) => [q.toDecide, q.forInformation, q.readOnly].map((l) => l.map((c) => c.id));
+    const ids = (q: typeof amara) => [q.toDecide, q.information, q.readOnly].map((l) => l.map((c) => c.id));
     expect(ids(amara)).toEqual(ids(david));
-    expect(amara.forInformation.length).toBeGreaterThan(0);
+    expect(amara.information.length).toBeGreaterThan(0);
     // The assignment records its directory group.
     const added = ROLE_ASSIGNMENTS.find((a) => a.personId === DIRECTORY_JOINER_ID);
     expect(added?.source).toBe('directory');

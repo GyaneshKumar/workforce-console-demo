@@ -132,6 +132,8 @@ const LISTED = new Set([
   'access/route.ts timeLimitAt: addHoursIso(facts.raisedAt',
   'access/route.ts decidingRoleId: resolveOwnerDecider(facts.concernsRoleId',
   'access/route.ts decidingRoleId: authority.decidingRoleId',
+  // Access spec section 10, R14 and IN-01: before roles exist the sponsor decides set-up approvals.
+  'access/route.ts decidingRoleId: SPONSOR_ROLE_ID',
   // The seed: `secondRoleId` is route()'s `secondApprover`.
   'data/s2pCases.ts secondApproval: { roleId: secondRoleId } } : {})',
   // A8: the first approval hands the case to the second approver route() set on the record.

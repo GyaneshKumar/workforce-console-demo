@@ -96,6 +96,15 @@ export interface OutcomeDef {
   /** Activity lines, newest first. */
   activity: (actor: DecisionActor, reason: string, at: string, state: CaseState) => CaseActivityLine[];
   followOn?: FollowOnCase;
+  /** Access spec section 10, R14: a request this outcome raises on the same case, to a role. */
+  request?: OutcomeRequest;
+}
+
+/** A request an outcome raises (section 10.3 a: "Ask for a fix" goes to the Platform engineer). */
+export interface OutcomeRequest {
+  toRoleId: RoleId;
+  /** The request text; the person's reason is appended by the lifecycle. */
+  text: string;
 }
 
 export interface CaseTypeDef {
@@ -604,8 +613,114 @@ export const CONFIG_CHANGE: CaseTypeDef = {
   ],
 };
 
+// ---- Supervisor incident (access spec section 10.3 a) ----
+// Decided by the owner of the role the digital employee runs under. Approve reads "Resume",
+// reject "Keep paused", send back "Ask for a fix", which raises a request to the Platform engineer.
+
+const INCIDENT_EMPLOYEE = 'the digital employee';
+
+export const AGENT_INCIDENT: CaseTypeDef = {
+  id: 'agent-incident',
+  intro: 'The Supervisor holds the digital employee\'s work until you decide. The holders of the role it runs under and the Admin are informed.',
+  outcomes: [
+    {
+      id: 'resume-digital-employee',
+      label: 'Resume',
+      buttonLabel: 'Resume',
+      kind: 'carry-out',
+      reasonRequired: false,
+      sentence: () => `The Supervisor releases ${INCIDENT_EMPLOYEE}'s held work and it carries on under the same rules.`,
+      availableWhen: () => ({ ok: true }),
+      resultState: 'Resolved',
+      activity: (actor, reason, at) => [
+        {
+          at,
+          actor: { kind: 'person', ...actor },
+          text: `resumed the digital employee${reason.trim() ? `: ${clause(reason)}` : ''}.`,
+        },
+      ],
+    },
+    {
+      id: 'ask-for-a-fix',
+      label: 'Ask for a fix',
+      buttonLabel: 'Ask for a fix',
+      kind: 'send-back',
+      reasonRequired: true,
+      sentence: () => 'A request goes to the Platform engineer with your reason. The work stays held, and the case comes back to you after five working days.',
+      availableWhen: () => ({ ok: true }),
+      resultState: 'Sent back',
+      activity: (actor, reason, at) => [
+        { at, actor: { kind: 'person', ...actor }, text: `asked the Platform engineer for a fix: ${clause(reason)}.` },
+      ],
+      request: { toRoleId: 'platform-engineer', text: 'Fix the digital employee named in this Supervisor incident' },
+    },
+    {
+      id: 'keep-paused',
+      label: 'Keep paused',
+      buttonLabel: 'Keep paused',
+      kind: 'return',
+      reasonRequired: true,
+      sentence: () => `${INCIDENT_EMPLOYEE.charAt(0).toUpperCase()}${INCIDENT_EMPLOYEE.slice(1)} stays paused for this work. People do it by hand until someone resumes it.`,
+      availableWhen: () => ({ ok: true }),
+      resultState: 'Returned',
+      activity: (actor, reason, at) => [
+        { at, actor: { kind: 'person', ...actor }, text: `kept the digital employee paused: ${clause(reason)}.` },
+      ],
+    },
+  ],
+  sentBackLine: `With the Platform engineer for a fix · returns by ${SENT_BACK_RETURN_DAY}`,
+};
+
+// ---- Set-up approvals (access spec section 10, R14; iris-ui-ux.md IN-01) ----
+// Set-up approvals are Inbox decisions like any other. Nothing changes until the decider
+// approves; the caller carries out the approval. Raised by `setupApprovalCase()` in
+// src/domain/setupApproval.ts.
+
+function approvalType(id: CaseType, what: string): CaseTypeDef {
+  return {
+    id,
+    intro: 'Nothing changes until you approve. The person who proposed it cannot approve it.',
+    outcomes: [
+      {
+        id: `approve-${id}`,
+        label: `Approve the ${what}`,
+        buttonLabel: `Approve the ${what}`,
+        kind: 'carry-out',
+        reasonRequired: false,
+        sentence: () => `The ${what} takes effect at once and is written to the log.`,
+        availableWhen: () => ({ ok: true }),
+        resultState: 'Resolved',
+        activity: (actor, reason, at) => [
+          { at, actor: { kind: 'person', ...actor }, text: `approved the ${what}${reason.trim() ? `: ${clause(reason)}` : ''}.` },
+        ],
+      },
+      {
+        id: `reject-${id}`,
+        label: `Reject the ${what}`,
+        buttonLabel: `Reject the ${what}`,
+        kind: 'return',
+        reasonRequired: true,
+        sentence: () => `Nothing changes, and the person who proposed the ${what} sees your reason.`,
+        availableWhen: () => ({ ok: true }),
+        resultState: 'Returned',
+        activity: (actor, reason, at) => [
+          { at, actor: { kind: 'person', ...actor }, text: `rejected the ${what}: ${clause(reason)}.` },
+        ],
+      },
+    ],
+  };
+}
+
+export const ACCESS_REQUEST = approvalType('access-request', 'access change');
+export const AGENT_ASSIGNMENT = approvalType('agent-assignment', 'digital employee assignment');
+export const GO_LIVE = approvalType('go-live', 'go-live');
+
 const CASE_TYPES: Partial<Record<CaseType, CaseTypeDef>> = {
   'config-change': CONFIG_CHANGE,
+  'agent-incident': AGENT_INCIDENT,
+  'access-request': ACCESS_REQUEST,
+  'agent-assignment': AGENT_ASSIGNMENT,
+  'go-live': GO_LIVE,
   'duty-correction': DUTY_REFUND_CLAIM,
   'supplier-bank-change': BANK_DETAIL_CHANGE,
   'supplier-activation': SUPPLIER_ACTIVATION,
@@ -639,6 +754,8 @@ export type DecideResult =
       secondApproverRoleId?: RoleId;
       /** R8: the call-back this outcome confirmed, to keep on the case. */
       callBack?: CallBack;
+      /** Section 10, R14: a request the outcome raises on the case. */
+      request?: OutcomeRequest;
     }
   | { ok: false; why: string };
 
@@ -691,6 +808,7 @@ export function decide(
     activity: outcome.activity(actor, reason, at, state),
     ...(outcome.followOn ? { followOn: outcome.followOn } : {}),
     ...(callBack ? { callBack } : {}),
+    ...(outcome.request ? { request: outcome.request } : {}),
   };
 }
 

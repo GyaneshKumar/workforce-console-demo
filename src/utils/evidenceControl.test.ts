@@ -60,16 +60,17 @@ describe('Tembusu evidence received (section 4.2)', () => {
     expect(evidenceControl(cases, PEOPLE)).toMatchObject({ enabled: false, why: "Tembusu's origin evidence is already on case S2P-6105." });
   });
 
-  it('filing ends in Waiting for refund: Needs a person 3, In progress 2, and three decisions with the CFO team', () => {
+  // Access spec section 10.3 a: with the Supervisor incident S2P-6103.
+  it('filing ends in Waiting for refund: Needs a person 4, In progress 2, and four decisions with the CFO team', () => {
     const back = withEvidenceReceived(waited(), 'S2P-6105', AT);
     const r = applyCaseTypeDecision(back, 'S2P-6105', 'file-refund-claim', PRIYA, '', AT, PEOPLE);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(duty(r.cases).status).toBe('Waiting for refund');
     const counts = caseFilterCounts(r.cases);
-    expect([counts.needsAPerson, counts.inProgress]).toEqual([3, 2]);
+    expect([counts.needsAPerson, counts.inProgress]).toEqual([4, 2]);
     expect(homeDecisionsHeadline(person('elena-marsh'), r.cases)).toBe(
-      'Nothing needs you right now. Three decisions are with your team.',
+      'Nothing needs you right now. Four decisions are with your team.',
     );
   });
 });
@@ -112,7 +113,8 @@ describe('CFO tour (section 5)', () => {
     ]);
     expect(track.steps.map((s) => s.title)).toEqual([
       'Where the work is today',
-      'Four decisions, none of them yours',
+      // Access spec section 10.3 a: five open decisions with the Supervisor incident S2P-6103.
+      'Five decisions, none of them yours',
       'The CFO can see the case and cannot decide it',
       'The duty is paid either way',
       'She waits for the evidence',

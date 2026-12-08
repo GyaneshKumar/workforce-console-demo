@@ -1,4 +1,4 @@
-import type { CaseType, RoleId, S2PStage } from './access';
+import type { CaseRequest, CaseType, RoleId, S2PStage } from './access';
 import type { CaseActivityLine } from './caseDetail';
 import type { S2PStageWorkflow } from '../data/s2pStageWorkflows';
 import type { SetupStageId, SetupTourAction, SetupTourView } from '../data/setupData';
@@ -94,6 +94,11 @@ export interface DigitalEmployeeRecord {
   // K3 (access spec section 2): the role it runs under, its mode and its catalogue facts.
   runsUnderRoleId: RoleId;
   mode: DigitalEmployeeMode;
+  /**
+   * Access spec section 10.2: the most it may ever be moved up to. Left out: derived by
+   * `maxModeOf()` in src/access/peopleOnly.ts from the case types it raises.
+   */
+  maxMode?: DigitalEmployeeMode;
   catalogueStatus: 'live' | 'designed';
   coversSteps: string[];
   needsSystems: string[];
@@ -168,7 +173,11 @@ export interface OperationalCase {
   timeLimitAt?: string | null;
   /** K5, K6: the role the case moved to (role above), by time limit or take-over. `decidingRoleId` is kept. */
   escalatedToRoleId?: RoleId;
-  escalatedBecause?: 'time-limit' | 'take-over';
+  escalatedBecause?: 'time-limit' | 'take-over' | 'no-holder';
+  /** Access spec section 10.3 c: "No one holds Budget owner. Sent to Controller." From route(). */
+  noHolderLine?: string;
+  /** Access spec section 10, R14: requests on this case to a role, counted in that role's Inbox. */
+  requests?: CaseRequest[];
   /** A8, K6: the first approval on a case with a second approver; `decidingRoleId` then names the second approver's role. */
   firstApproval?: { personId: string; roleId: RoleId; at: string };
   /** R7: the person who prepared the case, when a person did. They may not decide it. */
@@ -237,6 +246,8 @@ export interface SupervisorIncident {
   department: Department;
   severity: 'High' | 'Medium';
   owner: string;
+  /** Access spec section 10.3 a: the `agent-incident` case where a person decides it. */
+  caseId?: string;
 }
 
 export interface SupervisorRule {

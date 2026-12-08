@@ -35,7 +35,8 @@ interface Expected {
 
 const EXPECTED: Record<(typeof S2P_PERSONA_IDS)[number], Expected> = {
   'elena-marsh': { integrations: true, editFlow: false, manageIntegrations: false, stopEverything: true, decides: [], line: 'CFO · all of Source to Pay' },
-  'claire-bennett': { integrations: true, editFlow: false, manageIntegrations: false, stopEverything: true, decides: [], line: 'Controller · Source to Pay' },
+  // Access spec section 10.3 a: the Supervisor incident S2P-6103 goes to the owner of Supplier master lead.
+  'claire-bennett': { integrations: true, editFlow: false, manageIntegrations: false, stopEverything: true, decides: ['S2P-6103'], line: 'Controller · Source to Pay' },
   'priya-raman': { integrations: false, editFlow: false, manageIntegrations: false, stopEverything: false, decides: ['S2P-6105'], line: 'Trade compliance lead · Source to Pay' },
   'david-patel': { integrations: false, editFlow: false, manageIntegrations: false, stopEverything: false, decides: [], line: 'AP lead · Source to Pay · Invoice and Pay' },
   'hannah-brooks': { integrations: false, editFlow: false, manageIntegrations: false, stopEverything: false, decides: [], line: 'Category manager · Source to Pay' },
@@ -117,9 +118,10 @@ describe('Inbox decisions come from can()', () => {
     }
   });
 
-  it('gives the CFO no decisions of her own and four with her team on Home', () => {
+  // Access spec section 10.3 a: the Supervisor incident S2P-6103 is a fifth open decision.
+  it('gives the CFO no decisions of her own and five with her team on Home', () => {
     expect(homeDecisionsHeadline(person('elena-marsh'), POST_CYCLE_CASES)).toBe(
-      'Nothing needs you right now. Four decisions are with your team.',
+      'Nothing needs you right now. Five decisions are with your team.',
     );
   });
 

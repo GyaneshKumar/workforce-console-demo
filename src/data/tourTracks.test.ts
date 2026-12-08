@@ -36,7 +36,8 @@ describe('CFO tour (rohan-s2p-process.md section 5, iris UI-08)', () => {
   it('has ten steps with the titles of the script, numbered 1 to 10', () => {
     expect(cfo.steps.map((s) => s.title)).toEqual([
       'Where the work is today',
-      'Four decisions, none of them yours',
+      // Access spec section 10.3 a: five open decisions with the Supervisor incident S2P-6103.
+      'Five decisions, none of them yours',
       'The CFO can see the case and cannot decide it',
       'The duty is paid either way',
       'She waits for the evidence',

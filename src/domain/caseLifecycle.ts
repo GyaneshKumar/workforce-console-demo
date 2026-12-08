@@ -23,7 +23,11 @@ import {
 import type { AccessPerson } from '../access/can';
 import { ROLES_BY_ID } from '../data/access/roles';
 import { S2P_STORY } from '../data/s2pStory';
-import type { RoleId } from '../types/access';
+import { DEFAULT_TIME_LIMIT_HOURS } from '../data/access/routing';
+import type { CaseRequest, RoleId } from '../types/access';
+
+/** Section 10, R14: a request is due this many hours after it is raised; then the role above sees it too. */
+export const REQUEST_DUE_HOURS = DEFAULT_TIME_LIMIT_HOURS;
 import type { CaseActivityLine, CaseActor } from '../types/caseDetail';
 import type { LogEntry, OperationalCase } from '../types/console';
 import { caseTypeState, raiseFollowOn, clockTime } from '../utils/caseView';
@@ -213,7 +217,9 @@ export function decisionLogEvent(input: {
       ? `taken over from ${roleName(o.fromRoleId)}`
       : o.because === 'time-limit'
         ? `escalated from ${roleName(o.fromRoleId)}`
-        : `as cover for ${roleName(o.fromRoleId)}`;
+        : o.because === 'no-holder'
+          ? `sent on because no one holds ${roleName(o.fromRoleId)}`
+          : `as cover for ${roleName(o.fromRoleId)}`;
   return `Decided by ${input.who}, ${how}: ${input.verb} ${input.caseId}${choice}.${why}`;
 }
 
@@ -311,6 +317,26 @@ export function decideCase(
         outcome: 'Completed',
       })),
   ];
+  // Section 10, R14: an outcome that asks a role to do something raises a request on the case.
+  if (result.request) {
+    const existing = next.requests ?? [];
+    const request: CaseRequest = {
+      id: `REQ-${caseId.replace(/^S2P-/, '')}-${existing.length + 1}`,
+      toRoleId: result.request.toRoleId,
+      text: reason.trim() ? `${result.request.text}: ${clause(reason)}` : result.request.text,
+      raisedBy: { kind: 'person', id: person.id },
+      raisedAt: nowIso,
+      dueAt: addHoursIso(nowIso, REQUEST_DUE_HOURS),
+    };
+    next = { ...next, requests: [...existing, request] };
+    events.push({
+      caseId,
+      atIso: nowIso,
+      actor: personActor(person.id, gate.roleId),
+      logEvent: `${caseId} · ${who} sent a request to the ${roleName(request.toRoleId)}: ${request.text}.`,
+      outcome: 'Completed',
+    });
+  }
   let all = update(cases, caseId, next);
   let followOnId: string | undefined;
   if (result.followOn) {

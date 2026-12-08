@@ -139,7 +139,7 @@ import { isoFromDateLabel, logDayLabel } from './audit/ledger';
 import { isEmployeeStopped, isProcessStopped, NO_STOPS, requestStop, withoutStoppedWork, type Stops, type StopTarget } from './access/stops';
 import { evidenceControl } from './utils/evidenceControl';
 import { formatProcessLabel } from './utils/format';
-import { getDecisionsForUser } from './utils/inboxDecisions';
+import { getDecisionsForUser, inboxBadgeFor } from './utils/inboxDecisions';
 import { can, holdsRole } from './access/can';
 import { joinOr } from './access/wording';
 import { caseResource } from './access/caseResource';
@@ -1292,7 +1292,8 @@ export default function App() {
       }),
     [cycleRan, viewCases, currentUser]
   );
-  const inboxCount = decisionsForUser.length;
+  // Access spec section 10, R14: the badge counts decisions and requests; information never counts.
+  const inboxCount = useMemo(() => inboxBadgeFor(currentUser, viewCases, lifecycle.now), [currentUser, viewCases, lifecycle.now]);
 
   const needsAPersonCaseCount = useMemo(
     () => countNeedsAPerson(listedCases(casesVisibleTo(currentUser, viewCases, 'source-to-pay')), 'source-to-pay'),
@@ -1351,6 +1352,9 @@ export default function App() {
             onNavigate={navigate}
             onOpenCase={openCasePage}
             onTakeCase={takeCase}
+            onCompleteRequest={(caseId, requestId, outcome, reason) =>
+              lifecycle.completeRequest(caseId, requestId, currentUser, outcome, reason)
+            }
           />
         );
       case 'ask':
@@ -1453,6 +1457,8 @@ export default function App() {
             proposalDecisions={proposalDecisions}
             tourTargetId={activeTourTargetId}
             onOpenEmployeeProfile={openEmployeeProfile}
+            cases={viewCases}
+            onOpenCase={openCasePage}
           />
         );
       case 'directory':
