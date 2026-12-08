@@ -40,6 +40,7 @@ import { PEOPLE } from './mockData';
 import { digitalRaiser, seedCase } from './s2pCases';
 import { TO_DECIDE_STATUS } from './access/caseNames';
 import type { OperationalCase } from '../types/console';
+import type { JoiningState } from './setup/joining';
 import {
   CatalogueEntry,
   Recommendation,
@@ -243,6 +244,10 @@ export interface SetupState {
    * is approved. Never typed: added by approveSetupStage().
    */
   accounts: SetupAccount[];
+  /** EO-04: each assigned digital employee's joining record (pauses, the 30-day first review). Absent until something happens. */
+  joining?: JoiningState;
+  /** EO-02: people who have seen their welcome page after go-live (it shows once, then stays as "My role"). */
+  welcomed?: string[];
 }
 
 /* ---------- K13: accounts before the directory is read ---------- */

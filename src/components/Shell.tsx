@@ -120,7 +120,7 @@ function breadcrumbFor(route: RouteId, setupStageId?: SetupStageId | null): stri
  * the set-up screens, Home, Inbox, Cases, Logs and People and access open with their own h1, so the Shell adds none there.
  */
 function pageTitleFor(route: RouteId, hasCaseCrumb: boolean): string | null {
-  if (route === 'setup' || route === 'home' || route === 'inbox' || route === 's2p-cases' || route === 'logs' || route === 'directory' || hasCaseCrumb) return null;
+  if (route === 'setup' || route === 'welcome' || route === 'people-changes' || route === 'home' || route === 'inbox' || route === 's2p-cases' || route === 'logs' || route === 'directory' || hasCaseCrumb) return null;
   const crumbs = breadcrumbFor(route);
   return crumbs[crumbs.length - 1];
 }
@@ -519,6 +519,16 @@ export const Shell: React.FC<ShellProps> = ({
           <div className="text-[12px] leading-snug" style={{ color: 'var(--wc-muted)' }}>
             {lineOf(currentUser)}
           </div>
+          {/* EO-02: the welcome page stays as "My role". */}
+          <button
+            type="button"
+            onClick={() => onNavigate('welcome')}
+            aria-current={currentRoute === 'welcome' ? 'page' : undefined}
+            className="mt-1 text-[12.5px] font-semibold cursor-pointer hover:underline"
+            style={{ color: 'var(--wc-primary)' }}
+          >
+            My role
+          </button>
         </div>
       </div>
     </div>

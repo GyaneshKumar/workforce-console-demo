@@ -84,6 +84,25 @@ import { SetupCasePage } from './pages/setup/SetupCasePage';
 import { openSetupInboxItems, setupInboxCount, setupInboxFor, setupInformationFor } from './domain/setupInbox';
 import { isSetupTourMove, runSetupTourMove, tourActionDone } from './data/setupTourMoves';
 import { openCaseFromRow, runTourUiOps, setupInboxRow, waitFor } from './components/tourDriver';
+import { DigitalEmployeeJoiningPage } from './pages/setup/DigitalEmployeeJoiningPage';
+import { WelcomePage } from './pages/WelcomePage';
+import { PeopleChangesPage } from './pages/organisation/PeopleChangesPage';
+import {
+  categoryChanges,
+  joinRefusal,
+  leaveRefusal,
+  moveRefusal,
+  personJoins,
+  personLeaves,
+  whatThisLeavesOpen,
+  type PeopleChangeContext,
+  type PeopleChangeOutcome,
+  type PeopleChangeRow,
+} from './access/peopleChanges';
+import { DIRECTORY_SOURCE_NAME } from './data/access/directory';
+import { raiseRoleChangeRequest, welcomeAssignments } from './data/setup/welcome';
+import { applyFirstReviewOutcome, firstReviewRefusal, joiningChip, joiningRecord, raiseFirstReviews } from './data/setup/joining';
+import { OnboardingDemoContext, type OnboardingDemoControl } from './components/OnboardingDemoControls';
 import {
   findSetupStage,
   claimFirstCase,
@@ -114,7 +133,9 @@ import {
   runSetupTourAction,
   SETUP_TOUR_SEND_BACK,
   GAP_REASON_SUGGESTION,
+  FIRST_DAY_LABEL,
 } from './data/setupData';
+import type { RoleId } from './types/access';
 import { SetupTourResetPrompt } from './components/setup/SetupTourResetPrompt';
 import { choosePath, completeIamDirectoryStage, connectForTour, syncRefusal } from './data/setup/directoryConfig';
 import { useDirectoryConnection } from './data/setup/useDirectoryConnection';
@@ -215,6 +236,8 @@ interface HashLocation {
   caseId?: string | null;
   /** IN-01: a set-up case at #/setup/case/<case id>, opened from the Inbox or a "With <name>" chip. */
   setupCaseId?: string | null;
+  /** EO-04: a digital employee's joining record at #/setup/digital-employees/<id>. */
+  joiningEmployeeId?: string | null;
 }
 
 function parseHashLocation(): HashLocation {
@@ -237,6 +260,12 @@ function parseHashLocation(): HashLocation {
     const setupCaseId = decodeURIComponent(cleanHash.slice('#/setup/case/'.length)).trim();
     return setupCaseId
       ? { route: 'setup', employeeId: null, setupStageId: null, setupCaseId, redirectHome: false }
+      : { route: 'home', employeeId: null, redirectHome: true };
+  }
+  if (cleanHash.startsWith('#/setup/digital-employees/')) {
+    const joiningEmployeeId = decodeURIComponent(cleanHash.slice('#/setup/digital-employees/'.length)).trim();
+    return joiningEmployeeId
+      ? { route: 'setup', employeeId: null, setupStageId: null, joiningEmployeeId, redirectHome: false }
       : { route: 'home', employeeId: null, redirectHome: true };
   }
   if (cleanHash.startsWith('#/setup/')) {
@@ -345,6 +374,7 @@ export default function App() {
   );
   const [openCaseId, setOpenCaseId] = useState<string | null>(initialLocation.caseId ?? null);
   const [setupCaseId, setSetupCaseId] = useState<string | null>(initialLocation.setupCaseId ?? null);
+  const [joiningEmployeeId, setJoiningEmployeeId] = useState<string | null>(initialLocation.joiningEmployeeId ?? null);
   const [demoToast, setDemoToast] = useState<string | null>(null);
   const [connectors, setConnectors] = useState<SystemConnector[]>(CONNECTORS_INITIAL);
   const [mcpServers, setMcpServers] = useState<McpServerRecord[]>(MCP_SERVERS_INITIAL);
@@ -439,6 +469,7 @@ export default function App() {
         setSetupStageId(parsed.setupStageId ?? null);
       }
       setSetupCaseId(parsed.setupCaseId ?? null);
+      setJoiningEmployeeId(parsed.joiningEmployeeId ?? null);
       if (parsed.employeeId) {
         setSelectedEmployeeId(parsed.employeeId);
       }
@@ -476,6 +507,8 @@ export default function App() {
     setCurrentRoute(targetRoute);
     setOpenCaseId(null);
     setSetupCaseId(null);
+    setJoiningEmployeeId(null);
+    setWelcomeFirst(false);
     if (targetRoute === 'setup') setSetupStageId(null);
     const nextHash = ROUTE_PATHS[targetRoute];
     if (window.location.hash !== nextHash) {
@@ -533,8 +566,16 @@ export default function App() {
     if (admin) setCurrentUser(admin);
   }, [currentRoute, setup.running]);
 
+  /** EO-02: shown once to each person with a role, the first time they sign in after go-live. */
+  const [welcomeFirst, setWelcomeFirst] = useState<boolean>(false);
   const handleSelectUser = (person: PersonProfile) => {
     setCurrentUser(person);
+    if (setup.running && setup.goLive.carriedOutById && !(setup.welcomed ?? []).includes(person.id) && welcomeAssignments(setup, person.id).length > 0) {
+      setSetup((prev) => ({ ...prev, welcomed: [...(prev.welcomed ?? []), person.id] }));
+      navigate('welcome');
+      setWelcomeFirst(true);
+      return;
+    }
     // On a set-up screen the presenter stays on it; elsewhere Switch person goes to Home.
     if (currentRoute !== 'setup') navigate('home');
   };
@@ -543,6 +584,7 @@ export default function App() {
   const openSetupCase = (caseId: string) => {
     setPreviousRoute(currentRoute);
     setSetupStageId(null);
+    setJoiningEmployeeId(null);
     setSetupCaseId(caseId);
     setCurrentRoute('setup');
     const nextHash = `${ROUTE_PATHS.setup}/case/${encodeURIComponent(caseId)}`;
@@ -551,9 +593,90 @@ export default function App() {
     }
   };
 
+  /** EO-05: rows of People changes, and the people who left at a sync. Reset demo clears them. */
+  const [peopleChangeRows, setPeopleChangeRows] = useState<PeopleChangeRow[]>([]);
+  const [leftPersonIds, setLeftPersonIds] = useState<string[]>([]);
+  const peopleChangeContext = (): PeopleChangeContext => ({
+    assignments: peopleAccess.state.assignments,
+    cases,
+    requests: peopleAccess.state.requests,
+    stops,
+    rows: peopleChangeRows,
+    people: PEOPLE,
+    at: demoNow(),
+  });
+  /** EO-05 Demo controls: one directory change, applied at the sync, every effect logged with actor System. */
+  const runPeopleChange = (change: (ctx: PeopleChangeContext) => PeopleChangeOutcome) => {
+    const r = change(peopleChangeContext());
+    if (!r.ok) {
+      setDemoToast(r.reason);
+      return;
+    }
+    peopleAccess.applyDirectoryChange(r.assignments, r.requests);
+    setCases(r.cases);
+    setStops(r.stops);
+    setPeopleChangeRows((prev) => [...prev, r.row]);
+    if (r.leftId) {
+      const left = r.leftId;
+      setLeftPersonIds((prev) => [...prev, left]);
+      if (currentUser.id === left) setCurrentUser(PEOPLE[0]);
+    }
+    void appendLogs(
+      r.logs.map((l, i) => ({
+        id: `log-people-change-${Date.now()}-${i}`,
+        tab: 'Activity' as const,
+        flow: 'Source to Pay',
+        process: 'source-to-pay' as const,
+        department: 'Oversight' as const,
+        actor: `${DIRECTORY_SOURCE_NAME} sync`,
+        actorType: 'System' as const,
+        actorRole: 'scheduled',
+        event: l.event,
+        outcome: 'Completed' as const,
+        ...(l.caseId ? { caseId: l.caseId } : {}),
+      })),
+    );
+    setDemoDrawerOpen(false);
+    navigate('people-changes');
+    setDemoToast(`${r.row.name}: ${r.row.kind === 'joined' ? 'joined' : r.row.kind === 'left' ? 'left' : 'moved'} at the sync`);
+  };
+
+  /** EO-02 "Ask <owner> to change it": an access-request case for the owner of the role; it changes nothing itself. */
+  const handleAskRoleChange = (roleId: RoleId, what: string): string | null => {
+    const raised = raiseRoleChangeRequest(setup, currentUser.id, roleId, what, cases, demoNow());
+    if (!raised.ok) return raised.reason;
+    setCases((prev) => [...prev, raised.record]);
+    appendChangeLog({ process: 'source-to-pay', department: 'Oversight', event: raised.log.event, tab: 'Activity' });
+    // On the first day live the Inbox shows only the first day's cases: say where the case waits.
+    setDemoToast(`${raised.record.id} sent to the ${raised.record.decidesText ?? 'owner of the role'}${setup.goLive.firstDayShown ? '. It is in their Inbox once the first day is left' : ''}`);
+    return null;
+  };
+
+  /** EO-04: the profile's link to the joining record, once the owner of a role approved it in set-up. */
+  const profileJoining = (employeeId: string) => {
+    const rec = setup.running ? joiningRecord(setup, employeeId) : undefined;
+    if (!rec) return null;
+    const chip = joiningChip(rec);
+    return { roleName: rec.roleName, chipText: chip.text, tone: chip.tone, onOpen: () => openJoiningRecord(employeeId) };
+  };
+
+  /** EO-04: opens a digital employee's joining record at #/setup/digital-employees/<id>. */
+  const openJoiningRecord = (employeeId: string) => {
+    setPreviousRoute(currentRoute);
+    setSetupCaseId(null);
+    setSetupStageId(null);
+    setJoiningEmployeeId(employeeId);
+    setCurrentRoute('setup');
+    const nextHash = `${ROUTE_PATHS.setup}/digital-employees/${encodeURIComponent(employeeId)}`;
+    if (window.location.hash !== nextHash) {
+      window.location.hash = nextHash;
+    }
+  };
+
   const openSetupStage = (stageId: SetupStageId) => {
     setPreviousRoute(currentRoute);
     setSetupCaseId(null);
+    setJoiningEmployeeId(null);
     setSetupStageId(stageId);
     setCurrentRoute('setup');
     const nextHash = `${ROUTE_PATHS.setup}/${stageId}`;
@@ -1071,6 +1194,8 @@ export default function App() {
     setAccessMatrix(ACCESS_MATRIX_INITIAL);
     setToolCalls(TOOL_CALLS_INITIAL);
     peopleAccess.reset();
+    setPeopleChangeRows([]);
+    setLeftPersonIds([]);
     void resetLedger(demoResetEntry(), LOG_ENTRIES_BASE);
     setSetup(SETUP_INITIAL);
     directoryConnection.reset();
@@ -1218,6 +1343,13 @@ export default function App() {
     if (!result || !result.ok) return;
     // K9: only an approval applies a configuration change; a rejection leaves the version in use.
     if (pending.kind === 'carry-out' && target.configChange) applyApprovedConfigChange(target, pending.person, pending.roleId);
+    // EO-05: the owner's case for a joiner or a widened scope decides the People and access request.
+    if (target.peopleRequest) {
+      const why = peopleAccess.decide(pending.person, target.peopleRequest.requestId, pending.kind === 'carry-out' ? 'approve' : 'reject', pending.reason);
+      if (why) setDemoToast(why);
+    }
+    // EO-04: the owner's first review decision changes the joining record (keep, pause, or raise the move-up).
+    if (target.firstReview) applySetupStep(applyFirstReviewOutcome(setup, target.firstReview, target.id, pending.outcomeId, pending.person.id, pending.reason));
     const raised = result.cases.find((c) => c.id === result.followOnId);
     if (raised) setDemoToast(`${raised.id} raised for the ${raised.decidesText ?? raised.assignedTo}`);
 
@@ -1501,6 +1633,26 @@ export default function App() {
     }
   };
 
+  /**
+   * EO-04 Demo control "Jump to the first review": 30 days after go-live, each working digital
+   * employee's first review is raised as an agent-assignment case in the role owner's Inbox.
+   */
+  const handleJumpToFirstReview = () => {
+    // The review lands in the console's own Inbox, on its own clock: leave the first day first.
+    setFirstDayClock(false);
+    const raised = raiseFirstReviews(setup, cases, demoNow());
+    if ('ok' in raised) {
+      setDemoToast(raised.reason);
+      return;
+    }
+    setSetup({ ...raised.next, goLive: { ...raised.next.goLive, firstDayShown: false } });
+    setCases((prev) => [...prev, ...raised.records]);
+    for (const log of raised.logs) {
+      appendChangeLog({ process: 'source-to-pay', department: 'Oversight', event: log.event, tab: 'Activity', timestamp: log.timestamp, actor: log.actor });
+    }
+    setDemoToast(`First review raised: ${raised.records.map((r) => r.id).join(', ')}`);
+  };
+
   /** "Take this case" on S2P-0001, from the first-day Inbox or the case page: one claim, written once, at the first day's time. */
   const takeFirstDayCase = () => {
     const step = claimFirstCase(setup, currentUser.id);
@@ -1520,6 +1672,19 @@ export default function App() {
   })();
 
   const renderSetupPage = () => {
+    if (joiningEmployeeId) {
+      return (
+        <DigitalEmployeeJoiningPage
+          setup={setup}
+          personId={currentUser.id}
+          employeeId={joiningEmployeeId}
+          statusOf={setupStatusOf}
+          onStep={applySetupStep}
+          onOpenStage={openSetupStage}
+          onOpenCase={openCasePage}
+        />
+      );
+    }
     if (setupCaseId) {
       return (
         <SetupCasePage
@@ -1856,12 +2021,40 @@ export default function App() {
         );
       case 'setup':
         return renderSetupPage();
+      case 'people-changes':
+        return (
+          <PeopleChangesPage
+            rows={peopleChangeRows}
+            checks={whatThisLeavesOpen(peopleAccess.state.assignments, stops)}
+            lastSyncLabel={peopleChangeRows.length ? dayAndTime(peopleChangeRows[peopleChangeRows.length - 1].at) : null}
+            nameOf={(id) => PEOPLE.find((p) => p.id === id)?.name ?? id}
+            isOpen={(id) => cases.some((c) => c.id === id && c.status === 'Needs a person')}
+            onOpenCase={openCasePage}
+            onOpenPeopleAccess={() => navigate('directory')}
+          />
+        );
+      case 'welcome':
+        return (
+          <WelcomePage
+            key={currentUser.id}
+            setup={setup}
+            currentUser={currentUser}
+            waitingCount={setupInProgress(setup) && !setup.goLive.firstDayShown ? setupInboxCount(setup, currentUser.id, goLiveLogCheck) : inboxCount}
+            eyebrow={welcomeFirst ? `${FIRST_DAY_LABEL} · Your first day in the console` : 'My role'}
+            onOpenInbox={() => navigate('inbox')}
+            onGoHome={() => navigate('home')}
+            onTakeCaseTour={() => handleSelectTour('source-to-pay')}
+            onOpenDigitalEmployee={(id, joining) => (joining ? openJoiningRecord(id) : openEmployeeProfile(id))}
+            onAskChange={handleAskRoleChange}
+          />
+        );
       case 'employee-profile':
         return (
           <EmployeeProfilePage
             employeeId={selectedEmployeeId}
             onBack={() => navigate(previousRoute)}
             onOpenPerson={openDirectoryPerson}
+            joining={profileJoining(selectedEmployeeId)}
           />
         );
     }
@@ -1869,10 +2062,39 @@ export default function App() {
 
   // K13, SU-01: during set-up Switch person offers only the people with an account, and the pane shows the stage.
   const signInIds = setupSignInIds(setup);
-  const switchablePeople = signInIds ? PEOPLE.filter((p) => signInIds.includes(p.id)).sort((a, b) => signInIds.indexOf(a.id) - signInIds.indexOf(b.id)) : null;
+  // EO-05: a person who left at a sync is gone from Switch person.
+  const switchablePeople = signInIds
+    ? PEOPLE.filter((p) => signInIds.includes(p.id)).sort((a, b) => signInIds.indexOf(a.id) - signInIds.indexOf(b.id))
+    : leftPersonIds.length
+      ? PEOPLE.filter((p) => !leftPersonIds.includes(p.id))
+      : null;
+
+  // EO-04, EO-05: the onboarding Demo controls (mounted in Demo controls as <OnboardingDemoControls />).
+  const onboardingDemoControls: OnboardingDemoControl[] = [
+    {
+      id: 'first-review',
+      label: 'Jump to the first review',
+      help: "30 days after go-live: each working digital employee's first review arrives in the Inbox of the owner of its role.",
+      why: firstReviewRefusal(setup),
+      run: handleJumpToFirstReview,
+    },
+    ...(
+      [
+        { id: 'join', label: 'A person joins a kept group', help: 'The directory adds a person to a kept group. The sync gives no access: the owner of the role gets a case.', refusal: joinRefusal, change: personJoins },
+        { id: 'leave', label: 'A person leaves', help: 'An account is disabled. Access ends at the sync; claimed cases go back to the role queue. With no holder left, the digital employee under the role pauses.', refusal: leaveRefusal, change: personLeaves },
+        { id: 'move', label: "A person's category changes", help: 'A purchasing category changes. The narrowing applies at the sync; the widening waits for the owner of the role.', refusal: moveRefusal, change: categoryChanges },
+      ] as const
+    ).map((c) => ({
+      id: c.id,
+      label: c.label,
+      help: c.help,
+      why: setupInProgress(setup) ? 'After go-live: during set-up people join through stage 6.' : c.refusal(peopleChangeContext()),
+      run: () => runPeopleChange(c.change),
+    })),
+  ];
 
   return (
-    <>
+    <OnboardingDemoContext.Provider value={onboardingDemoControls}>
       <Shell
         currentRoute={currentRoute}
         setupStageId={setupStageId}
@@ -1959,6 +2181,6 @@ export default function App() {
           <span>{demoToast}</span>
         </div>
       )}
-    </>
+    </OnboardingDemoContext.Provider>
   );
 }

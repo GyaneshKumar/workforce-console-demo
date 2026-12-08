@@ -25,12 +25,15 @@ interface EmployeeProfilePageProps {
   employeeId: string;
   onBack?: () => void;
   onOpenPerson?: (personId: string) => void;
+  /** EO-04: its joining record during or after set-up, once the owner of a role approved it. */
+  joining?: { roleName: string; chipText: string; tone: 'amber' | 'bad' | 'ok'; onOpen: () => void } | null;
 }
 
 export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
   employeeId,
   onBack,
   onOpenPerson,
+  joining = null,
 }) => {
   const profile: DigitalEmployeeProfile | undefined = getDigitalEmployeeProfile(employeeId);
 
@@ -78,6 +81,26 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
           <span>Back to previous view</span>
         </button>
       </div>
+
+      {/* EO-04: the joining record, once the owner of a role approved it in set-up */}
+      {joining && (
+        <section className="wc-card p-5 flex flex-wrap items-center justify-between gap-3" aria-labelledby="profile-joining-title">
+          <div className="min-w-0">
+            <h2 id="profile-joining-title" className="text-[15px] font-semibold">
+              Joining the {joining.roleName} role
+            </h2>
+            <p className="text-[13.5px] mt-0.5" style={{ color: 'var(--wc-navy-muted)' }}>
+              Seven steps from proposed to the first review with the owner of the role after 30 days.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className={`wc-chip wc-chip-${joining.tone}`}>{joining.chipText}</span>
+            <button type="button" onClick={joining.onOpen} className="px-3.5 py-2 text-[13px] font-semibold wc-btn-secondary cursor-pointer">
+              Open its joining record
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* Header & Section 1 (Brief) & Section 2-3 (Metadata + Reports to) */}
       <section className="wc-card p-5 sm:p-6 space-y-4">
