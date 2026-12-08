@@ -307,7 +307,7 @@ export const CasePage: React.FC<CasePageProps> = ({
   const proposer = record.digitalEmployee
     ? `the ${record.digitalEmployee}`
     : (facts.raisedBy?.kind === 'person' ? personName(facts.raisedBy.id) : undefined) ?? record.raisedByLabel ?? 'the person who raised it';
-  const baseChoices = typeDef ? caseTypeChoices(typeDef, typeState) : [];
+  const baseChoices = typeDef ? caseTypeChoices(typeDef, { ...typeState, ...(currentRoleId ? { actingRoleId: currentRoleId } : {}) }) : [];
   const secondPending = record.secondApproval && !record.firstApproval ? record.secondApproval.roleId : null;
   const choices = baseChoices.map((c) => ({
     ...c,

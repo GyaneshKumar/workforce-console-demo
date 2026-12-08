@@ -1,5 +1,6 @@
 import type { CaseType, RoleId, S2PStage } from './access';
 import type { CaseActivityLine } from './caseDetail';
+import type { S2PStageWorkflow } from '../data/s2pStageWorkflows';
 
 /** The demo runs one process, Source to Pay. */
 export type FlowId = 'source-to-pay';
@@ -188,7 +189,16 @@ export interface OperationalCase {
   addedActivity?: CaseActivityLine[];
   /** R8: the call-back a person confirmed on a bank change or a supplier activation. */
   callBack?: { personId: string; roleId: RoleId; spokeTo: string; time: string };
+  /** A2, K9: the role a configuration change concerns; its owner decides (route()). */
+  concernsRoleId?: RoleId;
+  /** K9 (R11): what a configuration change case carries out once it is approved. */
+  configChange?: ConfigChangePayload;
 }
+
+/** K9: the proposed change a `config-change` case holds. Nothing takes effect until approval. */
+export type ConfigChangePayload =
+  | { kind: 'workflow'; stageIndex: number; workflow: S2PStageWorkflow }
+  | { kind: 'tool-access'; employeeId: string; serverId: string; level: AccessLevel; reason: string };
 
 export interface InboxDecision {
   id: string;

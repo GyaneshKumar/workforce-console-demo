@@ -21,6 +21,8 @@ import { LiveSandboxPanel } from '../components/integrations/LiveSandboxPanel';
 import { McpServerDrawer } from '../components/integrations/McpServerDrawer';
 import { RegisterMcpModal } from '../components/integrations/RegisterMcpModal';
 import { holdsRole } from '../access/can';
+import { toolAccessConflicts } from '../access/toolConflicts';
+import { ROLES_BY_ID } from '../data/access/roles';
 import { canOpenRoute, canUseControl } from '../access/screens';
 import {
   getNativeConnectors,
@@ -232,44 +234,22 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
     }));
   };
 
-  // Segregation of duties evaluator for Access matrix
-  const evaluateSodWarnings = (
-    employee: DigitalEmployeeRecord,
-    serverId: string,
-    nextLevel: AccessLevel
-  ): string[] => {
-    const warnings: string[] = [];
-    const currentMap = { ...(accessMatrix[employee.id] ?? {}), [serverId]: nextLevel };
-
-    const hasCreateProposal =
-      (currentMap['mcp-payments-file'] ?? 'None') !== 'None';
-    const hasReleasePayment =
-      (currentMap['mcp-payment-release'] ?? 'None') !== 'None';
-
-    if (hasCreateProposal && hasReleasePayment) {
-      warnings.push(
-        `Segregation of duties conflict: ${employee.name} would hold both "create payment proposal" (payments-file) and "release payment" (payment-release).`
-      );
-    }
-
-    const hasSupplierWrite = currentMap['mcp-supplier-master'] === 'Write';
-    if (hasSupplierWrite && (hasCreateProposal || hasReleasePayment)) {
-      warnings.push(
-        `Segregation of duties conflict: ${employee.name} cannot hold supplier-master Write alongside payment execution tools.`
-      );
-    }
-
-    if (employee.autonomy === 'Reports only' && (nextLevel === 'Write' || nextLevel === 'Propose')) {
-      warnings.push(
-        `Governance limit warning: ${employee.name} is set to "Reports only" in Governance; granting "${nextLevel}" exceeds their role limit.`
-      );
-    }
-
-    return warnings;
-  };
-
+  // K9: segregation of duties on tool access is a block, from the conflict pairs (R7).
+  const editingCheck = editingCell
+    ? toolAccessConflicts(
+        editingCell.employee,
+        accessMatrix[editingCell.employee.id] ?? {},
+        editingCell.server.id,
+        proposedAccessLevel
+      )
+    : { blocks: [], flags: [] };
   const editingWarnings = editingCell
-    ? evaluateSodWarnings(editingCell.employee, editingCell.server.id, proposedAccessLevel)
+    ? [
+        ...editingCheck.flags,
+        ...(editingCell.employee.autonomy === 'Reports only' && (proposedAccessLevel === 'Write' || proposedAccessLevel === 'Propose')
+          ? [`Governance limit warning: ${editingCell.employee.name} is set to "Reports only" in Governance; granting "${proposedAccessLevel}" exceeds its limit.`]
+          : []),
+      ]
     : [];
 
   // Health & logs filtering
@@ -762,7 +742,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
             <div className="min-w-0">
               <h2 className="font-display text-[20px] font-medium">Digital employee tool access</h2>
               <p className="text-[13px] mt-0.5" style={{ color: 'var(--wc-navy-muted)' }}>
-                Click any cell to adjust permissions with a reason and automatic segregation-of-duties check.
+                Click any cell to propose a change with a reason. Segregation of duties is checked first, and the owner of the role approves it.
               </p>
             </div>
             <button
@@ -1462,12 +1442,21 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
               </div>
             </div>
 
-            {editingWarnings.length > 0 && (
+            {editingCheck.blocks.length > 0 && (
               <div className="wc-banner-brick p-4 space-y-1.5 wc-wrap-anywhere" role="alert">
                 <div className="flex items-center gap-2 text-[14px] font-medium" style={{ color: 'var(--wc-navy)' }}>
                   <span className="wc-dot wc-dot-brick" aria-hidden="true" />
-                  <span>Segregation of duties warning</span>
+                  <span>Blocked: segregation of duties</span>
                 </div>
+                {editingCheck.blocks.map((w) => (
+                  <p key={w} className="text-[13px]">
+                    {w}
+                  </p>
+                ))}
+              </div>
+            )}
+            {editingWarnings.length > 0 && (
+              <div className="wc-banner-tan p-4 space-y-1.5 wc-wrap-anywhere" role="status">
                 {editingWarnings.map((w) => (
                   <p key={w} className="text-[13px]">
                     {w}
@@ -1476,9 +1465,13 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
               </div>
             )}
 
+            <p className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+              This proposes the change as a case for the owner of the {ROLES_BY_ID[editingCell.employee.runsUnderRoleId].name} role. Nothing changes until another person approves it.
+            </p>
+
             <label className="block space-y-1">
               <span className="text-[13px] font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
-                Reason for change (recorded in Logs)
+                Reason for the change (recorded in Logs)
               </span>
               <input
                 type="text"
@@ -1503,7 +1496,8 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
               </button>
               <button
                 type="button"
-                disabled={!accessChangeReason.trim()}
+                disabled={!accessChangeReason.trim() || editingCheck.blocks.length > 0}
+                title={editingCheck.blocks.length > 0 ? editingCheck.blocks[0] : !accessChangeReason.trim() ? 'Give a reason first' : undefined}
                 onClick={() => {
                   onUpdateAccessCell(
                     editingCell.employee.id,
@@ -1515,7 +1509,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
                 }}
                 className="px-4 py-2 text-[13px] font-medium wc-btn-primary cursor-pointer disabled:opacity-45"
               >
-                Save access change
+                Propose access change
               </button>
             </div>
           </div>

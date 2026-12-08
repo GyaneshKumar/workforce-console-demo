@@ -8,6 +8,7 @@ import { ROLES_BY_ID } from '../data/access/roles';
 import { PEOPLE } from '../data/mockData';
 import { S2P_STORY, money } from '../data/s2pStory';
 import { addHoursIso, timeLimitHoursFor } from '../access/route';
+import { joinAnd } from '../access/wording';
 import type { CaseStatusName, CaseType, RoleId, S2PStage } from '../types/access';
 import type { CaseActivityLine } from '../types/caseDetail';
 import type { Department } from '../types/console';
@@ -26,6 +27,8 @@ export interface CaseState {
   firstApproval?: { personId: string; roleId: RoleId; at: string };
   /** R8: the call-back fields as the person filled them in ("Who you spoke to", "Time of call"). */
   callBack?: CallBack;
+  /** The role that decides the case now: the role above after escalation or take-over. */
+  actingRoleId?: RoleId;
 }
 
 /** R8: a call-back to the number on the supplier record. */
@@ -176,14 +179,21 @@ const ACCEPT_CHINA_ORIGIN: OutcomeDef = {
   buttonLabel: `Accept ${DECLARED_ORIGIN} origin`,
   kind: 'return',
   reasonRequired: true,
-  sentence: () =>
-    `The duty stays paid. Landed cost rises to ${money(PO.landedCost.unitCostWithDuty)} a unit, the supplier record is corrected, and ${personName('hannah-brooks')} and the Controller are informed.`,
+  sentence: (s) => {
+    // QA: the role deciding now (the Controller after an escalation) is not also "informed".
+    const informed = [personName('hannah-brooks'), ...(s.actingRoleId === 'controller' ? [] : ['the Controller'])];
+    return `The duty stays paid. Landed cost rises to ${money(PO.landedCost.unitCostWithDuty)} a unit, the supplier record is corrected, and ${joinAnd(informed)} ${informed.length === 1 ? 'is' : 'are'} informed.`;
+  },
   availableWhen: () => ({ ok: true }),
   resultState: 'Returned',
   activity: (actor, reason, at) => [
     {
       at,
-      text: `Landed cost for ${PO.part.number} updated to ${money(PO.landedCost.unitCostWithDuty)} a unit. ${SUPPLIER}'s origin corrected to ${DECLARED_ORIGIN}. ${named('hannah-brooks', 'category-manager')}, ${named('claire-bennett', 'controller')} and ${named('david-patel', 'ap-lead')} informed.`,
+      text: `Landed cost for ${PO.part.number} updated to ${money(PO.landedCost.unitCostWithDuty)} a unit. ${SUPPLIER}'s origin corrected to ${DECLARED_ORIGIN}. ${joinAnd(
+        ([['hannah-brooks', 'category-manager'], ['claire-bennett', 'controller'], ['david-patel', 'ap-lead']] as const)
+          .filter(([, roleId]) => roleId !== actor.roleId)
+          .map(([id, roleId]) => named(id, roleId)),
+      )} informed.`,
     },
     {
       at,
@@ -256,8 +266,8 @@ const CONFIRM_CALL_BACK_AND_APPROVE: OutcomeDef = {
   kind: 'carry-out',
   reasonRequired: false,
   needsCallBack: true,
-  sentence: () =>
-    `You confirm you spoke to ${BANK.supplier} on the number in the supplier record. The change then goes to the Controller as second approver.`,
+  // QA: the hand-over to the second approver is said once, by the case page, from the case's own route.
+  sentence: () => `You confirm you spoke to ${BANK.supplier} on the number in the supplier record.`,
   // Only the first approver confirms the call-back.
   availableWhen: (s) => (s.firstApproval ? { ok: false, hidden: true } : callBackGate(s)),
   unavailableTag: 'Not available yet',
@@ -501,7 +511,48 @@ export const SUPPLIER_CLAIM: CaseTypeDef = {
 // The duplicate invoice (4.4) and the two cases with no decision (4.7) have no outcomes: no
 // person decides them, and the case page shows their panel instead of a decision card.
 
+// ---- Configuration change (access spec R11, prompt K9) ----
+
+/** K9: a proposed workflow, limit or tool-access change. It has no effect until the owner approves. */
+export const CONFIG_CHANGE: CaseTypeDef = {
+  id: 'config-change',
+  intro: 'Nothing changes until you approve. The person who proposed this change cannot approve it.',
+  outcomes: [
+    {
+      id: 'approve-config-change',
+      label: 'Approve the change',
+      buttonLabel: 'Approve the change',
+      kind: 'carry-out',
+      reasonRequired: false,
+      sentence: () => 'The proposed change becomes active at once. The version it replaces stays in the history.',
+      availableWhen: () => ({ ok: true }),
+      resultState: 'Resolved',
+      activity: (actor, reason, at) => [
+        {
+          at,
+          actor: { kind: 'person', ...actor },
+          text: `approved the change. It is active from now${reason.trim() ? `: ${clause(reason)}` : ''}.`,
+        },
+      ],
+    },
+    {
+      id: 'reject-config-change',
+      label: 'Reject the change',
+      buttonLabel: 'Reject the change',
+      kind: 'return',
+      reasonRequired: true,
+      sentence: () => 'Nothing changes: the version in use stays active, and the person who proposed it sees your reason.',
+      availableWhen: () => ({ ok: true }),
+      resultState: 'Returned',
+      activity: (actor, reason, at) => [
+        { at, actor: { kind: 'person', ...actor }, text: `rejected the change: ${clause(reason)}. The version in use stays active.` },
+      ],
+    },
+  ],
+};
+
 const CASE_TYPES: Partial<Record<CaseType, CaseTypeDef>> = {
+  'config-change': CONFIG_CHANGE,
   'duty-correction': DUTY_REFUND_CLAIM,
   'supplier-bank-change': BANK_DETAIL_CHANGE,
   'supplier-activation': SUPPLIER_ACTIVATION,

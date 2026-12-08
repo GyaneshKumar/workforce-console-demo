@@ -132,6 +132,7 @@ import { can } from './access/can';
 import { caseResource } from './access/caseResource';
 import { describeAccess } from './access/describe';
 import { canOpenRoute, canUseControl } from './access/screens';
+import { changeAppliedLog, proposeConfigChange } from './domain/configChange';
 
 const S2P_VERSIONS_STORAGE_KEY = 'wc_s2p_workflow_versions_v1';
 const S2P_LIMITS_CHANGED_KEY = 'wc_s2p_limits_changed_v1';
@@ -692,86 +693,82 @@ export default function App() {
     return latest?.workflows ?? createDefaultS2PStageWorkflows();
   }, [s2pWorkflowVersions]);
 
+  /**
+   * K9 (R11): Save proposes. The edited stage becomes a config-change case for the owner of the
+   * role it concerns and has no effect until approved (`applyApprovedConfigChange`).
+   */
   const handleSaveS2PStageWorkflow = (
     stageIndex: number,
     nextStageWorkflow: S2PStageWorkflow
   ): S2PWorkflowVersion | null => {
-    const editAccess = canUseControl(currentUser, 'editFlow');
-    if (!editAccess.allowed) {
-      setDemoToast(editAccess.reason);
+    const proposed = proposeConfigChange(
+      { kind: 'workflow', stageIndex, workflow: JSON.parse(JSON.stringify(nextStageWorkflow)) as S2PStageWorkflow },
+      currentUser,
+      cases,
+      demoNow(),
+      PEOPLE,
+    );
+    if (!proposed.ok) {
+      setDemoToast(proposed.why);
       return null;
     }
+    setCases((prev) => [...prev, proposed.record]);
+    void appendLogs([proposed.log]);
+    setDemoToast(proposed.toast);
     const latest = s2pWorkflowVersions[s2pWorkflowVersions.length - 1];
-    const nextVersionNumber = (latest?.version ?? 1) + 1;
-    const timeShort = clockTime(demoNow());
-
-    const nextWorkflows = cloneStageWorkflows(currentS2PWorkflows).map((st) =>
-      st.stageIndex === stageIndex
-        ? JSON.parse(JSON.stringify(nextStageWorkflow)) as S2PStageWorkflow
-        : st
-    );
-
-    const changeMessage = `Workflow changed: Source to Pay stage ${stageIndex} by ${currentUser.name}`;
-
-    const newVersion: S2PWorkflowVersion = {
-      version: nextVersionNumber,
-      savedBy: currentUser.name,
-      savedAt: `Today · ${timeShort}`,
+    // [decide] The Flow page shows "Version N saved by <savedBy>"; the proposal is not a version
+    // yet, so the banner says it is proposed and who approves it. The history list is unchanged.
+    return {
+      version: (latest?.version ?? 1) + 1,
+      savedBy: `${currentUser.name} as proposal ${proposed.record.id}. It is not active until the ${ROLES_BY_ID[proposed.approverRoleId].name} approves it`,
+      savedAt: `Today · ${clockTime(demoNow())}`,
       stageIndex,
-      summary: changeMessage,
-      workflows: nextWorkflows,
+      summary: proposed.record.title,
+      workflows: currentS2PWorkflows,
     };
+  };
 
-    const nextVersions = [...s2pWorkflowVersions, newVersion];
-    setS2pWorkflowVersions(nextVersions);
-    const nextLimitsCount = limitsChangedCount + 1;
-    setLimitsChangedCount(nextLimitsCount);
-
-    try {
-      localStorage.setItem(S2P_VERSIONS_STORAGE_KEY, JSON.stringify(nextVersions));
-      localStorage.setItem(S2P_LIMITS_CHANGED_KEY, String(nextLimitsCount));
-    } catch {
-      // Ignore storage quota errors
+  /** K9: an approved configuration change takes effect, with its own log line. */
+  const applyApprovedConfigChange = (target: OperationalCase, approver: PersonProfile, roleId: PendingDecision['roleId']) => {
+    const change = target.configChange;
+    if (!change) return;
+    let what: string;
+    if (change.kind === 'workflow') {
+      const latest = s2pWorkflowVersions[s2pWorkflowVersions.length - 1];
+      const nextVersionNumber = (latest?.version ?? 1) + 1;
+      const proposer = PEOPLE.find((p) => p.id === target.raisedBy?.id)?.name ?? approver.name;
+      const newVersion: S2PWorkflowVersion = {
+        version: nextVersionNumber,
+        savedBy: proposer,
+        savedAt: `Today · ${clockTime(lifecycle.now)}`,
+        stageIndex: change.stageIndex,
+        summary: `Workflow changed: Source to Pay stage ${change.stageIndex}, proposed by ${proposer} and approved by ${approver.name} (${target.id})`,
+        workflows: cloneStageWorkflows(currentS2PWorkflows).map((st) =>
+          st.stageIndex === change.stageIndex ? (JSON.parse(JSON.stringify(change.workflow)) as S2PStageWorkflow) : st
+        ),
+      };
+      const nextVersions = [...s2pWorkflowVersions, newVersion];
+      setS2pWorkflowVersions(nextVersions);
+      const nextLimitsCount = limitsChangedCount + 1;
+      setLimitsChangedCount(nextLimitsCount);
+      try {
+        localStorage.setItem(S2P_VERSIONS_STORAGE_KEY, JSON.stringify(nextVersions));
+        localStorage.setItem(S2P_LIMITS_CHANGED_KEY, String(nextLimitsCount));
+      } catch {
+        // Ignore storage quota errors
+      }
+      what = `Version ${nextVersionNumber} of the Source to Pay stage ${change.stageIndex} workflow`;
+    } else {
+      setAccessMatrix((prev) => ({
+        ...prev,
+        [change.employeeId]: { ...(prev[change.employeeId] ?? {}), [change.serverId]: change.level },
+      }));
+      const emp = FLOWS['source-to-pay'].activeEmployees.find((e) => e.id === change.employeeId);
+      const srv = mcpServers.find((x) => x.id === change.serverId);
+      what = `${change.level} access for the ${emp?.name ?? change.employeeId} on "${srv?.name ?? change.serverId}"`;
     }
-
-    const stageEmployeeName =
-      stageIndex === 2
-        ? 'Onboarding specialist'
-        : stageIndex === 6
-          ? 'Exceptions analyst'
-          : stageIndex === 4 || stageIndex === 5
-            ? 'Exceptions analyst'
-            : 'Buying assistant';
-
-    const auditDecision: ProposalDecision = {
-      id: `prop-wf-${Date.now()}`,
-      employeeName: stageEmployeeName,
-      process: 'source-to-pay',
-      department: 'Procurement',
-      proposal: changeMessage,
-      person: currentUser.name,
-      decision: 'Approved',
-      reason: `Saved Version ${nextVersionNumber} for Stage ${stageIndex} (${nextStageWorkflow.name}).`,
-      time: timeShort,
-    };
-    setProposalDecisions((prev) => [auditDecision, ...prev]);
-
-    // K7: a workflow change writes an Activity and a Change history entry to the chained log.
-    const workflowEntry = (tab: LogEntry['tab']): LogDraft => ({
-      id: `log-wf-${tab === 'Activity' ? 'act' : 'chg'}-${Date.now()}`,
-      tab,
-      flow: 'Source to Pay',
-      process: 'source-to-pay',
-      department: 'Procurement',
-      actor: currentUser.name,
-      actorType: 'Person',
-      actorPersonId: currentUser.id,
-      event: changeMessage,
-      outcome: 'Completed',
-    });
-    void appendLogs([workflowEntry('Activity'), workflowEntry('Change history')]);
-    setDemoToast(`Version ${nextVersionNumber} saved by ${currentUser.name}`);
-    return newVersion;
+    void appendLogs([changeAppliedLog(target, approver, roleId, lifecycle.now, PEOPLE, what)]);
+    setDemoToast(`${what} is active.`);
   };
 
   /** K5: a decision written after its 10-second undo, through decide() (src/domain/caseLifecycle.ts). */
@@ -783,6 +780,8 @@ export default function App() {
       ...(pending.callBack ? { callBack: pending.callBack } : {}),
     });
     if (!result || !result.ok) return;
+    // K9: only an approval applies a configuration change; a rejection leaves the version in use.
+    if (pending.kind === 'carry-out' && target.configChange) applyApprovedConfigChange(target, pending.person, pending.roleId);
     const raised = result.cases.find((c) => c.id === result.followOnId);
     if (raised) setDemoToast(`${raised.id} raised for the ${raised.decidesText ?? raised.assignedTo}`);
 
@@ -981,35 +980,30 @@ export default function App() {
     }
   };
 
+  /** K9 (R11): a tool-access change is proposed for the owner of the role the digital employee runs under. */
   const handleUpdateAccessCell = (
     employeeId: string,
     serverId: string,
     nextLevel: AccessLevel,
     reason: string
   ) => {
-    const manageAccess = canUseControl(currentUser, 'manageIntegrations');
-    if (!manageAccess.allowed) {
-      setDemoToast(manageAccess.reason);
-      return;
-    }
     const emp = FLOWS['source-to-pay'].activeEmployees.find((e) => e.id === employeeId);
     const srv = mcpServers.find((s) => s.id === serverId);
-    setAccessMatrix((prev) => ({
-      ...prev,
-      [employeeId]: {
-        ...(prev[employeeId] ?? {}),
-        [serverId]: nextLevel,
-      },
-    }));
-    if (emp && srv) {
-      appendChangeLog({
-        process: emp.process,
-        department: emp.department,
-        event: `Changed tool access for ${emp.name} on "${srv.name}" to ${nextLevel}: ${reason}`,
-        outcome: 'Completed',
-        integrationEntry: true,
-      });
+    if (!emp || !srv) return;
+    const proposed = proposeConfigChange(
+      { kind: 'tool-access', employeeId, employeeName: emp.name, serverId, serverName: srv.name, level: nextLevel, reason },
+      currentUser,
+      cases,
+      demoNow(),
+      PEOPLE,
+    );
+    if (!proposed.ok) {
+      setDemoToast(proposed.why);
+      return;
     }
+    setCases((prev) => [...prev, proposed.record]);
+    void appendLogs([proposed.log]);
+    setDemoToast(proposed.toast);
   };
 
   const handleDirectorySync = () => {
@@ -1180,6 +1174,8 @@ export default function App() {
       case 'ask':
         return (
           <AskPage
+            currentUser={currentUser}
+            cases={cases}
             llmMode={llmMode}
             tourTargetId={activeTourTargetId}
             onOpenEmployeeProfile={openEmployeeProfile}
@@ -1212,7 +1208,12 @@ export default function App() {
             onDecide={startCaseDecision}
             onUndo={caseDecisions.undo}
             onTakeCase={(id) => (id === FIRST_DAY_CASE.id ? takeFirstDayCase() : lifecycle.take(id, currentUser))}
-            onReleaseCase={(id) => lifecycle.release(id, currentUser)}
+            onReleaseCase={(id) => {
+              // QA: one claim state for the first day's case; the set-up claim follows the case page.
+              if (lifecycle.release(id, currentUser) && id === FIRST_DAY_CASE.id) {
+                setSetup((prev) => ({ ...prev, goLive: { ...prev.goLive, firstCaseClaimedById: null } }));
+              }
+            }}
             onTakeOverCase={(id, reason) => lifecycle.takeOver(id, currentUser, reason)}
             onOpenCase={openCasePage}
             onBackToCases={() => navigate('s2p-cases')}
@@ -1250,6 +1251,8 @@ export default function App() {
       case 's2p-ask':
         return (
           <AskPage
+            currentUser={currentUser}
+            cases={cases}
             llmMode={llmMode}
             tourTargetId={activeTourTargetId}
             onOpenEmployeeProfile={openEmployeeProfile}
@@ -1281,6 +1284,8 @@ export default function App() {
             currentUser={currentUser}
             stops={stops}
             onStopControl={handleStopControl}
+            cases={cases}
+            onOpenCase={openCasePage}
             canAccessIntegrations={canOpenRoute(currentUser, 'integrations').allowed}
             onOpenIntegrationsAccess={() => {
               setIntegrationsTab('access');

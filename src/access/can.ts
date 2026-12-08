@@ -425,8 +425,10 @@ function approverReason(permission: Permission, resource: AccessResource): { app
   const what = action(permission, resource);
   if (resource.decidingRoleId === null) return { approver: null, reason: 'This change needs no decision from a person.' };
   if (resource.roleId === undefined) return { approver: null, reason: 'The role this change concerns is not known yet.' };
-  if (resource.decidingRoleId !== undefined) {
-    return { approver: resource.decidingRoleId, reason: onlyRoles([resource.decidingRoleId], what) };
+  // The role deciding now: after the time limit or a take-over, the role above (K6).
+  const deciding = currentDecidingRoleId(resource);
+  if (deciding) {
+    return { approver: deciding, reason: onlyRoles([deciding], what) };
   }
   try {
     const resolution = resolveOwnerDecider(resource.roleId, resource.raisedByRoleIds ?? []);
@@ -443,7 +445,16 @@ function approverReason(permission: Permission, resource: AccessResource): { app
   }
 }
 
-function checkOwnerApproval(permission: Permission, withPermission: RoleAssignment[], resource: AccessResource): AccessDecision {
+function checkOwnerApproval(
+  person: AccessPerson,
+  permission: Permission,
+  withPermission: RoleAssignment[],
+  resource: AccessResource,
+): AccessDecision {
+  // R11 (K9): the person who proposed a change never approves it, whatever roles they hold.
+  if (resource.raisedByPersonId !== undefined && resource.raisedByPersonId === person.id) {
+    return deny('You proposed this change, so another person must approve it.');
+  }
   const { approver, reason } = approverReason(permission, resource);
   if (approver === null) return deny(reason);
   if (withPermission.some((a) => a.roleId === approver)) return ALLOWED;
@@ -542,7 +553,7 @@ export function can(person: AccessPerson, permission: Permission, resource?: Acc
     case 'config.approve':
     case 'people.approve':
     case 'agent.assign.approve':
-      return checkOwnerApproval(permission, withPermission, resource);
+      return checkOwnerApproval(person, permission, withPermission, resource);
     case 'stop.agent':
       return checkStopAgent(withPermission, resource);
     case 'log.view':

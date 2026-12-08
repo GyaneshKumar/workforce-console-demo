@@ -905,7 +905,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
     personaId: 'morgan-ellis',
     completionTitle: 'Workflow editing complete',
     completionBody:
-      'You saw how admins unlock workflow editing, wire decisions and approvals with rules, and version changes. Nothing was saved during this walkthrough.',
+      'You saw how admins unlock workflow editing, wire decisions and approvals with rules, and propose changes for a second person to approve. Nothing was saved during this walkthrough.',
     steps: [
       {
         stepNumber: 1,
@@ -942,7 +942,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
       {
         stepNumber: 5,
         title: 'Every change is versioned and logged',
-        body: 'Save creates a numbered workflow version, updates the stage diagram and writes an audit entry. This tour exits without saving.',
+        body: 'Save proposes the change as a case for the owner of the role the stage concerns. It becomes a numbered version only when that person approves, and both steps are logged. This tour exits without saving.',
         route: 's2p-flow',
         targetId: 'tour-s2p-save-version',
         targetLabel: 'Stage 6 · Save and version history',

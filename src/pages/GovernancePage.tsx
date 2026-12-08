@@ -7,6 +7,10 @@ import type { AccessPerson } from '../access/can';
 import type { Stops, StopTarget } from '../access/stops';
 import { StopControl } from '../components/governance/StopControl';
 import { describeAccess } from '../access/describe';
+import { can } from '../access/can';
+import { caseResource } from '../access/caseResource';
+import { configChangesOf } from '../domain/configChange';
+import type { OperationalCase } from '../types/console';
 
 interface GovernancePageProps {
   currentUser: AccessPerson;
@@ -16,6 +20,9 @@ interface GovernancePageProps {
   onStopControl: (target: StopTarget, on: boolean, reason: string, confirmation: string) => string | null;
   canAccessIntegrations?: boolean;
   onOpenIntegrationsAccess?: () => void;
+  /** K9: every case, for the configuration changes the person may see. */
+  cases?: readonly OperationalCase[];
+  onOpenCase?: (caseId: string) => void;
   tourTargetId?: string;
 }
 
@@ -25,8 +32,14 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({
   onStopControl,
   canAccessIntegrations = false,
   onOpenIntegrationsAccess,
+  cases = [],
+  onOpenCase,
   tourTargetId,
 }) => {
+  // K9: proposed, approved and rejected configuration changes the person may see (can case.view).
+  const changes = configChangesOf(cases).filter(({ record }) => can(currentUser, 'case.view', caseResource(record)).allowed);
+  const approvedCount = changes.filter((c) => c.state === 'Approved').length;
+  const openCount = changes.filter((c) => c.state === 'Proposed').length;
   const [departmentFilter, setDepartmentFilter] = useState<DepartmentFilter>('All');
 
   const allActiveEmployees = FLOWS['source-to-pay'].activeEmployees;
@@ -138,6 +151,49 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({
           )}
           .
         </p>
+      </section>
+
+      {/* K9: configuration changes are cases, approved by the owner of the role concerned */}
+      <section className="wc-card p-6 space-y-4" aria-labelledby="config-changes-title">
+        <div className="min-w-0">
+          <h3 id="config-changes-title" className="font-display text-[20px] font-medium wc-wrap-anywhere">
+            Configuration changes
+          </h3>
+          <p className="text-[13px] mt-0.5 wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+            A workflow, limit or tool-access change is proposed by one person and approved by the owner of the role it
+            concerns. Nothing changes before the approval. {openCount} waiting for approval · {approvedCount} approved.
+          </p>
+        </div>
+        {changes.length === 0 ? (
+          <p className="text-[14px]" style={{ color: 'var(--wc-navy-muted)' }}>
+            No configuration change has been proposed today.
+          </p>
+        ) : (
+          <ul className="grid gap-2">
+            {changes.map(({ record, state }) => (
+              <li key={record.id} className="flex flex-wrap items-center justify-between gap-3 py-2" style={{ borderTop: '1px solid var(--wc-border)' }}>
+                <div className="min-w-0">
+                  <div className="text-[14px] font-medium wc-wrap-anywhere">
+                    {record.id} · {record.title}
+                  </div>
+                  <div className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+                    Proposed by {record.raisedByLabel} · approver: {record.decidesText}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className={`wc-chip ${state === 'Approved' ? 'wc-chip-ok' : state === 'Rejected' ? 'wc-chip-bad' : 'wc-chip-amber'}`}>
+                    {state}
+                  </span>
+                  {onOpenCase && (
+                    <button type="button" onClick={() => onOpenCase(record.id)} className="wc-btn-secondary px-3 py-1.5 text-[13px] font-semibold cursor-pointer">
+                      Open case
+                    </button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       {/* People and access table (stays global) */}
