@@ -137,7 +137,8 @@ export function welcomeView(state: SetupState, personId: string): WelcomeView {
     const coverNames = state.running
       ? confirmedMembers(state, a.roleId)
           .filter((h) => h.cover && h.personId !== personId)
-          .map((h) => (h.personId ? personName(h.personId) : h.name))
+          // A holder without a console account is named as such: only confirmed people are in People and Switch person.
+          .map((h) => (h.personId && state.accounts.some((x) => x.personId === h.personId) ? personName(h.personId) : `${h.name} (not yet confirmed in the console)`))
       : others.filter((id) => ROLE_ASSIGNMENTS.some((x) => x.personId === id && x.roleId === a.roleId && x.cover)).map(personName);
     const { ownerRoleId, coverRoleId } = roleOwnerAndCover(a.roleId);
     const coverText = coverNames.length ? joinAnd(coverNames) : coverRoleId ? namesOf(holders(state, coverRoleId).filter((id) => id !== personId)) : '';

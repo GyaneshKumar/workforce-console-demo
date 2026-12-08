@@ -80,7 +80,7 @@ import { SetupGoLivePage } from './pages/setup/SetupGoLivePage';
 import { FirstDayInbox } from './components/setup/FirstDayInbox';
 import { DayZeroPage } from './components/setup/DayZeroPage';
 import { FirstDayPage } from './components/setup/FirstDayPage';
-import { dayZeroLogEntries, dayZeroView, firstDayView, isDayZeroPage, isFirstDayViewPage, orgModeOf, SETUP_DAY_CLOCK } from './domain/orgMode';
+import { dayZeroLogEntries, dayZeroView, firstDayView, firstDayWaitingCount, isDayZeroPage, isFirstDayViewPage, orgModeOf, SETUP_DAY_CLOCK } from './domain/orgMode';
 import { SetupInbox } from './components/setup/SetupInbox';
 import { SetupCaseOpener } from './components/setup/SetupCaseLink';
 import { SetupCasePage } from './pages/setup/SetupCasePage';
@@ -1945,7 +1945,8 @@ export default function App() {
             <SetupInbox setup={setup} personId={currentUser.id} items={setupItems} information={setupInformation} onOpenCase={openSetupCase} />
           ) : null;
         if (firstDayOn) {
-          const auditor = PEOPLE.find((p) => p.id === setupRoleHolderIds(setup, GO_LIVE_OBSERVER_ROLE_ID)[0]);
+          // Only a confirmed person (an account in set-up) is suggested.
+          const auditor = PEOPLE.find((p) => p.id === setupRoleHolderIds(setup, GO_LIVE_OBSERVER_ROLE_ID).find((id) => (setupSignInIds(setup) ?? []).includes(id)));
           return (
             <>
             <FirstDayInbox
@@ -1959,7 +1960,7 @@ export default function App() {
                 openCasePage(id);
               }}
               onOpenCase={openCasePage}
-              onSwitchToAuditor={auditor ? () => { setCurrentUser(auditor); navigate('logs'); } : null}
+              onSwitchToAuditor={auditor && auditor.id !== currentUser.id ? () => { setCurrentUser(auditor); navigate('logs'); } : null}
             />
             {setupSection && <div className="mt-5">{setupSection}</div>}
             </>
@@ -2170,7 +2171,7 @@ export default function App() {
             key={currentUser.id}
             setup={setup}
             currentUser={currentUser}
-            waitingCount={setupInProgress(setup) && !setup.goLive.firstDayShown ? setupInboxCount(setup, currentUser.id, goLiveLogCheck) : inboxCount}
+            waitingCount={firstDayOn ? firstDayWaitingCount(currentUser, viewCases) : setupInProgress(setup) && !setup.goLive.firstDayShown ? setupInboxCount(setup, currentUser.id, goLiveLogCheck) : inboxCount}
             eyebrow={welcomeFirst ? `${setupDayLabel(setup)} · Your first day in the console` : 'My role'}
             onOpenInbox={() => navigate('inbox')}
             onGoHome={() => navigate('home')}

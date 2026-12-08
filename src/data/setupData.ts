@@ -5638,11 +5638,15 @@ export function withFirstDayClaim(c: OperationalCase, personId: string): Operati
   return { ...c, claimedBy: { personId, at: GO_LIVE_TIMES.claimed }, updatedAt: GO_LIVE_TIMES.claimed };
 }
 
-/** What the first cycle did, as on the "First cycle" card. Placeholder figures (D5). */
+/**
+ * What the first cycle did, as on the "First cycle" card, Home, Process flow, Brief and Ask.
+ * Zero until the first cycle runs: no page shows a result the user did not cause. Placeholder figures (D5).
+ */
 export function firstCycleFigures(state: SetupState): { label: string; value: number }[] {
+  const ran = state.goLive.firstCycleRan;
   return [
-    { label: 'Invoices read', value: 41 },
-    { label: 'Matched, proposed to clear', value: 33 },
+    { label: 'Invoices read', value: ran ? 41 : 0 },
+    { label: 'Matched, proposed to clear', value: ran ? 33 : 0 },
     { label: 'Cases raised for a person', value: firstDayCases(state).length },
     { label: 'Written to any system', value: 0 },
   ];
