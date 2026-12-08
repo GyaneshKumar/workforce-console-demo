@@ -107,7 +107,7 @@ export interface DesignedEmployeeRecord {
   profileId?: string;
 }
 
-export type CaseStatus = 'Needs a person' | 'In progress' | 'Resolved';
+export type CaseStatus = 'Needs a person' | 'In progress' | 'Sent back' | 'Returned' | 'Resolved';
 
 export interface OperationalCase {
   id: string;
@@ -138,7 +138,7 @@ export interface InboxDecision {
   timestamp: string;
 }
 
-export type CaseDecisionOutcome = 'approved' | 'rejected';
+export type CaseDecisionOutcome = 'approved' | 'rejected' | 'sent-back';
 
 export interface HandledAutoItem {
   id: string;
@@ -185,7 +185,7 @@ export interface ProposalDecision {
   department: Department;
   proposal: string;
   person: string;
-  decision: 'Approved' | 'Adjusted' | 'Rejected';
+  decision: 'Approved' | 'Adjusted' | 'Rejected' | 'Sent back';
   reason: string;
   time: string;
 }

@@ -10,7 +10,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { CaseDecisionModal } from './components/CaseDecisionModal';
+import { usePendingDecision, type PendingDecision } from './components/case/usePendingDecision';
 import { DemoDrawer } from './components/DemoDrawer';
 import { Shell } from './components/Shell';
 import { TourOverlay } from './components/TourOverlay';
@@ -44,6 +44,7 @@ import { ArchitecturePage } from './pages/ArchitecturePage';
 import { AskPage } from './pages/AskPage';
 import { BriefPage } from './pages/BriefPage';
 import { CasesPage } from './pages/CasesPage';
+import { CasePage } from './pages/CasePage';
 import { ChangeRequestsPage } from './pages/ChangeRequestsPage';
 import { DigitalEmployeesPage } from './pages/DigitalEmployeesPage';
 import { DirectoryPage } from './pages/DirectoryPage';
@@ -89,6 +90,7 @@ import {
   TourTrackId,
 } from './types/console';
 import { countNeedsAPerson } from './utils/caseCounts';
+import { statusAfterDecision } from './utils/caseView';
 import { formatProcessLabel } from './utils/format';
 import { getDecisionsForUser } from './utils/inboxDecisions';
 
@@ -145,6 +147,8 @@ interface HashLocation {
   setupStageId?: SetupStageId | null;
   /** True when the address is unknown or removed, or names a profile outside Source to Pay. */
   redirectHome: boolean;
+  /** Case page at #/cases/<case id> (UI-03): shown under the Cases menu item. */
+  caseId?: string | null;
 }
 
 function parseHashLocation(): HashLocation {
@@ -156,6 +160,12 @@ function parseHashLocation(): HashLocation {
       return { route: 'employee-profile', employeeId: empId, redirectHome: false };
     }
     return { route: 'home', employeeId: null, redirectHome: true };
+  }
+  if (cleanHash.startsWith('#/cases/')) {
+    const caseId = decodeURIComponent(cleanHash.slice('#/cases/'.length)).trim();
+    return caseId
+      ? { route: 's2p-cases', employeeId: null, caseId, redirectHome: false }
+      : { route: 'home', employeeId: null, redirectHome: true };
   }
   if (cleanHash.startsWith('#/setup/')) {
     const stage = findSetupStage(decodeURIComponent(cleanHash.slice('#/setup/'.length)).trim());
@@ -217,7 +227,7 @@ export default function App() {
     PROPOSAL_DECISIONS_POST_CYCLE
   );
   const [dutyDecisionOutcome, setDutyDecisionOutcome] = useState<'pending' | 'approved' | 'rejected'>('pending');
-  const [activeCaseModalId, setActiveCaseModalId] = useState<string | null>(null);
+  const [openCaseId, setOpenCaseId] = useState<string | null>(initialLocation.caseId ?? null);
   const [demoToast, setDemoToast] = useState<string | null>(null);
   const [connectors, setConnectors] = useState<SystemConnector[]>(CONNECTORS_INITIAL);
   const [mcpServers, setMcpServers] = useState<McpServerRecord[]>(MCP_SERVERS_INITIAL);
@@ -261,6 +271,7 @@ export default function App() {
         return;
       }
       setCurrentRoute(parsed.route);
+      setOpenCaseId(parsed.caseId ?? null);
       if (parsed.route === 'setup') {
         setSetupStageId(parsed.setupStageId ?? null);
       }
@@ -302,6 +313,7 @@ export default function App() {
       setPreviousRoute(currentRoute);
     }
     setCurrentRoute(targetRoute);
+    setOpenCaseId(null);
     if (targetRoute === 'setup') setSetupStageId(null);
     const nextHash = ROUTE_PATHS[targetRoute];
     if (window.location.hash !== nextHash) {
@@ -320,6 +332,17 @@ export default function App() {
     setSelectedEmployeeId(resolvedId);
     setCurrentRoute('employee-profile');
     const nextHash = `#/employees/${encodeURIComponent(resolvedId)}`;
+    if (window.location.hash !== nextHash) {
+      window.location.hash = nextHash;
+    }
+  };
+
+  /** Opens the case page at #/cases/<case id>; Back returns to where the person came from. */
+  const openCasePage = (caseId: string) => {
+    if (currentRoute !== 's2p-cases') setPreviousRoute(currentRoute);
+    setCurrentRoute('s2p-cases');
+    setOpenCaseId(caseId);
+    const nextHash = `#/cases/${encodeURIComponent(caseId)}`;
     if (window.location.hash !== nextHash) {
       window.location.hash = nextHash;
     }
@@ -438,7 +461,7 @@ export default function App() {
     setInboxDecisions(INBOX_DECISIONS_INITIAL);
     setProposalDecisions(PROPOSAL_DECISIONS_POST_CYCLE);
     setDutyDecisionOutcome('pending');
-    setActiveCaseModalId(null);
+    caseDecisions.reset();
     setConnectors(CONNECTORS_INITIAL);
     setMcpServers(MCP_SERVERS_INITIAL);
     setAccessMatrix(ACCESS_MATRIX_INITIAL);
@@ -578,7 +601,13 @@ export default function App() {
     return newVersion;
   };
 
-  const handleDecideCase = (caseId: string, decision: CaseDecisionOutcome) => {
+  const handleDecideCase = (
+    caseId: string,
+    decision: CaseDecisionOutcome,
+    reason = '',
+    actor: PersonProfile = currentUser,
+    actorRoleName: string = currentUser.role
+  ) => {
     const target = cases.find((c) => c.id === caseId);
     if (!target) return;
 
@@ -594,39 +623,32 @@ export default function App() {
     });
 
     setCases((prev) =>
-      prev.map((c) => (c.id === caseId ? { ...c, status: 'Resolved', updatedAt: timeShort } : c))
+      prev.map((c) =>
+        c.id === caseId ? { ...c, status: statusAfterDecision(decision), updatedAt: timeShort } : c
+      )
     );
 
     const isDutyCase = caseId === 'S2P-6105';
     const approved = decision === 'approved';
 
-    if (isDutyCase) {
+    const sentBack = decision === 'sent-back';
+    if (isDutyCase && !sentBack) {
       setDutyDecisionOutcome(approved ? 'approved' : 'rejected');
     }
 
-    const outcomeText = isDutyCase
-      ? approved
-        ? 'Approved broker correction on PO-4471 / Lot L-2211 ($10,500 illustrative)'
-        : 'Rejected, returned to Trade compliance analyst'
-      : approved
-        ? `Approved: ${target.proposedAction.replace(/\.$/, '')}`
-        : `Rejected, returned to ${target.digitalEmployee}`;
+    const outcomeWord = approved ? 'Approved' : sentBack ? 'Sent back' : 'Rejected';
+    const reasonSuffix = reason ? `. Reason: ${reason}` : '';
+    const outcomeText = approved
+      ? `Approved: ${target.proposedAction.replace(/\.$/, '')}`
+      : sentBack
+        ? `Sent back to ${target.digitalEmployee}${reasonSuffix}`
+        : `Rejected, returned to ${target.digitalEmployee}${reasonSuffix}`;
 
-    const proposalText = isDutyCase
-      ? approved
-        ? `Broker correction approved by ${currentUser.name} on PO-4471`
-        : `Broker correction rejected by ${currentUser.name} on PO-4471`
-      : approved
-        ? `${target.id} approved by ${currentUser.name}: ${target.title}`
-        : `${target.id} rejected by ${currentUser.name}: ${target.title}`;
+    // The real person and the role they decided in (UI-03).
+    const proposalText = `${outcomeWord} ${target.id} as ${actorRoleName}: ${target.title}`;
 
-    const proposalReason = isDutyCase
-      ? approved
-        ? `Approved Trade compliance analyst broker correction ($10,500 illustrative duty); recorded on behalf of David Patel (AP lead).`
-        : `Rejected broker correction ($10,500 illustrative) and returned to Trade compliance analyst for additional wafer-origin evidence.`
-      : approved
-        ? target.proposedAction
-        : `Returned to ${target.digitalEmployee} for revision.`;
+    const proposalReason =
+      reason || (approved ? target.proposedAction : `Returned to ${target.digitalEmployee} for revision.`);
 
     const newInboxDecision: InboxDecision = {
       id: `dec-live-${Date.now()}`,
@@ -635,7 +657,7 @@ export default function App() {
       process: target.process,
       department: target.department,
       caseTitle: target.title,
-      decidedBy: currentUser.name,
+      decidedBy: actor.name,
       outcome: outcomeText,
       timestamp: `Today · ${timeShort}`,
     };
@@ -647,8 +669,8 @@ export default function App() {
       process: target.process,
       department: target.department,
       proposal: proposalText,
-      person: currentUser.name,
-      decision: approved ? 'Approved' : 'Rejected',
+      person: actor.name,
+      decision: outcomeWord,
       reason: proposalReason,
       time: timeShort,
     };
@@ -668,18 +690,19 @@ export default function App() {
       flow: formatProcessLabel(target.flowId),
       process: target.process,
       department: target.department,
-      actor: currentUser.name,
+      actor: actor.name,
       actorType: 'Person',
-      event: proposalText,
+      event: reason ? `${proposalText} Reason: ${reason}` : proposalText,
       outcome: approved ? 'Completed' : 'Escalated',
       checksum,
     };
     setCustomLogs((prev) => [logEntry, ...prev]);
   };
 
-  const handleResolveCase = (caseId: string) => {
-    handleDecideCase(caseId, 'approved');
+  const writeCaseDecision = (pending: PendingDecision) => {
+    handleDecideCase(pending.caseId, pending.decision, pending.reason, pending.person, pending.roleName);
   };
+  const caseDecisions = usePendingDecision(writeCaseDecision);
 
   const appendChangeLog = (params: {
     process: FlowId;
@@ -898,7 +921,7 @@ export default function App() {
             tourTargetId={activeTourTargetId}
             onRunCycle={handleRunCycle}
             onNavigate={navigate}
-            onOpenCaseModal={setActiveCaseModalId}
+            onOpenCaseModal={openCasePage}
             onOpenEmployeeProfile={openEmployeeProfile}
           />
         );
@@ -911,7 +934,7 @@ export default function App() {
             decisions={inboxDecisions}
             tourTargetId={activeTourTargetId}
             onNavigate={navigate}
-            onOpenCaseModal={setActiveCaseModalId}
+            onOpenCaseModal={openCasePage}
             onOpenEmployeeProfile={openEmployeeProfile}
           />
         );
@@ -940,13 +963,25 @@ export default function App() {
           />
         );
       case 's2p-cases':
-        return (
+        return openCaseId ? (
+          <CasePage
+            caseId={openCaseId}
+            cases={cases}
+            currentUser={currentUser}
+            pending={caseDecisions.pending}
+            written={caseDecisions.written}
+            onDecide={caseDecisions.start}
+            onUndo={caseDecisions.undo}
+            onOpenCase={openCasePage}
+            onBackToCases={() => navigate('s2p-cases')}
+          />
+        ) : (
           <CasesPage
             flowId="source-to-pay"
             cycleRan={cycleRan}
             cases={cases}
             tourTargetId={activeTourTargetId}
-            onResolveCase={handleResolveCase}
+            onOpenCase={openCasePage}
             onOpenEmployeeProfile={openEmployeeProfile}
           />
         );
@@ -1071,6 +1106,7 @@ export default function App() {
       <Shell
         currentRoute={currentRoute}
         setupStageId={setupStageId}
+        caseCrumb={currentRoute === 's2p-cases' ? openCaseId : null}
         onNavigate={navigate}
         currentUser={currentUser}
         businessDay={businessDay}
@@ -1111,14 +1147,6 @@ export default function App() {
         onStepChange={handleTourStepChange}
         onPickAnotherTour={handlePickAnotherTour}
         onClose={handleCloseTour}
-      />
-
-      <CaseDecisionModal
-        operationalCase={cases.find((c) => c.id === activeCaseModalId) ?? null}
-        currentUser={currentUser}
-        onClose={() => setActiveCaseModalId(null)}
-        onDecide={handleDecideCase}
-        onOpenEmployeeProfile={openEmployeeProfile}
       />
 
       {demoToast && (
