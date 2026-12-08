@@ -1,6 +1,8 @@
 import React from 'react';
 import { ArrowUpRight, Bot, ShieldAlert } from 'lucide-react';
 import { FLOWS } from '../data/mockData';
+import { ROLES_BY_ID } from '../data/access/roles';
+import { DESIGNED_NOT_LIVE } from '../access/agentAccess';
 import { FlowId } from '../types/console';
 
 interface DigitalEmployeesPageProps {
@@ -137,11 +139,9 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
                     </span>
                   </div>
                   <p className="text-[15px] leading-relaxed wc-wrap-anywhere">{emp.oneLineJob}</p>
-                  {emp.reportsTo && (
-                    <div className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-                      Reports to {emp.reportsTo}
-                    </div>
-                  )}
+                  <div className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+                    Runs under {ROLES_BY_ID[emp.runsUnderRoleId].name}
+                  </div>
                 </div>
 
                 <div className="lg:col-span-2 min-w-0">
@@ -186,10 +186,10 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
         </div>
       </section>
 
-      {/* Designed, not onboarded yet */}
+      {/* Designed, not live */}
       <section className="wc-card p-5 sm:p-6 space-y-4">
         <div className="min-w-0">
-          <h3 className="font-display text-[20px] font-medium wc-wrap-anywhere">Designed, not onboarded yet</h3>
+          <h3 className="font-display text-[20px] font-medium wc-wrap-anywhere">{DESIGNED_NOT_LIVE}</h3>
           <p className="text-[13px] mt-0.5 wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
             Scoped roles awaiting engineering build, governance approval, and supervisor sign-off.
           </p>
@@ -230,6 +230,9 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
                   </div>
                   <div className="text-[13px] font-medium wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
                     {des.role} · {des.stageName}
+                  </div>
+                  <div className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+                    Runs under {ROLES_BY_ID[des.runsUnderRoleId].name}
                   </div>
                   <p className="text-[15px] leading-relaxed wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
                     {des.plannedJob}

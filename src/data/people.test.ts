@@ -12,6 +12,7 @@ import {
   TOOL_CALLS_INITIAL,
 } from './mockData';
 import { DIGITAL_EMPLOYEES_ROSTER } from './employeeRoster';
+import { holdersOf } from '../access/can';
 import { NATIVE_CONNECTORS, ODOO_LIVE_CONNECTOR } from './nativeConnectors';
 
 const keptNames = new Set(PEOPLE.map((p) => p.name));
@@ -72,9 +73,12 @@ describe('digital employees (build spec section 2)', () => {
     expect(employeeNames.has('Supervisor')).toBe(true);
   });
 
-  it('reports every digital employee to a listed person', () => {
+  it('runs every digital employee under a role that a listed person holds (K3)', () => {
+    const keptIds = new Set(PEOPLE.map((p) => p.id));
     for (const e of DIGITAL_EMPLOYEES_ROSTER) {
-      expect(keptNames, `${e.id} reports to ${e.reportsTo}`).toContain(e.reportsTo);
+      const holders = holdersOf(e.runsUnderRoleId);
+      expect(holders.length, `${e.id} runs under ${e.runsUnderRoleId}`).toBeGreaterThan(0);
+      for (const id of holders) expect(keptIds.has(id), `${e.id}: ${id}`).toBe(true);
     }
   });
 });

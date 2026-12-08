@@ -213,22 +213,31 @@ describe('finding 6: routing grants view of one case whatever the stage (interim
   });
 
   it('Owen Carter cannot see other Source cases (access spec section 8, K5)', () => {
-    // Routed as route() would: a supplier award informs the Supplier master lead; an activation, the Category manager.
-    const award: AccessResource = {
-      stage: 'source', category: SEMI, entity: US, caseType: 'supplier-award', caseId: 'SA-9',
-      decidingRoleId: 'category-manager', informedRoleIds: ['supplier-master-lead'],
-    };
+    // Routed as route() would: an activation is decided by the Supplier master lead, whose
+    // role above is the Controller, and informs the Category manager.
     const activation: AccessResource = {
       stage: 'source', entity: US, caseType: 'supplier-activation', caseId: 'SV-9',
       decidingRoleId: 'supplier-master-lead', informedRoleIds: ['category-manager'],
     };
-    expect(can(owen, 'case.view', award)).toEqual({ allowed: false, reason: OUT_OF_SCOPE_REASON });
     expect(can(owen, 'case.view', activation)).toEqual({ allowed: false, reason: OUT_OF_SCOPE_REASON });
+  });
+
+  it('interim ruling Q4: Owen Carter, the role above the Category manager, sees its cases read-only and may take over', () => {
+    const award: AccessResource = {
+      stage: 'source', category: SEMI, entity: US, caseType: 'supplier-award', caseId: 'SA-9',
+      decidingRoleId: 'category-manager', informedRoleIds: ['supplier-master-lead'],
+    };
+    expect(can(owen, 'case.view', award).allowed).toBe(true);
+    expect(can(owen, 'case.claim', award).allowed).toBe(false);
+    expect(can(owen, 'case.decide', award).allowed).toBe(false);
+    expect(can(owen, 'case.takeover', award).allowed).toBe(true);
+    // The entity check stays (interim ruling Q1).
+    expect(can(owen, 'case.view', { ...award, entity: OTHER_ENTITY }).allowed).toBe(false);
   });
 
   it('Hannah Brooks can view but not decide a po-above-buyer-cap case she is informed on', () => {
     const po: AccessResource = {
-      stage: 'order', category: PKG, entity: US, caseType: 'po-above-buyer-cap', caseId: 'S2P-3102',
+      stage: 'order', category: SEMI, entity: US, caseType: 'po-above-buyer-cap', caseId: 'S2P-3102',
       decidingRoleId: 'procurement-operations-lead', informedRoleIds: ['category-manager'],
     };
     expect(can(hannah, 'case.view', po).allowed).toBe(true);
@@ -237,6 +246,27 @@ describe('finding 6: routing grants view of one case whatever the stage (interim
       reason: 'Only a Procurement operations lead can decide this case.',
     });
     expect(can(hannah, 'case.view', { ...po, informedRoleIds: [] }).allowed).toBe(false);
+  });
+
+  it('interim ruling Q2: when the case names a category, only the Category manager for it is informed', () => {
+    const po: AccessResource = {
+      stage: 'order', category: PKG, entity: US, caseType: 'po-above-buyer-cap', caseId: 'PO-PKG',
+      decidingRoleId: 'procurement-operations-lead', informedRoleIds: ['category-manager'],
+    };
+    expect(can({ id: 'leila-haddad' }, 'case.view', po).allowed).toBe(true);
+    expect(can(hannah, 'case.view', po)).toEqual({ allowed: false, reason: OUT_OF_SCOPE_REASON });
+  });
+
+  it('interim ruling Q5: after two escalations the middle role keeps view only', () => {
+    const duty: AccessResource = {
+      stage: 'invoice', category: SEMI, entity: US, caseType: 'duty-correction', caseId: 'D-2',
+      decidingRoleId: 'trade-compliance-lead', escalatedToRoleId: 'cfo',
+    };
+    for (const id of ['priya-raman', 'claire-bennett']) {
+      expect(can({ id }, 'case.view', duty).allowed, id).toBe(true);
+      expect(can({ id }, 'case.decide', duty).allowed, id).toBe(false);
+    }
+    expect(can({ id: 'elena-marsh' }, 'case.decide', duty).allowed).toBe(true);
   });
 
   it('the second approver role sees the case; the raiser sees it too (section 8, K5)', () => {
