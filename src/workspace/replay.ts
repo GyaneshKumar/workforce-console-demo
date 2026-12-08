@@ -5,6 +5,7 @@ import { isSetupTourAction, setGroupKeep, startSetup, translateGroup, type Setup
 import { isSetupTourMove, runTourStepAction } from '../data/setupTourMoves';
 import { isoFromDateLabel } from '../audit/ledger';
 import type { LogDraft } from '../types/console';
+import { replayAfterGoLive, type StageGoLiveRecord } from './afterGoLive';
 
 /**
  * OP-01 rule 2, in the limited form Kiran agreed (K19): the sample organisation's Organisation
@@ -13,12 +14,16 @@ import type { LogDraft } from '../types/console';
  * `can()` keeps reading the existing seed; a test asserts the two agree.
  */
 export interface SetupReplay {
-  /** The set-up state at the end: go-live carried out, the first day shown. */
+  /** The state at the end: set-up's go-live carried out, then the events after go-live (afterGoLive.ts). */
   state: SetupState;
   /** The June log entries, in the order they were written. */
   logs: SetupLogDraft[];
   /** Who was signed in when each entry was written (same order as `logs`). */
   actorIds: string[];
+  /** The first `setUpLogCount` entries are set-up's (June); the rest are the dated events after go-live. */
+  setUpLogCount: number;
+  /** Later stages that went live after set-up's Invoice go-live, in date order. */
+  laterGoLives: StageGoLiveRecord[];
 }
 
 /**
@@ -64,7 +69,14 @@ export function replaySetupWithDefaults(): SetupReplay {
       actorIds.push(personId);
     }
   }
-  return { state, logs, actorIds };
+  const setUpLogCount = logs.length;
+  // After go-live, up to the sample's day: the dated events, through the same functions.
+  const after = replayAfterGoLive(state);
+  for (const step of after.steps) {
+    logs.push(step.log);
+    actorIds.push(step.actorId);
+  }
+  return { state: after.state, logs, actorIds, setUpLogCount, laterGoLives: after.goLives };
 }
 
 let cached: SetupReplay | null = null;
@@ -78,8 +90,8 @@ export function sampleSetupReplay(): SetupReplay {
 const SET_UP_START = '2026-06-01T09:00';
 
 /**
- * The sample's June entries, as the set-up wrote them: they start the sample's log chain and the
- * November story follows in the same chain. An entry with no date of its own keeps the date of the
+ * The sample's June entries, as the set-up wrote them, then the dated events after go-live
+ * (September): they start the sample's log chain and the November story follows in the same chain. An entry with no date of its own keeps the date of the
  * one before it, so the chain stays in the order set-up wrote it.
  */
 export function sampleJuneLogDrafts(personNameOf: (id: string) => string): LogDraft[] {
