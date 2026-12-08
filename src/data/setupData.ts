@@ -1,8 +1,13 @@
 import { holdsRole } from '../access/can';
 import { describeAccess } from '../access/describe';
 import { joinAnd, stageLabel } from '../access/wording';
-import type { RoleId } from '../types/access';
+import type { AuthorityRow, CaseOutcome, CaseType, RoleId } from '../types/access';
 import { ROLE_ASSIGNMENTS } from './access/assignments';
+import { AUTHORITY_ROWS } from './access/authority';
+import { DEFAULT_TIME_LIMIT_HOURS, ROUTING_ROWS } from './access/routing';
+import { DIGITAL_EMPLOYEES_ROSTER } from './employeeRoster';
+import { isS2POngoingStep, S2P_BRANCH_STAGE_INDEX, S2P_STAGES, S2P_STAGE_STRIP_NOTE, S2PStage, S2PStep } from './s2pFlowData';
+import { money, S2P_STORY } from './s2pStory';
 import { CONFLICT_PAIRS } from './access/conflicts';
 import { ROLES, ROLES_BY_ID } from './access/roles';
 import { PEOPLE } from './mockData';
@@ -116,6 +121,7 @@ export const SETUP_BUILT_STAGE_IDS: readonly SetupStageId[] = [
   'roles-and-scope',
   'systems',
   'data-in-step',
+  'process-and-policy',
 ];
 
 export function findSetupStage(id: string): SetupStage | undefined {
@@ -156,6 +162,13 @@ export interface SetupState {
   systems: { erpTest: ErpTestResult | null };
   /** Data in step (stage 4). */
   data: { snapshotAgreedById: string | null };
+  /** Process and policy (stage 5): approval policy version 1, loaded, reviewed, approved. */
+  policy: {
+    loadedById: string | null;
+    /** The Controller reviewed it, which sends it to the CFO as a case. */
+    reviewedById: string | null;
+    approvedById: string | null;
+  };
 }
 
 export const SETUP_INITIAL: SetupState = {
@@ -169,6 +182,7 @@ export const SETUP_INITIAL: SetupState = {
   },
   systems: { erpTest: null },
   data: { snapshotAgreedById: null },
+  policy: { loadedById: null, reviewedById: null, approvedById: null },
 };
 
 export function startSetup(): SetupState {
@@ -179,6 +193,7 @@ export function startSetup(): SetupState {
     roles: { ...SETUP_INITIAL.roles, conflict: { ...SETUP_INITIAL.roles.conflict } },
     systems: { ...SETUP_INITIAL.systems },
     data: { ...SETUP_INITIAL.data },
+    policy: { ...SETUP_INITIAL.policy },
   };
 }
 
@@ -265,6 +280,10 @@ export const SETUP_TOUR_CAPTIONS = {
   'data-in-step': {
     stage: 4,
     text: 'The console reports what it found in the ERP. It checks and counts. Every fix is made in the ERP.',
+  },
+  'process-and-policy': {
+    stage: 5,
+    text: 'Every process step gets a role. The approval policy is pre-filled from the ERP, with differences flagged. Admin loads, Controller reviews, CFO approves.',
   },
 } as const;
 
@@ -469,6 +488,7 @@ export function setupStanding(state: Pick<SetupState, 'stage'>) {
     ...SETUP_STANDING_START,
     rolesWithOwner: rolesApproved ? SETUP_STANDING_START.rolesTotal : 0,
     systemsConnected: systemsApproved ? SETUP_SYSTEMS.filter((s) => s.connectsInStage).length : 0,
+    rulesApproved: state.stage >= SETUP_STAGES.findIndex((s) => s.id === 'process-and-policy') + 1 ? 'Policy version 1' : SETUP_STANDING_START.rulesApproved,
   };
 }
 
@@ -1050,4 +1070,456 @@ export function agreeOpeningSnapshot(state: SetupState, personId: string): Setup
       timestamp: `${DATA_LOG_DAY} · 09:15`,
     },
   };
+}
+
+/* ---------- Stage 5: Process and policy, and the role map (o5, orm) ---------- */
+
+export const POLICY_LOG_DAY = 'Fri 5 Jun';
+export const POLICY_LOADED_AT = '5 Jun, 09:20';
+export const POLICY_REVIEWED_AT = '5 Jun, 15:10';
+export const POLICY_APPROVED_AT = '5 Jun, 17:05';
+
+/** The roles that load, review and approve the approval policy, in that order (Kiran: Admin loads, Controller reviews, CFO approves). */
+export const POLICY_CHAIN: { loads: RoleId; reviews: RoleId; approves: RoleId } = {
+  loads: 'admin',
+  reviews: 'controller',
+  approves: 'cfo',
+};
+
+/**
+ * The business decisions the approval policy covers: every routed case type except the four
+ * decided by the owner of the role concerned and go-live (those are set-up and change cases).
+ */
+const POLICY_EXCLUDED: readonly CaseType[] = ['config-change', 'access-request', 'agent-assignment', 'agent-move-up', 'go-live'];
+
+/** Kind of decision, as a row label in the policy and routing tables. Wording only; roles and amounts come from the access data. */
+export const POLICY_KIND_LABELS: Partial<Record<CaseType, string>> = {
+  'po-above-buyer-cap': 'Purchase order above buyer limit',
+  'invoice-match-exception': 'Invoice match exception',
+  'duty-correction': 'Duty variance',
+  'sourcing-recommendation': 'Sourcing recommendation',
+  'supplier-award': 'Supplier award',
+  'supplier-activation': 'Supplier activation',
+  'supplier-bank-change': 'Supplier bank detail change',
+  'duplicate-invoice': 'Duplicate invoice',
+  'invoice-without-po': 'Invoice without a purchase order',
+  'supplier-claim': 'Supplier claim',
+  'payment-run-release': 'Payment run release',
+};
+
+/**
+ * The ERP's own approval set-up for each kind of decision, read in Systems and shown beside
+ * policy version 1. Placeholder figures (decision D5). `differs` marks a policy row that
+ * departs from the ERP; each such row carries its reason.
+ */
+export const SETUP_ERP_APPROVALS: Partial<Record<CaseType, { erpToday: string; differs: boolean; reason?: string }>> = {
+  'po-above-buyer-cap': { erpToday: `Above ${money(10_000)}`, differs: true, reason: 'Fewer, larger orders go for approval' },
+  'invoice-match-exception': { erpToday: `${money(50)} or 2%`, differs: true, reason: 'A tighter tolerance, the same for every supplier' },
+  'duty-correction': { erpToday: `One approver above ${money(5_000)}`, differs: true, reason: 'Duty is checked on every entry summary, in bands' },
+  'sourcing-recommendation': { erpToday: 'No rule', differs: true, reason: 'A recommendation from a digital employee always needs a person' },
+  'supplier-award': { erpToday: 'Any amount', differs: false },
+  'supplier-activation': { erpToday: 'Any amount', differs: false },
+  'supplier-bank-change': { erpToday: 'Any amount, one approver', differs: true, reason: 'A second approver on every bank change' },
+  'duplicate-invoice': { erpToday: 'No rule', differs: true, reason: 'Every suspected duplicate is stopped and decided' },
+  'invoice-without-po': { erpToday: 'By cost centre', differs: true, reason: 'Amount bands replace cost centre approvers' },
+  'supplier-claim': { erpToday: 'Any amount', differs: false },
+  'payment-run-release': { erpToday: 'Any amount, one approver', differs: true, reason: 'A second approver on large runs and on a first payment to a changed bank account' },
+};
+
+/** A band as words: "Any amount", "Up to $25,000", "Above $100,000", "$1,000 to $25,000". */
+export function policyBandLabel(row: Pick<AuthorityRow, 'min' | 'max'>): string {
+  if (row.min === 0 && row.max === null) return 'Any amount';
+  if (row.max === null) return `Above ${money(row.min)}`;
+  if (row.min === 0) return `Up to ${money(row.max)}`;
+  return `${money(row.min)} to ${money(row.max)}`;
+}
+
+/** Authority rows a person decides (not a digital employee within its limit, not a band that raises no case), in band order. */
+function personAuthorityRows(caseType: CaseType): (AuthorityRow & { decidingRoleId: RoleId })[] {
+  return AUTHORITY_ROWS.filter(
+    (r): r is AuthorityRow & { decidingRoleId: RoleId } =>
+      r.caseType === caseType && !r.noCaseRaised && r.decidingRoleId !== 'digital-employee' && r.decidingRoleId !== 'owner-of-role-concerned',
+  ).sort((a, b) => a.min - b.min);
+}
+
+const roleName = (roleId: RoleId) => ROLES_BY_ID[roleId].name;
+
+export interface PolicyLine {
+  /** The band, when the decision has more than one. */
+  band: string | null;
+  text: string;
+  /** A note from the authority table ("In practice: Treasury"). */
+  note: string | null;
+}
+
+export interface PolicyRow {
+  caseType: CaseType;
+  kind: string;
+  erpToday: string;
+  /** Policy version 1, from the authority table. */
+  policy: string;
+  differs: boolean;
+  reason: string | null;
+  whoDecides: PolicyLine[];
+  /** The role a case goes to after the time limit: the deciding role's role above. */
+  ifNoAnswer: PolicyLine[];
+}
+
+/** One line without a band when every band gives the same answer. */
+function collapseSame(lines: PolicyLine[]): PolicyLine[] {
+  return lines.length > 1 && lines.every((l) => l.text === lines[0].text) ? [{ ...lines[0], band: null }] : lines;
+}
+
+/** Policy version 1, one row per kind of decision, read from the authority and routing tables. */
+export function approvalPolicyRows(): PolicyRow[] {
+  return ROUTING_ROWS.filter((r) => !POLICY_EXCLUDED.includes(r.caseType)).map((routing) => {
+    const caseType = routing.caseType;
+    const rows = personAuthorityRows(caseType);
+    const split = rows.length > 1;
+    const erp = SETUP_ERP_APPROVALS[caseType];
+    const first = rows[0];
+    const policy =
+      caseType === 'invoice-match-exception'
+        ? `Any difference not ${S2P_STORY.tolerance}`
+        : first && first.min > 0
+          ? `Above ${money(first.min)}`
+          : 'Any amount';
+    return {
+      caseType,
+      kind: POLICY_KIND_LABELS[caseType] ?? caseType,
+      erpToday: erp?.erpToday ?? 'No rule',
+      policy,
+      differs: erp?.differs ?? false,
+      reason: erp?.differs ? (erp.reason ?? null) : null,
+      whoDecides: rows.map((r) => {
+        const decider = roleName(r.decidingRoleId);
+        const second =
+          r.secondApproverRoleId && r.secondApproverWhen === 'always' ? `, then ${roleName(r.secondApproverRoleId)} as second approver` : '';
+        const note = r.note && !r.note.startsWith(decider) ? r.note : null;
+        return { band: split ? policyBandLabel(r) : null, text: `${decider}${second}`, note };
+      }),
+      ifNoAnswer: collapseSame(
+        rows.map((r) => {
+          const above = ROLES_BY_ID[r.decidingRoleId].roleAboveId;
+          return { band: split ? policyBandLabel(r) : null, text: above ? roleName(above) : 'No role above', note: null };
+        }),
+      ),
+    };
+  });
+}
+
+export const POLICY_TIME_LIMIT_HOURS = DEFAULT_TIME_LIMIT_HOURS;
+
+const OUTCOME_WORDS: Record<CaseOutcome, string> = { approve: 'approve', reject: 'reject', 'send-back': 'send back' };
+
+export interface RoutingTableRow {
+  caseType: CaseType;
+  kind: string;
+  decidingRoles: string;
+  scopeFrom: string;
+  informed: string;
+  timeLimit: string;
+  outcomes: string;
+}
+
+/** The routing table for the same kinds of decision, read from the routing rows. */
+export function routingTableRows(): RoutingTableRow[] {
+  return ROUTING_ROWS.filter((r) => !POLICY_EXCLUDED.includes(r.caseType)).map((r) => {
+    const deciders = [...new Set(personAuthorityRows(r.caseType).map((a) => roleName(a.decidingRoleId)))];
+    const outcomes = r.outcomes.map((o) => OUTCOME_WORDS[o]).join(', ');
+    return {
+      caseType: r.caseType,
+      kind: POLICY_KIND_LABELS[r.caseType] ?? r.caseType,
+      decidingRoles: joinAnd(deciders),
+      scopeFrom: r.scopeFrom === 'category' ? 'Category of the case' : 'Stage and entity',
+      informed: r.informedRoleIds.length > 0 ? joinAnd(r.informedRoleIds.map(roleName)) : 'Nobody',
+      timeLimit: `${r.timeLimitHours}h`,
+      outcomes: outcomes.charAt(0).toUpperCase() + outcomes.slice(1),
+    };
+  });
+}
+
+/** "7 of 11 rows" differ from the ERP. */
+export function policyDifferenceCount(): { differs: number; total: number } {
+  const rows = approvalPolicyRows();
+  return { differs: rows.filter((r) => r.differs).length, total: rows.length };
+}
+
+/* Approval chain: Admin loads, Controller reviews (a case for the CFO), CFO approves. */
+
+function chainRefusal(personId: string, roleId: RoleId, verb: string): string | null {
+  if (holdsRole({ id: personId }, roleId)) return null;
+  const holder = roleHolderIds(roleId)[0];
+  return `Only the ${roleName(roleId)}${holder ? `, ${personName(holder)},` : ''} ${verb} the approval policy.`;
+}
+
+/** Why `personId` may not load the policy now, or null. */
+export function loadPolicyRefusal(state: SetupState, personId: string): string | null {
+  if (state.policy.loadedById) return 'Policy version 1 is loaded.';
+  if (!holdsRole({ id: personId }, POLICY_CHAIN.loads)) return `Only an ${roleName(POLICY_CHAIN.loads)} loads the approval policy.`;
+  return null;
+}
+
+/** The Admin loads policy version 1, pre-filled from the ERP's approval set-up. */
+export function loadPolicy(state: SetupState, personId: string): SetupStep {
+  const refusal = loadPolicyRefusal(state, personId);
+  if (refusal) return refuse(refusal);
+  const { differs, total } = policyDifferenceCount();
+  return {
+    ok: true,
+    next: { ...state, policy: { ...state.policy, loadedById: personId } },
+    log: {
+      event: `Approval policy version 1 loaded: ${total} rows, ${differs} differ from the ERP, each with a reason`,
+      timestamp: `${POLICY_LOG_DAY} · 09:20`,
+    },
+  };
+}
+
+/** Why `personId` may not review the policy now, or null. */
+export function reviewPolicyRefusal(state: SetupState, personId: string): string | null {
+  if (!state.policy.loadedById) return 'The policy is reviewed once it is loaded.';
+  if (state.policy.reviewedById) return 'The policy is reviewed.';
+  return chainRefusal(personId, POLICY_CHAIN.reviews, 'reviews');
+}
+
+/** The Controller reviews policy version 1, which sends it to the CFO as a case. */
+export function reviewPolicy(state: SetupState, personId: string): SetupStep {
+  const refusal = reviewPolicyRefusal(state, personId);
+  if (refusal) return refuse(refusal);
+  const approver = roleHolderIds(POLICY_CHAIN.approves)[0];
+  return {
+    ok: true,
+    next: { ...state, policy: { ...state.policy, reviewedById: personId } },
+    log: {
+      event: `Approval policy version 1 reviewed by ${personWithRole(personId)} and sent to ${approver ? personWithRole(approver) : roleName(POLICY_CHAIN.approves)} for approval`,
+      timestamp: `${POLICY_LOG_DAY} · 15:10`,
+    },
+  };
+}
+
+/** Why `personId` may not approve the policy now, or null. The person who loaded it never approves it. */
+export function approvePolicyRefusal(state: SetupState, personId: string): string | null {
+  if (state.policy.approvedById) return 'Policy version 1 is approved.';
+  if (!state.policy.reviewedById) return 'The policy is approved once the Controller has reviewed it.';
+  if (state.policy.loadedById === personId) return 'The person who loaded the policy cannot approve it.';
+  return chainRefusal(personId, POLICY_CHAIN.approves, 'approves');
+}
+
+/** The CFO approves policy version 1: Process and policy is approved. */
+export function approvePolicy(state: SetupState, personId: string): SetupStep {
+  const refusal = approvePolicyRefusal(state, personId);
+  if (refusal) return refuse(refusal);
+  const approved = approveSetupStage(state, 'process-and-policy');
+  if (!approved.ok) return approved;
+  return {
+    ok: true,
+    next: { ...approved.next, policy: { ...approved.next.policy, approvedById: personId } },
+    log: {
+      event: `Approval policy version 1 approved, in force from go-live. Process and policy stage approved`,
+      timestamp: `${POLICY_LOG_DAY} · 17:05`,
+    },
+  };
+}
+
+/* ---------- Role map (orm): stages and steps from the flow data, roles from the access data ---------- */
+
+/** The role named by a step's "performed by" text: exact, or the leading role ("Category manager and supplier"). */
+export function roleIdNamed(text: string): RoleId | null {
+  const exact = ROLES.find((r) => r.name === text);
+  if (exact) return exact.id;
+  return ROLES.find((r) => text.startsWith(`${r.name} `))?.id ?? null;
+}
+
+/** The roster entry for a digital employee named in the flow data. */
+function rosterEntry(name: string) {
+  return DIGITAL_EMPLOYEES_ROSTER.find((p) => p.name === name);
+}
+
+/** The role a digital employee runs under, from the roster. */
+export function digitalEmployeeRoleId(name: string): RoleId | null {
+  const entry = rosterEntry(name);
+  return entry ? roleIdNamed(entry.reportsToRole) : null;
+}
+
+/**
+ * The case type decided at a step: the join between the flow's steps and the authority table.
+ * A step that decides with no case type here (1.3) is decided by the role that performs it.
+ */
+export const STEP_CASE_TYPES: Readonly<Record<string, CaseType>> = {
+  '2.1': 'sourcing-recommendation',
+  '2.2': 'supplier-award',
+  '2.7': 'supplier-activation',
+  '2.9': 'supplier-bank-change',
+  '3.1': 'po-above-buyer-cap',
+  '5.1': 'duplicate-invoice',
+  '5.3': 'invoice-match-exception',
+  '5.4': 'duty-correction',
+  '6.2': 'payment-run-release',
+};
+
+export interface RoleMapDecision {
+  roleId: RoleId;
+  /** "supplier award", "duty variance", "approve the spend". */
+  kind: string;
+  /** "$1,000 to $25,000" when the decision has amount bands or a threshold; null for any amount. */
+  band: string | null;
+  /** True when the role is the second approver. */
+  second: boolean;
+}
+
+/** "duty variance, $1,000 to $25,000, second approver". */
+export function decisionText(d: RoleMapDecision): string {
+  return [d.kind, d.band ? lowerFirst(d.band) : null, d.second ? 'second approver' : null].filter(Boolean).join(', ');
+}
+
+export interface RoleMapStep {
+  id: string;
+  code: string;
+  title: string;
+  /** The role that does the work: the person's role, or the role the digital employee runs under. */
+  workRoleId: RoleId | null;
+  /** Shown when no role does the work: "Supplier", "System job". */
+  workLabel: string | null;
+  decisions: RoleMapDecision[];
+  /** Upkeep of active suppliers, not on the path of a purchase (shown under "Ongoing"). */
+  ongoing: boolean;
+  digitalEmployee: { name: string; roleId: RoleId | null; state: 'Live' | 'Designed' | null } | null;
+}
+
+function lowerFirst(text: string): string {
+  return text.charAt(0).toLowerCase() + text.slice(1);
+}
+
+function stepDecisions(step: S2PStep, workRoleId: RoleId | null): RoleMapDecision[] {
+  const caseType = STEP_CASE_TYPES[step.code];
+  if (!caseType) {
+    return step.authorityLabel === 'Decision made here' && workRoleId
+      ? [{ roleId: workRoleId, kind: lowerFirst(step.title), band: null, second: false }]
+      : [];
+  }
+  const rows = personAuthorityRows(caseType);
+  const kind = lowerFirst(POLICY_KIND_LABELS[caseType] ?? caseType);
+  const out: RoleMapDecision[] = [];
+  for (const r of rows) {
+    const band = rows.length > 1 || r.min > 0 ? policyBandLabel(r) : null;
+    out.push({ roleId: r.decidingRoleId, kind, band, second: false });
+    if (r.secondApproverRoleId) out.push({ roleId: r.secondApproverRoleId, kind, band, second: true });
+  }
+  return out;
+}
+
+export function roleMapStep(step: S2PStep): RoleMapStep {
+  const deName = step.digitalEmployee ?? null;
+  const deRoleId = deName ? digitalEmployeeRoleId(deName) : null;
+  const workRoleId = step.actorKind === 'digital' ? deRoleId : roleIdNamed(step.jobTitle);
+  return {
+    id: step.id,
+    code: step.code,
+    title: step.title,
+    workRoleId,
+    workLabel: workRoleId ? null : step.jobTitle,
+    decisions: stepDecisions(step, workRoleId),
+    ongoing: isS2POngoingStep(step.id),
+    digitalEmployee: deName ? { name: deName, roleId: deRoleId, state: rosterEntry(deName)?.state ?? null } : null,
+  };
+}
+
+export interface RoleMapStage {
+  index: number;
+  name: string;
+  /** For the branch stage: when it is used ("Only for a new supplier or a new price"). */
+  branchNote: string | null;
+  workRoleIds: RoleId[];
+  /** Each deciding role once, with what it decides in this stage. */
+  deciders: { roleId: RoleId; what: string[] }[];
+  /** Every role in the stage, work then decide, each once: the roles whose holders are listed. */
+  roleIds: RoleId[];
+  digitalEmployees: { name: string; roleId: RoleId | null; state: 'Live' | 'Designed' | null }[];
+  steps: RoleMapStep[];
+}
+
+const unique = <T,>(items: T[]) => [...new Set(items)];
+
+export function roleMapStage(stage: S2PStage): RoleMapStage {
+  const steps = stage.steps.map(roleMapStep);
+  // A step where the role that performs it is the one deciding (1.3 Approve the spend) is decision work, not "does the work".
+  const isOwnDecision = (s: RoleMapStep) => s.decisions.length > 0 && s.decisions.every((d) => d.roleId === s.workRoleId);
+  const workRoleIds = unique(
+    steps.filter((s) => !isOwnDecision(s)).map((s) => s.workRoleId).filter((id): id is RoleId => id !== null),
+  );
+  const deciders: RoleMapStage['deciders'] = [];
+  for (const d of steps.flatMap((s) => s.decisions)) {
+    const existing = deciders.find((x) => x.roleId === d.roleId);
+    const what = d.second ? `${d.kind}, second approver` : d.kind;
+    if (!existing) deciders.push({ roleId: d.roleId, what: [what] });
+    else if (!existing.what.includes(what) && !existing.what.includes(d.kind)) existing.what.push(what);
+  }
+  const digitalEmployees = unique(steps.map((s) => s.digitalEmployee?.name).filter((n): n is string => !!n)).map(
+    (name) => steps.find((s) => s.digitalEmployee?.name === name)!.digitalEmployee!,
+  );
+  return {
+    index: stage.index,
+    name: stage.name,
+    branchNote: stage.index === S2P_BRANCH_STAGE_INDEX ? (stage.incomingChip ?? S2P_STAGE_STRIP_NOTE) : null,
+    workRoleIds,
+    deciders,
+    roleIds: unique([...workRoleIds, ...deciders.map((d) => d.roleId)]),
+    digitalEmployees,
+    steps,
+  };
+}
+
+/** The role map: one row per stage of the process flow, in order. */
+export function roleMapStages(): RoleMapStage[] {
+  return S2P_STAGES.map(roleMapStage);
+}
+
+/** A role with no holder and no directory group: a gap the role map shows in red. */
+export function isRoleGap(roleId: RoleId): boolean {
+  return roleHolderIds(roleId).length === 0;
+}
+
+/** Roles in the role map that nobody holds, in map order. */
+export function roleMapGaps(): RoleId[] {
+  return unique(roleMapStages().flatMap((s) => s.roleIds)).filter(isRoleGap);
+}
+
+export type RoleMapColumnState = 'filled' | 'in-progress' | 'later';
+
+export interface RoleMapColumn {
+  id: 'roles' | 'process' | 'people' | 'digital-employees';
+  label: string;
+  /** The set-up stage after which the column is filled. */
+  stageId: SetupStageId;
+  state: RoleMapColumnState;
+}
+
+/**
+ * Which columns of the role map are filled: roles after Roles and scope, the process (the
+ * role columns per stage) after Process and policy, people after People, digital employees
+ * after Digital employees. A column is in progress while its stage is the current one.
+ */
+export function roleMapColumns(state: Pick<SetupState, 'stage'>): RoleMapColumn[] {
+  const col = (id: RoleMapColumn['id'], label: string, stageId: SetupStageId): RoleMapColumn => {
+    const index = SETUP_STAGES.findIndex((s) => s.id === stageId);
+    // In progress only while its stage is open: the current stage, with a screen.
+    const columnState: RoleMapColumnState =
+      state.stage > index ? 'filled' : setupStageStatus(state, stageId) === 'current' ? 'in-progress' : 'later';
+    return { id, label, stageId, state: columnState };
+  };
+  return [
+    col('roles', 'Roles', 'roles-and-scope'),
+    col('process', 'Process', 'process-and-policy'),
+    col('people', 'People', 'people'),
+    col('digital-employees', 'Digital employees', 'digital-employees'),
+  ];
+}
+
+/** Whether a role map column shows its content: filled, or being filled in its own stage. */
+export function roleMapColumnShown(state: Pick<SetupState, 'stage'>, id: RoleMapColumn['id']): boolean {
+  const column = roleMapColumns(state).find((c) => c.id === id);
+  if (!column) return false;
+  // People and digital employees are confirmed by their own stage; until then nobody is shown as holding a role.
+  if (id === 'people' || id === 'digital-employees') return column.state === 'filled';
+  return column.state !== 'later';
 }

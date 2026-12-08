@@ -1,0 +1,295 @@
+import React, { useState } from 'react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
+import { describeAccess } from '../../access/describe';
+import { joinAnd } from '../../access/wording';
+import { ROLES_BY_ID } from '../../data/access/roles';
+import {
+  decisionText,
+  findSetupStage,
+  isRoleGap,
+  personName,
+  roleHolderIds,
+  roleMapColumns,
+  roleMapColumnShown,
+  roleMapGaps,
+  roleMapStages,
+  RoleMapColumn,
+  RoleMapStage,
+  RoleMapStep,
+  SetupState,
+} from '../../data/setupData';
+import type { RoleId } from '../../types/access';
+import { ChipDot } from './SetupStageHeader';
+
+const roleName = (roleId: RoleId) => ROLES_BY_ID[roleId].name;
+const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+
+const Muted: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <span style={{ color: 'var(--wc-muted)' }}>{children}</span>
+);
+
+const NoHolderChip: React.FC = () => (
+  <span className="wc-chip wc-chip-bad whitespace-nowrap">
+    <ChipDot />
+    No holder
+  </span>
+);
+
+const NoRoleChip: React.FC = () => (
+  <span className="wc-chip wc-chip-bad whitespace-nowrap">
+    <ChipDot />
+    No role
+  </span>
+);
+
+function stageNumberOf(column: RoleMapColumn): number {
+  return findSetupStage(column.stageId)?.number ?? 0;
+}
+
+/** "Filled after stage 6" for a column that is not filled yet. */
+function laterText(column: RoleMapColumn): string {
+  const stage = findSetupStage(column.stageId);
+  return stage ? `Filled in ${stage.name}, stage ${stage.number}` : 'Filled later';
+}
+
+const ColumnChip: React.FC<{ column: RoleMapColumn }> = ({ column }) => {
+  const tone = column.state === 'filled' ? 'wc-chip-ok' : column.state === 'in-progress' ? 'wc-chip-amber' : 'wc-chip-neutral';
+  const suffix = column.state === 'in-progress' ? ', in progress' : column.state === 'later' ? ', not yet' : '';
+  return (
+    <span className={`wc-chip ${tone}`}>
+      <ChipDot />
+      {column.label} · stage {stageNumberOf(column)}
+      {suffix}
+    </span>
+  );
+};
+
+/** Holders of a role, by name: a person appears only as the holder of a role. */
+const RoleHolders: React.FC<{ roleId: RoleId; peopleShown: boolean }> = ({ roleId, peopleShown }) => {
+  if (isRoleGap(roleId)) {
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <NoHolderChip />
+        <span>{roleName(roleId)}</span>
+      </div>
+    );
+  }
+  if (!peopleShown) {
+    return (
+      <div>
+        <Muted>{roleName(roleId)}</Muted>
+      </div>
+    );
+  }
+  const holders = roleHolderIds(roleId);
+  return (
+    <div>
+      <Muted>{roleName(roleId)}: </Muted>
+      {holders.map((id, i) => {
+        const assignment = describeAccess({ id }).assignments.find((a) => a.roleId === roleId);
+        return (
+          <React.Fragment key={id}>
+            {i > 0 && ', '}
+            <span title={assignment?.scopeSentence}>{personName(id)}</span>
+          </React.Fragment>
+        );
+      })}
+    </div>
+  );
+};
+
+const DigitalEmployeeChip: React.FC<{ de: NonNullable<RoleMapStep['digitalEmployee']> }> = ({ de }) => (
+  <span className={`wc-chip ${de.state === 'Live' ? 'wc-chip-primary' : 'wc-chip-neutral'}`}>
+    {de.name}, under {de.roleId ? roleName(de.roleId) : 'no role'}
+    {de.state ? ` · ${de.state.toLowerCase()}` : ''}
+  </span>
+);
+
+const cell = 'px-3 xl:px-4 py-3 align-top text-[13px]';
+
+const StepRows: React.FC<{ stage: RoleMapStage; processShown: boolean; desShown: boolean }> = ({
+  stage,
+  processShown,
+  desShown,
+}) => {
+  let ongoingHeadingShown = false;
+  return (
+    <>
+      {stage.steps.map((step) => {
+        const heading = step.ongoing && !ongoingHeadingShown;
+        if (heading) ongoingHeadingShown = true;
+        return (
+          <React.Fragment key={step.id}>
+            {heading && (
+              <tr style={{ backgroundColor: 'var(--wc-surface-subtle)' }}>
+                <td colSpan={5} className="px-4 pl-8 pt-2.5 pb-1 wc-label">
+                  Ongoing: upkeep of active suppliers, not on the path of a purchase
+                </td>
+              </tr>
+            )}
+            <tr style={{ backgroundColor: 'var(--wc-surface-subtle)', borderTop: '1px solid var(--wc-line)' }}>
+              <th scope="row" className={`${cell} pl-8 text-left font-normal`}>
+                <span className="tabular-nums font-semibold">{step.code}</span> {step.title}
+              </th>
+              <td className={cell}>
+                {!processShown ? null : step.workRoleId ? roleName(step.workRoleId) : <Muted>{step.workLabel}, not a role</Muted>}
+              </td>
+              <td className={cell}>
+                {processShown &&
+                  step.decisions.map((d, i) => (
+                    <div key={i}>
+                      {roleName(d.roleId)}: {decisionText(d)}
+                    </div>
+                  ))}
+              </td>
+              <td className={cell} />
+              <td className={cell}>{desShown && step.digitalEmployee && <DigitalEmployeeChip de={step.digitalEmployee} />}</td>
+            </tr>
+          </React.Fragment>
+        );
+      })}
+    </>
+  );
+};
+
+/**
+ * The role map (Iris UI-11, orm): one row per stage of the process flow, expandable to steps.
+ * Every column is read from data: stages and steps from the flow data, roles and authority from
+ * the access data, holders from the role assignments. Rows name roles, never people.
+ */
+export const RoleMap: React.FC<{ setup: Pick<SetupState, 'stage'> }> = ({ setup }) => {
+  const [open, setOpen] = useState<number[]>([]);
+  const stages = roleMapStages();
+  const columns = roleMapColumns(setup);
+  const column = (id: RoleMapColumn['id']) => columns.find((c) => c.id === id)!;
+  const processShown = roleMapColumnShown(setup, 'process');
+  const peopleShown = roleMapColumnShown(setup, 'people');
+  const desShown = roleMapColumnShown(setup, 'digital-employees');
+  const gaps = roleMapGaps();
+
+  const toggle = (index: number) =>
+    setOpen((prev) => (prev.includes(index) ? prev.filter((i) => i !== index) : [...prev, index]));
+
+  return (
+    <section aria-labelledby="role-map-title">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="role-map-title" className="wc-card-title">
+          Role map
+        </h2>
+        <div className="flex flex-wrap items-center gap-2">
+          {columns.map((c) => (
+            <ColumnChip key={c.id} column={c} />
+          ))}
+          {gaps.length > 0 && (
+            <span className="wc-chip wc-chip-bad">
+              <ChipDot />
+              {gaps.length} {gaps.length === 1 ? 'gap' : 'gaps'}
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div className="wc-card overflow-hidden mt-3">
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse min-w-[700px]">
+            <thead>
+              <tr className="wc-label text-left">
+                <th scope="col" className="font-semibold px-4 py-2.5 w-[19%]">Stage</th>
+                <th scope="col" className="font-semibold px-4 py-2.5 w-[18%]">Role that does the work</th>
+                <th scope="col" className="font-semibold px-4 py-2.5 w-[24%]">Role that decides</th>
+                <th scope="col" className="font-semibold px-4 py-2.5 w-[20%]">People holding the role</th>
+                <th scope="col" className="font-semibold px-4 py-2.5">Digital employee, under that role</th>
+              </tr>
+            </thead>
+            <tbody>
+              {stages.map((stage) => {
+                const expanded = open.includes(stage.index);
+                return (
+                  <React.Fragment key={stage.index}>
+                    <tr style={{ borderTop: '1px solid var(--wc-line)' }}>
+                      <th scope="row" className={`${cell} text-left`}>
+                        <div className="text-[14px] font-semibold">
+                          {stage.index} {stage.name}
+                        </div>
+                        {stage.branchNote && (
+                          <div className="mt-1 text-[12px]" style={{ color: 'var(--wc-muted)' }}>
+                            Branch: {stage.branchNote.charAt(0).toLowerCase() + stage.branchNote.slice(1)}
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => toggle(stage.index)}
+                          aria-expanded={expanded}
+                          className="mt-1 inline-flex items-center gap-1 text-[13px] font-semibold cursor-pointer"
+                          style={{ color: 'var(--wc-primary)' }}
+                        >
+                          {expanded ? 'Hide steps' : 'Show steps'}
+                          <span className="sr-only"> of {stage.name}</span>
+                          {expanded ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+                        </button>
+                      </th>
+                      <td className={cell}>
+                        {!processShown ? (
+                          <Muted>{laterText(column('process'))}</Muted>
+                        ) : stage.workRoleIds.length === 0 ? (
+                          <NoRoleChip />
+                        ) : (
+                          stage.workRoleIds.map((id) => <div key={id}>{roleName(id)}</div>)
+                        )}
+                      </td>
+                      <td className={cell}>
+                        {!processShown ? (
+                          <Muted>{laterText(column('process'))}</Muted>
+                        ) : stage.deciders.length === 0 ? (
+                          <Muted>No decision in this stage</Muted>
+                        ) : (
+                          stage.deciders.map((d) => (
+                            <div key={d.roleId}>
+                              {roleName(d.roleId)}: {joinAnd(d.what)}
+                            </div>
+                          ))
+                        )}
+                      </td>
+                      <td className={cell}>
+                        <div className="grid gap-1.5">
+                          {stage.roleIds.map((id) => (
+                            <RoleHolders key={id} roleId={id} peopleShown={peopleShown} />
+                          ))}
+                          {!peopleShown && stage.roleIds.some((id) => !isRoleGap(id)) && (
+                            <div className="text-[12px]" style={{ color: 'var(--wc-muted)' }}>
+                              Holders: {lowerFirst(laterText(column('people')))}
+                            </div>
+                          )}
+                        </div>
+                      </td>
+                      <td className={cell}>
+                        {!desShown ? (
+                          <Muted>{laterText(column('digital-employees'))}</Muted>
+                        ) : stage.digitalEmployees.length === 0 ? (
+                          <Muted>None</Muted>
+                        ) : (
+                          <div className="flex flex-wrap gap-1.5">
+                            {stage.digitalEmployees.map((de) => (
+                              <DigitalEmployeeChip key={de.name} de={de} />
+                            ))}
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                    {expanded && <StepRows stage={stage} processShown={processShown} desShown={desShown} />}
+                  </React.Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <p className="px-4 py-3 text-[13px]" style={{ color: 'var(--wc-muted)', borderTop: '1px solid var(--wc-line)' }}>
+          {gaps.length > 0 &&
+            `${gaps.length === 1 ? 'One role has' : `${gaps.length} roles have`} no holder yet: ${joinAnd(gaps.map(roleName))}. `}
+          A person appears only as the holder of a role, and every step and digital employee maps to a role, never to a
+          person.
+        </p>
+      </div>
+    </section>
+  );
+};

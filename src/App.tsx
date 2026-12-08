@@ -59,6 +59,7 @@ import { SupervisorPage } from './pages/SupervisorPage';
 import { SetupDirectoryPage } from './pages/setup/SetupDirectoryPage';
 import { SetupDataPage } from './pages/setup/SetupDataPage';
 import { SetupLockedStagePage } from './pages/setup/SetupLockedStagePage';
+import { SetupPolicyPage } from './pages/setup/SetupPolicyPage';
 import { SetupRolesPage } from './pages/setup/SetupRolesPage';
 import { SetupSystemsPage } from './pages/setup/SetupSystemsPage';
 import { SetupStartPage } from './pages/setup/SetupStartPage';
@@ -939,6 +940,7 @@ export default function App() {
       if (stage.id === 'roles-and-scope') return <SetupRolesPage {...stageProps} />;
       if (stage.id === 'systems') return <SetupSystemsPage {...stageProps} />;
       if (stage.id === 'data-in-step') return <SetupDataPage {...stageProps} />;
+      if (stage.id === 'process-and-policy') return <SetupPolicyPage {...stageProps} />;
     }
     return (
       <SetupLockedStagePage
