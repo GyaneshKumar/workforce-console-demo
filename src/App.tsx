@@ -923,6 +923,8 @@ export default function App() {
   const TOUR_TEXTS = { '@send-back-reason': SETUP_TOUR_SEND_BACK.reason, '@gap-reason': GAP_REASON_SUGGESTION };
   /** The set-up state a tour action just produced, so the next step lands where that state says. */
   const tourNextSetupRef = useRef<SetupState | null>(null);
+  /** The case decision held for its undo, read where it is needed before `caseDecisions` exists in render order. */
+  const pendingDecisionRef = useRef<PendingDecision | null>(null);
   const applyTourSetupStep = (step: SetupStep) => {
     if (!step.ok) return;
     tourNextSetupRef.current = step.next;
@@ -955,7 +957,7 @@ export default function App() {
     if (action === 'joiner-try-conflict') return peopleAccess.state.blocked.some((b) => b.personId === JOINER_TOUR_PERSON_ID && b.roleId === JOINER_TOUR_BLOCKED_ROLE_ID);
     if (action === 'joiner-approve') {
       // Pressed on the case page and held for its undo counts as done; moving on writes it at once.
-      const pendingOnCase = caseDecisions.pending !== null && caseDecisions.pending.caseId === joinerCaseId();
+      const pendingOnCase = pendingDecisionRef.current !== null && pendingDecisionRef.current.caseId === joinerCaseId();
       return pendingOnCase || mine.some((r) => r.roleId === JOINER_TOUR_ROLE_ID && r.status === 'approved');
     }
     return null;
@@ -1028,6 +1030,11 @@ export default function App() {
     const rowBefore = steps[bounded - 1] ? tourRowCaseId(steps[bounded - 1]) : undefined;
     const fromRow = caseId && rowBefore === caseId && currentRoute === 'inbox' ? inboxRowLink(caseId) : null;
     if (step.joiningRecord) openJoiningRecord(SETUP_TOUR_EMPLOYEE_ID);
+    else if (targetRoute === 'welcome') {
+      // IN-01: a first day opens on the welcome page, as on a first sign-in.
+      navigate('welcome');
+      setWelcomeFirst(true);
+    }
     else if (fromRow) fromRow.click();
     else if (caseId) openCasePage(caseId);
     else if (targetRoute === 'setup' && setupStageOfStep) openSetupStage(setupStageOfStep);
@@ -1441,6 +1448,7 @@ export default function App() {
     caseDecisions.start(pending);
   };
   const caseDecisions = usePendingDecision(writeCaseDecision);
+  pendingDecisionRef.current = caseDecisions.pending;
   // The open tour step's pre-filled decision, for the case it shows (CFO tour step 5).
   const tourStep = tourOpen ? activeTourTrack.steps[tourStepIndex] : undefined;
   const tourPrefill = tourStep?.prefill && tourStep.caseId === openCaseId ? tourStep.prefill : null;

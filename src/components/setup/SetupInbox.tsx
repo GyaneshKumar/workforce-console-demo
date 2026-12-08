@@ -48,7 +48,7 @@ export const SetupInbox: React.FC<SetupInboxProps> = ({ setup, personId, items, 
             {i.question}
           </a>
           <div className="text-[13.5px] wc-wrap-anywhere" style={muted}>
-            {i.id} · {i.record?.type ?? 'Request'} · sent by {i.sentLine}
+            {i.id} · {i.record?.type ?? (i.inboxKind === 'decision' ? 'Decision' : 'Request')} · sent by {i.sentLine}
           </div>
         </div>
         <div className="flex items-center gap-2.5 shrink-0">
