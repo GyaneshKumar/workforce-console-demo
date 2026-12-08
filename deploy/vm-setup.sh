@@ -13,6 +13,7 @@ cd "$(dirname "$0")/.."
 : "${IAP_AUDIENCE:?set IAP_AUDIENCE (printed by gcp-setup.sh)}"
 
 # 1. Docker, Node 22 and bun (the seed scripts run on the VM itself).
+sudo apt-get update -qq && sudo apt-get install -y -qq curl unzip openssl ca-certificates >/dev/null
 if ! command -v docker >/dev/null; then
   curl -fsSL https://get.docker.com | sudo sh
   sudo usermod -aG docker "$USER" || true
