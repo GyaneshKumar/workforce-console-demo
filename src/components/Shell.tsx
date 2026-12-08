@@ -647,8 +647,11 @@ export const Shell: React.FC<ShellProps> = ({
 
           <div className="flex flex-wrap lg:flex-nowrap items-center justify-end gap-1.5 min-w-0 lg:shrink-0">
             {dataPill && (
-              <span className={PILL_CLASS} style={{ ...PILL_STYLE, color: 'var(--wc-muted)' }}>
-                {dataPill}
+              // Below xl the breadcrumb needs the room; the workspace pill already names the sample.
+              <span className="hidden xl:contents">
+                <span className={PILL_CLASS} style={{ ...PILL_STYLE, color: 'var(--wc-muted)' }}>
+                  {dataPill}
+                </span>
               </span>
             )}
 

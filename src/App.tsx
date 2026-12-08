@@ -193,6 +193,7 @@ import {
   type WorkspaceStore,
 } from './workspace/workspace';
 import { dryRunRehearsalCases } from './workspace/rehearsal';
+import { sampleJuneLogDrafts } from './workspace/replay';
 import { LiveOrganisationPage } from './pages/organisation/LiveOrganisationPage';
 import { EmptyOrganisationPrompt, LeaveSetupTourPrompt, ResetWorkspacePrompt } from './components/setup/OrgStatePrompts';
 import { isoFromDateLabel, logDayLabel } from './audit/ledger';
@@ -381,6 +382,12 @@ interface LiveSample extends WorkspaceState {
   ledger: ChainedLogEntry[];
 }
 
+/**
+ * K19, OP-01 rule 2: the sample's log chain starts with the June entries of the set-up replayed
+ * with default choices; the November story follows in the same chain.
+ */
+const SAMPLE_LOG_SEED: readonly LogDraft[] = [...sampleJuneLogDrafts((id) => PEOPLE.find((p) => p.id === id)?.name ?? id), ...LOG_ENTRIES_BASE];
+
 /** K19: the new organisation's own first entry: its chain starts here, never from a sample entry. */
 const newOrganisationEntry = (): LogDraft => ({
   id: `log-new-org-started-${Date.now()}`,
@@ -464,7 +471,7 @@ export default function App() {
   // K7: the chained log in browser storage (src/audit/ledgerStore.ts).
   const ledger = useLedger();
   useEffect(() => {
-    void initLedger(LOG_ENTRIES_BASE);
+    void initLedger(SAMPLE_LOG_SEED);
   }, []);
   /** Go-live's "Log verifies" check: the chain recomputed as stored, again whenever an entry is written. */
   const [goLiveLogCheck, setGoLiveLogCheck] = useState<LogChainCheck>(null);
@@ -849,7 +856,7 @@ export default function App() {
     if (to === activeWorkspaceId) return;
     const { store, open } = switchWorkspace(wsStore, workspaceNow(), to);
     setWsStore(store);
-    void openLedgerWorkspace(to, to === 'sample' ? LOG_ENTRIES_BASE : [], to === 'new-org' ? newOrganisationEntry() : undefined);
+    void openLedgerWorkspace(to, to === 'sample' ? SAMPLE_LOG_SEED : [], to === 'new-org' ? newOrganisationEntry() : undefined);
     setSetupStageId(null);
     if (open) applyWorkspace(open);
     else if (to === 'new-org') freshNewOrganisation();
@@ -1457,7 +1464,7 @@ export default function App() {
   const handleResetDemo = () => {
     if (activeWorkspaceId !== 'sample') switchToWorkspace('sample');
     restoreSampleState();
-    void resetLedger(demoResetEntry(), LOG_ENTRIES_BASE);
+    void resetLedger(demoResetEntry(), SAMPLE_LOG_SEED);
     setTourRestore(null);
     setLeaveSetupTourOpen(false);
     setDemoDrawerOpen(false);
@@ -1960,9 +1967,8 @@ export default function App() {
       return (
         <LiveOrganisationPage
           organisationName={SETUP_ORGANISATION_NAME}
-          peopleCount={PEOPLE.length}
-          employees={getRosterActiveEmployeesForFlow('source-to-pay', switchedOnIds(cases))}
-          onStartEmpty={() => askStartSetup('setup')}
+          otherWorkspaceLabel={otherWorkspaceLink('sample')}
+          onGoToOtherWorkspace={() => askStartSetup('setup')}
         />
       );
     }
@@ -1999,13 +2005,21 @@ export default function App() {
     const stage = setupStageId ? findSetupStage(setupStageId) : undefined;
     if (!stage) {
       return (
-        <SetupStartPage
-          setup={setup}
-          personId={currentUser.id}
-          statusOf={setupStatusOf}
-          onOpenStage={openSetupStage}
-          actionLabelOf={(s) => setupStageActionLabel(setup, s)}
-        />
+        <>
+          <SetupStartPage
+            setup={setup}
+            personId={currentUser.id}
+            statusOf={setupStatusOf}
+            onOpenStage={openSetupStage}
+            actionLabelOf={(s) => setupStageActionLabel(setup, s)}
+          />
+          {/* K19: Organisation's last line names the other workspace. */}
+          <p className="mt-5 text-[14px]">
+            <button type="button" onClick={handleReturnToLive} className="font-semibold hover:underline underline-offset-4 cursor-pointer" style={{ color: 'var(--wc-primary)' }}>
+              {otherWorkspaceLink('new-org')}
+            </button>
+          </p>
+        </>
       );
     }
     if (stage.id === 'directory' && setupStatusOf('directory') !== 'locked') {
