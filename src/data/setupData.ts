@@ -1380,7 +1380,10 @@ export function sendMappingRefusal(state: SetupState, personId: string): string 
   if (setupMappedRoleIds(state).length === 0) return 'No group gives a role yet.';
   if (mapping.conflicts.length > 0) {
     const n = mapping.conflicts.length;
-    return `Cannot be sent yet. ${n === 1 ? 'One conflict must' : `${n} conflicts must`} be settled first.`;
+    // QA: a conflict sent to the sponsor still blocks; say where it waits. A role with no group never blocks.
+    const waiting = Object.values(state.roles.conflicts).filter((d) => d.sentToDecider && d.outcome === null).length;
+    const where = waiting > 0 ? ` ${waiting === n ? (n === 1 ? 'It is' : 'They are') : `${waiting} of them are`} in ${personName(mappingApproverId())}'s Inbox, to decide.` : '';
+    return `Cannot be sent yet. ${n === 1 ? 'One conflict must' : `${n} conflicts must`} be settled first.${where}`;
   }
   return null;
 }

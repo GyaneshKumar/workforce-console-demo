@@ -4,6 +4,8 @@ import { FLOWS } from '../data/mockData';
 import { ROLES_BY_ID } from '../data/access/roles';
 import { DESIGNED_NOT_LIVE } from '../access/agentAccess';
 import { employeeListsFor } from '../domain/switchOn';
+import { getDigitalEmployeeProfile, getDigitalEmployeeProfileByTitle, sendsToPeopleLine } from '../data/employeeRoster';
+import { S2P_STORY } from '../data/s2pStory';
 import { FlowId, OperationalCase } from '../types/console';
 
 interface DigitalEmployeesPageProps {
@@ -32,10 +34,9 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
 
   const isStopped = (id: string) => emergencyStop || stoppedEmployeeIds.includes(id);
   const workingTodayCount = flow.activeEmployees.filter((e) => !isStopped(e.id)).length;
-  const releasedCount = flow.activeEmployees.reduce(
-    (sum, e) => sum + e.releasedWithoutPersonAfterCycle,
-    0
-  );
+  // QA: derived from the story's week, as Home shows it, not a per-row sum beside "proposes only".
+  const releasedCount = S2P_STORY.weeklyInvoices.touchless;
+  const sendsLine = (target: string) => sendsToPeopleLine(getDigitalEmployeeProfile(target) ?? getDigitalEmployeeProfileByTitle(target));
   const sentToPeopleCount = flow.activeEmployees.reduce(
     (sum, e) => sum + e.sentToPeopleAfterCycle,
     0
@@ -73,7 +74,7 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
             {releasedCount}
           </div>
           <div className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-            Within autonomy caps
+            Invoices matched this week, within tolerance
           </div>
         </div>
 
@@ -151,6 +152,11 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
                   <div className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
                     Runs under {ROLES_BY_ID[emp.runsUnderRoleId].name}
                   </div>
+                  {sendsLine(profileTarget) && (
+                    <p className="text-[13px] wc-wrap-anywhere" data-sends-to-people>
+                      {sendsLine(profileTarget)}
+                    </p>
+                  )}
                 </div>
 
                 <div className="lg:col-span-2 min-w-0">
@@ -246,6 +252,11 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
                   <p className="text-[15px] leading-relaxed wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
                     {des.plannedJob}
                   </p>
+                  {sendsLine(profileTarget) && (
+                    <p className="text-[13px] wc-wrap-anywhere" data-sends-to-people>
+                      {sendsLine(profileTarget)}
+                    </p>
+                  )}
                 </div>
 
                 <div className="pt-2 flex flex-wrap items-center justify-between gap-2" style={{ borderTop: '1px solid var(--wc-border)' }}>

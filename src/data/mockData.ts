@@ -1028,6 +1028,17 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         targetHeadings: ['Your decision', 'Decision'],
         targetLabel: `Case ${SWITCH_ON_STORY.payments.caseId} · Your decision`,
       },
+      {
+        // QA: a tour returns to the Inbox after a case page.
+        stepNumber: 6,
+        title: 'Back to her Inbox',
+        body: 'The proposal stays in her Inbox until she decides it. Nothing is released before she does.',
+        route: 'inbox',
+        personaId: SWITCH_ON_TOUR_CONTROLLER_ID,
+        inboxRowId: SWITCH_ON_STORY.payments.caseId,
+        targetId: TOUR_INBOX_ROW,
+        targetLabel: `Inbox · ${SWITCH_ON_STORY.payments.caseId}`,
+      },
     ],
   },
   {
@@ -1440,24 +1451,15 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
       {
         stepNumber: 34,
         title: 'The request comes back to the first administrator',
-        body: 'Back to Morgan Ellis. The sent-back request is a new row in his Inbox, under Requests, and the Inbox count shows it. Next shows it on the role board, with Owen Carter\'s reason.',
+        body: 'Back to Morgan Ellis. The sent-back request is a new row in his Inbox, under Requests, and the Inbox count shows it. Open it from the row, or press Next: it opens with Owen Carter\'s reason.',
         route: 'inbox',
-        inbox: { at: 'row', kind: 'sent-back', roleId: 'buyer' },
+        // QA: the sent-back request reopens from its Inbox row, as every case does.
+        inbox: { at: 'inbox', kind: 'sent-back', roleId: 'buyer' },
         targetId: 'tour-setup-inbox-row',
         targetLabel: 'Inbox · Requests',
       },
       {
         stepNumber: 35,
-        title: 'The role board after a request is sent back',
-        body: 'Every role\'s request and its state on one page: Buyer reads "Sent back to you", the others wait on their owners. The figures count the rows.',
-        route: 'setup',
-        setupStageId: 'people',
-        setupView: 'list',
-        targetId: 'tour-setup-requests',
-        targetLabel: 'People · Bring people into their roles',
-      },
-      {
-        stepNumber: 36,
         title: 'Change it as the owner asks, and propose again',
         body: 'The owner\'s reason shows in a red band. Change the scope source to the category and propose again, or press Next. It goes back to Owen Carter\'s Inbox.',
         route: 'setup',
@@ -1470,6 +1472,16 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         targetId: 'tour-setup-request-decision',
         targetLabel: 'Request · Buyer sent back',
         action: 'setup-resend-sent-back',
+      },
+      {
+        stepNumber: 36,
+        title: 'The role board after a request is proposed again',
+        body: 'Every role\'s request and its state on one page: Buyer is back with Owen Carter, the others wait on their owners. The figures count the rows.',
+        route: 'setup',
+        setupStageId: 'people',
+        setupView: 'list',
+        targetId: 'tour-setup-requests',
+        targetLabel: 'People · Bring people into their roles',
       },
       {
         stepNumber: 37,
@@ -1994,7 +2006,17 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         uiOps: [{ click: 'Take this case', optional: true }, { choose: 'approve-access-request' }, { confirm: true }],
       },
       {
+        // QA: back to the Inbox the approval came from, before the joiner signs in.
         stepNumber: 6,
+        title: 'Back to his Inbox',
+        body: 'The request has left Owen Carter\'s Inbox: he decided it. Leila Haddad has the Category manager role from the next sign-in.',
+        route: 'inbox',
+        personaId: 'owen-carter',
+        targetId: 'inbox-main',
+        targetLabel: 'Inbox · Owen Carter',
+      },
+      {
+        stepNumber: 7,
         title: 'Her first sign-in',
         body: 'Switch person to Leila Haddad. "Your access" shows her role, her scope, Packaging and indirect, and who approved it. Her Inbox lists only cases her role may see.',
         route: 'inbox',
@@ -2003,7 +2025,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         targetLabel: 'Inbox · Leila Haddad',
       },
       {
-        stepNumber: 7,
+        stepNumber: 8,
         title: 'Ask answers from her scope',
         body: 'Leila asks which supplier agreements end before 31 December. The answer comes from Packaging and indirect only, and does not mention what it left out.',
         route: 'ask',
@@ -2013,7 +2035,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         targetLabel: 'Ask · Leila Haddad',
       },
       {
-        stepNumber: 8,
+        stepNumber: 9,
         title: 'Same role, same question, different data',
         body: 'Switch person to Hannah Brooks, the Category manager for Semiconductors. The same question gives her Semiconductors only.',
         route: 'ask',
@@ -2023,7 +2045,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         targetLabel: 'Ask · Hannah Brooks',
       },
       {
-        stepNumber: 9,
+        stepNumber: 10,
         title: 'Every step is in the log',
         body: 'Switch person to Ingrid Larsen, Auditor. The sync, the blocked attempt and the approval are entries that name who acted, and "Verify chain" checks every entry.',
         route: 'logs',

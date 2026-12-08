@@ -122,7 +122,7 @@ describe('D3: counts after the switch, derived', () => {
 describe('D3: the short tour "Three more digital employees" (section 6)', () => {
   const t = TOUR_TRACKS.find((x) => x.id === 'more-digital-employees')!;
 
-  it('has five steps as Elena Marsh, presses the switch at step 2, and ends on S2P-6124 as Claire Bennett', () => {
+  it('has six steps as Elena Marsh, presses the switch at step 2, opens S2P-6124 as Claire Bennett and returns to her Inbox', () => {
     expect(t.personaId).toBe('elena-marsh');
     expect(t.steps.map((s) => s.title)).toEqual([
       'Three live, five designed',
@@ -130,11 +130,13 @@ describe('D3: the short tour "Three more digital employees" (section 6)', () => 
       `${countWord(teamDecisionsFor({ id: 'elena-marsh' }, after).length)} decisions are with your team`,
       "The Controller's Inbox",
       'Prepared by a digital employee, released by a person',
+      'Back to her Inbox',
     ]);
-    expect(t.steps.map((s) => s.action ?? null)).toEqual([null, 'switch-on', null, null, null]);
+    expect(t.steps.map((s) => s.action ?? null)).toEqual([null, 'switch-on', null, null, null, null]);
     expect(t.steps[1].demoControlsOpen).toBe(true);
     expect(t.steps[3]).toMatchObject({ route: 'inbox', personaId: 'claire-bennett' });
     expect(t.steps[4]).toMatchObject({ route: 's2p-cases', caseId: 'S2P-6124', personaId: 'claire-bennett' });
+    expect(t.steps[5]).toMatchObject({ route: 'inbox', personaId: 'claire-bennett', inboxRowId: 'S2P-6124' });
     expect(tourChangesDemo(t)).toBe(true);
   });
 });

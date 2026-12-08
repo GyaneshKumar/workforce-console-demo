@@ -618,6 +618,7 @@ const SeePeople: React.FC<{
                         <button
                           type="submit"
                           disabled={!reason.trim()}
+                          aria-describedby={`leave-why-${p.key}`}
                           className={`${reason.trim() ? 'wc-btn-primary cursor-pointer' : 'wc-btn-unavailable'} px-2.5 py-1 text-[12.5px] font-semibold whitespace-nowrap`}
                         >
                           Leave out
@@ -629,6 +630,10 @@ const SeePeople: React.FC<{
                         >
                           Cancel
                         </button>
+                        {/* QA: until the reason is given the person stays in; say so. */}
+                        <span id={`leave-why-${p.key}`} className="basis-full text-right text-[12.5px]" style={{ color: 'var(--wc-muted)' }}>
+                          {reason.trim() ? `${p.name} is left out when you press Leave out.` : 'Reason needed to leave out.'}
+                        </span>
                       </form>
                     ) : keepInRefusal(p.personId) ? (
                       <span className="text-[12.5px] text-[var(--wc-muted)]">{keepInRefusal(p.personId)}</span>

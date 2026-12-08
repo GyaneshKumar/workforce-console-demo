@@ -78,6 +78,8 @@ import { SetupSystemsPage } from './pages/setup/SetupSystemsPage';
 import { SetupStartPage } from './pages/setup/SetupStartPage';
 import { SetupGoLivePage } from './pages/setup/SetupGoLivePage';
 import { FirstDayInbox } from './components/setup/FirstDayInbox';
+import { DayZeroPage } from './components/setup/DayZeroPage';
+import { dayZeroLogEntries, dayZeroView, isDayZeroPage, orgModeOf, SETUP_DAY_CLOCK } from './domain/orgMode';
 import { SetupInbox } from './components/setup/SetupInbox';
 import { SetupCaseOpener } from './components/setup/SetupCaseLink';
 import { SetupCasePage } from './pages/setup/SetupCasePage';
@@ -376,11 +378,16 @@ export default function App() {
   // R9: on the first day after go-live the demo clock reads the set-up date (Mon 15 June).
   const firstDayShown = setup.goLive.firstDayShown;
   const monthEndPassed = setup.goLive.monthEndPassed;
+  // One mode for every daily page: a new organisation before go-live reads only the set-up state.
+  const orgMode = orgModeOf(setup).mode;
+  const dayZero = orgMode === 'new-organisation';
   useLayoutEffect(() => {
-    setFirstDayClock(firstDayShown);
+    // Before go-live the one clock is the set-up date; on the first day, the first day's clock.
+    if (dayZero) setFirstDayClock(true, SETUP_DAY_CLOCK);
+    else setFirstDayClock(firstDayShown);
     // The set-up clock past the first month-end (Wed 1 Jul): the first day's labels and times follow it.
     if (firstDayShown && monthEndPassed) setDemoNow(MONTH_END_PASSED_CLOCK);
-  }, [firstDayShown, monthEndPassed]);
+  }, [firstDayShown, monthEndPassed, dayZero]);
   const [inboxDecisions, setInboxDecisions] = useState<InboxDecision[]>(INBOX_DECISIONS_INITIAL);
   const [proposalDecisions, setProposalDecisions] = useState<ProposalDecision[]>(
     PROPOSAL_DECISIONS_POST_CYCLE
@@ -802,6 +809,8 @@ export default function App() {
       else startOnboardingTour();
       return;
     }
+    // The daily tours tell the daily story: from a new organisation they start from Reset demo.
+    if (dayZero) handleResetDemo();
     const track = TOUR_TRACKS.find((t) => t.id === trackId) ?? TOUR_TRACKS[0];
     const targetPerson =
       PEOPLE.find((p) => p.id === track.personaId) ??
@@ -1857,7 +1866,44 @@ export default function App() {
     ? activeTourTrack.steps[tourStepIndex]?.targetId
     : undefined;
 
+  /**
+   * The page-level guard: in a new organisation, before go-live, a daily page shows only what
+   * set-up has created (its Inbox items, its log), with the stage that fills the page.
+   */
+  const renderDayZeroPage = () => {
+    if (!dayZero || !isDayZeroPage(currentRoute)) return null;
+    if (currentRoute === 'logs') {
+      return (
+        <LogsPage
+          viewer={currentUser}
+          entries={dayZeroLogEntries(ledger, new Set(LOG_ENTRIES_BASE.map((e) => e.id)))}
+          cases={[]}
+          onVerifyChain={verifyLogChain}
+          tourTargetId={activeTourTargetId}
+        />
+      );
+    }
+    const view = dayZeroView(currentRoute, setup, currentUser.id);
+    const inboxSection =
+      currentRoute === 'inbox' ? (
+        <SetupInbox
+          setup={setup}
+          personId={currentUser.id}
+          items={setupInboxFor(setup, currentUser.id, goLiveLogCheck)}
+          information={setupInformationFor(setup, currentUser.id, goLiveLogCheck)}
+          onOpenCase={openSetupCase}
+        />
+      ) : null;
+    return (
+      <DayZeroPage view={view} onOpenOrganisation={() => navigate('setup')}>
+        {inboxSection}
+      </DayZeroPage>
+    );
+  };
+
   const renderPage = () => {
+    const dayZeroPage = renderDayZeroPage();
+    if (dayZeroPage) return dayZeroPage;
     switch (currentRoute) {
       case 'home':
         return (
@@ -2173,9 +2219,9 @@ export default function App() {
         currentUser={currentUser}
         businessDay={businessDay}
         // IN-01: one Inbox, so one badge: set-up items and daily items, on every screen. Cases and Supervisor show real counts too.
-        inboxCount={setupInboxCount(setup, currentUser.id, goLiveLogCheck) + inboxCount}
-        caseCount={needsAPersonCaseCount}
-        supervisorCount={supervisorIncidentCount}
+        inboxCount={setupInboxCount(setup, currentUser.id, goLiveLogCheck) + (dayZero ? 0 : inboxCount)}
+        caseCount={dayZero ? 0 : needsAPersonCaseCount}
+        supervisorCount={dayZero ? 0 : supervisorIncidentCount}
         emergencyStop={workforceStopped}
         tourTracks={TOUR_TRACKS}
         tourMenuOpen={tourMenuOpen}
@@ -2240,7 +2286,8 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 px-4 py-2.5 text-[13px] font-medium wc-card flex items-center gap-2"
+          // QA: while a tour card is open the toast sits at the top, so it never covers the card's Next button.
+          className={`fixed ${tourOpen ? 'top-16' : 'bottom-5'} right-5 z-50 px-4 py-2.5 text-[13px] font-medium wc-card flex items-center gap-2`}
           style={{
             backgroundColor: 'var(--wc-navy)',
             color: 'var(--wc-card)',

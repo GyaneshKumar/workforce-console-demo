@@ -15,6 +15,8 @@ import { S2P_STORY } from '../data/s2pStory';
 let current: string = S2P_STORY.now;
 /** The first day's clock while the console shows the first day after go-live, else null. */
 let firstDay: string | null = null;
+/** The clock the set-up mode started from: the first day's, or the set-up date's before go-live. */
+let firstDayBase: string | null = null;
 const listeners = new Set<() => void>();
 
 const emit = () => listeners.forEach((l) => l());
@@ -43,9 +45,11 @@ export function setDemoNow(isoLocal: string): void {
 }
 
 /** The first day after go-live on (its clock starts at `FIRST_DAY_CLOCK`) or off (the daily story). */
-export function setFirstDayClock(on: boolean): void {
-  if (on === (firstDay !== null)) return;
-  firstDay = on ? FIRST_DAY_CLOCK : null;
+export function setFirstDayClock(on: boolean, at: string = FIRST_DAY_CLOCK): void {
+  const base = on ? at : null;
+  if (base === firstDayBase) return;
+  firstDayBase = base;
+  firstDay = base;
   emit();
 }
 
@@ -54,6 +58,7 @@ export function resetDemoClock(): void {
   if (current === S2P_STORY.now && firstDay === null) return;
   current = S2P_STORY.now;
   firstDay = null;
+  firstDayBase = null;
   emit();
 }
 

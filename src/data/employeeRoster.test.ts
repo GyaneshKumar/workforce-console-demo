@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { DIGITAL_EMPLOYEES_ROSTER, getRosterDesignedEmployeesForFlow } from './employeeRoster';
+import { DIGITAL_EMPLOYEES_ROSTER, getDigitalEmployeeProfile, getDigitalEmployeeProfileByTitle, getRosterDesignedEmployeesForFlow, sendsToPeopleLine } from './employeeRoster';
+import { employeeListsFor } from '../domain/switchOn';
+import { POST_CYCLE_CASES } from './mockData';
 import { ROLES_BY_ID } from './access/roles';
 import { ALL_S2P_STEPS } from './s2pFlowData';
 
@@ -107,5 +109,42 @@ describe('stale wording is gone from the roster (D1 step 7)', () => {
   it('mentions no shortages, Plant North, landed cost models, $4,000 or "Est. illustrative"', () => {
     const src = readFileSync(new URL('./employeeRoster.ts', import.meta.url), 'utf8');
     expect(src).not.toMatch(/shortage|plant north|est\. illustrative|landed cost model|\$4,000/i);
+  });
+});
+
+describe('profile text never shows a template placeholder', () => {
+  /** Every string a profile shows: the roster entry, less the question patterns (kept as data, never rendered). */
+  const shown = (v: unknown, key = ''): string[] => {
+    if (key === 'question') return [];
+    if (typeof v === 'string') return [v];
+    if (Array.isArray(v)) return v.flatMap((x) => shown(x));
+    if (v && typeof v === 'object') return Object.entries(v).flatMap(([k, x]) => shown(x, k));
+    return [];
+  };
+  it('has an example for every item, and no rendered text contains "{" or "${"', () => {
+    for (const e of DIGITAL_EMPLOYEES_ROSTER) {
+      for (const item of e.inboxItems) expect(item.example, `${e.name} ${item.question}`).toMatch(/\S/);
+      for (const text of shown(e)) {
+        expect(text, e.name).not.toContain('{');
+        expect(text, e.name).not.toContain('${');
+      }
+    }
+  });
+
+  it('the profile and the cards show the example, never the question pattern', () => {
+    for (const file of ['../pages/EmployeeProfilePage.tsx', '../pages/DigitalEmployeesPage.tsx']) {
+      const src = readFileSync(new URL(file, import.meta.url), 'utf8');
+      expect(src, file).not.toMatch(/\.question\b/);
+    }
+  });
+
+  it('every card on Digital employees says what it sends to people, from the profile data', () => {
+    const lists = employeeListsFor(POST_CYCLE_CASES);
+    for (const e of [...lists.live, ...lists.designed]) {
+      const target = e.profileId ?? e.name;
+      const line = sendsToPeopleLine(getDigitalEmployeeProfile(target) ?? getDigitalEmployeeProfileByTitle(target));
+      expect(line, e.name).toMatch(/^Sends to people \(examples\): /);
+      expect(line, e.name).not.toContain('{');
+    }
   });
 });

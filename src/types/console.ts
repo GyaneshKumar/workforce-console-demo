@@ -626,6 +626,8 @@ export interface DigitalEmployeeInboxItem {
   caseType?: CaseType;
   /** The question pattern, with placeholders in braces. */
   question: string;
+  /** The question as a person would read it, with example values (rohan-digital-employees section 4). Shown, marked as an example. */
+  example: string;
   goesToRoleId: RoleId;
   /** Text after the role name where more than one role decides, e.g. ", then Controller". */
   goesToNote?: string;

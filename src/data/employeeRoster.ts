@@ -67,6 +67,7 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
       {
         caseType: 'duty-correction',
         question: 'Claim back ${amount} duty on lot {lot}?',
+        example: `Claim back ${money(10_500)} duty on lot L-2211?`,
         goesToRoleId: 'trade-compliance-lead',
         goesToNote: ` up to ${money(25_000)}, then ${role('controller')}, then ${role('cfo')}`,
         when: `Duty on the entry summary differs from the landed cost by more than ${money(1_000)}`,
@@ -74,6 +75,7 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
       {
         caseType: 'supplier-claim',
         question: 'Claim ${amount} from {supplier} for the duty on lot {lot}?',
+        example: `Claim ${money(10_500)} from ${S2P_STORY.po4471.supplier.name} for the duty on lot L-2211?`,
         goesToRoleId: 'ap-lead',
         when: 'A person accepts the declared origin and the purchase order terms warranted another',
       },
@@ -139,6 +141,7 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
       {
         caseType: 'sourcing-recommendation',
         question: 'Award {year} {item group} to {supplier}?',
+        example: 'Award 2027 corrugated cartons to Halden Packaging?',
         goesToRoleId: 'category-manager',
         goesToNote: ' for the category',
         when: `An agreement ends within 90 days and quotes are in, or spend outside an agreement passes ${money(50_000)} a year for one item group`,
@@ -204,12 +207,14 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
       {
         caseType: 'supplier-activation',
         question: 'Activate the new supplier {supplier}?',
+        example: `Activate the new supplier ${S2P_STORY.supplierActivation.supplier}?`,
         goesToRoleId: 'supplier-master-lead',
         when: 'Its checks are complete and only the call-back remains',
       },
       {
         caseType: 'supplier-bank-change',
         question: 'Change the bank details for {supplier}?',
+        example: `Change the bank details for ${S2P_STORY.bankChange.supplier}?`,
         goesToRoleId: 'supplier-master-lead',
         goesToNote: `, then ${role('controller')}`,
         when: 'A supplier asks for a bank change',
@@ -275,12 +280,14 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
       {
         caseType: 'draft-po-confirmation',
         question: 'Confirm {n} draft purchase orders, ${total} together?',
+        example: `Confirm 4 draft purchase orders, ${money(21_460)} together?`,
         goesToRoleId: 'buyer',
         when: `Drafts up to ${BUYER_LIMIT} each are ready; batched twice a day`,
       },
       {
         caseType: 'po-above-buyer-cap',
         question: `Approve {PO} for \${amount}, above the ${BUYER_LIMIT} buyer limit?`,
+        example: `Approve PO-4517 for ${money(27_300)}, above the ${BUYER_LIMIT} buyer limit?`,
         goesToRoleId: 'procurement-operations-lead',
         when: 'A draft is above the limit. The Category manager for the category is informed',
       },
@@ -344,12 +351,14 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
       {
         caseType: 'invoice-match-exception',
         question: 'Accept a ${amount} price difference on {PO}?',
+        example: `Accept a ${money(412)} price difference on ${S2P_STORY.duplicateInvoice.po}?`,
         goesToRoleId: 'ap-lead',
         when: `A match fails outside ${money(25)} or 1%, whichever is lower`,
       },
       {
         caseType: 'duplicate-invoice',
         question: 'Is invoice {number} a duplicate of {number}?',
+        example: `Is invoice ${S2P_STORY.duplicateInvoice.invoice} a duplicate of MIS-20791?`,
         goesToRoleId: 'ap-lead',
         when: 'Only some details match. An exact duplicate is stopped without a person',
       },
@@ -417,6 +426,7 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
       {
         caseType: 'payment-run-release',
         question: "Approve Friday's payment proposal: {n} invoices, ${amount}?",
+        example: `Approve Friday's payment proposal: 183 invoices, ${money(594_160)}?`,
         goesToRoleId: 'controller',
         goesToNote: `, then ${role('cfo')} as second approver above ${money(1_000_000)} or when the run holds a first payment to a changed bank account`,
         when: `The proposal is ready, two working days before the run. ${role('ap-lead')} is informed`,
@@ -479,12 +489,14 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     inboxItems: [
       {
         question: 'Approve a ${amount} requisition for {item}?',
+        example: `Approve a ${money(2_340)} requisition for safety gloves?`,
         goesToRoleId: 'budget-owner',
         goesToNote: ' of the cost centre',
         when: 'A requisition is complete',
       },
       {
         question: 'Complete this request: no agreed price for {item}',
+        example: 'Complete this request: no agreed price for label printer ribbons',
         goesToRoleId: 'buyer',
         when: 'A request has no agreed price',
       },
@@ -543,12 +555,14 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     inboxItems: [
       {
         question: 'Confirm the receipt of {quantity} × {item} for {PO}?',
+        example: `Confirm the receipt of 400 × corrugated cartons for ${S2P_STORY.waitingForReceipt.po}?`,
         goesToRoleId: 'receiving-clerk',
         goesToNote: ' for the dock',
         when: 'A receipt is ready for the clerk to confirm',
       },
       {
         question: 'Accept a delivery of {received} against {ordered} on {PO}?',
+        example: `Accept a delivery of 380 against 400 on ${S2P_STORY.waitingForReceipt.po}?`,
         goesToRoleId: 'buyer',
         when: 'A delivery is short or over',
       },
@@ -760,6 +774,15 @@ export function getRosterDesignedEmployeesForFlow(flowId: FlowId, switchedOnIds:
 /** A job card by id, as designed. Whether it is live in this state is `isLive(id, cases)` (D3), passed as data. */
 export function getDigitalEmployeeProfile(id: string): DigitalEmployeeProfile | undefined {
   return DIGITAL_EMPLOYEES_ROSTER.find((e) => e.id === id);
+}
+
+/**
+ * The card's one-line summary of what a digital employee sends to people: the example wording of
+ * each Inbox item (the same data as the profile), with the role it goes to. Null when it sends none.
+ */
+export function sendsToPeopleLine(profile: DigitalEmployeeProfile | undefined): string | null {
+  if (!profile || profile.inboxItems.length === 0) return null;
+  return `Sends to people (examples): ${profile.inboxItems.map((i) => `"${i.example}" to ${ROLES_BY_ID[i.goesToRoleId].name}`).join(' · ')}`;
 }
 
 export function getDigitalEmployeeProfileByTitle(title: string): DigitalEmployeeProfile | undefined {

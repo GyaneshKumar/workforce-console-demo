@@ -391,11 +391,14 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
           <ul className="text-[13px]">
             {profile.inboxItems.map((item) => (
               <li
-                key={item.question}
+                key={item.example}
                 className="py-2.5 grid grid-cols-1 md:grid-cols-12 gap-x-4 gap-y-1 min-w-0"
                 style={{ borderTop: '1px solid var(--wc-border)' }}
               >
-                <span className="md:col-span-5 text-[15px] font-medium wc-wrap-anywhere">{item.question}</span>
+                <span className="md:col-span-5 text-[15px] font-medium wc-wrap-anywhere">
+                  <span className="wc-chip wc-chip-neutral mr-1.5 align-middle">Example</span>
+                  {item.example}
+                </span>
                 <span className="md:col-span-3 wc-wrap-anywhere">
                   Goes to {ROLES_BY_ID[item.goesToRoleId].name}
                   {item.goesToNote}
