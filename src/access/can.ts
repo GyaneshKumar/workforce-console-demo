@@ -201,7 +201,7 @@ function canViewCase(person: AccessPerson, resource: AccessResource): boolean {
   const viewers = assignmentsOf(person).filter((a) => ROLES_BY_ID[a.roleId].permissions.includes('case.view'));
   if (viewers.length === 0) return false;
   if (viewers.some((a) => covers(a, resource, dimensionsFor(resource)))) return true;
-  // Interim ruling K5 (Lead), pending the architect; confirmed in the access spec section 8, K5.
+  // Interim ruling K5 (Lead), confirmed by the architect (access spec section 8, K5).
   const routed = routedRoleIds(resource);
   if (viewers.some((a) => routed.includes(a.roleId) && covers(a, resource, routedDimensionsFor(resource)))) return true;
   // Access spec section 8, K5: the person who raised the case may view it.
