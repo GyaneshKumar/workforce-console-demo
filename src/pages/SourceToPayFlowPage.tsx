@@ -1071,16 +1071,17 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
 
               {/* 3-Pane Editor Layout */}
               <div className="flex flex-col lg:flex-row min-h-[540px]">
-                <S2PEditorPalette
-                  connectMode={connectMode}
-                  onToggleConnectMode={() => setConnectMode((prev) => !prev)}
-                  onQuickAddNode={(kind) => handleAddNodeAt(kind)}
-                />
-
+                {/* Admin tour step 3 highlights the palette and the canvas, not the properties panel */}
                 <div
                   data-tour="tour-s2p-decision-props"
                   className="flex-1 flex flex-col lg:flex-row min-w-0"
                 >
+                  <S2PEditorPalette
+                    connectMode={connectMode}
+                    onToggleConnectMode={() => setConnectMode((prev) => !prev)}
+                    onQuickAddNode={(kind) => handleAddNodeAt(kind)}
+                  />
+
                   <S2PStageCanvas
                     stage={draftStage}
                     isEditing={true}
@@ -1107,21 +1108,21 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
                     onCreateConnector={handleCreateConnector}
                     onDropPaletteNode={(kind, x, y) => handleAddNodeAt(kind, x, y)}
                   />
-
-                  <S2PEditorProperties
-                    stage={draftStage}
-                    selectedNode={selectedEditNode}
-                    selectedConnector={selectedEditConnector}
-                    selectedNodeErrors={
-                      selectedEditNode ? validationErrors.nodeErrors[selectedEditNode.id] ?? [] : []
-                    }
-                    tourTargetId={tourTargetId}
-                    onUpdateNode={handleUpdateNode}
-                    onDeleteNode={handleDeleteNode}
-                    onUpdateConnector={handleUpdateConnector}
-                    onDeleteConnector={handleDeleteConnector}
-                  />
                 </div>
+
+                <S2PEditorProperties
+                  stage={draftStage}
+                  selectedNode={selectedEditNode}
+                  selectedConnector={selectedEditConnector}
+                  selectedNodeErrors={
+                    selectedEditNode ? validationErrors.nodeErrors[selectedEditNode.id] ?? [] : []
+                  }
+                  tourTargetId={tourTargetId}
+                  onUpdateNode={handleUpdateNode}
+                  onDeleteNode={handleDeleteNode}
+                  onUpdateConnector={handleUpdateConnector}
+                  onDeleteConnector={handleDeleteConnector}
+                />
               </div>
             </>
           ) : (

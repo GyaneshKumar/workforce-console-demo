@@ -69,6 +69,75 @@ export const S2P_STAGE_NAMES: readonly S2PStageName[] = [
 /** The steps marked "Control" on the whole map (build spec section 2, notes for the Flow page). */
 export const S2P_CONTROL_STEP_CODES: readonly string[] = ['1.3', '2.7', '2.9', '3.1', '5.2', '6.2'];
 
+/**
+ * Analyst answers 13.1: steps that keep active suppliers up to date. They are not on the path
+ * of a purchase, so the whole map shows them as a separate pair under "Ongoing", with no arrows.
+ */
+export const S2P_ONGOING_STEP_IDS: readonly string[] = ['2.8', '2.9'];
+export const S2P_ONGOING_HEADING = 'Ongoing';
+
+/** Analyst answers 13.1: stage 2 is a branch off the main path from Need to Order. */
+export const S2P_BRANCH_STAGE_INDEX = 2;
+export const S2P_MAIN_PATH_LABEL = 'supplier and price already agreed';
+export const S2P_BRANCH_IN_LABEL = 'new supplier or new price';
+export const S2P_BRANCH_OUT_LABEL = 'supplier active';
+
+export interface S2PMapEdge {
+  from: string;
+  to: string;
+  label?: string;
+  kind: 'main' | 'branch' | 'back';
+}
+
+export function isS2POngoingStep(stepId: string): boolean {
+  return S2P_ONGOING_STEP_IDS.includes(stepId);
+}
+
+/**
+ * The arrows of the whole map (analyst answers 13.1): each stage's path steps in sequence,
+ * the main path from the end of Need straight to Order, stage 2 as a branch that rejoins it,
+ * the back arrows dashed, and no arrow to or from the ongoing steps.
+ */
+export function s2pWholeMapEdges(stages: readonly S2PStage[]): S2PMapEdge[] {
+  const edges: S2PMapEdge[] = [];
+  const pathOf = (st: S2PStage) => st.steps.filter((s) => !isS2POngoingStep(s.id));
+  const isBranch = (st: S2PStage) => st.index === S2P_BRANCH_STAGE_INDEX;
+
+  stages.forEach((st) => {
+    const path = pathOf(st);
+    path.forEach((step, i) => {
+      const next = path[i + 1];
+      if (next) edges.push({ from: step.id, to: next.id, label: step.forwardHandOff, kind: isBranch(st) ? 'branch' : 'main' });
+    });
+  });
+
+  const mainStages = stages.filter((st) => !isBranch(st) && pathOf(st).length > 0);
+  mainStages.forEach((st, i) => {
+    const next = mainStages[i + 1];
+    if (!next) return;
+    const last = pathOf(st)[pathOf(st).length - 1];
+    const first = pathOf(next)[0];
+    const branch = stages.find((b) => isBranch(b) && b.index > st.index && b.index < next.index);
+    const branchPath = branch ? pathOf(branch) : [];
+    if (branchPath.length === 0) {
+      edges.push({ from: last.id, to: first.id, label: last.forwardHandOff, kind: 'main' });
+      return;
+    }
+    edges.push({ from: last.id, to: first.id, label: S2P_MAIN_PATH_LABEL, kind: 'main' });
+    edges.push({ from: last.id, to: branchPath[0].id, label: S2P_BRANCH_IN_LABEL, kind: 'branch' });
+    edges.push({ from: branchPath[branchPath.length - 1].id, to: first.id, label: S2P_BRANCH_OUT_LABEL, kind: 'branch' });
+  });
+
+  stages.forEach((st) => {
+    st.backArrows.forEach((b) => {
+      if (isS2POngoingStep(b.fromStepId) || isS2POngoingStep(b.toStepId)) return;
+      edges.push({ from: b.fromStepId, to: b.toStepId, label: b.label, kind: 'back' });
+    });
+  });
+
+  return edges;
+}
+
 export const S2P_MISSION =
   'Buy what Norvik needs from approved suppliers and pay it right the first time.';
 
@@ -170,7 +239,7 @@ export const S2P_STAGES: S2PStage[] = [
         authorityDetail: 'Budget owner decides, by amount band.',
         workings: 'Routes to the budget owner for the amount band of the requisition. A returned requisition goes back to the requester.',
         countBeforeRun: '0 approved today',
-        countAfterRun: '12 requisitions approved today',
+        countAfterRun: '9 approved today · 3 with budget owners',
         doneHeadline: 'Spend approved',
         pendingDecisionsAfterRun: 0,
       },
@@ -264,8 +333,8 @@ export const S2P_STAGES: S2PStage[] = [
         authorityDetail: 'The supplier attests that its answers are true.',
         workings: 'Completed in the supplier portal with the documents attached.',
         countBeforeRun: '0 forms today',
-        countAfterRun: '3 forms in progress',
-        doneHeadline: '3 in progress',
+        countAfterRun: '2 forms in progress · 1 complete',
+        doneHeadline: '2 in progress',
       },
       {
         id: '2.5',
@@ -284,8 +353,8 @@ export const S2P_STAGES: S2PStage[] = [
         authorityDetail: 'Runs read-only checks. Any hit goes to the Supplier master lead.',
         workings: 'Tax ID against the registry, sanctions screening of the supplier and its owners, and a duplicate check on name, tax ID and bank account.',
         countBeforeRun: '0 checked today',
-        countAfterRun: '3 checked · 0 hits',
-        doneHeadline: '3 checked',
+        countAfterRun: '1 new supplier checked today · 0 hits',
+        doneHeadline: '1 checked',
       },
       {
         id: '2.6',
@@ -344,7 +413,7 @@ export const S2P_STAGES: S2PStage[] = [
         authorityDetail: 'Re-screens on its own. Any hit goes to the Supplier master lead.',
         workings: `${SCREENINGS.value} ${SCREENINGS.label} ${SCREENINGS.period} · ${SCREENINGS.note}.`,
         countBeforeRun: '0 screened today',
-        countAfterRun: `${SCREENINGS.value} ${SCREENINGS.label} ${SCREENINGS.period}`,
+        countAfterRun: `${SCREENINGS.value} re-screened ${SCREENINGS.period} · 0 hits`,
         doneHeadline: `${SCREENINGS.value} passed`,
       },
       {
@@ -500,7 +569,7 @@ export const S2P_STAGES: S2PStage[] = [
         authorityLabel: 'May do alone',
         authorityDetail: 'Schedules a matched invoice at any amount, because the purchase order was approved. A difference outside the tolerance goes to the AP lead.',
         workings: `Tolerance: ${STORY.tolerance}. ${PO.purchaseOrder.number}: ${PO.supplierInvoice.status}.`,
-        countBeforeRun: '0 matched today',
+        countBeforeRun: 'Not run yet today',
         countAfterRun: `${WEEK.touchless} matched this week, of ${WEEK.total}`,
         doneHeadline: 'Three-way match',
         postRunPhase: 'done',
@@ -617,9 +686,9 @@ export const S2P_STAGES: S2PStage[] = [
         authorityLabel: 'May do alone',
         authorityDetail: 'Sends released runs only.',
         workings: 'Runs after release, and again when the bank returns the status file.',
-        countBeforeRun: 'Waiting for release',
-        countAfterRun: 'Waiting for release',
-        doneHeadline: 'Waiting for release',
+        countBeforeRun: "Waiting for Friday's release",
+        countAfterRun: "Waiting for Friday's release",
+        doneHeadline: "Waiting for Friday's release",
       },
       {
         id: '6.4',
@@ -636,7 +705,7 @@ export const S2P_STAGES: S2PStage[] = [
         authorityDetail: 'Reconciles. An unexplained difference is investigated before close.',
         workings: 'Daily statement, matched to payments by amount and reference.',
         countBeforeRun: '0 reconciled today',
-        countAfterRun: 'Reconciled to yesterday',
+        countAfterRun: 'Reconciled to Mon 16 Nov',
         doneHeadline: 'Reconciled',
       },
     ],
@@ -711,8 +780,9 @@ export function s2pNotLiveStepsLabel(): string {
  */
 export function s2pRunSummary(): string {
   return [
-    // Section 13.2: no "matched today" figure; the weekly figure is the one shown.
-    `${STORY.weeklyInvoices.touchless} of ${STORY.weeklyInvoices.total} invoices matched without a person this week`,
+    // Section 13.2: no "matched today" figure; the 08:20 batch (S2P-6107) and the weekly figure.
+    `08:20 batch of ${STORY.matchedInBatch0820} invoices matched and scheduled (S2P-6107)`,
+    `${WEEK.touchless} of ${WEEK.total} matched without a person this week`,
     `1 duty difference of ${DUTY} waiting on the Trade compliance lead`,
     `${RUN.held} invoices held for ${RUN.heldReason}`,
   ].join(' · ');
