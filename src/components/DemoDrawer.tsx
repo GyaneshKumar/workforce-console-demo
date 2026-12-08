@@ -21,6 +21,9 @@ interface DemoDrawerProps {
   onSetDataSource: (source: DataSource) => void;
   onResetDemo: () => void;
   onStartSetup: () => void;
+  /** OP-01: whether the live sample organisation is open (Return is offered only when it is not). */
+  inLiveSample: boolean;
+  onReturnToLive: () => void;
   /** "Tembusu evidence received" (R7). */
   evidence: EvidenceControl;
   onEvidenceReceived: () => void;
@@ -46,6 +49,8 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
   onSetDataSource,
   onResetDemo,
   onStartSetup,
+  inLiveSample,
+  onReturnToLive,
   evidence,
   onEvidenceReceived,
   clockLabel,
@@ -282,22 +287,28 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
           </div>
         </section>
 
-        {/* New organisation (set-up) */}
-        <section className="space-y-2.5 min-w-0">
+        {/* OP-01 rule 8: Organisation state */}
+        <section className="space-y-2.5 min-w-0" data-testid="demo-organisation-state">
           <div className="text-[15px] font-medium flex items-center gap-2">
             <Building2 size={18} />
-            <span>New organisation</span>
+            <span>Organisation state</span>
           </div>
           <p className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-            Opens the set-up of Norvik Technologies as an empty organisation, signed in as {personName(SETUP_BOOTSTRAP.firstAdminId)}, the first administrator. Only they and {personName(SETUP_BOOTSTRAP.sponsorId)}, the sponsor, can sign in yet. Reset demo returns to the daily story.
+            {inLiveSample ? 'You are in the live sample organisation.' : 'You are in the empty organisation; the live sample organisation is kept.'} The empty organisation opens the set-up of Norvik Technologies signed in as {personName(SETUP_BOOTSTRAP.firstAdminId)}, the first administrator. Only they and {personName(SETUP_BOOTSTRAP.sponsorId)}, the sponsor, can sign in yet.
           </p>
-          <button
-            type="button"
-            onClick={onStartSetup}
-            className="px-4 py-2 text-[13px] font-medium wc-btn-outline cursor-pointer"
-          >
-            Start as a new organisation
-          </button>
+          <div className="flex flex-col items-start gap-2">
+            <button type="button" onClick={onResetDemo} className="px-4 py-2 text-[13px] font-medium wc-btn-outline cursor-pointer">
+              Reset the live sample organisation
+            </button>
+            <button type="button" onClick={onStartSetup} className="px-4 py-2 text-[13px] font-medium wc-btn-outline cursor-pointer">
+              Start from an empty organisation
+            </button>
+            {!inLiveSample && (
+              <button type="button" onClick={onReturnToLive} className="px-4 py-2 text-[13px] font-medium wc-btn-outline cursor-pointer">
+                Return to the live sample organisation
+              </button>
+            )}
+          </div>
         </section>
 
         {/* Reset */}

@@ -50,6 +50,10 @@ interface ShellProps {
   onSwitchPerson: (person: PersonProfile) => void;
   /** SU-01: chip on "Organisation" while set-up is under way ("Stage 2"); null after go-live or outside set-up. */
   organisationChip?: string | null;
+  /** OP-01: the top bar chip naming the organisation state (live sample, being set up), with its menu. */
+  orgStateChip?: React.ReactNode;
+  /** OP-01: the one-line first-open strip under the top bar, or null once dismissed. */
+  topStrip?: React.ReactNode;
   /** K13: the people Switch person offers during set-up (only those with an account); null offers everyone. */
   switchablePeople?: PersonProfile[] | null;
   /** K13: the line under a person's name during set-up ("First administrator · ..."), or null for the usual line. */
@@ -177,6 +181,8 @@ export const Shell: React.FC<ShellProps> = ({
   onOpenDemoControls,
   onSwitchPerson,
   organisationChip = null,
+  orgStateChip = null,
+  topStrip = null,
   switchablePeople = null,
   setupPersonLine,
   children,
@@ -636,9 +642,11 @@ export const Shell: React.FC<ShellProps> = ({
           </div>
 
           <div className="flex flex-wrap lg:flex-nowrap items-center justify-end gap-1.5 min-w-0 lg:shrink-0">
-            <span className={PILL_CLASS} style={{ ...PILL_STYLE, color: 'var(--wc-muted)' }}>
-              Demo · fictional company, illustrative figures
-            </span>
+            {orgStateChip ?? (
+              <span className={PILL_CLASS} style={{ ...PILL_STYLE, color: 'var(--wc-muted)' }}>
+                Demo · fictional company, illustrative figures
+              </span>
+            )}
 
             {/* Tour */}
             <div ref={tourMenuRef} className="relative shrink-0">
@@ -794,6 +802,8 @@ export const Shell: React.FC<ShellProps> = ({
             </div>
           </div>
         </header>
+
+        {topStrip}
 
         {/* Emergency stop banner */}
         {emergencyStop && (
