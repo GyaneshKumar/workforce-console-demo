@@ -41,8 +41,20 @@ const CASE_VIEWS: Record<string, readonly string[]> = {
   'pages/setup/SetupDigitalEmployeesPage.tsx': ['AssignmentCaseView', 'MoveUpCaseView'],
   'components/setup/PeopleRequestView.tsx': ['PeopleRequestView'],
 };
-/** Not screens: the definitions with the tour runner, and the daily People and access hook (K16's own decideAccessRequest). */
-const NOT_SCREENS = ['data/setupData.ts', 'components/people/usePeopleAccess.ts', 'access/directorySync.ts'];
+/**
+ * Not screens: the definitions with the tour runner, and the daily People and access hook (K16's own
+ * decideAccessRequest). setupTourMoves.ts is the model of what each case page does, for the tests'
+ * walk and "done by hand" checks; the runner never writes a decision through it (INT-11: tourDecide
+ * runs no decision action, see selfGuidedTour.test.ts). joining.ts applies the owner's decision on
+ * the first review case (EO-04), after it is made on the case page.
+ */
+const NOT_SCREENS = [
+  'data/setupData.ts',
+  'data/setupTourMoves.ts',
+  'data/setup/joining.ts',
+  'components/people/usePeopleAccess.ts',
+  'access/directorySync.ts',
+];
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {

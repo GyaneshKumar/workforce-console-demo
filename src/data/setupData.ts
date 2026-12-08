@@ -4210,6 +4210,8 @@ export function firstReviewRefusal(state: SetupState, personId: string, caseId: 
   if (!state.goLive.monthEndPassed) return MOVE_UP_APPROVE_OPENS;
   if (c.moveUp) return 'The move-up is proposed.';
   if ((state.digital.firstReviewKeptIds ?? []).includes(caseId)) return 'The review is recorded.';
+  // INT-11: one first review. Once "Jump to the first review" raised it as a case (EO-04), it is decided there.
+  if ((state.joining?.reviews ?? []).some((r) => r.assignmentId === caseId)) return 'The first review is a case in the owner\'s Inbox.';
   const owner = ROLES_BY_ID[c.roleId].ownerRoleId;
   if (!setupHolds(state, personId, owner)) return `Only the owner of the ${roleName(c.roleId)} role reviews it.`;
   return null;

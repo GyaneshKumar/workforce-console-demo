@@ -81,7 +81,7 @@ import { SetupInbox } from './components/setup/SetupInbox';
 import { SetupCaseOpener } from './components/setup/SetupCaseLink';
 import { SetupCasePage } from './pages/setup/SetupCasePage';
 import { openSetupInboxItems, setupInboxCount, setupInboxFor, setupInformationFor } from './domain/setupInbox';
-import { isSetupTourMove, runSetupTourMove, tourActionDone } from './data/setupTourMoves';
+import { isSetupTourMove, runSetupTourMove, tourActionDone, TOUR_DECISION_ACTIONS } from './data/setupTourMoves';
 import { openCaseFromRow, runTourUiOps, setupInboxRow, waitFor } from './components/tourDriver';
 import { DigitalEmployeeJoiningPage } from './pages/setup/DigitalEmployeeJoiningPage';
 import { WelcomePage } from './pages/WelcomePage';
@@ -133,6 +133,7 @@ import {
   SETUP_TOUR_SEND_BACK,
   GAP_REASON_SUGGESTION,
   FIRST_DAY_LABEL,
+  SETUP_TOUR_EMPLOYEE_ID,
 } from './data/setupData';
 import type { RoleId } from './types/access';
 import { SetupTourResetPrompt } from './components/setup/SetupTourResetPrompt';
@@ -1005,7 +1006,11 @@ export default function App() {
     const setupStageOfStep = step.setupStageId;
     const personOfStep = step.personId;
     if (personOfStep) setSelectedDirectoryPersonId(personOfStep);
-    if (caseId) openCasePage(caseId);
+    // INT-11: a case that follows its own Inbox row opens from the row, as a person opens it.
+    const fromRow = caseId && steps[bounded - 1]?.inboxRowId === caseId && currentRoute === 'inbox' ? inboxRowLink(caseId) : null;
+    if (step.joiningRecord) openJoiningRecord(SETUP_TOUR_EMPLOYEE_ID);
+    else if (fromRow) fromRow.click();
+    else if (caseId) openCasePage(caseId);
     else if (targetRoute === 'setup' && setupStageOfStep) openSetupStage(setupStageOfStep);
     else navigate(targetRoute);
   };
@@ -1022,7 +1027,9 @@ export default function App() {
     if (!inbox) return;
     const item = tourInboxItem(step, currentUser.id);
     if (inbox.at === 'row' || !item || tourUsesFallback(step)) {
-      if (step.action) runTourAction(step.action, step);
+      // INT-11: a decision is written only on the case page of its Inbox item. With no item to
+      // open, Next only moves on; any other action (a request sent back) still runs.
+      if (step.action && !TOUR_DECISION_ACTIONS.has(step.action)) runTourAction(step.action, step);
       goToTourStep(tourStepIndex + 1);
       return;
     }
@@ -1058,6 +1065,8 @@ export default function App() {
       if (tourDriverRef.current === token) tourBusyRef.current = false;
     }
   };
+  /** INT-11: the link on a daily Inbox row that opens its case. */
+  const inboxRowLink = (caseId: string) => document.querySelector<HTMLAnchorElement>(`main [data-inbox-row="${caseId}"] a[href="#/cases/${encodeURIComponent(caseId)}"]`);
   const findOpen = (caseId: string) =>
     setupInboxFor(tourLatestRef.current.setup, tourLatestRef.current.personId, tourLatestRef.current.log).some((i) => i.id === caseId);
 
@@ -1124,6 +1133,8 @@ export default function App() {
 
   /** The element an Inbox step highlights: the item's row on the Inbox, or the fallback screen's target. */
   const resolveTourTarget = (step: TourStepOf): HTMLElement | null => {
+    // INT-11: a daily Inbox row has its own target, so the tour highlights the new row and not the list.
+    if (step.inboxRowId) return document.querySelector<HTMLElement>(`main [data-inbox-row="${step.inboxRowId}"]`);
     if (!step.inbox) return null;
     if (step.inbox.fallback && tourUsesFallback(step)) {
       return document.querySelector<HTMLElement>(`[data-tour="${step.inbox.fallback.targetId}"]`);

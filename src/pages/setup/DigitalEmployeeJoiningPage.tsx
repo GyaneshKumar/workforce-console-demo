@@ -138,7 +138,7 @@ export const DigitalEmployeeJoiningPage: React.FC<DigitalEmployeeJoiningPageProp
   };
 
   return (
-    <div className="max-w-[1180px]">
+    <div className="max-w-[1180px]" data-tour="tour-joining-record">
       <StageRibbon statusOf={statusOf} />
       {breadcrumb}
       <div className="flex flex-wrap items-start justify-between gap-4">

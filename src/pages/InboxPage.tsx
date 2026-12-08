@@ -115,6 +115,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
     return (
       <li
         key={c.id}
+        data-inbox-row={c.id}
         data-tour={c.id === DUTY_CASE_ID ? DUTY_TOUR_TARGET : undefined}
         className="px-6 py-5 space-y-2.5"
         style={{ borderTop: '1px solid var(--wc-line)', boxShadow: 'inset 3px 0 0 var(--wc-accent)' }}
@@ -190,6 +191,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
     return (
       <li
         key={r.id}
+        data-inbox-row={r.caseId ?? r.id}
         className="px-6 py-5 space-y-2.5"
         style={{ borderTop: '1px solid var(--wc-line)', boxShadow: 'inset 3px 0 0 var(--wc-accent)' }}
         onKeyDown={(e) => {
@@ -402,6 +404,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                   return (
                     <li
                       key={c.id}
+                      data-inbox-row={c.id}
                       className="px-6 py-3.5 flex flex-wrap items-center justify-between gap-3"
                       style={{ borderTop: '1px solid var(--wc-line)' }}
                     >

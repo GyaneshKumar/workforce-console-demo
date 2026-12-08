@@ -8,6 +8,7 @@ import {
   isSetupTourAction,
   MOVE_UP_APPROVE_OPENS,
   passFirstMonthEnd,
+  proposeMoveUp,
   roleMapGaps,
   runSetupTourAction,
   SETUP_STAGES,
@@ -23,6 +24,7 @@ import {
 } from './setupData';
 import { tourChangesDemo } from '../utils/tourKeys';
 import { isSetupTourMove, runTourStepAction } from './setupTourMoves';
+import { setupInboxFor } from '../domain/setupInbox';
 
 const track = TOUR_TRACKS.find((t) => t.id === 'new-organisation');
 if (!track) throw new Error('missing onboarding track');
@@ -138,12 +140,12 @@ describe('Onboarding tour track (UI-14, K12)', () => {
     expect(after).toEqual([2, 5, 6, 7]);
   });
 
-  it('opens the role owner case and the move-up on the Digital employees screen', () => {
+  it('opens the role owner case and the move-up from the decider\'s Inbox (IN-01)', () => {
     const { states } = walk();
-    // While assignments and the move-up are not Inbox cases yet, their steps show the stage screen.
-    const at = (view: string) => steps.findIndex((s) => (s.inbox?.fallback?.setupView ?? s.setupView) === view);
-    expect(setupTourCaseId(states[at('assignment')], 'assignment')).toBe('ASG-0001');
-    expect(setupTourCaseId(states[at('move-up')], 'move-up')).toBe('MUP-0001');
+    const at = (kind: string) => steps.findIndex((s) => s.inbox?.at === 'case' && s.inbox.kind === kind);
+    expect(setupInboxFor(states[at('agent-assignment')], 'claire-bennett').map((i) => i.id)).toContain('ASG-0001');
+    expect(setupInboxFor(states[at('move-up')], 'elena-marsh').map((i) => i.id)).toContain('MUP-0001');
+    expect(steps.some((s) => s.inbox?.fallback)).toBe(false);
   });
 
   it('follows the first case after go-live', () => {
@@ -166,12 +168,19 @@ describe('Onboarding tour track (UI-14, K12)', () => {
 });
 
 describe('Move-up after the first month-end (UI-14 after go-live)', () => {
+  /** Just before the month-end, with the move-up proposed by the owner of the role (as a model: on screen it is proposed from the first review). */
   const beforeMonthEnd = () => {
     const { states } = walk();
-    return states[steps.findIndex((s) => s.action === 'setup-pass-month-end')];
+    const s = states[steps.findIndex((x) => x.action === 'setup-pass-month-end')];
+    const proposed = proposeMoveUp(s, 'claire-bennett', setupTourCaseId(s, 'assignment') ?? '');
+    if (!proposed.ok) throw new Error(proposed.reason);
+    return proposed.next;
   };
 
-  it('stays unavailable to approve until the first month-end has passed', () => {
+  it('has no first review before the month-end, and the move-up stays unavailable to approve until it has passed', () => {
+    const { states } = walk();
+    const s0 = states[steps.findIndex((x) => x.action === 'setup-pass-month-end')];
+    expect(setupInboxFor(s0, 'claire-bennett').filter((i) => i.kind === 'first-review')).toEqual([]);
     const s = beforeMonthEnd();
     const id = setupTourCaseId(s, 'move-up') ?? '';
     expect(approveMoveUpRefusal(s, 'elena-marsh', id)).toBe(MOVE_UP_APPROVE_OPENS);

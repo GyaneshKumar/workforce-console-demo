@@ -107,7 +107,7 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
   const first = view.roles[0];
 
   return (
-    <div className="max-w-[1240px]">
+    <div className="max-w-[1240px]" data-tour="tour-welcome">
       <p className={LABEL} style={muted}>
         {eyebrow}
       </p>

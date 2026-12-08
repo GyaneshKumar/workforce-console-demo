@@ -311,7 +311,7 @@ export const SetupGoLivePage: React.FC<SetupGoLivePageProps> = ({ setup, personI
           </section>
 
           {g.carriedOutById && (
-            <section className="wc-card-next wc-card-pad" aria-labelledby="golive-next-title">
+            <section data-tour="tour-setup-go-live-next" className="wc-card-next wc-card-pad" aria-labelledby="golive-next-title">
               <h2 id="golive-next-title" className="wc-label" style={{ color: 'var(--wc-primary)' }}>
                 Suggested next step
               </h2>

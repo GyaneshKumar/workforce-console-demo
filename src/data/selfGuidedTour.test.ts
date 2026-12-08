@@ -142,5 +142,8 @@ describe('IN-01 in the tours: every decision goes through the Inbox and the case
     expect(guard).toBeGreaterThan(0);
     expect(decide.indexOf('runTourAction(')).toBeGreaterThan(guard);
     expect(decide.indexOf('runTourAction(')).toBeLessThan(decide.indexOf('tourBusyRef.current = true'));
+    // INT-11: and never a decision action: with no Inbox item to open, Next only moves on.
+    expect(decide).toMatch(/if \(step\.action && !TOUR_DECISION_ACTIONS\.has\(step\.action\)\) runTourAction\(step\.action, step\)/);
+    expect(app).not.toMatch(/runSetupTourMove\(setup, 'setup-(approve|sign|accept|resume|stop|carry|first|observe|decide|confirm|send-back)/);
   });
 });

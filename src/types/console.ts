@@ -380,6 +380,13 @@ export interface TourStep {
    * the decision there with `ops`, as a person would).
    */
   inbox?: TourInboxStep;
+  /** INT-11, EO-04: the step shows the set-up tour digital employee's joining record (#/setup/digital-employees/<id>). */
+  joiningRecord?: 'tour-employee';
+  /**
+   * INT-11: the daily case whose Inbox row the step highlights (the row's own `data-inbox-row`),
+   * so a tour shows the new row and not the whole list. Next on this step opens the case from the row.
+   */
+  inboxRowId?: string;
   /** SU-07: what Next does on the screen itself, as a person would (outside a set-up case). */
   uiOps?: TourUiOp[];
   /** CSS selector of the area `uiOps` act in; default the page's main area. */

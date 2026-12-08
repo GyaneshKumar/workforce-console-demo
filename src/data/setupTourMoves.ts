@@ -16,6 +16,13 @@ import {
   accessRequestRoleIds,
   accessRequestRows,
   approveErpAccess,
+  approveScreening,
+  carryOutGoLive,
+  firstReviewRefusal,
+  observeGoLive,
+  proposeMoveUp,
+  runFirstCycle,
+  SETUP_TOUR_EMPLOYEE_ID,
   changeRoleScopeSource,
   completePeopleStage,
   completeSystemsStage,
@@ -50,7 +57,13 @@ export type SetupTourMove =
   | 'setup-stop-test'
   | 'setup-accept-own-gaps'
   | 'setup-resume-stop'
-  | 'setup-sign-go-live';
+  | 'setup-sign-go-live'
+  // INT-11: the rest of IN-01's Inbox items, each decided on its case page.
+  | 'setup-approve-screening'
+  | 'setup-carry-out-go-live'
+  | 'setup-run-first-cycle'
+  | 'setup-first-review-move-up'
+  | 'setup-observe';
 
 export const SETUP_TOUR_MOVES: readonly SetupTourMove[] = [
   'setup-approve-erp',
@@ -64,6 +77,11 @@ export const SETUP_TOUR_MOVES: readonly SetupTourMove[] = [
   'setup-accept-own-gaps',
   'setup-resume-stop',
   'setup-sign-go-live',
+  'setup-approve-screening',
+  'setup-carry-out-go-live',
+  'setup-run-first-cycle',
+  'setup-first-review-move-up',
+  'setup-observe',
 ];
 
 export function isSetupTourMove(action: string): action is SetupTourMove {
@@ -95,6 +113,18 @@ export const TOUR_DECISION_ACTIONS: ReadonlySet<string> = new Set([
   'setup-sign-cfo',
   'setup-approve-move-up',
   'setup-complete-systems',
+  // INT-11: the sanctions screening connection, the dry run, the stop control test, carrying out
+  // go-live, the first review and the Auditor's observation are Inbox items too.
+  'setup-approve-screening',
+  'setup-dry-run',
+  'setup-stop-test',
+  'setup-resume-stop',
+  'setup-carry-out-go-live',
+  'setup-first-review-move-up',
+  'setup-observe',
+  'setup-carry-out',
+  'setup-propose-move-up',
+  'setup-stop-and-accept-gaps',
 ]);
 
 const refuse = (reason: string): SetupStep => ({ ok: false, reason });
@@ -168,6 +198,21 @@ export function runSetupTourMove(state: SetupState, move: SetupTourMove, personI
       return !state.goLive.stopTest.stoppedById || state.goLive.stopTest.resumedById ? refuse('Not stopped.') : runStopTest(state, personId);
     case 'setup-sign-go-live':
       return signGoLive(state, personId, log);
+    case 'setup-approve-screening':
+      return approveScreening(state, personId);
+    case 'setup-carry-out-go-live':
+      return carryOutGoLive(state, personId);
+    case 'setup-run-first-cycle':
+      return runFirstCycle(state);
+    case 'setup-first-review-move-up': {
+      // The tour's digital employee: the owner proposes the move up from its first review.
+      const a = state.digital.assignments.find((x) => x.employeeId === SETUP_TOUR_EMPLOYEE_ID && x.status === 'approved');
+      if (!a) return refuse('Not approved.');
+      const why = firstReviewRefusal(state, personId, a.id);
+      return why ? refuse(why) : proposeMoveUp(state, personId, a.id);
+    }
+    case 'setup-observe':
+      return observeGoLive(state, personId);
   }
 }
 

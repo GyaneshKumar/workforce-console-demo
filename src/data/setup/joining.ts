@@ -325,7 +325,14 @@ export function resumeJoining(state: SetupState, personId: string, employeeId: s
 /** Assigned, not paused and with no review yet: the ones whose first review is due. */
 function dueForReview(state: SetupState): AssignmentCase[] {
   return state.digital.assignments.filter(
-    (a) => a.status === 'approved' && latestAssignment(state, a.employeeId)?.id === a.id && !activePause(state, a.id) && !reviewOf(state, a.id),
+    (a) =>
+      a.status === 'approved' &&
+      latestAssignment(state, a.employeeId)?.id === a.id &&
+      !activePause(state, a.id) &&
+      !reviewOf(state, a.id) &&
+      // INT-11: one first review. Kept, or moved up, from the set-up Inbox after the month-end: reviewed.
+      !a.moveUp &&
+      !(state.digital.firstReviewKeptIds ?? []).includes(a.id),
   );
 }
 
@@ -333,7 +340,9 @@ function dueForReview(state: SetupState): AssignmentCase[] {
 export function firstReviewRefusal(state: SetupState): string | null {
   if (!state.running || !state.goLive.carriedOutById) return 'The first review comes 30 days after go-live. Carry out go-live first.';
   if (dueForReview(state).length === 0) {
-    return joiningOf(state).reviews.length ? 'The first reviews are raised.' : 'No digital employee is working: none assigned, or all paused.';
+    if (joiningOf(state).reviews.length) return 'The first reviews are raised.';
+    if (state.digital.assignments.some((a) => a.moveUp || (state.digital.firstReviewKeptIds ?? []).includes(a.id))) return 'The first review was made from the Inbox after the month-end.';
+    return 'No digital employee is working: none assigned, or all paused.';
   }
   return null;
 }
