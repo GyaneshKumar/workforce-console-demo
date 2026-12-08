@@ -171,7 +171,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                 }
               >
                 <div className="text-[12px] font-medium tabular-nums" style={{ color: 'var(--wc-navy-muted)' }}>
-                  Move {move.moveNumber}
+                  Stage {move.stageNumber}
                 </div>
                 <div className="text-[15px] font-medium leading-snug">{move.name}</div>
                 <div

@@ -22,7 +22,13 @@ import {
   getRosterActiveEmployeesForFlow,
   getRosterDesignedEmployeesForFlow,
 } from './employeeRoster';
-import { ALL_S2P_STEPS, S2P_STAGE_NAMES, s2pStagesAsFlowStages } from './s2pFlowData';
+import {
+  ALL_S2P_STEPS,
+  S2P_DUTY_DECISION_LIMIT,
+  S2P_STAGE_NAMES,
+  s2pNotLiveStepsLabel,
+  s2pStagesAsFlowStages,
+} from './s2pFlowData';
 import { money, S2P_STORY } from './s2pStory';
 
 export const BUSINESS_DAYS: Record<number, { chip: string; short: string; date: string }> = {
@@ -155,11 +161,11 @@ export const PEOPLE: PersonProfile[] = [
     initials: 'OC',
     role: 'Procurement operations lead',
     scope: 'Source to Pay · Order',
-    sees: 'Shortage requisitions (Source 1.2), draft purchase orders (Order 3.1), and PO approvals above the $4,000 automated limit and $25,000 buyer cap.',
+    sees: 'Shortage requisitions (Need 1.2), draft purchase orders (Order 3.1), and PO approvals above the $4,000 automated limit and $25,000 buyer cap.',
     does: 'Approves purchase orders (such as PO-4471 at $42,000 illustrative) above the buyer limit and oversees Buying assistant requisition & PO drafting.',
     avatarTone: 'navy',
     accessLevel: 'Procurement Operations Lead',
-    permissions: 'Approve POs > $4,000 · Oversee Source 1.2 & 3.1',
+    permissions: 'Approve POs > $4,000 · Oversee Need 1.2 & Order 3.1',
     lastActive: 'Today 08:23',
   },
   {
@@ -240,7 +246,7 @@ export const FLOWS: Record<FlowId, FlowConfig> = {
         id: 's2p-q2',
         prompt: 'How did Exceptions analyst handle PO-4471 and the $10,500 (illustrative) duty difference?',
         answer:
-          'PO-4471 ($42,000 illustrative), the Plant North receipt (10,000 units of NVK-IC-2207, lot L-2211), and Tembusu Microdevices invoice ($42,000 illustrative) matched cleanly, so Exceptions analyst released the supplier invoice. Because the customs entry carried $10,500 (illustrative) additional duty (China wafer origin vs $0 Malaysia model), the duty variance routed to Trade compliance analyst / Priya Raman for wafer-origin evidence and broker correction, with AP lead David Patel approving.',
+          'PO-4471 ($42,000 illustrative), the Plant North receipt (10,000 units of NVK-IC-2207, lot L-2211), and Tembusu Microdevices invoice ($42,000 illustrative) matched cleanly, so Exceptions analyst released the supplier invoice. Because the customs entry carried $10,500 (illustrative) additional duty (China wafer origin vs $0 Malaysia model), the Trade compliance analyst raised the duty difference at Invoice 5.4 and Priya Raman, the Trade compliance lead, decides it. The supplier invoice is not held for the duty.',
         sourceNote: 'Answered from Invoice 5.2 three-way match policy',
       },
       {
@@ -259,32 +265,33 @@ export const FLOWS: Record<FlowId, FlowConfig> = {
     briefByDay: {
       1: {
         dayLabel: 'Day 1 - Tue 17 Nov',
-        headline: 'Norvik Technologies weekly baseline: 148 invoices matched cleanly and 37 compliance screenings completed; PO-4471 $10,500 (illustrative) duty held for approval.',
+        headline: 'Norvik Technologies weekly baseline: 148 invoices matched cleanly and 37 compliance screenings completed; PO-4471 $10,500 (illustrative) duty difference waiting on the Trade compliance lead.',
         authoredBy: 'Cycle Summary · Verified by Supervisor',
         highlights: [
-          'Source and onboard 2.7: Onboarding specialist completed 37 trade compliance screenings; Tembusu Microdevices Sdn Bhd passed checks with payment held pending bank callback.',
+          'Source and onboard 2.8: Onboarding specialist completed 37 supplier re-screenings; Tembusu Microdevices Sdn Bhd passed checks with payment held pending bank callback.',
           'Invoice 5.2: Exceptions analyst cleared 148 supplier invoices within $25 / 1% tolerance, including PO-4471 ($42,000 illustrative) to Tembusu Microdevices.',
           'Invoice 5.4: Customs entry on lot L-2211 flagged $10,500 (illustrative) additional duty vs $0 (illustrative) model; broker correction drafted for approval.',
         ],
         attentionItems: [
-          'David Patel / CFO: approve or reject the $10,500 (illustrative) broker correction on PO-4471 / Lot L-2211.',
+          'Priya Raman (Trade compliance lead): decide the $10,500 (illustrative) duty difference on PO-4471 / Lot L-2211.',
           'Rafael Costa: confirm second-source supplier master & bank callback for Tembusu Microdevices (S2P-6104).',
           'Owen Carter: review PO-4471 $42,000 (illustrative) buyer limit escalation (S2P-3102).',
         ],
         plantOrSegmentNotes: [
-          { label: 'Source and onboard 2.7 (Live)', note: '37 screenings cleared · Tembusu Microdevices approved pending bank callback' },
-          { label: 'Invoice 5.2 (Live)', note: '148 invoices matched · $10,500 (illustrative) duty routed for sign-off' },
-          { label: 'Steps 1.1–2.6, 3.1–5.2, 6.2', note: 'Not onboarded yet · running manual Norvik process' },
+          { label: 'Source and onboard 2.8 (Live)', note: '37 screenings cleared · Tembusu Microdevices approved pending bank callback' },
+          { label: 'Invoice 5.2 (Live)', note: '148 invoices matched' },
+          { label: 'Invoice 5.4 (Live)', note: '$10,500 (illustrative) duty difference routed to the Trade compliance lead' },
+          { label: s2pNotLiveStepsLabel(), note: 'Done by people, a system job or the supplier, or designed and not onboarded yet' },
         ],
       },
       2: {
         dayLabel: 'Day 2 - Wed 18 Nov',
-        headline: 'Norvik Technologies: Onboarding specialist cleared 3 suppliers (Tembusu Microdevices held on bank verification); Exceptions analyst cleared PO-4471 invoice and routed $10,500 (illustrative) duty variance.',
+        headline: 'Norvik Technologies: Onboarding specialist cleared 3 suppliers (Tembusu Microdevices held on bank verification); Exceptions analyst matched the PO-4471 invoice and Trade compliance analyst routed the $10,500 (illustrative) duty difference to the Trade compliance lead.',
         authoredBy: 'Cycle Summary · Verified by Supervisor',
         highlights: [
-          'Source and onboard 2.7: Onboarding specialist checked 4 supplier packs; Tembusu Microdevices Sdn Bhd passed trade compliance ownership & Malaysia origin declaration and was approved by Rafael Costa (Supplier master lead), with payment blocked until bank verified.',
+          'Source and onboard 2.5: Onboarding specialist checked 4 supplier packs; Tembusu Microdevices Sdn Bhd passed trade compliance ownership & Malaysia origin declaration and was approved by Rafael Costa (Supplier master lead), with payment blocked until bank verified.',
           'Invoice 5.2: Exceptions analyst cleared 7 three-way matches ($66,610 illustrative total) within $25 / 1% tolerance, including Tembusu Microdevices supplier invoice ($42,000 illustrative on PO-4471).',
-          'Invoice 5.4: Customs entry on lot L-2211 showed $10,500 (illustrative) additional duty vs $0 (illustrative) landed cost model; routed to Trade compliance and AP lead David Patel.',
+          'Invoice 5.4: Customs entry on lot L-2211 showed $10,500 (illustrative) additional duty vs $0 (illustrative) landed cost model; routed to the Trade compliance lead, Priya Raman.',
         ],
         attentionItems: [
           'Priya Raman: request wafer-origin evidence from Tembusu Microdevices for lot L-2211 and propose broker correction ($10,500 illustrative duty).',
@@ -292,9 +299,10 @@ export const FLOWS: Record<FlowId, FlowConfig> = {
           'David Patel & Tom Gallagher: confirm Plant North dock receipt for PO-4478.',
         ],
         plantOrSegmentNotes: [
-          { label: 'Source and onboard 2.7 (Live)', note: '3 auto-cleared · Tembusu Microdevices approved (payment hold pending bank check)' },
-          { label: 'Invoice 5.2 (Live)', note: 'PO-4471 invoice released · $10,500 (illustrative) duty routed to Trade compliance & AP' },
-          { label: 'Steps 1.1–2.6, 3.1–5.2, 6.2', note: 'Not onboarded yet · running manual Norvik process' },
+          { label: 'Source and onboard 2.5 (Live)', note: '3 auto-cleared · Tembusu Microdevices approved (payment hold pending bank check)' },
+          { label: 'Invoice 5.2 (Live)', note: 'PO-4471 invoice matched and scheduled' },
+          { label: 'Invoice 5.4 (Live)', note: '$10,500 (illustrative) duty difference routed to the Trade compliance lead' },
+          { label: s2pNotLiveStepsLabel(), note: 'Done by people, a system job or the supplier, or designed and not onboarded yet' },
         ],
       },
     },
@@ -427,7 +435,7 @@ export const HANDLED_WITHOUT_YOU_TODAY: HandledAutoItem[] = [
     process: 'source-to-pay',
     department: 'Trade compliance',
     title: '37 compliance screenings',
-    detail: 'Trade compliance analyst & Onboarding specialist completed ownership, sanctions, and country-of-origin checks across Source and onboard 2.7.',
+    detail: 'Onboarding specialist completed ownership, sanctions, and country-of-origin checks across Source and onboard 2.5 and 2.8.',
     examplesRoute: 's2p-cases',
   },
 ];
@@ -464,8 +472,8 @@ export const SUPERVISOR_RULES: SupervisorRule[] = [
     flow: 'Source to Pay',
     process: 'source-to-pay',
     department: 'Accounts payable',
-    condition: 'Invoice 5.2 match or Invoice 5.4 duty difference > $25 or > 1% vs PO / receipt / landed cost model',
-    action: 'Route duty variance to Trade compliance lead & AP lead; hold payment release',
+    condition: `Invoice 5.2 match outside ${S2P_STORY.tolerance}, or Invoice 5.4 duty difference above ${money(S2P_DUTY_DECISION_LIMIT)} vs the landed cost`,
+    action: 'Route a match exception to the AP lead (5.3) and a duty difference to the Trade compliance lead (5.4); the supplier invoice is not held for the duty',
     owner: 'David Patel',
     state: 'Active',
   },
@@ -606,7 +614,7 @@ export const LOG_ENTRIES_BASE: LogEntry[] = [
     department: 'Procurement',
     actor: 'Onboarding specialist',
     actorType: 'Digital',
-    event: 'Completed sanctions, tax, and duplicate checks for Norvik supplier Tembusu Microdevices Sdn Bhd (Source and onboard 2.7)',
+    event: 'Completed sanctions, tax, and duplicate checks for Norvik supplier Tembusu Microdevices Sdn Bhd (Source and onboard 2.5)',
     outcome: 'Completed',
     checksum: 'chk-6d12',
   },
@@ -674,7 +682,7 @@ export const LOG_ENTRIES_POST_CYCLE: LogEntry[] = [
     department: 'Procurement',
     actor: 'Onboarding specialist',
     actorType: 'Digital',
-    event: 'Source and onboard 2.7: Cleared 3 supplier packs; placed payment hold on Tembusu Microdevices pending bank callback',
+    event: 'Source and onboard 2.5: Cleared 3 supplier packs; placed payment hold on Tembusu Microdevices pending bank callback',
     outcome: 'Escalated',
     checksum: 'chk-c89e',
   },
@@ -687,9 +695,22 @@ export const LOG_ENTRIES_POST_CYCLE: LogEntry[] = [
     department: 'Accounts payable',
     actor: 'Exceptions analyst',
     actorType: 'Digital',
-    event: 'Invoice 5.2: Released PO-4471 invoice ($42,000 illustrative) and 6 clean matches ($66,610 illustrative); routed $10,500 (illustrative) duty variance to Priya Raman & David Patel',
+    event: 'Invoice 5.2: Scheduled PO-4471 invoice ($42,000 illustrative) and 6 clean matches ($66,610 illustrative)',
     outcome: 'Completed',
     checksum: 'chk-d02f',
+  },
+  {
+    id: 'log-p4b',
+    tab: 'Activity',
+    timestamp: '08:12:30',
+    flow: 'Source to Pay',
+    process: 'source-to-pay',
+    department: 'Trade compliance',
+    actor: 'Trade compliance analyst',
+    actorType: 'Digital',
+    event: 'Invoice 5.4: Routed $10,500 (illustrative) duty difference on lot L-2211 to Priya Raman (Trade compliance lead)',
+    outcome: 'Escalated',
+    checksum: 'chk-d031',
   },
   ...LOG_ENTRIES_BASE,
 ];

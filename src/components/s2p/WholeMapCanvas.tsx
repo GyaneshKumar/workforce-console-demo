@@ -47,7 +47,7 @@ export const WholeMapCanvas: React.FC<WholeMapCanvasProps> = ({
   const dragStartRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
 
   const BOX_W = 204;
-  const BOX_H = showWorkings ? 228 : 146;
+  const BOX_H = showWorkings ? 228 : 206;
   const GAP_X = 68;
   const ROW_GAP = 68;
   const BAND_PAD_X = 20;

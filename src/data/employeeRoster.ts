@@ -4,6 +4,7 @@ import {
   DigitalEmployeeRecord,
   FlowId,
 } from '../types/console';
+import { S2P_STORY } from './s2pStory';
 
 export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
   // 1. Trade compliance: Trade compliance analyst
@@ -234,7 +235,7 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     ],
     decisionTiers: {
       actsWithinPolicy: [
-        'Auto-clears matches within $25 / 1% tolerance up to $15,000 threshold',
+        `Schedules a matched invoice for payment at any amount when it agrees ${S2P_STORY.tolerance}`,
         'Releases clean supplier invoice lines when PO, receipt, and invoice match',
         'Holds invoices with missing receipts',
       ],
@@ -434,7 +435,7 @@ const OPERATIONAL_META: Record<string, OperationalMeta> = {
     sentAfter: { 'source-to-pay': 2 },
     whoWorkGoesTo: { 'source-to-pay': 'David Patel (AP lead) & Priya Raman' },
     autonomy: 'Acts within its limits',
-    dailyLimit: 'Auto-clears clean matches up to $15,000 within $25 / 1% tolerance',
+    dailyLimit: `Schedules a matched invoice at any amount when it agrees ${S2P_STORY.tolerance}`,
     escalationThreshold: 'Price or quantity difference outside tolerance, or a missing receipt',
   },
   'emp-sourcing-analyst': {

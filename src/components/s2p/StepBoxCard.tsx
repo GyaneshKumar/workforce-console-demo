@@ -144,7 +144,7 @@ export const StepBoxCard: React.FC<StepBoxCardProps> = ({
               >
                 <span className="wc-dot wc-dot-tan" aria-hidden="true" />
                 <Lock size={13} />
-                <span>Blocked</span>
+                <span>Waiting on a person</span>
               </span>
             )}
             {isFailed && (
