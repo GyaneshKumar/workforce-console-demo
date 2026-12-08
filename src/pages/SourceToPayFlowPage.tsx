@@ -41,6 +41,7 @@ import { S2P_HISTORY_CASES } from '../data/s2pCases';
 import { OperationalCase, PersonProfile, RouteId } from '../types/console';
 import { pluralize } from '../utils/format';
 import { canUseControl } from '../access/screens';
+import { handleTabListKeyDown } from '../utils/tabListKeys';
 
 interface SourceToPayFlowPageProps {
   currentUser: PersonProfile;
@@ -888,6 +889,7 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
             className="inline-flex p-1 wc-control gap-1 self-start sm:self-auto"
             style={{ backgroundColor: 'transparent', border: '1px solid var(--wc-border)' }}
             role="tablist"
+            onKeyDown={handleTabListKeyDown}
             aria-label="Diagram view mode"
           >
             {(['By stage', 'Whole map'] as const).map((mode) => {
@@ -918,7 +920,15 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
       </section>
 
       {/* Row of SIX stage cards — neutral white; selected shown by 2px navy outline & bold title */}
-      <section ref={stagesRef} aria-label="Six stages" data-tour="tour-s2p-stages" className="space-y-2.5 scroll-mt-4">
+      {/* While the part timeline is open the strip stays in view from lg up, so a row lower in the
+          timeline still shows which stage it lights up (UI-15, 768px-high screens). */}
+      <section
+        ref={stagesRef}
+        aria-label="Six stages"
+        data-tour="tour-s2p-stages"
+        className={`space-y-2.5 scroll-mt-4 ${partOpen ? 'lg:sticky lg:top-0 lg:z-10 lg:py-2' : ''}`}
+        style={partOpen ? { backgroundColor: 'var(--wc-ground)' } : undefined}
+      >
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
           {stages.map((stage) => {
             const isSelected = viewMode === 'By stage' && selectedStageIndex === stage.index;
@@ -1094,7 +1104,7 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
                   role="alert"
                   className="px-5 py-3 flex flex-col gap-1.5"
                   style={{
-                    backgroundColor: '#FDF4F3',
+                    backgroundColor: 'var(--wc-bad-soft)',
                     borderBottom: '1px solid var(--wc-brick)',
                     color: 'var(--wc-navy)',
                   }}
@@ -1127,7 +1137,9 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
               )}
 
               {/* 3-Pane Editor Layout */}
-              <div className="flex flex-col lg:flex-row min-h-[540px]">
+              {/* Properties sit beside the canvas from xl; below that they go under it, so the canvas keeps
+                  the card's width at 1024 (UI-15: steps were out of view in a 180px canvas). */}
+              <div className="flex flex-col xl:flex-row min-h-[540px]">
                 {/* Admin tour step 3 highlights the palette and the canvas, not the properties panel */}
                 <div
                   data-tour="tour-s2p-decision-props"

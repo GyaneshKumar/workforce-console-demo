@@ -104,6 +104,12 @@ describe('bank detail change (section 4.3)', () => {
     expect(decide({ ...BANK, callBack: { spokeTo: 'Dana Wu', time: ' ' } }, 'confirm-call-back-and-approve', RAFAEL, '', '11:30').ok).toBe(false);
     expect(decide({ ...BANK, callBack: { spokeTo: '', time: '11:20' } }, 'confirm-call-back-and-approve', RAFAEL, '', '11:30').ok).toBe(false);
   });
+  it('call-back gate: the time of call must be a 24-hour HH:MM time (UI-15)', () => {
+    for (const time of ['soon', '11', '25:00', '11:6', 'eleven twenty']) {
+      expect(decide({ ...BANK, callBack: { spokeTo: 'Dana Wu', time } }, 'confirm-call-back-and-approve', RAFAEL, '', '11:30').ok).toBe(false);
+    }
+    expect(decide({ ...BANK, callBack: { spokeTo: 'Dana Wu', time: '09:05' } }, 'confirm-call-back-and-approve', RAFAEL, '', '11:30').ok).toBe(true);
+  });
   it('Confirm the call-back and approve: stays Needs a person, goes to the Controller, records the call-back', () => {
     const r = decide({ ...BANK, callBack: CALL_BACK }, 'confirm-call-back-and-approve', RAFAEL, '', '11:30');
     expect(r.ok && r.status).toBe('Needs a person');

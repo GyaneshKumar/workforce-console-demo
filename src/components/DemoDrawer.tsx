@@ -3,6 +3,7 @@ import { Building2, Calendar, Clock, Database, FileCheck2, RotateCcw, X } from '
 import { BUSINESS_DAYS } from '../data/mockData';
 import { DataSource, LlmMode } from '../types/console';
 import type { EvidenceControl } from '../utils/evidenceControl';
+import { useModalFocus } from './useModalFocus';
 
 interface DemoDrawerProps {
   open: boolean;
@@ -54,12 +55,14 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
+  const dialogRef = useModalFocus<HTMLDivElement>(open);
+
   if (!open) return null;
 
   const dayMeta = BUSINESS_DAYS[businessDay] ?? BUSINESS_DAYS[1];
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label="Demo controls">
+    <div ref={dialogRef} className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label="Demo controls">
       <div
         className="fixed inset-0"
         style={{ backgroundColor: 'var(--wc-overlay-scrim)' }}

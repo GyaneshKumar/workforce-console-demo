@@ -95,7 +95,7 @@ export const PartTimeline: React.FC<PartTimelineProps> = ({ rows, onHighlightSta
             onBlur={(e) => {
               if (!e.currentTarget.contains(e.relatedTarget as Node | null)) onHighlightStage(null);
             }}
-            className="py-3 grid grid-cols-[112px_minmax(0,1fr)] lg:grid-cols-[150px_minmax(0,1fr)_auto] gap-x-4 gap-y-1.5 items-start rounded-md outline-none focus-visible:ring-2 focus-visible:ring-[var(--wc-primary)] hover:bg-[var(--wc-surface-subtle)] px-2 -mx-2"
+            className="lg:scroll-mt-[272px] py-3 grid grid-cols-[112px_minmax(0,1fr)] lg:grid-cols-[150px_minmax(0,1fr)_auto] gap-x-4 gap-y-1.5 items-start rounded-md outline-none focus-visible:ring-2 focus-visible:ring-[var(--wc-primary)] hover:bg-[var(--wc-surface-subtle)] px-2 -mx-2"
             style={{ borderTop: i === 0 ? undefined : '1px solid var(--wc-line)' }}
           >
             <div className="text-[13px] tabular-nums min-w-0">
