@@ -180,7 +180,6 @@ import { appendLogs, initLedger, openLedgerWorkspace, resetLedger, restoreLedger
 import {
   closeRehearsal,
   FIRST_OPEN_STRIP_KEY,
-  initialWorkspaceStore,
   newOrganisationExists,
   openRehearsalCount,
   rehearsalOnly,
@@ -194,6 +193,7 @@ import {
   type WorkspaceStore,
 } from './workspace/workspace';
 import { dryRunRehearsalCases } from './workspace/rehearsal';
+import { loadWorkspaces, saveWorkspaces, type WorkspaceState } from './workspace/workspaceState';
 import { sampleJuneLogDrafts } from './workspace/replay';
 import { LiveOrganisationPage } from './pages/organisation/LiveOrganisationPage';
 import { EmptyOrganisationPrompt, LeaveSetupTourPrompt, ResetWorkspacePrompt } from './components/setup/OrgStatePrompts';
@@ -224,6 +224,15 @@ function createBaselineS2PVersions(): S2PWorkflowVersion[] {
       workflows: createDefaultS2PStageWorkflows(),
     },
   ];
+}
+
+/** K19: browser storage, or null where it is blocked. */
+function browserStorage(): Storage | null {
+  try {
+    return typeof window === 'undefined' ? null : window.localStorage;
+  } catch {
+    return null;
+  }
 }
 
 function loadInitialS2PVersions(): S2PWorkflowVersion[] {
@@ -365,18 +374,6 @@ const demoResetEntry = (): LogDraft => ({
 /** The cases of the opening state: anything else in the list was raised in this demo. */
 const OPENING_CASE_IDS: ReadonlySet<string> = new Set(POST_CYCLE_CASES.map((c) => c.id));
 
-/** K19: one workspace's own state, held while the other workspace is open (its log is held by the ledger store, per workspace). */
-interface WorkspaceState {
-  cases: OperationalCase[];
-  inboxDecisions: InboxDecision[];
-  proposalDecisions: ProposalDecision[];
-  businessDay: number;
-  cycleRan: boolean;
-  stops: Stops;
-  currentUser: PersonProfile;
-  now: string;
-  setup: SetupState;
-}
 
 /** OP-01 rule 7: the sample as a restoring tour found it, with its log. */
 interface LiveSample extends WorkspaceState {
@@ -408,6 +405,13 @@ const RESTORING_TOURS: readonly TourTrackId[] = ['source-to-pay', 'more-digital-
 
 export default function App() {
   const initialLocation = useMemo(() => parseHashLocation(), []);
+  // K19 "storage keys carry the workspace": a reload opens the workspace that was open, as it was.
+  const [boot] = useState(() => {
+    const loaded = loadWorkspaces(browserStorage());
+    if (loaded.active) setDemoNow(loaded.active.now);
+    return loaded;
+  });
+  const saved = boot.active;
   const [currentRoute, setCurrentRoute] = useState<RouteId>(initialLocation.route);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>(
     initialLocation.employeeId ?? 'emp-trade-compliance-analyst'
@@ -417,21 +421,21 @@ export default function App() {
     initialLocation.setupStageId ?? null
   );
   // OP-01: the app always opens on the live sample organisation; the empty one is entered by choice.
-  const [setup, setSetup] = useState<SetupState>(SETUP_INITIAL);
+  const [setup, setSetup] = useState<SetupState>(saved?.setup ?? SETUP_INITIAL);
   const [selectedDirectoryPersonId, setSelectedDirectoryPersonId] = useState<string | null>(null);
   // K14: stage 1's connection details, kept across a refresh; each save, test and step is logged.
   const directoryConnection = useDirectoryConnection((log) =>
     appendChangeLog({ process: 'source-to-pay', department: 'Oversight', event: log.event, tab: 'Activity', timestamp: log.timestamp, outcome: log.outcome }),
   );
-  const [currentUser, setCurrentUser] = useState<PersonProfile>(PEOPLE[0]);
-  const [businessDay, setBusinessDay] = useState<number>(1);
-  const [cycleRan, setCycleRan] = useState<boolean>(false);
+  const [currentUser, setCurrentUser] = useState<PersonProfile>(saved?.currentUser ?? PEOPLE[0]);
+  const [businessDay, setBusinessDay] = useState<number>(saved?.businessDay ?? 1);
+  const [cycleRan, setCycleRan] = useState<boolean>(saved?.cycleRan ?? false);
   const [llmMode, setLlmMode] = useState<LlmMode>('Recorded');
   const [dataSource, setDataSource] = useState<DataSource>('Seeded');
   // K8: stops at three levels (R12). Whole-workforce screens read `workforceStopped`.
-  const [stops, setStops] = useState<Stops>(NO_STOPS);
+  const [stops, setStops] = useState<Stops>(saved?.stops ?? NO_STOPS);
   const workforceStopped = isProcessStopped(stops, 'source-to-pay');
-  const [cases, setCases] = useState<OperationalCase[]>(POST_CYCLE_CASES);
+  const [cases, setCases] = useState<OperationalCase[]>(saved?.cases ?? POST_CYCLE_CASES);
   // QA: one set of cases for Home, Inbox, Cases and both badges, in the mode the console is in.
   // INT-11: an access request or first review raised during the first day (the welcome page's "Ask
   // the owner", a joiner) is in the owner's Inbox at once, beside the first day's cases.
@@ -455,9 +459,9 @@ export default function App() {
     // The set-up clock past the first month-end (Wed 1 Jul): the first day's labels and times follow it.
     if (firstDayShown && monthEndPassed) setDemoNow(MONTH_END_PASSED_CLOCK);
   }, [firstDayShown, monthEndPassed, dayZero]);
-  const [inboxDecisions, setInboxDecisions] = useState<InboxDecision[]>(INBOX_DECISIONS_INITIAL);
+  const [inboxDecisions, setInboxDecisions] = useState<InboxDecision[]>(saved?.inboxDecisions ?? INBOX_DECISIONS_INITIAL);
   const [proposalDecisions, setProposalDecisions] = useState<ProposalDecision[]>(
-    PROPOSAL_DECISIONS_POST_CYCLE
+    saved?.proposalDecisions ?? PROPOSAL_DECISIONS_POST_CYCLE
   );
   const [openCaseId, setOpenCaseId] = useState<string | null>(initialLocation.caseId ?? null);
   const [setupCaseId, setSetupCaseId] = useState<string | null>(initialLocation.setupCaseId ?? null);
@@ -472,8 +476,10 @@ export default function App() {
   // K7: the chained log in browser storage (src/audit/ledgerStore.ts).
   const ledger = useLedger();
   useEffect(() => {
-    void initLedger(SAMPLE_LOG_SEED);
-  }, []);
+    // K19: the open workspace's own chain, as stored.
+    if (boot.store.activeWorkspaceId === 'new-org') void openLedgerWorkspace('new-org', [], newOrganisationEntry());
+    else void initLedger(SAMPLE_LOG_SEED);
+  }, [boot]);
   /** Go-live's "Log verifies" check: the chain recomputed as stored, again whenever an entry is written. */
   const [goLiveLogCheck, setGoLiveLogCheck] = useState<LogChainCheck>(null);
   useEffect(() => {
@@ -513,6 +519,7 @@ export default function App() {
       return released.released;
     },
     toast: setDemoToast,
+    initial: saved?.people ?? null,
   });
   // INT-11, IN-01 rows 13 and 14: each People and access request waiting on a role owner is a case in
   // that owner's Inbox, decided on the case page; a request decided on People and access closes it.
@@ -522,9 +529,9 @@ export default function App() {
   }, [peopleRequests]);
   const [integrationsTab, setIntegrationsTab] = useState<IntegrationsTabId>('native');
   const [s2pWorkflowVersions, setS2pWorkflowVersions] = useState<S2PWorkflowVersion[]>(
-    loadInitialS2PVersions
+    () => saved?.policy.versions ?? loadInitialS2PVersions()
   );
-  const [limitsChangedCount, setLimitsChangedCount] = useState<number>(loadInitialLimitsChangedCount);
+  const [limitsChangedCount, setLimitsChangedCount] = useState<number>(() => saved?.policy.limitsChangedCount ?? loadInitialLimitsChangedCount());
 
   const [demoDrawerOpen, setDemoDrawerOpen] = useState<boolean>(false);
   const [tourOpen, setTourOpen] = useState<boolean>(false);
@@ -534,7 +541,7 @@ export default function App() {
   /** UI-14: starting the onboarding tour from a used demo asks to reset first. */
   const [setupTourPromptOpen, setSetupTourPromptOpen] = useState<boolean>(false);
   // K19: two workspaces, never mixed. The active one's state is the state above; the other is held here.
-  const [wsStore, setWsStore] = useState<WorkspaceStore<WorkspaceState>>(initialWorkspaceStore<WorkspaceState>);
+  const [wsStore, setWsStore] = useState<WorkspaceStore<WorkspaceState>>(boot.store);
   const activeWorkspaceId = wsStore.activeWorkspaceId;
   /** K19: the Rehearsal filter on Cases and Logs: in the new organisation only, after go-live only. */
   const rehearsalShown = activeWorkspaceId === 'new-org' && Boolean(setup.goLive.carriedOutById);
@@ -703,8 +710,8 @@ export default function App() {
   };
 
   /** EO-05: rows of People changes, and the people who left at a sync. Reset demo clears them. */
-  const [peopleChangeRows, setPeopleChangeRows] = useState<PeopleChangeRow[]>([]);
-  const [leftPersonIds, setLeftPersonIds] = useState<string[]>([]);
+  const [peopleChangeRows, setPeopleChangeRows] = useState<PeopleChangeRow[]>(saved?.peopleChangeRows ?? []);
+  const [leftPersonIds, setLeftPersonIds] = useState<string[]>(saved?.leftPersonIds ?? []);
   const peopleChangeContext = (): PeopleChangeContext => ({
     assignments: peopleAccess.state.assignments,
     cases,
@@ -805,7 +812,23 @@ export default function App() {
     currentUser,
     now: demoNow(),
     setup,
+    people: peopleAccess.state,
+    peopleChangeRows,
+    leftPersonIds,
+    policy: { versions: s2pWorkflowVersions, limitsChangedCount },
   });
+
+  // K19: every change to the open workspace, and every switch, is kept in the browser.
+  const peopleState = peopleAccess.state;
+  useEffect(() => {
+    const storage = browserStorage();
+    if (!storage) return;
+    try {
+      saveWorkspaces(storage, wsStore, workspaceNow());
+    } catch {
+      // Storage full or blocked: the workspaces stay in memory for this visit.
+    }
+  }, [wsStore, cases, inboxDecisions, proposalDecisions, businessDay, cycleRan, stops, currentUser, setup, peopleState, peopleChangeRows, leftPersonIds, s2pWorkflowVersions, limitsChangedCount]);
 
   /** OP-01 rule 7: the sample as a restoring tour found it. */
   const liveSampleNow = (): LiveSample => ({ ...workspaceNow(), ledger: [...ledger] });
@@ -820,6 +843,11 @@ export default function App() {
     setStops(held.stops);
     setCurrentUser(held.currentUser);
     setSetup(held.setup);
+    peopleAccess.restore(held.people);
+    setPeopleChangeRows(held.peopleChangeRows);
+    setLeftPersonIds(held.leftPersonIds);
+    setS2pWorkflowVersions(held.policy.versions);
+    setLimitsChangedCount(held.policy.limitsChangedCount);
     caseDecisions.reset();
     resetDemoClock();
     setDemoNow(held.now);
@@ -842,6 +870,12 @@ export default function App() {
     caseDecisions.reset();
     resetDemoClock();
     setSetup(startSetup());
+    // K19: its own People and access and its own policy, from the start.
+    peopleAccess.reset();
+    setPeopleChangeRows([]);
+    setLeftPersonIds([]);
+    setS2pWorkflowVersions(createBaselineS2PVersions());
+    setLimitsChangedCount(2);
     directoryConnection.reset();
     const admin = findSetupAdmin();
     if (admin) setCurrentUser(admin);
@@ -1551,12 +1585,6 @@ export default function App() {
       setS2pWorkflowVersions(nextVersions);
       const nextLimitsCount = limitsChangedCount + 1;
       setLimitsChangedCount(nextLimitsCount);
-      try {
-        localStorage.setItem(S2P_VERSIONS_STORAGE_KEY, JSON.stringify(nextVersions));
-        localStorage.setItem(S2P_LIMITS_CHANGED_KEY, String(nextLimitsCount));
-      } catch {
-        // Ignore storage quota errors
-      }
       what = `Version ${nextVersionNumber} of the Source to Pay stage ${change.stageIndex} workflow`;
     } else if (change.kind === 'connector') {
       const srv = mcpServers.find((x) => x.id === change.serverId);
