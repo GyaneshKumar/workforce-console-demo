@@ -56,7 +56,10 @@ import { LogsPage } from './pages/LogsPage';
 import { SourceToPayFlowPage } from './pages/SourceToPayFlowPage';
 import { SupervisorPage } from './pages/SupervisorPage';
 import { SetupDirectoryPage } from './pages/setup/SetupDirectoryPage';
+import { SetupDataPage } from './pages/setup/SetupDataPage';
 import { SetupLockedStagePage } from './pages/setup/SetupLockedStagePage';
+import { SetupRolesPage } from './pages/setup/SetupRolesPage';
+import { SetupSystemsPage } from './pages/setup/SetupSystemsPage';
 import { SetupStartPage } from './pages/setup/SetupStartPage';
 import {
   findSetupStage,
@@ -68,6 +71,8 @@ import {
   SetupStageId,
   SetupState,
   startSetup,
+  completeDirectoryStage,
+  SetupStep,
   testDirectoryConnection,
 } from './data/setupData';
 import {
@@ -175,7 +180,7 @@ function parseHashLocation(): HashLocation {
     ([, path]) => path === cleanHash
   );
   // Change requests left the menu (a configuration change is a case): its address opens Home.
-  return entry && entry[0] !== 'change-requests'
+  return entry && entry[0] !== 'change-requests' && entry[0] !== 'architecture'
     ? { route: entry[0], employeeId: null, redirectHome: false }
     : { route: 'home', employeeId: null, redirectHome: true };
 }
@@ -826,11 +831,19 @@ export default function App() {
 
   const setupStatusOf = (stageId: SetupStageId) => setupStageStatus(setup, stageId);
 
+  /** Applies a set-up action from a stage screen and writes its log line. */
+  const applySetupStep = (step: SetupStep) => {
+    if (!step.ok) return;
+    setSetup(step.next);
+    appendChangeLog({ process: 'source-to-pay', department: 'Oversight', event: step.log.event, tab: 'Activity', timestamp: step.log.timestamp });
+  };
+
   const renderSetupPage = () => {
     const stage = setupStageId ? findSetupStage(setupStageId) : undefined;
     if (!stage) {
       return (
         <SetupStartPage
+          setup={setup}
           statusOf={setupStatusOf}
           onOpenStage={openSetupStage}
           actionLabelOf={(s) => setupStageActionLabel(setup, s)}
@@ -847,8 +860,18 @@ export default function App() {
           }
           onTestConnection={() => setSetup(testDirectoryConnection)}
           onSyncNow={handleDirectorySync}
+          onMapRoles={() => {
+            if (setupStatusOf('directory') === 'current') applySetupStep(completeDirectoryStage(setup));
+            openSetupStage('roles-and-scope');
+          }}
         />
       );
+    }
+    if (setupStatusOf(stage.id) !== 'locked') {
+      const stageProps = { setup, personId: currentUser.id, statusOf: setupStatusOf, onStep: applySetupStep, onOpenStage: openSetupStage };
+      if (stage.id === 'roles-and-scope') return <SetupRolesPage {...stageProps} />;
+      if (stage.id === 'systems') return <SetupSystemsPage {...stageProps} />;
+      if (stage.id === 'data-in-step') return <SetupDataPage {...stageProps} />;
     }
     return (
       <SetupLockedStagePage
