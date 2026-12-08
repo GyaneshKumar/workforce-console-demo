@@ -193,3 +193,46 @@ export const ALL_CASE_STATUSES = Object.keys(CASE_STATUS_KEYS) as CaseStatusName
 export const OWNER_DECIDED_CASE_TYPES: readonly OwnerDecidedCaseType[] = [
   'config-change', 'access-request', 'agent-assignment', 'agent-move-up',
 ];
+
+/**
+ * What an access question is about (K2): the third argument of `can()` in src/access/can.ts.
+ * Every field is optional. Leave the resource out to ask "may this person do this at all"
+ * (for example, whether to show a page); pass the facts of one case, change or digital
+ * employee to ask about that one thing. Fields a permission does not use are ignored.
+ */
+export interface AccessResource {
+  /** Stage of Source to Pay the case is in. Checked against assignment scope. K4 passes the case's `stage`. */
+  stage?: S2PStage;
+  /** Purchasing category. Checked against assignment scope unless `caseType` is process-scoped (A7). K4 passes the case's `category`. */
+  category?: string;
+  /** Legal entity. Checked against assignment scope. K4 passes the case's `entity`. */
+  entity?: string;
+  /**
+   * Case type. When the routing row's `scopeFrom` is 'process', only stage and entity must
+   * match (A7); when 'category' or absent, category must match as well. K4 passes it.
+   */
+  caseType?: CaseType;
+  /** Marks the resource as a case or a log entry about one. `log.view` for roles without oversight needs it ("own cases"). K4 and K7 pass it. */
+  caseId?: string;
+  /**
+   * The role that decides the case now, from `route()`. `null`: the case needs no decision (A8).
+   * Needed by `case.claim`, `case.decide` and `case.takeover`; without it they are denied. K4 and K5 pass it.
+   */
+  decidingRoleId?: RoleId | null;
+  /**
+   * The role the case went to after the time limit (the deciding role's `roleAboveId`).
+   * Holders of it may claim, decide and take over as well as the deciding role. K6 passes it
+   * once the time limit has passed (or moves `decidingRoleId` itself; both work).
+   */
+  escalatedToRoleId?: RoleId;
+  /**
+   * The role a configuration, people or digital employee assignment change concerns
+   * (`concernsRoleId`, A2). `config.approve`, `people.approve` and `agent.assign.approve` are
+   * allowed only to a holder of the role that decides it. K9 and K10 pass it.
+   */
+  roleId?: RoleId;
+  /** Roles held by whoever raised that change, for the A2 rule "the raiser holds the owner role". K9 and K10 pass it. Ignored when `decidingRoleId` is given. */
+  raisedByRoleIds?: readonly RoleId[];
+  /** `stop.agent`: the role the digital employee runs under (K3's `runsUnderRoleId`). K8 passes it. */
+  runsUnderRoleId?: RoleId;
+}

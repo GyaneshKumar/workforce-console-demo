@@ -77,11 +77,38 @@ export function authorityRowsInLookupOrder(caseType: CaseType): AuthorityRow[] {
 /**
  * The one authority row for a case type and amount (A3): the first row, by `max` ascending
  * with null last, where `amount <= max` or `max` is null. Pass 0 for a case with no amount.
- * Throws if no row matches, which only a case type with no rows (a broken table) can cause.
+ * Throws on an amount that is not a finite number >= 0, and if no row matches, which only a
+ * case type with no rows (a broken table) can cause.
+ * This may return a `noCaseRaised` row (the Buyer's own POs). To route a case, use
+ * `findDecidingRow`, which refuses such a row.
  */
 export function findAuthorityRow(caseType: CaseType, amount: number): AuthorityRow {
+  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0) {
+    throw new RangeError(`Amount must be a finite number of 0 or more, got ${String(amount)} for ${caseType}`);
+  }
   const row = authorityRowsInLookupOrder(caseType).find((r) => r.max === null || amount <= r.max);
   if (!row) throw new Error(`No authority row for ${caseType} at ${amount}`);
+  return row;
+}
+
+/** Thrown by `findDecidingRow` when the amount falls in a band that never raises a case (A3). */
+export class NoCaseRaisedError extends Error {
+  readonly row: AuthorityRow;
+  constructor(row: AuthorityRow, amount: number) {
+    super(`No case is raised for ${row.caseType} at ${amount}: ${row.note ?? 'the band raises no case'}`);
+    this.name = 'NoCaseRaisedError';
+    this.row = row;
+  }
+}
+
+/**
+ * The authority row that decides a raised case. Same lookup as `findAuthorityRow`, but throws
+ * `NoCaseRaisedError` when the matching row has `noCaseRaised` (a PO up to the buyer limit),
+ * so a caller can never route a case to the Buyer.
+ */
+export function findDecidingRow(caseType: CaseType, amount: number): AuthorityRow {
+  const row = findAuthorityRow(caseType, amount);
+  if (row.noCaseRaised) throw new NoCaseRaisedError(row, amount);
   return row;
 }
 
@@ -90,10 +117,15 @@ export function findAuthorityRow(caseType: CaseType, amount: number): AuthorityR
  * person who raised the case holds that owner role, the owner role's `roleAboveId`.
  * A change concerning the CFO role is decided by the Controller. Where the owner has no
  * role above (the CFO), the Controller decides, by the same rule.
+ *
+ * `raiser` is either the role ids the raiser holds (preferred: the "raiser holds the owner
+ * role" rule is then applied here and nowhere else) or, for callers that already know,
+ * whether the raiser holds the owner role.
  */
-export function ownerDecidingRoleId(concernsRoleId: RoleId, raiserHoldsOwnerRole: boolean): RoleId {
+export function ownerDecidingRoleId(concernsRoleId: RoleId, raiser: boolean | readonly RoleId[]): RoleId {
   if (concernsRoleId === 'cfo') return 'controller';
   const owner = ROLES_BY_ID[concernsRoleId].ownerRoleId;
+  const raiserHoldsOwnerRole = typeof raiser === 'boolean' ? raiser : raiser.includes(owner);
   if (!raiserHoldsOwnerRole) return owner;
   return ROLES_BY_ID[owner].roleAboveId ?? 'controller';
 }
