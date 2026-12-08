@@ -517,11 +517,47 @@ export function countWord(n: number): string {
  * The Home headline (section 3.4): "Nothing needs you right now. Four decisions are with
  * your team." Derived from the cases, so after a decision it reads "Three decisions ...".
  */
-export function homeDecisionsHeadline(person: AccessPerson, cases: readonly OperationalCase[]): string {
+export function homeDecisionsHeadline(
+  person: AccessPerson,
+  cases: readonly OperationalCase[],
+  /** Who holds the other decisions: "your team" for the CFO, "others" for everyone else. */
+  withWhom = 'your team'
+): string {
   const mine = casesToDecideFor(person, cases).length;
   const team = teamDecisionsFor(person, cases).length;
   const first = mine === 0 ? 'Nothing needs you right now.' : `${countWord(mine)} ${mine === 1 ? 'decision needs' : 'decisions need'} you.`;
   const second =
-    team === 0 ? 'No decisions are with your team.' : `${countWord(team)} ${team === 1 ? 'decision is' : 'decisions are'} with your team.`;
+    team === 0
+      ? `No decisions are with ${withWhom}.`
+      : `${countWord(team)} ${team === 1 ? 'decision is' : 'decisions are'} with ${withWhom}.`;
   return `${first} ${second}`;
+}
+
+/** The names of the seeded people who hold a role, in seed order. */
+function holderNames(roleId: RoleId, people: readonly NamedPerson[]): string[] {
+  const ids = [...new Set(ROLE_ASSIGNMENTS.filter((a) => a.roleId === roleId).map((a) => a.personId))];
+  return ids.map((id) => people.find((p) => p.id === id)?.name).filter((n): n is string => Boolean(n));
+}
+
+/** "Rafael Costa (Supplier master lead)", or the role name alone when nobody holds it. */
+function deciderLine(roleId: RoleId, people: readonly NamedPerson[]): string {
+  const names = holderNames(roleId, people);
+  return names.length ? `${names.join(', ')} (${roleName(roleId)})` : roleName(roleId);
+}
+
+/**
+ * The Brief's "Needs human attention" list: every case waiting for a person, in table order,
+ * as "S2P-6105 · Claim back $10,500 duty on lot L-2211? · Priya Raman (Trade compliance lead)".
+ * Built from the case rows, so ids, titles, amounts and deciders cannot drift from section 3.4.
+ */
+export function briefAttentionItems(cases: readonly OperationalCase[], people: readonly NamedPerson[]): string[] {
+  return cases.filter(waitsForAPerson).flatMap((c) => {
+    const decidingRoleId = c.decidingRoleId;
+    if (!decidingRoleId) return [];
+    const claimer = c.claimedBy ? people.find((p) => p.id === c.claimedBy?.personId)?.name : undefined;
+    const decider = claimer ? `${claimer} (${roleName(decidingRoleId)})` : deciderLine(decidingRoleId, people);
+    const second = c.secondApproval ? `, then ${deciderLine(c.secondApproval.roleId, people)} as second approver` : '';
+    const amount = c.amount !== undefined && !c.title.includes(money(c.amount)) ? ` · ${money(c.amount)}` : '';
+    return [`${c.id} · ${c.title}${amount} · ${decider}${second}`];
+  });
 }
