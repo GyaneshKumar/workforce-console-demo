@@ -343,7 +343,7 @@ export const SetupSystemsPage: React.FC<SetupSystemsPageProps> = ({ setup, perso
 
   const stateChip = (system: SetupSystem) => {
     const id = idOf(system);
-    if (!id) return <span className="wc-chip wc-chip-neutral">{system.state === 'simulated' ? 'Connected in stage 7' : 'Planned'}</span>;
+    if (!id) return <span className="wc-chip wc-chip-neutral">{system.state === 'simulated' ? 'Chosen in stage 7, if needed' : 'Planned'}</span>;
     const c = systemConnection(setup, id);
     if (c?.leftOutReason) return <span className="wc-chip wc-chip-neutral">Not connected</span>;
     if (sent && setup.systems.sentIds?.includes(id))
@@ -439,7 +439,7 @@ export const SetupSystemsPage: React.FC<SetupSystemsPageProps> = ({ setup, perso
           <p className="px-4 py-3 text-[13px]" style={{ ...muted, borderTop: '1px solid var(--wc-line)' }}>
             Every system starts not connected. Write access is never given to a connection: "read and propose" lets a
             digital employee propose a change for a person to make. The console never releases a payment. Sanctions
-            screening is connected in stage 7.
+            screening is connected in stage 7, only if the Admin chooses to.
           </p>
         </section>
 

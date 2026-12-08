@@ -262,6 +262,16 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
       const decider = setupRequestDecider(state, a.roleId).roleId;
       items.push({ id: a.id, kind: 'agent-assignment', inboxKind: 'decision', stageId: 'digital-employees', question, sentLine: `${setupPersonWithLabel(state, a.proposedById)} · Tue 9 Jun, ${a.proposedAt}`, timer: requestTimerText(decider), record, roleId: a.roleId, assignmentId: a.id, deciderIds: whoMay(state, (p) => decideAssignmentRefusal(state, p, a.id) === null), waitsOnRoleId: decider });
     }
+    // QA: a proposal the owner sent back is a request in the Admin's Inbox, to change and propose again.
+    if (a.status === 'sent-back' && state.stage === 6) {
+      const by = a.decidedById ? setupPersonWithLabel(state, a.decidedById) : roleName(setupRequestDecider(state, a.roleId).roleId);
+      items.push({
+        id: a.id, kind: 'agent-assignment', inboxKind: 'request', stageId: 'digital-employees',
+        question: `${a.decidedById ? personName(a.decidedById) : 'The owner'} sent the ${name} back: change and propose again?`,
+        sentLine: by, timer: null, record: null, roleId: a.roleId, assignmentId: a.id,
+        deciderIds: whoMay(state, (p) => p === ADMIN), waitsOnRoleId: 'admin',
+      });
+    }
     // First review after one month-end in "proposes only": the owner of the role keeps it or proposes a move up.
     const reviewers = whoMay(state, (p) => firstReviewRefusal(state, p, a.id) === null);
     if (reviewers.length > 0) {
@@ -281,7 +291,6 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
 
   // Stage 8: the dry run, its result for the holders, gaps to accept, the stop test, the two signatures, carrying out.
   if (state.stage === 7) {
-    const prep = (t: string) => `${adminLabel} · Wed 10 Jun, ${t}`;
     const dryRunners = whoMay(state, (p) => dryRunRefusal(state, p) === null);
     if (dryRunners.length > 0) {
       items.push({ id: 'DRY-0001', kind: 'dry-run', inboxKind: 'request', stageId: 'go-live', question: 'Run the dry run on May invoices?', sentLine: `Go-live checklist · Wed 10 Jun, 08:00`, timer: null, record: null, deciderIds: dryRunners, waitsOnRoleId: GO_LIVE_CARRIER_ROLE_ID });
@@ -299,7 +308,7 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
       items.push({
         id: 'STP-0001', kind: 'stop-test', inboxKind: 'request', stageId: 'go-live',
         question: stopped ? 'Resume after the stop control test, as second person?' : 'Stop all digital employees, as a rehearsal?',
-        sentLine: stopped ? `${setupPersonWithLabel(state, stopped)} stopped all · Wed 10 Jun, ${GO_LIVE_TIMES.stopped}` : prep('14:30'),
+        sentLine: stopped ? `${setupPersonWithLabel(state, stopped)} stopped all · Wed 10 Jun, ${GO_LIVE_TIMES.stopped}` : 'Go-live checklist · Wed 10 Jun, 14:30',
         timer: null, record: null, deciderIds: stoppers, waitsOnRoleId: GO_LIVE_SIGNERS.first,
       });
     }
@@ -309,12 +318,12 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
       const id = `GAP-${String(goLiveRoleGaps(state).indexOf(roleId) + 1).padStart(4, '0')}`;
       const question = `Accept the ${roleName(roleId)} gap and go live without it?`;
       const record = setupApprovalCase({
-        id, kind: 'gap', question, concernsRoleId: roleId, raisedBy: adminRaiser, raisedByLabel: adminLabel, raiserRoleIds: ['admin'],
+        id, kind: 'gap', question, concernsRoleId: roleId, raisedBy: adminRaiser, raisedByLabel: 'Go-live checklist', raiserRoleIds: ['admin'],
         raisedAt: isoAt('Wed 10 Jun', '10:00'), stage: 'invoice', stageLine: 'Set-up stage 8 · Go-live',
         summary: `Nobody holds ${roleName(roleId)}. Its owner can accept the gap with a reason; it is then shown as accepted on the go-live record, never as passed.`,
       });
       const owner = setupRequestDecider(state, roleId).roleId;
-      items.push({ id, kind: 'gap', inboxKind: 'decision', stageId: 'go-live', question, sentLine: `${adminLabel} · Wed 10 Jun, 10:00`, timer: requestTimerText(owner), record, roleId, deciderIds: whoMay(state, (p) => acceptGapRefusal(state, p, roleId) === null), waitsOnRoleId: owner });
+      items.push({ id, kind: 'gap', inboxKind: 'decision', stageId: 'go-live', question, sentLine: 'Go-live checklist · Wed 10 Jun, 10:00', timer: requestTimerText(owner), record, roleId, deciderIds: whoMay(state, (p) => acceptGapRefusal(state, p, roleId) === null), waitsOnRoleId: owner });
     }
     const signers = whoMay(state, (p) => signGoLiveRefusal(state, p, log) === null);
     if (signers.length > 0) {

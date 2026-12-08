@@ -205,8 +205,8 @@ export const UndoForTenSeconds: React.FC<{ onUndo: () => void }> = ({ onUndo }) 
 /** Two-column facts list. */
 export const Facts: React.FC<{ rows: [string, React.ReactNode][] }> = ({ rows }) => (
   <dl className="mt-3 grid grid-cols-[110px_1fr] gap-x-3 gap-y-2 text-[13px]">
-    {rows.map(([k, v]) => (
-      <React.Fragment key={k}>
+    {rows.map(([k, v], i) => (
+      <React.Fragment key={`${k}-${i}`}>
         <dt style={muted}>{k}</dt>
         <dd>{v}</dd>
       </React.Fragment>
