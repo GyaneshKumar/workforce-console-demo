@@ -412,7 +412,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
                   onClick={() => setActiveTab(t.id)}
                   className="px-4 py-1.5 text-[13px] font-medium wc-control cursor-pointer transition-colors whitespace-nowrap"
                   style={{
-                    backgroundColor: active ? 'var(--wc-navy)' : 'transparent',
+                    backgroundColor: active ? 'var(--wc-primary)' : 'transparent',
                     color: active ? 'var(--wc-card)' : 'var(--wc-navy)',
                   }}
                 >
@@ -444,7 +444,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
               key={nc.id}
               type="button"
               onClick={() => setSelectedNativeId(nc.id)}
-              className="text-left p-4 wc-control transition-colors hover:bg-[#F5F6F7] cursor-pointer flex flex-col justify-between gap-3 min-w-0"
+              className="text-left p-4 wc-control transition-colors hover:bg-[var(--wc-hover)] cursor-pointer flex flex-col justify-between gap-3 min-w-0"
               style={{
                 backgroundColor: 'var(--wc-card)',
                 border: '1px solid var(--wc-border)',
@@ -1269,7 +1269,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
                         setSelectedNativeId(null);
                         onOpenEmployeeProfile(empTitle);
                       }}
-                      className="wc-badge-data cursor-pointer hover:bg-[#F5F6F7] transition-colors"
+                      className="wc-badge-data cursor-pointer hover:bg-[var(--wc-hover)] transition-colors"
                     >
                       {empTitle}
                     </button>
@@ -1533,7 +1533,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
                       onClick={() => setProposedAccessLevel(lvl)}
                       className="px-3 py-2 text-[13px] font-medium wc-control cursor-pointer"
                       style={{
-                        backgroundColor: active ? 'var(--wc-navy)' : 'transparent',
+                        backgroundColor: active ? 'var(--wc-primary)' : 'transparent',
                         color: active ? 'var(--wc-card)' : 'var(--wc-navy)',
                         border: '1px solid var(--wc-border)',
                       }}

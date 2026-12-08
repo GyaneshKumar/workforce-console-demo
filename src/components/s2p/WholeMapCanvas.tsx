@@ -321,7 +321,7 @@ export const WholeMapCanvas: React.FC<WholeMapCanvasProps> = ({
                 refY="4"
                 orient="auto"
               >
-                <path d="M0,1 L7,4 L0,7 Z" fill="rgba(30, 60, 83, 0.55)" />
+                <path d="M0,1 L7,4 L0,7 Z" fill="var(--wc-edge)" />
               </marker>
               <marker
                 id="wm-arrow-hi"
@@ -331,7 +331,7 @@ export const WholeMapCanvas: React.FC<WholeMapCanvasProps> = ({
                 refY="4.5"
                 orient="auto"
               >
-                <path d="M0,1 L8,4.5 L0,8 Z" fill="#1E3C53" />
+                <path d="M0,1 L8,4.5 L0,8 Z" fill="var(--wc-ink)" />
               </marker>
             </defs>
 
@@ -382,7 +382,7 @@ export const WholeMapCanvas: React.FC<WholeMapCanvasProps> = ({
                   <path
                     d={pathD}
                     fill="none"
-                    stroke={highlighted ? '#1E3C53' : 'rgba(30, 60, 83, 0.45)'}
+                    stroke={highlighted ? 'var(--wc-ink)' : 'var(--wc-edge)'}
                     strokeWidth={highlighted ? 2.4 : 1.5}
                     strokeDasharray={edge.dashed ? '6 5' : undefined}
                     markerEnd={highlighted ? 'url(#wm-arrow-hi)' : 'url(#wm-arrow-def)'}
@@ -394,7 +394,7 @@ export const WholeMapCanvas: React.FC<WholeMapCanvasProps> = ({
                       textAnchor="middle"
                       fontSize="13"
                       fontWeight={highlighted ? '700' : '500'}
-                      fill="#1E3C53"
+                      fill="var(--wc-ink)"
                     >
                       {edge.label}
                     </text>

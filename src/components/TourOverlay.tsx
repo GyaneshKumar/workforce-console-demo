@@ -337,7 +337,7 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
     return (
       <div
         className="fixed inset-0 z-50 flex items-center justify-center p-4"
-        style={{ backgroundColor: 'rgba(30, 60, 83, 0.16)' }}
+        style={{ backgroundColor: 'var(--wc-tour-scrim)' }}
         role="dialog"
         aria-modal="true"
         aria-label="Guided tour complete"
@@ -360,7 +360,7 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
               className="h-full transition-all duration-200"
               style={{
                 width: '100%',
-                backgroundColor: 'var(--wc-navy)',
+                backgroundColor: 'var(--wc-primary)',
               }}
             />
           </div>
@@ -437,15 +437,15 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
             width: `${spotlight.width}px`,
             height: `${spotlight.height}px`,
             borderRadius: '10px',
-            border: '2px solid var(--wc-navy)',
-            boxShadow: '0 0 0 9999px rgba(30, 60, 83, 0.16)',
+            border: '2px solid var(--wc-primary)',
+            boxShadow: '0 0 0 9999px var(--wc-tour-scrim)',
           }}
         />
       ) : (
         <div
           aria-hidden="true"
           className="fixed inset-0 pointer-events-none"
-          style={{ backgroundColor: 'rgba(30, 60, 83, 0.16)' }}
+          style={{ backgroundColor: 'var(--wc-tour-scrim)' }}
         />
       )}
 
@@ -472,7 +472,7 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
             className="h-full transition-all duration-200"
             style={{
               width: `${progressPct}%`,
-              backgroundColor: 'var(--wc-navy)',
+              backgroundColor: 'var(--wc-primary)',
             }}
           />
         </div>

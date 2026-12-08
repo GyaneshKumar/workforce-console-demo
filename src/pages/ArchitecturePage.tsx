@@ -9,7 +9,7 @@ interface ArchitecturePageProps {
 export const ArchitecturePage: React.FC<ArchitecturePageProps> = ({ tourTargetId }) => {
   const highlightStyle =
     tourTargetId === 'architecture-region'
-      ? { outline: '3px solid var(--wc-navy)', outlineOffset: '4px' }
+      ? { outline: '3px solid var(--wc-primary)', outlineOffset: '4px' }
       : undefined;
 
   return (

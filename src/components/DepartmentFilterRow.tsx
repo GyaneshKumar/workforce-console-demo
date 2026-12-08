@@ -34,9 +34,9 @@ export const DepartmentFilterRow: React.FC<DepartmentFilterRowProps> = ({ value,
             aria-pressed={active}
             className="px-3 py-1.5 text-[13px] font-medium wc-control cursor-pointer transition-colors whitespace-nowrap"
             style={{
-              backgroundColor: active ? 'var(--wc-navy)' : 'transparent',
+              backgroundColor: active ? 'var(--wc-primary)' : 'transparent',
               color: active ? 'var(--wc-card)' : 'var(--wc-navy)',
-              border: active ? '1px solid var(--wc-navy)' : '1px solid var(--wc-border)',
+              border: active ? '1px solid var(--wc-primary)' : '1px solid var(--wc-border)',
             }}
           >
             {dept}

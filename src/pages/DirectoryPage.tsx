@@ -380,7 +380,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                       <button
                         type="button"
                         onClick={() => setSelectedPerson(person)}
-                        className="w-full text-left group flex flex-wrap items-center justify-between gap-3 p-3 wc-control hover:bg-[#F5F6F7] transition-colors cursor-pointer min-w-0"
+                        className="w-full text-left group flex flex-wrap items-center justify-between gap-3 p-3 wc-control hover:bg-[var(--wc-hover)] transition-colors cursor-pointer min-w-0"
                         style={{ border: '1px solid transparent' }}
                       >
                         <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -431,7 +431,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => setSelectedPerson(sub.person)}
-                                  className="w-full text-left group flex flex-wrap items-center justify-between gap-3 p-3 wc-control hover:bg-[#F5F6F7] transition-colors cursor-pointer min-w-0"
+                                  className="w-full text-left group flex flex-wrap items-center justify-between gap-3 p-3 wc-control hover:bg-[var(--wc-hover)] transition-colors cursor-pointer min-w-0"
                                   style={{ border: '1px solid var(--wc-border)' }}
                                 >
                                   <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -482,7 +482,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                                             key={emp.id}
                                             type="button"
                                             onClick={() => onOpenEmployeeProfile(emp.id)}
-                                            className="w-full text-left group p-3.5 wc-tile-cream hover:bg-[#F5F6F7] transition-colors cursor-pointer flex flex-wrap items-center justify-between gap-3 min-w-0"
+                                            className="w-full text-left group p-3.5 wc-tile-cream hover:bg-[var(--wc-hover)] transition-colors cursor-pointer flex flex-wrap items-center justify-between gap-3 min-w-0"
                                           >
                                             <div className="space-y-1.5 min-w-0 flex-1">
                                               <div className="flex flex-wrap items-center gap-2">
@@ -563,7 +563,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                                   key={emp.id}
                                   type="button"
                                   onClick={() => onOpenEmployeeProfile(emp.id)}
-                                  className="w-full text-left group p-3.5 wc-tile-cream hover:bg-[#F5F6F7] transition-colors cursor-pointer flex flex-wrap items-center justify-between gap-3 min-w-0"
+                                  className="w-full text-left group p-3.5 wc-tile-cream hover:bg-[var(--wc-hover)] transition-colors cursor-pointer flex flex-wrap items-center justify-between gap-3 min-w-0"
                                 >
                                   <div className="space-y-1.5 min-w-0 flex-1">
                                     <div className="flex flex-wrap items-center gap-2">
@@ -646,7 +646,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                           key={emp.id}
                           type="button"
                           onClick={() => onOpenEmployeeProfile(emp.id)}
-                          className="w-full text-left p-3.5 wc-tile-cream hover:bg-[#F5F6F7] transition-colors cursor-pointer flex flex-wrap items-center justify-between gap-3"
+                          className="w-full text-left p-3.5 wc-tile-cream hover:bg-[var(--wc-hover)] transition-colors cursor-pointer flex flex-wrap items-center justify-between gap-3"
                         >
                           <div className="flex flex-wrap items-center gap-2 min-w-0">
                             <span className="text-[15px] font-medium wc-wrap-anywhere">{emp.title}</span>
@@ -817,7 +817,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                             key={sub.id}
                             type="button"
                             onClick={() => setSelectedPerson(sub)}
-                            className="w-full text-left p-3 wc-tile-cream hover:bg-[#F5F6F7] transition-colors cursor-pointer flex items-center justify-between gap-2 text-[13px]"
+                            className="w-full text-left p-3 wc-tile-cream hover:bg-[var(--wc-hover)] transition-colors cursor-pointer flex items-center justify-between gap-2 text-[13px]"
                           >
                             <div className="flex items-center gap-2 min-w-0">
                               <User size={15} className="shrink-0" style={{ color: 'var(--wc-navy-muted)' }} />
@@ -845,7 +845,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                               closeDrawer();
                               onOpenEmployeeProfile(emp.id);
                             }}
-                            className="w-full text-left p-3 wc-tile-cream hover:bg-[#F5F6F7] transition-colors cursor-pointer flex items-center justify-between gap-2 text-[13px]"
+                            className="w-full text-left p-3 wc-tile-cream hover:bg-[var(--wc-hover)] transition-colors cursor-pointer flex items-center justify-between gap-2 text-[13px]"
                           >
                             <div className="flex items-center gap-2 min-w-0">
                               <Bot size={15} className="shrink-0" style={{ color: 'var(--wc-navy-muted)' }} />

@@ -35,7 +35,7 @@ export const ChangeRequestsPage: React.FC<ChangeRequestsPageProps> = ({
 
   const highlightStyle =
     tourTargetId === 'changes-region'
-      ? { outline: '3px solid var(--wc-navy)', outlineOffset: '4px' }
+      ? { outline: '3px solid var(--wc-primary)', outlineOffset: '4px' }
       : undefined;
 
   return (
@@ -81,7 +81,7 @@ export const ChangeRequestsPage: React.FC<ChangeRequestsPageProps> = ({
                   onClick={() => setTab(t)}
                   className="px-3.5 py-1.5 text-[13px] font-medium wc-control cursor-pointer"
                   style={{
-                    backgroundColor: active ? 'var(--wc-navy)' : 'transparent',
+                    backgroundColor: active ? 'var(--wc-primary)' : 'transparent',
                     color: active ? 'var(--wc-card)' : 'var(--wc-navy)',
                   }}
                 >
