@@ -208,6 +208,11 @@ export interface OperationalCase {
   firstReview?: { employeeId: string; assignmentId: string };
   /** EO-05: the K10 access request (People and access) this owner's case decides. */
   peopleRequest?: { requestId: string };
+  /**
+   * INT-11, IN-01 row 16: a case that only informs the holders of this role (a leaver's access
+   * removed, a scope narrowed at a sync). It is in their "For your information" and never counts.
+   */
+  forInformationOf?: RoleId;
 }
 
 /** K9: the proposed change a `config-change` case holds. Nothing takes effect until approval. */
@@ -387,6 +392,8 @@ export interface TourStep {
    * so a tour shows the new row and not the whole list. Next on this step opens the case from the row.
    */
   inboxRowId?: string;
+  /** INT-11, "A new person joins": the step is about the case of the joiner's access request (its id is made when the sync raises it). */
+  joinerCase?: true;
   /** SU-07: what Next does on the screen itself, as a person would (outside a set-up case). */
   uiOps?: TourUiOp[];
   /** CSS selector of the area `uiOps` act in; default the page's main area. */
@@ -398,7 +405,7 @@ export type TourUiOp =
   /** A radio button, by its value or the start of its label. */
   | { choose: string }
   /** A button, by the start of its text (or the whole text with `exact`); `nth` counts matches from 0. */
-  | { click: string; nth?: number; exact?: boolean }
+  | { click: string; nth?: number; exact?: boolean; optional?: true }
   /** Types into the reason field (the focused field, else the first empty one); "@name" is a text the runner takes from the data. */
   | { fill: string }
   /** Chooses an option of the first select inside `within`. */

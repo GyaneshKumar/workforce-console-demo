@@ -126,7 +126,13 @@ describe('IN-01 in the tours: every decision goes through the Inbox and the case
 
   it('makes the joiner\'s approval with the page\'s own controls, never in state', () => {
     const step = joinerTrack.steps.find((s) => s.action === 'joiner-approve');
-    expect(step?.uiOps?.map((o) => Object.keys(o)[0])).toEqual(['choose', 'click', 'click']);
+    // INT-11: on the case page opened from Owen Carter's Inbox row, not on the People and access card.
+    expect(step?.route).toBe('s2p-cases');
+    expect(step?.joinerCase).toBe(true);
+    const i = joinerTrack.steps.indexOf(step!);
+    expect(joinerTrack.steps[i - 1].route).toBe('inbox');
+    expect(joinerTrack.steps[i - 1].joinerCase).toBe(true);
+    expect(step?.uiOps?.map((o) => Object.keys(o)[0])).toEqual(['click', 'choose', 'confirm']);
   });
 
   it('runs a step\'s action from the runner only after the Inbox path was ruled out', () => {

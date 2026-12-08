@@ -128,6 +128,59 @@ function requestCase(
   return { ...record, peopleRequest: { requestId: req.id }, proposedAction: `Approving gives the access in ${req.id}. Nothing changes until you decide.` };
 }
 
+/**
+ * INT-11, IN-01 row 16: "For your information" for the owner of the role (a leaver's access removed,
+ * a scope narrowed at a sync). Not a decision: it never counts in the badge. Row 15: when the role
+ * is left without cover, it carries a request to the owner, "Name a new cover for <role>".
+ */
+function informationCase(
+  ctx: PeopleChangeContext,
+  cases: readonly OperationalCase[],
+  roleId: RoleId,
+  title: string,
+  summary: string,
+  coverRequest: boolean,
+): OperationalCase | null {
+  const raiser = syncRaiser(ctx.assignments);
+  if (!raiser) return null;
+  const ownerRoleId = ROLES_BY_ID[roleId].ownerRoleId;
+  const record = setupApprovalCase({
+    id: nextFreeCaseId(cases),
+    kind: 'joiner',
+    question: title,
+    concernsRoleId: roleId,
+    raisedBy: { kind: 'person', id: raiser.id },
+    raisedByLabel: `${DIRECTORY_SOURCE_NAME} sync`,
+    raiserRoleIds: ['admin'],
+    raisedAt: ctx.at,
+    stageLine: 'People changes · For your information',
+    summary,
+  });
+  const dueAt = record.timeLimitAt ?? ctx.at;
+  return {
+    ...record,
+    status: 'In progress',
+    needsDecision: false,
+    forInformationOf: ownerRoleId,
+    proposedAction: 'Nothing to decide. Removing access never waits for approval.',
+    ...(coverRequest
+      ? {
+          requests: [
+            {
+              id: `${record.id}-R1`,
+              toRoleId: ownerRoleId,
+              text: `Name a new cover for ${roleName(roleId)}`,
+              raisedBy: { kind: 'person' as const, id: raiser.id },
+              raisedAt: ctx.at,
+              dueAt,
+              actionLabel: 'Record the new cover',
+            },
+          ],
+        }
+      : {}),
+  };
+}
+
 /** Owner of a role in the console now (first holder of the owner role). */
 const ownerOf = (assignments: readonly RoleAssignment[], roleId: RoleId) => holdersIn(assignments, ROLES_BY_ID[roleId].ownerRoleId)[0] ?? null;
 
@@ -260,6 +313,24 @@ export function personLeaves(ctx: PeopleChangeContext): PeopleChangeOutcome {
       `Nobody holds ${roleName(roleId)} now${des.length ? `: the ${joinAnd(des.map((e) => e.name))} ${des.length === 1 ? 'is' : 'are'} paused` : ''}${above ? ` and ${moved.length ? `its ${moved.length} open ${moved.length === 1 ? 'case' : 'cases'}` : 'its open cases'} went to the ${roleName(above)}` : ''}.`,
     );
   }
+  // INT-11: the owner of each role is told, in "For your information"; a role left without cover asks for one.
+  const infoIds: string[] = [];
+  for (const roleId of heldRoles) {
+    const left = holdersIn(assignments, roleId);
+    const noCover = left.length > 0 && (wasCover.includes(roleId) || !assignments.some((x) => x.roleId === roleId && x.cover));
+    const info = informationCase(
+      ctx,
+      cases,
+      roleId,
+      `${name}'s access to ${roleName(roleId)} ended at the sync`,
+      `${name}'s account is disabled in ${DIRECTORY_SOURCE_NAME}. Access ended at the sync, without waiting. ${left.length ? `${roleName(roleId)} is held by ${joinAnd(left.map((id) => nameOf(ctx, id)))}.` : `Nobody holds ${roleName(roleId)} now.`}${noCover ? ` ${roleName(roleId)} has no cover: name a new one.` : ''}`,
+      noCover,
+    );
+    if (!info) continue;
+    cases = [...cases, info];
+    infoIds.push(info.id);
+    logs.push({ event: `${info.id}: ${ownerOf(ctx.assignments, roleId) ? nameOf(ctx, ownerOf(ctx.assignments, roleId) ?? '') : 'the owner of the role'} informed that ${name}'s access to ${roleName(roleId)} ended${noCover ? `, and asked to name a new cover` : ''}`, caseId: info.id });
+  }
   const record = recordOf(personId);
   return {
     ok: true,
@@ -275,7 +346,7 @@ export function personLeaves(ctx: PeopleChangeContext): PeopleChangeOutcome {
       jobTitle: record?.jobTitle ?? roleQueue,
       what: 'Account disabled in the directory.',
       consequence: sentences.join(' '),
-      caseIds: [],
+      caseIds: infoIds,
       waitsOnId: null,
       at: ctx.at,
     },
@@ -359,11 +430,22 @@ export function categoryChanges(ctx: PeopleChangeContext): PeopleChangeOutcome {
       logs.push({ event: `${newCase.id} raised in ${owner}'s Inbox: widen ${name}'s scope to ${to}? Until then ${name} keeps only the narrowed scope`, caseId: newCase.id });
     }
   }
+  // INT-11: the narrowing applied at the sync is "For your information" for the owner.
+  const withNew = newCase ? [...cases, newCase] : cases;
+  const info = informationCase(
+    { ...ctx, assignments },
+    withNew,
+    a.roleId,
+    `${name}'s ${role} scope narrowed at the sync`,
+    `${from} was removed from ${name}'s ${role} scope at the sync, without waiting. ${to} would widen it, so it waits for your decision.`,
+    false,
+  );
+  if (info) logs.push({ event: `${info.id}: ${owner} informed that ${from} was removed from ${name}'s ${role} scope`, caseId: info.id });
   const record = recordOf(personId);
   return {
     ok: true,
     assignments,
-    cases: newCase ? [...cases, newCase] : cases,
+    cases: info ? [...withNew, info] : withNew,
     requests,
     stops: ctx.stops,
     row: {

@@ -224,22 +224,38 @@ const RowState: React.FC<{
         </>
       );
     }
-    case 'assigned':
+    case 'assigned': {
+      // INT-11, EO-03 and EO-04: an assigned digital employee links to its joining record; a paused one says so.
+      const pause = (setup.joining?.pauses ?? []).find((p) => p.assignmentId === row.assignment.id);
       return (
         <>
-          <span className="wc-chip wc-chip-ok">
-            <ChipDot />
-            Assigned · proposes only
+          {pause ? (
+            <span className="wc-chip wc-chip-bad">
+              <ChipDot />
+              Paused · joining stopped
+            </span>
+          ) : (
+            <span className="wc-chip wc-chip-ok">
+              <ChipDot />
+              Assigned · proposes only
+            </span>
+          )}
+          <span className="flex flex-wrap gap-3 md:justify-end">
+            <a href={`#/setup/digital-employees/${encodeURIComponent(row.assignment.employeeId)}`} className={LINK} style={LINK_STYLE}>
+              Open its record
+            </a>
+            <button type="button" onClick={() => onOpenCase(row.assignment.id)} className={LINK} style={LINK_STYLE}>
+              Open the approved case
+            </button>
           </span>
-          <button type="button" onClick={() => onOpenCase(row.assignment.id)} className={LINK} style={LINK_STYLE}>
-            Open the approved case
-          </button>
           <span style={muted}>
-            Approved by {personName(row.assignment.decidedById ?? '')} · {row.assignment.scope.label}
-            {row.assignment.roleId !== rec.roleId ? ` · under ${roleName(row.assignment.roleId)}` : ''}
+            {pause
+              ? `Paused by ${personName(pause.byId)} · ${pause.reason}. It does not run in the dry run or at go-live.`
+              : `Approved by ${personName(row.assignment.decidedById ?? '')} · ${row.assignment.scope.label}${row.assignment.roleId !== rec.roleId ? ` · under ${roleName(row.assignment.roleId)}` : ''}`}
           </span>
         </>
       );
+    }
     case 'declined':
       return (
         <>

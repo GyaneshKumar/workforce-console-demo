@@ -257,7 +257,8 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                 {r.actionLabel}
               </div>
               <p className="text-[14.5px] wc-wrap-anywhere">
-                {r.text}.{sourceCase ? ` ${sourceCase.title}.` : ''} When you mark it done, the digital employee that asked is told and carries on.
+                {r.text}.{sourceCase ? ` ${sourceCase.title}.` : ''}{' '}
+                {r.raisedBy.kind === 'digital' ? 'When you mark it done, the digital employee that asked is told and carries on.' : 'When you mark it done, it is recorded on the case.'}
               </p>
               <div className="flex flex-wrap items-center gap-2.5">
                 <button

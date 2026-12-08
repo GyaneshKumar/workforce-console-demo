@@ -4340,6 +4340,11 @@ export interface GoLiveCheck {
 }
 
 const approvedAssignments = (state: Pick<SetupState, 'digital'>) => state.digital.assignments.filter((a) => a.status === 'approved');
+/** INT-11, EO-04: an approved digital employee whose joining was paused (`pauseJoining`). */
+export const isJoiningPaused = (state: Pick<SetupState, 'joining'>, assignmentId: string) =>
+  (state.joining?.pauses ?? []).some((p) => p.assignmentId === assignmentId);
+/** Approved and not paused: the digital employees that run in the dry run and start at go-live. */
+export const workingAssignments = (state: Pick<SetupState, 'digital' | 'joining'>) => approvedAssignments(state).filter((a) => !isJoiningPaused(state, a.id));
 
 /** The ten go-live checks, in o8's order, worked out from the set-up state. */
 export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck[] {
@@ -4526,12 +4531,14 @@ export function dryRunRefusal(state: SetupState, personId: string): string | nul
 export function runDryRun(state: SetupState, personId: string): SetupStep {
   const refusal = dryRunRefusal(state, personId);
   if (refusal) return refuse(refusal);
-  const names = approvedAssignments(state).map((a) => catalogueEntry(a.employeeId)?.name ?? a.employeeId);
+  // INT-11: a paused digital employee does not run in the dry run.
+  const names = workingAssignments(state).map((a) => catalogueEntry(a.employeeId)?.name ?? a.employeeId);
+  const paused = approvedAssignments(state).filter((a) => isJoiningPaused(state, a.id)).map((a) => catalogueEntry(a.employeeId)?.name ?? a.employeeId);
   return {
     ok: true,
     next: { ...state, goLive: { ...state.goLive, dryRunById: personId } },
     log: {
-      event: `Dry run started by ${personWithRole(personId)}: ${joinAnd(names)} ran on May invoices. Proposals compared with what people did. Nothing written to the ERP`,
+      event: `Dry run started by ${personWithRole(personId)}: ${names.length ? `${joinAnd(names)} ran on May invoices` : 'no digital employee ran, all are paused'}. Proposals compared with what people did. Nothing written to the ERP${paused.length ? `. Paused, so not run: ${joinAnd(paused)}` : ''}`,
       timestamp: `${GO_LIVE_PREP_DAY} · ${GO_LIVE_TIMES.dryRun}`,
     },
   };
@@ -4771,7 +4778,7 @@ export function firstCycleFigures(state: SetupState): { label: string; value: nu
 /** The first day's cases: raised only when the digital employee that finds them was approved. */
 export function firstDayCases(state: SetupState): (typeof FIRST_DAY_CASE)[] {
   if (!state.goLive.firstCycleRan) return [];
-  return approvedAssignments(state).some((a) => a.employeeId === FIRST_DAY_CASE.employeeId) ? [FIRST_DAY_CASE] : [];
+  return workingAssignments(state).some((a) => a.employeeId === FIRST_DAY_CASE.employeeId) ? [FIRST_DAY_CASE] : [];
 }
 
 /** Cases on the first day that `personId` decides: the holders of the deciding role. */
@@ -4793,7 +4800,7 @@ export function runFirstCycle(state: SetupState): SetupStep {
   const refusal = firstCycleRefusal(state);
   if (refusal) return refuse(refusal);
   const next = { ...state, goLive: { ...state.goLive, firstCycleRan: true, firstDayShown: true } };
-  const names = approvedAssignments(state).map((a) => catalogueEntry(a.employeeId)?.name ?? a.employeeId);
+  const names = workingAssignments(state).map((a) => catalogueEntry(a.employeeId)?.name ?? a.employeeId);
   const more: SetupLogDraft[] = firstDayCases(next).map((c) => {
     const entry = catalogueEntry(c.employeeId);
     return {

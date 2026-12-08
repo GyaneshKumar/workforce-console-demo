@@ -29,12 +29,14 @@ interface FirstDayInboxProps {
   onSwitchToAuditor: (() => void) | null;
   /** Back to the daily story (Tue 17 Nov) in the Inbox. */
   onLeaveFirstDay: () => void;
+  /** INT-11: other cases waiting for this person's decision, raised today (an "Ask the owner" request, a joiner). */
+  otherDecisions?: readonly { id: string; title: string; raised: string }[];
 }
 
 const article = (word: string) => (/^[AEIOU]/.test(word) ? 'an' : 'a');
 
 /** The Inbox on the first day live (Iris UI-13, o9a): the first case in the AP lead queue and the "First cycle" card. */
-export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, decisionIds, onTakeCase, onOpenCase, onSwitchToAuditor, onLeaveFirstDay }) => {
+export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, decisionIds, onTakeCase, onOpenCase, onSwitchToAuditor, onLeaveFirstDay, otherDecisions = [] }) => {
   const all = firstDayCases(setup);
   const mine = all.filter((c) => decisionIds.includes(c.id));
   const figures = firstCycleFigures(setup);
@@ -125,6 +127,39 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, d
               </p>
             )}
           </section>
+
+          {otherDecisions.length > 0 && (
+            <section className="wc-card overflow-hidden" aria-labelledby="fd-other-title">
+              <h2 id="fd-other-title" className="wc-card-title px-6 py-4" style={{ borderBottom: '1px solid var(--wc-line)' }}>
+                Also waiting for you · {otherDecisions.length}
+              </h2>
+              <ul>
+                {otherDecisions.map((c) => (
+                  <li key={c.id} data-inbox-row={c.id} className="px-6 py-4 flex flex-wrap items-start justify-between gap-3" style={{ boxShadow: 'inset 3px 0 0 var(--wc-accent)' }}>
+                    <div className="min-w-0 flex-1 basis-[320px]">
+                      <a
+                        href={`#/cases/${encodeURIComponent(c.id)}`}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          onOpenCase(c.id);
+                        }}
+                        className="text-[16px] font-semibold hover:underline underline-offset-4"
+                        style={{ color: 'var(--wc-ink)' }}
+                      >
+                        {c.title}
+                      </a>
+                      <p className="mt-1 text-[13.5px]" style={muted}>
+                        {c.raised}
+                      </p>
+                    </div>
+                    <button type="button" onClick={() => onOpenCase(c.id)} className={`wc-btn-secondary ${SETUP_BUTTON} cursor-pointer`}>
+                      Open the case
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           <section className="wc-card overflow-hidden" aria-labelledby="fd-info-title">
             <h2 id="fd-info-title" className="wc-card-title px-6 py-4" style={{ borderBottom: '1px solid var(--wc-line)' }}>

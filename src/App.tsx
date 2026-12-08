@@ -55,7 +55,8 @@ import { CasePage } from './pages/CasePage';
 import { ROLES_BY_ID } from './data/access/roles';
 import { DigitalEmployeesPage } from './pages/DigitalEmployeesPage';
 import { PeopleAccessPage } from './pages/PeopleAccessPage';
-import { usePeopleAccess } from './components/people/usePeopleAccess';
+import { personNameOf, usePeopleAccess } from './components/people/usePeopleAccess';
+import { withPeopleRequestCases } from './access/peopleRequestCases';
 import { releaseClaimsOf } from './access/directorySync';
 import { EmployeeProfilePage } from './pages/EmployeeProfilePage';
 import { GovernancePage } from './pages/GovernancePage';
@@ -171,7 +172,7 @@ import { isoFromDateLabel, logDayLabel } from './audit/ledger';
 import { isEmployeeStopped, isProcessStopped, NO_STOPS, requestStop, withoutStoppedWork, type Stops, type StopTarget } from './access/stops';
 import { evidenceControl } from './utils/evidenceControl';
 import { formatProcessLabel } from './utils/format';
-import { getDecisionsForUser, inboxBadgeFor } from './utils/inboxDecisions';
+import { getDecisionsForUser, inboxBadgeFor, raisedLine } from './utils/inboxDecisions';
 import { can, holdsRole } from './access/can';
 import { joinOr } from './access/wording';
 import { caseResource } from './access/caseResource';
@@ -331,6 +332,9 @@ const demoResetEntry = (): LogDraft => ({
   outcome: 'Completed',
 });
 
+/** The cases of the opening state: anything else in the list was raised in this demo. */
+const OPENING_CASE_IDS: ReadonlySet<string> = new Set(POST_CYCLE_CASES.map((c) => c.id));
+
 export default function App() {
   const initialLocation = useMemo(() => parseHashLocation(), []);
   const [currentRoute, setCurrentRoute] = useState<RouteId>(initialLocation.route);
@@ -361,7 +365,12 @@ export default function App() {
   const workforceStopped = isProcessStopped(stops, 'source-to-pay');
   const [cases, setCases] = useState<OperationalCase[]>(POST_CYCLE_CASES);
   // QA: one set of cases for Home, Inbox, Cases and both badges, in the mode the console is in.
-  const firstDayCaseIds = setup.goLive.firstDayShown ? firstDayCases(setup).map((c) => c.id).join(',') : null;
+  // INT-11: an access request or first review raised during the first day (the welcome page's "Ask
+  // the owner", a joiner) is in the owner's Inbox at once, beside the first day's cases.
+  const raisedSinceOpening = cases
+    .filter((c) => !OPENING_CASE_IDS.has(c.id) && (c.caseType === 'access-request' || c.caseType === 'agent-assignment'))
+    .map((c) => c.id);
+  const firstDayCaseIds = setup.goLive.firstDayShown ? [...firstDayCases(setup).map((c) => c.id), ...raisedSinceOpening].join(',') : null;
   const viewCases = useMemo(() => casesInView(cases, firstDayCaseIds === null ? null : firstDayCaseIds.split(',').filter(Boolean)), [cases, firstDayCaseIds]);
   // R9: on the first day after go-live the demo clock reads the set-up date (Mon 15 June).
   const firstDayShown = setup.goLive.firstDayShown;
@@ -425,6 +434,12 @@ export default function App() {
     },
     toast: setDemoToast,
   });
+  // INT-11, IN-01 rows 13 and 14: each People and access request waiting on a role owner is a case in
+  // that owner's Inbox, decided on the case page; a request decided on People and access closes it.
+  const peopleRequests = peopleAccess.state.requests;
+  useEffect(() => {
+    setCases((prev) => withPeopleRequestCases(prev, peopleRequests, personNameOf) ?? prev);
+  }, [peopleRequests]);
   const [integrationsTab, setIntegrationsTab] = useState<IntegrationsTabId>('native');
   const [s2pWorkflowVersions, setS2pWorkflowVersions] = useState<S2PWorkflowVersion[]>(
     loadInitialS2PVersions
@@ -645,8 +660,8 @@ export default function App() {
     if (!raised.ok) return raised.reason;
     setCases((prev) => [...prev, raised.record]);
     appendChangeLog({ process: 'source-to-pay', department: 'Oversight', event: raised.log.event, tab: 'Activity' });
-    // On the first day live the Inbox shows only the first day's cases: say where the case waits.
-    setDemoToast(`${raised.record.id} sent to the ${raised.record.decidesText ?? 'owner of the role'}${setup.goLive.firstDayShown ? '. It is in their Inbox once the first day is left' : ''}`);
+    // INT-11: it is in the owner's Inbox at once, on the first day too.
+    setDemoToast(`${raised.record.id} sent to the ${raised.record.decidesText ?? 'owner of the role'}'s Inbox`);
     return null;
   };
 
@@ -860,16 +875,9 @@ export default function App() {
       if (!tried) peopleAccess.proposeRole(currentUser, JOINER_TOUR_PERSON_ID, JOINER_TOUR_BLOCKED_ROLE_ID);
       return;
     }
-    if (action === 'joiner-approve') {
-      const req = peopleAccess.state.requests.find(
-        (r) => r.personId === JOINER_TOUR_PERSON_ID && r.roleId === JOINER_TOUR_ROLE_ID && r.status === 'waiting',
-      );
-      if (req) {
-        const why = peopleAccess.decide(currentUser, req.id, 'approve', '');
-        if (why) setDemoToast(why);
-      }
-      return;
-    }
+    // INT-11: the joiner's approval is never written here. Next presses the case page's own
+    // controls (the step's uiOps), on the case opened from Owen Carter's Inbox row.
+    if (action === 'joiner-approve') return;
     // D3: "Three more digital employees" presses the Demo controls action when the presenter has not.
     if (action === 'switch-on') {
       if (!isSwitchedOn(cases)) handleSwitchOn();
@@ -945,7 +953,11 @@ export default function App() {
     const mine = peopleAccess.state.requests.filter((r) => r.personId === JOINER_TOUR_PERSON_ID);
     if (action === 'joiner-sync') return mine.length > 0;
     if (action === 'joiner-try-conflict') return peopleAccess.state.blocked.some((b) => b.personId === JOINER_TOUR_PERSON_ID && b.roleId === JOINER_TOUR_BLOCKED_ROLE_ID);
-    if (action === 'joiner-approve') return mine.some((r) => r.roleId === JOINER_TOUR_ROLE_ID && r.status === 'approved');
+    if (action === 'joiner-approve') {
+      // Pressed on the case page and held for its undo counts as done; moving on writes it at once.
+      const pendingOnCase = caseDecisions.pending !== null && caseDecisions.pending.caseId === joinerCaseId();
+      return pendingOnCase || mine.some((r) => r.roleId === JOINER_TOUR_ROLE_ID && r.status === 'approved');
+    }
     return null;
   };
   /**
@@ -973,6 +985,12 @@ export default function App() {
     tourBusyRef.current = false;
     const steps = track.steps;
     const bounded = Math.max(0, Math.min(steps.length, nextIndex));
+    // INT-11: the joiner's approval, pressed on the case page, is written at once when the tour moves on.
+    const joinerPending = caseDecisions.pending;
+    if (bounded > tourStepIndex && steps[tourStepIndex]?.action === 'joiner-approve' && joinerPending && joinerPending.caseId === joinerCaseId()) {
+      caseDecisions.undo();
+      writeCaseDecision(joinerPending);
+    }
     const state = tourNextSetupRef.current ?? setup;
     tourNextSetupRef.current = null;
     setTourStepIndex(bounded);
@@ -1002,12 +1020,13 @@ export default function App() {
     if (targetRoute === 'integrations') {
       setIntegrationsTab('native');
     }
-    const caseId = step.caseId;
+    const caseId = tourCaseId(step);
     const setupStageOfStep = step.setupStageId;
     const personOfStep = step.personId;
     if (personOfStep) setSelectedDirectoryPersonId(personOfStep);
     // INT-11: a case that follows its own Inbox row opens from the row, as a person opens it.
-    const fromRow = caseId && steps[bounded - 1]?.inboxRowId === caseId && currentRoute === 'inbox' ? inboxRowLink(caseId) : null;
+    const rowBefore = steps[bounded - 1] ? tourRowCaseId(steps[bounded - 1]) : undefined;
+    const fromRow = caseId && rowBefore === caseId && currentRoute === 'inbox' ? inboxRowLink(caseId) : null;
     if (step.joiningRecord) openJoiningRecord(SETUP_TOUR_EMPLOYEE_ID);
     else if (fromRow) fromRow.click();
     else if (caseId) openCasePage(caseId);
@@ -1065,6 +1084,15 @@ export default function App() {
       if (tourDriverRef.current === token) tourBusyRef.current = false;
     }
   };
+  /** INT-11: the open case of the joiner's access request ("A new person joins"), once the sync raised it. */
+  const joinerCaseId = (): string | undefined => {
+    const reqIds = peopleAccess.state.requests.filter((r) => r.personId === JOINER_TOUR_PERSON_ID && r.roleId === JOINER_TOUR_ROLE_ID).map((r) => r.id);
+    return cases.find((c) => c.peopleRequest && reqIds.includes(c.peopleRequest.requestId))?.id;
+  };
+  /** The daily case whose Inbox row a step highlights, if any. */
+  const tourRowCaseId = (step: TourStepOf): string | undefined => step.inboxRowId ?? (step.joinerCase && step.route === 'inbox' ? joinerCaseId() : undefined);
+  /** The case page a step shows, if any. */
+  const tourCaseId = (step: TourStepOf): string | undefined => step.caseId ?? (step.joinerCase && step.route === 's2p-cases' ? joinerCaseId() : undefined);
   /** INT-11: the link on a daily Inbox row that opens its case. */
   const inboxRowLink = (caseId: string) => document.querySelector<HTMLAnchorElement>(`main [data-inbox-row="${caseId}"] a[href="#/cases/${encodeURIComponent(caseId)}"]`);
   const findOpen = (caseId: string) =>
@@ -1134,7 +1162,8 @@ export default function App() {
   /** The element an Inbox step highlights: the item's row on the Inbox, or the fallback screen's target. */
   const resolveTourTarget = (step: TourStepOf): HTMLElement | null => {
     // INT-11: a daily Inbox row has its own target, so the tour highlights the new row and not the list.
-    if (step.inboxRowId) return document.querySelector<HTMLElement>(`main [data-inbox-row="${step.inboxRowId}"]`);
+    const rowCaseId = currentRoute === 'inbox' ? tourRowCaseId(step) : undefined;
+    if (rowCaseId) return document.querySelector<HTMLElement>(`main [data-inbox-row="${rowCaseId}"]`);
     if (!step.inbox) return null;
     if (step.inbox.fallback && tourUsesFallback(step)) {
       return document.querySelector<HTMLElement>(`[data-tour="${step.inbox.fallback.targetId}"]`);
@@ -1833,6 +1862,7 @@ export default function App() {
               setup={setup}
               personId={currentUser.id}
               decisionIds={decisionsForUser.map((c) => c.id)}
+              otherDecisions={decisionsForUser.filter((c) => !firstDayCases(setup).some((f) => f.id === c.id)).map((c) => ({ id: c.id, title: c.title, raised: raisedLine(c) }))}
               onTakeCase={(id) => {
                 takeFirstDayCase();
                 openCasePage(id);

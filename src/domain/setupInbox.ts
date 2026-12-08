@@ -30,6 +30,7 @@ import {
   SCREENING_APPROVER_ROLE_ID,
   setupRoleHolderIds,
   stopTestRefusal,
+  workingAssignments,
   approveErpAccessRefusal,
   approveMappingRefusal,
   approvePolicyRefusal,
@@ -278,7 +279,7 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
       items.push({ id: 'DRY-0001', kind: 'dry-run', inboxKind: 'request', stageId: 'go-live', question: 'Run the dry run on May invoices?', sentLine: `Go-live checklist · Wed 10 Jun, 08:00`, timer: null, record: null, deciderIds: dryRunners, waitsOnRoleId: GO_LIVE_CARRIER_ROLE_ID });
     }
     if (state.goLive.dryRunById && !state.goLive.carriedOutById) {
-      const roles = [...new Set(state.digital.assignments.filter((a) => a.status === 'approved').map((a) => a.roleId))];
+      const roles = [...new Set(workingAssignments(state).map((a) => a.roleId))];
       const holders = [...new Set(roles.flatMap((r) => setupRoleHolderIds(state, r)))].filter((p) => state.accounts.some((acc) => acc.personId === p));
       if (holders.length > 0) {
         items.push({ id: 'DRY-0002', kind: 'dry-run-result', inboxKind: 'information', stageId: 'go-live', question: 'Compare what it would have prepared with what you did', sentLine: `${setupPersonWithLabel(state, state.goLive.dryRunById)} · Wed 10 Jun, ${GO_LIVE_TIMES.dryRun}`, timer: null, record: null, deciderIds: holders, waitsOnRoleId: roles[0] ?? null });

@@ -83,7 +83,10 @@ export async function runTourUiOps(
     if (isCancelled()) return 'The tour was left.';
     const root = await waitFor(() => document.querySelector(rootSelector));
     if (!root) return 'The page is not showing.';
-    const el = await waitFor(() => findOp(root, op));
+    const optional = 'click' in op && op.optional === true;
+    const el = await waitFor(() => findOp(root, op), optional ? 500 : 2500);
+    // INT-11: an optional press ("Take this case" when the case is not taken yet) is skipped when absent.
+    if (!el && optional) continue;
     if (!el) return `Could not find ${JSON.stringify(op)} on the page.`;
     el.scrollIntoView({ block: 'center', behavior: 'auto' });
     el.focus({ preventScroll: true });

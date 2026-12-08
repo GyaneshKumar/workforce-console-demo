@@ -27,8 +27,8 @@ const withoutJoiner = () => seededAssignments().filter((a) => a.personId !== JOI
 afterEach(() => resetLiveAccess());
 
 describe('"A new person joins" (UI-14 second track, K10, K11)', () => {
-  it('has eight steps, every persona is a console person, and says so whenever the person changes', () => {
-    expect(steps).toHaveLength(8);
+  it('has nine steps (INT-11: the owner Inbox row before the case), every persona is a console person, and says so whenever the person changes', () => {
+    expect(steps).toHaveLength(9);
     steps.forEach((step, i) => {
       expect(PEOPLE.some((p) => p.id === personaOf(i)), `${step.stepNumber}`).toBe(true);
       const changed = i > 0 && personaOf(i) !== personaOf(i - 1);

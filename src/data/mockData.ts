@@ -1961,20 +1961,32 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         targetLabel: 'People and access · Conflict check',
       },
       {
+        // INT-11, IN-01: the approval goes through the owner's Inbox row, not the People and access card.
         stepNumber: 4,
-        title: 'The owner of the role approves',
-        body: 'Switch person to Owen Carter, who owns the Category manager role. An Admin proposes access and can never approve it. Approve it and confirm, or press Next: the tour chooses Approve access and confirms on the card.',
-        route: 'directory',
+        title: 'The request is in the owner\'s Inbox',
+        body: 'Switch person to Owen Carter, who owns the Category manager role. The request for Leila Haddad is a new row in his Inbox. An Admin proposes access and can never approve it. Take it from the row, or press Next.',
+        route: 'inbox',
         personaId: 'owen-carter',
-        targetId: 'tour-people-joiner-request',
-        targetLabel: 'People and access · Waiting for your approval',
-        action: 'joiner-approve',
-        // SU-07: Next presses the card's own controls; the approval is never written by the tour itself.
-        uiOps: [{ choose: 'Approve access' }, { click: 'Approve access' }, { click: 'Confirm approval' }],
-        uiRoot: '[data-tour="tour-people-joiner-request"]',
+        joinerCase: true,
+        targetId: 'inbox-main',
+        targetLabel: 'Inbox · Give Leila Haddad the Category manager role?',
       },
       {
         stepNumber: 5,
+        title: 'The owner of the role approves',
+        body: 'On the case page he approves the access change. Approve it, or press Next: the tour chooses the approval and confirms on the case.',
+        route: 's2p-cases',
+        personaId: 'owen-carter',
+        joinerCase: true,
+        targetId: 'tour-case-decision',
+        targetHeadings: ['Your decision', 'Decision'],
+        targetLabel: 'Case · Give Leila Haddad the Category manager role?',
+        action: 'joiner-approve',
+        // SU-07: Next presses the case page's own controls; the approval is never written by the tour itself.
+        uiOps: [{ click: 'Take this case', optional: true }, { choose: 'approve-access-request' }, { confirm: true }],
+      },
+      {
+        stepNumber: 6,
         title: 'Her first sign-in',
         body: 'Switch person to Leila Haddad. "Your access" shows her role, her scope, Packaging and indirect, and who approved it. Her Inbox lists only cases her role may see.',
         route: 'inbox',
@@ -1983,7 +1995,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         targetLabel: 'Inbox · Leila Haddad',
       },
       {
-        stepNumber: 6,
+        stepNumber: 7,
         title: 'Ask answers from her scope',
         body: 'Leila asks which supplier agreements end before 31 December. The answer comes from Packaging and indirect only, and does not mention what it left out.',
         route: 'ask',
@@ -1993,7 +2005,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         targetLabel: 'Ask · Leila Haddad',
       },
       {
-        stepNumber: 7,
+        stepNumber: 8,
         title: 'Same role, same question, different data',
         body: 'Switch person to Hannah Brooks, the Category manager for Semiconductors. The same question gives her Semiconductors only.',
         route: 'ask',
@@ -2003,7 +2015,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         targetLabel: 'Ask · Hannah Brooks',
       },
       {
-        stepNumber: 8,
+        stepNumber: 9,
         title: 'Every step is in the log',
         body: 'Switch person to Ingrid Larsen, Auditor. The sync, the blocked attempt and the approval are entries that name who acted, and "Verify chain" checks every entry.',
         route: 'logs',

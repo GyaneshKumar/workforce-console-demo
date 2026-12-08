@@ -3,7 +3,7 @@ import { TO_DECIDE_STATUS } from '../data/access/caseNames';
 import type { InboxKind } from '../types/access';
 import type { OperationalCase } from '../types/console';
 import { demoNow } from '../utils/demoClock';
-import { can, isInformedOn, type AccessPerson } from './can';
+import { can, holdsRole, isInformedOn, type AccessPerson } from './can';
 import { caseResource } from './caseResource';
 import { requestsFor, type InboxRequest } from './requests';
 
@@ -42,7 +42,7 @@ export function queueFor<T extends OperationalCase>(person: AccessPerson, cases:
     if (c.listed === false || c.status === 'Resolved' || deciding.has(c.id)) continue;
     const resource = caseResource(c);
     if (!can(person, 'case.view', resource).allowed) continue;
-    if (isInformedOn(person, resource)) queue.information.push(c);
+    if (isInformedOn(person, resource) || (c.forInformationOf !== undefined && holdsRole(person, c.forInformationOf))) queue.information.push(c);
     else if (c.status === TO_DECIDE_STATUS) queue.readOnly.push(c);
   }
   return queue;
