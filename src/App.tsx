@@ -68,8 +68,16 @@ import { SetupPolicyPage } from './pages/setup/SetupPolicyPage';
 import { SetupRolesPage } from './pages/setup/SetupRolesPage';
 import { SetupSystemsPage } from './pages/setup/SetupSystemsPage';
 import { SetupStartPage } from './pages/setup/SetupStartPage';
+import { SetupGoLivePage } from './pages/setup/SetupGoLivePage';
+import { FirstDayInbox } from './components/setup/FirstDayInbox';
 import {
   findSetupStage,
+  firstDayCases,
+  firstDayDecisionsFor,
+  GO_LIVE_OBSERVER_ROLE_ID,
+  leaveFirstDay,
+  roleHolderIds,
+  showFirstDay,
   runDirectorySync,
   SETUP_INITIAL,
   SETUP_SPONSOR,
@@ -793,6 +801,8 @@ export default function App() {
     outcome?: LogEntry['outcome'];
     tab?: LogEntry['tab'];
     timestamp?: string;
+    /** A digital employee or a scheduled job, when the entry is not the signed-in person's own action. */
+    actor?: { name: string; type: 'Digital' | 'System'; role: string };
   }) => {
     const now = new Date();
     const timestamp =
@@ -817,8 +827,9 @@ export default function App() {
       flow: flowLabel,
       process: params.process,
       department: params.department,
-      actor: currentUser.name,
-      actorType: 'Person',
+      actor: params.actor?.name ?? currentUser.name,
+      actorType: params.actor?.type ?? 'Person',
+      ...(params.actor ? { actorRole: params.actor.role } : {}),
       event: params.event,
       outcome: params.outcome ?? 'Completed',
       checksum,
@@ -955,7 +966,9 @@ export default function App() {
   const applySetupStep = (step: SetupStep) => {
     if (!step.ok) return;
     setSetup(step.next);
-    appendChangeLog({ process: 'source-to-pay', department: 'Oversight', event: step.log.event, tab: 'Activity', timestamp: step.log.timestamp });
+    for (const log of [step.log, ...(step.more ?? [])]) {
+      appendChangeLog({ process: 'source-to-pay', department: 'Oversight', event: log.event, tab: 'Activity', timestamp: log.timestamp, actor: log.actor });
+    }
   };
 
   const renderSetupPage = () => {
@@ -964,6 +977,7 @@ export default function App() {
       return (
         <SetupStartPage
           setup={setup}
+          personId={currentUser.id}
           statusOf={setupStatusOf}
           onOpenStage={openSetupStage}
           actionLabelOf={(s) => setupStageActionLabel(setup, s)}
@@ -995,6 +1009,7 @@ export default function App() {
       if (stage.id === 'process-and-policy') return <SetupPolicyPage {...stageProps} />;
       if (stage.id === 'people') return <SetupPeoplePage {...stageProps} />;
       if (stage.id === 'digital-employees') return <SetupDigitalEmployeesPage {...stageProps} />;
+      if (stage.id === 'go-live') return <SetupGoLivePage {...stageProps} onOpenFirstDay={() => { setSetup(showFirstDay); navigate('inbox'); }} />;
     }
     return (
       <SetupLockedStagePage
@@ -1046,6 +1061,18 @@ export default function App() {
           />
         );
       case 'inbox':
+        if (setup.goLive.firstDayShown) {
+          const auditor = PEOPLE.find((p) => p.id === roleHolderIds(GO_LIVE_OBSERVER_ROLE_ID)[0]);
+          return (
+            <FirstDayInbox
+              setup={setup}
+              personId={currentUser.id}
+              onStep={applySetupStep}
+              onSwitchToAuditor={auditor ? () => { setCurrentUser(auditor); navigate('logs'); } : null}
+              onLeaveFirstDay={() => setSetup(leaveFirstDay)}
+            />
+          );
+        }
         return (
           <InboxPage
             currentUser={currentUser}
@@ -1198,6 +1225,7 @@ export default function App() {
           <LogsPage
             cycleRan={cycleRan}
             extraLogs={customLogs}
+            viewer={currentUser}
             tourTargetId={activeTourTargetId}
           />
         );
@@ -1216,7 +1244,7 @@ export default function App() {
     }
   };
 
-  /** Menu badges read 0 only while a set-up screen (#/setup or #/setup/<stage>) is open. */
+  /** Menu badges read 0 only while a set-up screen is open; on the first day live they count the first day's cases. */
   const onSetupScreen = currentRoute === 'setup';
 
   return (
@@ -1228,8 +1256,8 @@ export default function App() {
         onNavigate={navigate}
         currentUser={currentUser}
         businessDay={businessDay}
-        inboxCount={onSetupScreen ? 0 : inboxCount}
-        caseCount={onSetupScreen ? 0 : needsAPersonCaseCount}
+        inboxCount={setup.goLive.firstDayShown ? firstDayDecisionsFor(setup, currentUser.id).length : onSetupScreen ? 0 : inboxCount}
+        caseCount={setup.goLive.firstDayShown ? firstDayCases(setup).length : onSetupScreen ? 0 : needsAPersonCaseCount}
         supervisorCount={onSetupScreen ? 0 : supervisorIncidentCount}
         emergencyStop={emergencyStop}
         tourTracks={TOUR_TRACKS}
