@@ -234,3 +234,24 @@ describe('Role map', () => {
     expect(roleMapColumnShown({ stage: 7 }, 'digital-employees')).toBe(true);
   });
 });
+
+describe('policy amount limits stay inside their band', () => {
+  it('every amount band is finite; "always needs a person" rows have no editable amount', async () => {
+    const { policyCaseTypes, policyLimitBounds, policyValuesRefusal, suggestedPolicyValues } = await import('./setupData');
+    for (const c of policyCaseTypes()) {
+      const b = policyLimitBounds(c);
+      const s = suggestedPolicyValues(c);
+      if (!b) {
+        expect(s.limit).toBeNull();
+        expect(policyValuesRefusal(c, { limit: 9_000_100_000, hoursAllowed: s.hoursAllowed })).not.toBeNull();
+        continue;
+      }
+      expect(Number.isFinite(b.max)).toBe(true);
+      expect(policyValuesRefusal(c, s)).toBeNull();
+      expect(policyValuesRefusal(c, { limit: b.max + 1, hoursAllowed: s.hoursAllowed })).toMatch(/outside the allowed range/);
+      expect(policyValuesRefusal(c, { limit: 100.5, hoursAllowed: s.hoursAllowed })).toMatch(/whole dollars/);
+      expect(policyValuesRefusal(c, { limit: -1, hoursAllowed: s.hoursAllowed })).not.toBeNull();
+    }
+    expect(policyLimitBounds('supplier-award')).toBeNull();
+  });
+});

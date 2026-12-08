@@ -14,6 +14,8 @@ import {
   decideAccessRequest,
   editAccessRequest,
   peopleBoardRoleIds,
+  peopleBoardRows,
+  setupRoleGaps,
   peopleCloseChecks,
   peopleFigures,
   peopleRowState,
@@ -293,5 +295,16 @@ describe('QA: a sent-back request can take back a person another role holds', ()
     expect(keys(s, 'buyer')).not.toContain('buyer-eu-6');
     s = ok(addPersonToRequest(s, MORGAN, 'buyer', 'buyer-eu-6'));
     expect(keys(s, 'buyer')).toContain('buyer-eu-6');
+  });
+});
+
+describe('stage 6 table and role gaps', () => {
+  it("the table's gap rows equal setupRoleGaps, each with its reason", () => {
+    const s = atPeople();
+    const gapRows = peopleBoardRows(s).flatMap((r) => (r.gap ? [r.gap] : []));
+    const byRole = (a: { roleId: string }, b: { roleId: string }) => a.roleId.localeCompare(b.roleId);
+    expect([...gapRows].sort(byRole)).toEqual([...setupRoleGaps(s)].sort(byRole));
+    expect(gapRows.length).toBeGreaterThan(0);
+    for (const g of gapRows) expect(g.reason.length).toBeGreaterThan(0);
   });
 });

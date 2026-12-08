@@ -2353,14 +2353,25 @@ function policyDecidingRoleId(r: AuthorityRow): RoleId | null {
   return r.decidingRoleId;
 }
 
-/** The amount band the Admin may move: the lowest band a person decides, bounded by the next band. Null when not by amount. */
-export function policyLimitBounds(caseType: CaseType): { min: number; max: number | null } | null {
+/**
+ * The amount band the Admin may move, whole dollars: from 0 up to where the next band a person decides starts.
+ * A top band with no upper end (the buyer cap) may move up to twice its start. Null when the decision is not by
+ * amount, or when a person decides every case at any amount ("always needs a person").
+ */
+export function policyLimitBounds(caseType: CaseType): { min: number; max: number } | null {
   if (caseType === 'invoice-match-exception' || caseType === 'agent-incident') return null;
   const rows = personAuthorityRows(caseType);
   if (rows.length === 0) return null;
-  const next = rows[1];
-  const max = next ? next.min - 1 : rows[0].max;
+  const [first, next] = rows;
+  if (!next && first.min === 0 && first.max === null) return null;
+  const max = next ? next.min - 1 : (first.max ?? first.min * 2);
   return { min: 0, max };
+}
+
+/** The allowed range as words, shown under the amount input: "Allowed: $0 to $24,999, whole dollars". */
+export function policyLimitRangeText(caseType: CaseType): string | null {
+  const b = policyLimitBounds(caseType);
+  return b ? `Allowed: ${money(b.min)} to ${money(b.max)}, whole dollars` : null;
 }
 
 /** The suggested values for a row, from the authority and routing tables. */
@@ -2426,8 +2437,10 @@ export function policyValuesRefusal(caseType: CaseType, values: PolicyRowValues)
   const bounds = policyLimitBounds(caseType);
   if (!POLICY_TIME_LIMIT_CHOICES.includes(values.hoursAllowed)) return 'Choose a time limit from the list.';
   if (!bounds) return values.limit === null ? null : 'This decision is not by amount.';
-  if (values.limit === null || !Number.isFinite(values.limit) || values.limit < bounds.min) return 'Enter an amount of 0 or more.';
-  if (bounds.max !== null && values.limit > bounds.max) return `The limit must stay at or below ${money(bounds.max)}, where the next band starts.`;
+  if (values.limit === null || !Number.isFinite(values.limit)) return `Enter an amount from ${money(bounds.min)} to ${money(bounds.max)}.`;
+  if (!Number.isInteger(values.limit)) return 'Enter whole dollars, without cents.';
+  if (values.limit < bounds.min || values.limit > bounds.max)
+    return `${money(values.limit)} is outside the allowed range. Enter an amount from ${money(bounds.min)} to ${money(bounds.max)}.`;
   return null;
 }
 
@@ -3232,6 +3245,12 @@ export function setupRoleGaps(state: SetupState): SetupRoleGap[] {
   });
 }
 
+/** Stage 6's table: every role on the board and every role gap, each gap with its reason from `setupRoleGaps`. */
+export function peopleBoardRows(state: SetupState): { roleId: RoleId; gap: SetupRoleGap | null }[] {
+  const gaps = setupRoleGaps(state);
+  return unique([...peopleBoardRoleIds(), ...gaps.map((g) => g.roleId)]).map((roleId) => ({ roleId, gap: gaps.find((g) => g.roleId === roleId) ?? null }));
+}
+
 /** "Platform engineer (no kept group gives it) and AP clerk (the directory has no group for it)". */
 export function setupRoleGapText(state: SetupState): string {
   return joinAnd(setupRoleGaps(state).map((g) => `${roleName(g.roleId)} (${g.reason})`));
@@ -3519,7 +3538,7 @@ export interface PeopleFigures {
  * the set-up accounts and everyone a role owner approved, each counted once.
  */
 export function setupSignInCount(state: SetupState): number {
-  const keys = new Set(state.accounts.map((a) => a.personId));
+  const keys = new Set(setupSignInIds(state) ?? state.accounts.map((a) => a.personId));
   for (const id of peopleBoardRoleIds()) for (const h of confirmedMembers(state, id)) keys.add(h.personId ?? h.key);
   return keys.size;
 }
@@ -5256,7 +5275,7 @@ export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck
       // SC-34: the gaps the Admin accepted for now show here as accepted, not fixed.
       detail: state.data.snapshotAgreedById
         ? acceptedData.length
-          ? `${acceptedData.map((a) => `${a.row.label}: ${a.row.count} accepted for now. Reason: ${a.reason}`).join('. ')} · opening snapshot agreed`
+          ? `${acceptedData.map((a) => `${a.row.label}: ${a.row.count} accepted for now. Reason: ${a.reason.replace(/\.+$/, '')}`).join('. ')} · opening snapshot agreed`
           : `${dataChecksFor(state).length} checks, every gap fixed in the ERP · opening snapshot agreed`
         : 'The opening snapshot is not agreed yet',
       status: state.data.snapshotAgreedById ? (acceptedData.length ? 'gap-accepted' : 'passed') : 'open',
