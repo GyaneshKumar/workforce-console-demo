@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Compass, RotateCcw } from 'lucide-react';
 import { TourStep, TourTrackConfig } from '../types/console';
+import { ARROW_WIDGET_SELECTOR, tourChangesDemo, tourKeyAction } from '../utils/tourKeys';
 
 interface TourOverlayProps {
   open: boolean;
@@ -9,7 +10,10 @@ interface TourOverlayProps {
   onStepChange: (nextIndex: number) => void;
   onPickAnotherTour: () => void;
   onClose: () => void;
+  /** Starts the track again from step 1. A track whose steps change the demo resets it first. */
+  onRestart: () => void;
 }
+
 
 interface RectBox {
   top: number;
@@ -77,6 +81,7 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
   onStepChange,
   onPickAnotherTour,
   onClose,
+  onRestart,
 }) => {
   const steps = track.steps;
   const total = steps.length;
@@ -84,6 +89,7 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
   const step = !isComplete ? steps[Math.max(0, stepIndex)] : undefined;
 
   const cardRef = useRef<HTMLDivElement | null>(null);
+  const primaryRef = useRef<HTMLButtonElement | null>(null);
   const scrolledStepRef = useRef<number | null>(null);
   const nudgedStepRef = useRef<number | null>(null);
   const [rawRect, setRawRect] = useState<RectBox | null>(null);
@@ -217,41 +223,82 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
     }
   }, [open, isComplete, step, stepIndex, rawRect, viewport, cardSize.h]);
 
-  // Keyboard navigation: Left, Right, Escape
+  // Keyboard: Arrow Right is Next, Arrow Left is Back, Escape ends the tour (see tourKeyAction).
+  // One listener for as long as the tour is open, in the capture phase, reading the latest props
+  // from a ref: a listener re-added on every render is dropped when another Escape handler (Demo
+  // controls) re-renders the app before this one runs.
+  const keyStateRef = useRef({ isComplete, stepIndex, onStepChange, onClose });
+  useEffect(() => {
+    keyStateRef.current = { isComplete, stepIndex, onStepChange, onClose };
+  });
   useEffect(() => {
     if (!open) return;
 
     const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-
-      if (e.key === 'Escape') {
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      const action = tourKeyAction({
+        key: e.key,
+        altKey: e.altKey,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        shiftKey: e.shiftKey,
+        targetTag: target?.tagName,
+        targetEditable: target?.isContentEditable,
+        targetInArrowWidget: Boolean(target?.closest(ARROW_WIDGET_SELECTOR)),
+      });
+      const now = keyStateRef.current;
+      if (action === 'end') {
         e.preventDefault();
-        onClose();
-      } else if (e.key === 'ArrowRight') {
-        if (!isComplete) {
-          e.preventDefault();
-          onStepChange(stepIndex + 1);
-        }
-      } else if (e.key === 'ArrowLeft') {
-        if (stepIndex > 0) {
-          e.preventDefault();
-          onStepChange(stepIndex - 1);
-        }
+        now.onClose();
+      } else if (action === 'next' && !now.isComplete) {
+        e.preventDefault();
+        now.onStepChange(now.stepIndex + 1);
+      } else if (action === 'back' && now.stepIndex > 0) {
+        e.preventDefault();
+        now.onStepChange(now.stepIndex - 1);
       }
     };
 
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, isComplete, stepIndex, onStepChange, onClose]);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [open]);
+
+  // Focus follows the tour: Next on each step, the first action on the completion card, so a
+  // keyboard user can press Enter to go on. preventScroll keeps the target where it was scrolled.
+  useEffect(() => {
+    if (!open) return;
+    const timer = window.setTimeout(() => {
+      primaryRef.current?.focus({ preventScroll: true });
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [open, stepIndex, isComplete]);
+
+  // Give focus back to where it was before the tour opened (the Tour pill) when it closes.
+  useEffect(() => {
+    if (!open) return;
+    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    return () => {
+      const back =
+        before && before !== document.body && before.isConnected ? before : document.querySelector<HTMLElement>('[data-tour-entry]');
+      back?.focus({ preventScroll: true });
+    };
+  }, [open]);
+
+  // The completion card is modal: Tab stays inside it.
+  const trapTab = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'Tab' || !cardRef.current) return;
+    const focusables = [...cardRef.current.querySelectorAll<HTMLElement>('button:not([disabled])')];
+    if (focusables.length === 0) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
 
   if (!open) return null;
 
@@ -284,6 +331,16 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
       const spaceAbove = spotlight.top - gap - edge;
 
       const preferSides = spotlight.width <= vw * 0.56;
+
+      // A short target (a card, a button row) takes the card under it, so the card does not sit
+      // over the page's headline beside it. Tall targets (a decision panel, a list) keep it beside.
+      if (spotlight.height <= vh * 0.45 && spaceBelow >= h) {
+        return {
+          left: clampX(spotlight.left, stackedW),
+          top: spotlight.bottom + gap,
+          width: stackedW,
+        };
+      }
 
       if (preferSides) {
         if (spaceRight >= sideW) {
@@ -347,9 +404,25 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
     };
   };
 
-  const progressPct = isComplete
-    ? 100
-    : Math.round(((stepIndex + 1) / total) * 100);
+  const progressPct = isComplete ? 100 : Math.round(((stepIndex + 1) / total) * 100);
+  const restartResets = tourChangesDemo(track);
+
+  const progressBar = (
+    <div
+      className="h-1 w-full"
+      style={{ backgroundColor: 'var(--wc-line)' }}
+      role="progressbar"
+      aria-label="Tour progress"
+      aria-valuemin={0}
+      aria-valuemax={total}
+      aria-valuenow={isComplete ? total : stepIndex + 1}
+    >
+      <div
+        className="h-full transition-all duration-200"
+        style={{ width: `${progressPct}%`, backgroundColor: 'var(--wc-primary)' }}
+      />
+    </div>
+  );
 
   if (isComplete) {
     return (
@@ -358,75 +431,63 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
         style={{ backgroundColor: 'var(--wc-tour-scrim)' }}
         role="dialog"
         aria-modal="true"
-        aria-label="Guided tour complete"
+        aria-labelledby="tour-complete-title"
+        aria-describedby="tour-complete-body"
+        onKeyDown={trapTab}
       >
         <div
           ref={cardRef}
-          className="w-full max-w-[440px] wc-card overflow-hidden"
+          data-tour-card="complete"
+          className="w-full max-w-[560px] wc-card overflow-hidden"
           style={{
             backgroundColor: 'var(--wc-card)',
-            border: '1px solid var(--wc-border-strong)',
+            border: '1px solid var(--wc-line-strong)',
             boxShadow: 'var(--wc-shadow-hover)',
           }}
         >
-          <div
-            className="h-1 w-full"
-            style={{ backgroundColor: 'var(--wc-border)' }}
-            aria-hidden="true"
-          >
-            <div
-              className="h-full transition-all duration-200"
-              style={{
-                width: '100%',
-                backgroundColor: 'var(--wc-primary)',
-              }}
-            />
-          </div>
+          {progressBar}
 
-          <div className="p-5 sm:p-6 space-y-4">
-            <div className="space-y-1">
-              <div
-                className="text-[12px] font-medium tabular-nums"
-                style={{ color: 'var(--wc-navy-muted)' }}
-              >
-                {track.name} · {total} of {total}
+          <div className="p-[22px] space-y-4">
+            <div className="space-y-1.5">
+              <div className="wc-label tabular-nums">
+                Tour complete · {total} of {total} steps
               </div>
-              <h2 className="font-display text-[24px] font-medium leading-snug">
+              <h2 id="tour-complete-title" className="font-display text-[22px] leading-snug" style={{ color: 'var(--wc-ink)' }}>
                 {track.completionTitle}
               </h2>
+              <div className="text-[13px]" style={{ color: 'var(--wc-muted)' }}>
+                {track.name}
+              </div>
             </div>
 
-            <p className="text-[14px] leading-relaxed" style={{ color: 'var(--wc-navy)' }}>
+            <p id="tour-complete-body" className="text-[14.5px] leading-relaxed" style={{ color: 'var(--wc-ink)' }}>
               {track.completionBody}
             </p>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => onStepChange(0)}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-[13px] font-medium wc-btn-outline cursor-pointer whitespace-nowrap"
-                >
-                  <RotateCcw size={14} />
-                  <span>Restart</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={onPickAnotherTour}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-[13px] font-medium wc-btn-outline cursor-pointer whitespace-nowrap"
-                >
-                  <Compass size={14} />
-                  <span>Pick another tour</span>
-                </button>
-              </div>
-
+            <div className="flex flex-wrap items-center gap-2 pt-1">
               <button
+                ref={primaryRef}
                 type="button"
                 onClick={onClose}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-medium wc-btn-primary cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-semibold wc-btn-primary cursor-pointer whitespace-nowrap"
               >
-                <span>Explore on your own</span>
+                Explore on your own
+              </button>
+              <button
+                type="button"
+                onClick={onPickAnotherTour}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-[13px] font-medium wc-btn-secondary cursor-pointer whitespace-nowrap"
+              >
+                <Compass size={14} aria-hidden="true" />
+                <span>Pick another tour</span>
+              </button>
+              <button
+                type="button"
+                onClick={onRestart}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-[13px] font-medium wc-btn-secondary cursor-pointer whitespace-nowrap"
+              >
+                <RotateCcw size={14} aria-hidden="true" />
+                <span>{restartResets ? 'Reset demo and restart' : 'Restart'}</span>
               </button>
             </div>
           </div>
@@ -437,24 +498,22 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
 
   const pos = computeCardPosition();
   const isFirst = stepIndex === 0;
+  const isLast = stepIndex === total - 1;
 
   return (
-    <div
-      className="fixed inset-0 z-50 pointer-events-none"
-      role="dialog"
-      aria-label="Guided tour"
-    >
-      {/* Light dim around the highlighted element (or subtle full backdrop while locating) */}
+    <div className="fixed inset-0 z-50 pointer-events-none">
+      {/* Light dim around the highlighted element (or a full scrim while it is located) */}
       {spotlight ? (
         <div
           aria-hidden="true"
+          data-tour-spotlight=""
           className="fixed pointer-events-none transition-all duration-200"
           style={{
             top: `${spotlight.top}px`,
             left: `${spotlight.left}px`,
             width: `${spotlight.width}px`,
             height: `${spotlight.height}px`,
-            borderRadius: '10px',
+            borderRadius: '14px',
             border: '2px solid var(--wc-primary)',
             boxShadow: '0 0 0 9999px var(--wc-tour-scrim)',
           }}
@@ -467,78 +526,77 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
         />
       )}
 
-      {/* Anchored tour card */}
+      {/* Tour card, anchored beside the highlighted element */}
       <div
         ref={cardRef}
+        role="dialog"
+        aria-labelledby="tour-step-title"
+        aria-describedby="tour-step-body"
+        data-tour-card="step"
         className="fixed pointer-events-auto wc-card overflow-hidden transition-all duration-200"
         style={{
           top: `${pos.top}px`,
           left: `${pos.left}px`,
           width: `${pos.width}px`,
           backgroundColor: 'var(--wc-card)',
-          border: '1px solid var(--wc-border-strong)',
+          border: '1px solid var(--wc-line-strong)',
           boxShadow: 'var(--wc-shadow-hover)',
         }}
       >
-        {/* Thin progress bar */}
-        <div
-          className="h-1 w-full"
-          style={{ backgroundColor: 'var(--wc-border)' }}
-          aria-hidden="true"
-        >
-          <div
-            className="h-full transition-all duration-200"
-            style={{
-              width: `${progressPct}%`,
-              backgroundColor: 'var(--wc-primary)',
-            }}
-          />
-        </div>
+        {progressBar}
 
         <div className="p-4 space-y-2.5">
-          <div className="space-y-0.5">
-            <div
-              className="text-[12px] font-medium tabular-nums"
-              style={{ color: 'var(--wc-navy-muted)' }}
-            >
-              {step?.stepNumber} of {total}
+          <div className="space-y-2.5" aria-live="polite">
+          <div className="space-y-1">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="wc-label tabular-nums" style={{ color: 'var(--wc-primary)' }}>
+                Step {stepIndex + 1} of {total}
+              </span>
+              <span className="text-[12px] truncate min-w-0" style={{ color: 'var(--wc-muted)' }} title={step?.targetLabel}>
+                {step?.targetLabel}
+              </span>
             </div>
-            <h2 className="font-display text-[21px] font-medium leading-snug">
+            <h2 id="tour-step-title" className="font-display text-[19px] leading-snug" style={{ color: 'var(--wc-ink)' }}>
               {step?.title}
             </h2>
           </div>
 
-          <p className="text-[14px] leading-snug" style={{ color: 'var(--wc-navy)' }}>
+          <p id="tour-step-body" className="text-[14px] leading-snug" style={{ color: 'var(--wc-ink)' }}>
             {step?.body}
           </p>
+          </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => onStepChange(Math.max(0, stepIndex - 1))}
-              disabled={isFirst}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[13px] font-medium wc-btn-outline cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              <ArrowLeft size={15} />
-              <span>Back</span>
-            </button>
+            {isFirst ? (
+              <span aria-hidden="true" />
+            ) : (
+              <button
+                type="button"
+                onClick={() => onStepChange(Math.max(0, stepIndex - 1))}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[13px] font-medium wc-btn-secondary cursor-pointer"
+              >
+                <ArrowLeft size={15} aria-hidden="true" />
+                <span>Back</span>
+              </button>
+            )}
 
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={onClose}
                 className="px-2.5 py-1.5 text-[13px] font-medium wc-control cursor-pointer hover:underline"
-                style={{ color: 'var(--wc-navy-muted)' }}
+                style={{ color: 'var(--wc-muted)' }}
               >
                 End tour
               </button>
               <button
+                ref={primaryRef}
                 type="button"
                 onClick={() => onStepChange(stepIndex + 1)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[13px] font-medium wc-btn-primary cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[13px] font-semibold wc-btn-primary cursor-pointer"
               >
-                <span>Next</span>
-                <ArrowRight size={15} />
+                <span>{isLast ? 'Finish' : 'Next'}</span>
+                <ArrowRight size={15} aria-hidden="true" />
               </button>
             </div>
           </div>

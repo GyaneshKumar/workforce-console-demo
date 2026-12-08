@@ -16,6 +16,7 @@ import { dayAndTime } from './domain/caseLifecycle';
 import { DemoDrawer } from './components/DemoDrawer';
 import { Shell } from './components/Shell';
 import { TourOverlay } from './components/TourOverlay';
+import { tourChangesDemo } from './utils/tourKeys';
 import {
   getDigitalEmployeeProfile,
   getDigitalEmployeeProfileByTitle,
@@ -458,6 +459,13 @@ export default function App() {
         setCurrentUser(elena);
       }
     }
+  };
+
+  /** Completion card "Restart": a track that changed the demo starts again from a reset demo. */
+  const handleRestartTour = () => {
+    const trackId = activeTourId;
+    if (tourChangesDemo(activeTourTrack)) handleResetDemo();
+    handleSelectTour(trackId);
   };
 
   const handlePickAnotherTour = () => {
@@ -1268,6 +1276,7 @@ export default function App() {
         stepIndex={tourStepIndex}
         onStepChange={handleTourStepChange}
         onPickAnotherTour={handlePickAnotherTour}
+        onRestart={handleRestartTour}
         onClose={handleCloseTour}
       />
 

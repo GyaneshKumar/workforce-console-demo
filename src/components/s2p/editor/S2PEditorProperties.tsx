@@ -35,7 +35,7 @@ const DECISION_FIELDS: DecisionField[] = [
 const DECISION_OPERATORS: DecisionOperator[] = ['>', '>=', '<', '<=', '=', '!=', 'contains'];
 
 const INVOKE_ACTIONS = [
-  'Run four-way match',
+  'Run three-way match',
   'Screen supplier',
   'Raise a duty difference',
   'Run onboarding compliance checks',
@@ -396,7 +396,7 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
                   list="s2p-invoke-actions"
                   value={selectedNode.action ?? ''}
                   onChange={(e) => onUpdateNode(selectedNode.id, { action: e.target.value })}
-                  placeholder="e.g. Run four-way match"
+                  placeholder="e.g. Run three-way match"
                   className="w-full px-2.5 py-1.5 text-[13px] wc-control"
                   style={inputStyle}
                 />

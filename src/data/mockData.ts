@@ -915,7 +915,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         body: 'Add a Decision from the palette to branch on a field, an operator and a threshold, with Yes and No branches edited in the properties panel.',
         route: 's2p-flow',
         targetId: 'tour-s2p-decision-props',
-        targetLabel: 'Stage 6 · Decision & Properties',
+        targetLabel: 'Stage 6 · Palette and canvas',
       },
       {
         stepNumber: 4,
@@ -923,7 +923,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         body: 'Select an Approval step, such as 6.2 Release the payment run, to set the human approver, spending limit, trigger condition and escalation path. It is validated before saving.',
         route: 's2p-flow',
         targetId: 'tour-s2p-approval-props',
-        targetLabel: 'Stage 6 · Approval & Escalation',
+        targetLabel: 'Stage 6 · Approval and escalation',
       },
       {
         stepNumber: 5,
@@ -931,7 +931,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         body: 'Save creates a numbered workflow version, updates the stage diagram and writes an audit entry. This tour exits without saving.',
         route: 's2p-flow',
         targetId: 'tour-s2p-save-version',
-        targetLabel: 'Stage 6 · Save & Version history',
+        targetLabel: 'Stage 6 · Save and version history',
       },
     ],
   },
