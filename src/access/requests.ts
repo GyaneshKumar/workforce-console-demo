@@ -35,6 +35,8 @@ export interface InboxRequest {
   mayComplete: boolean;
   /** Set on a role-gap request: the role with no holder. */
   gapRoleId?: RoleId;
+  /** Set on a cover request: the role a cover is named for. */
+  coverForRoleId?: RoleId;
   /** The button that does the work: "Record the receipt", or "Mark as done". */
   actionLabel: string;
 }
@@ -126,12 +128,16 @@ export function requestsFor(person: AccessPerson, cases: readonly OperationalCas
         ...via,
         mayComplete: can(person, 'request.complete', requestResource(c, via.viaRoleId)).allowed,
         actionLabel: r.actionLabel ?? DEFAULT_ACTION_LABEL,
+        ...(r.coverForRoleId ? { coverForRoleId: r.coverForRoleId } : {}),
       });
     }
   }
   for (const r of roleGapRequests()) {
-    const via = reachedThrough(person, r, null, now);
-    if (!via) continue;
+    // Section 10.3 c: a request to name a holder goes to the Admin, the one role that proposes
+    // people, and stays there: it never moves to the role above, whatever the clock (set-up's
+    // first day or the daily story). The decisions the gap holds up already went to the role above.
+    if (!holdsInScope(person, r.toRoleId, null)) continue;
+    const via = { viaRoleId: r.toRoleId, pastDue: false };
     out.push({
       id: r.id,
       caseId: null,

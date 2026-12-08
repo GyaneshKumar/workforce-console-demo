@@ -11,7 +11,7 @@ import { can, rolesOf, type AccessDecision, type AccessPerson } from './can';
 //   movers, leavers, the conflicts their changes would create, and the roles left as gaps.
 // - A sync gives nobody access. A joiner or a mover becomes an access request for the owner of
 //   the role (`resolveOwnerDecider`, the same rule as every owner-decided change). A conflict
-//   pair blocks the request and says why; an exception needs the Controller, with a reason.
+//   pair blocks the request and says why; an exception needs the role owner, with a reason.
 // - A leaver's assignments end and the cases they claimed return to the role queue.
 // Who may do each step is `can()`: people.propose to raise, people.approve to decide.
 
@@ -210,32 +210,25 @@ export interface AccessRequest {
   raisedAt: string;
   /** Why the request was raised, in the raiser's words (required on an exception). */
   raisedReason?: string;
-  /** The role that decides, from `accessRequestDecider`. Not a case: route() does not apply. */
+  /** The role that decides, from `accessRequestDecider`: the same role route() gives the request's case. */
   deciderRoleId: RoleId;
   status: 'waiting' | 'approved' | 'rejected';
   decision?: { personId: string; roleId: RoleId; at: string; reason: string };
 }
 
-/** The Controller decides an exception to a conflict rule (K10); the role above when the raiser holds it. */
-const EXCEPTION_DECIDER: RoleId = 'controller';
-
 /**
- * The role that decides a request. A role request goes to the owner of the role, through the
- * one owner rule (`resolveOwnerDecider`, A2 and section 8 K4). An exception to a conflict rule
- * goes to the Controller (K10), or the Controller's role above when the raiser holds Controller.
+ * The role that decides a request: the owner of the role, through the one owner rule
+ * (`resolveOwnerDecider`, A2 and section 8 K4), the same rule route() applies to the request's
+ * case. An exception to a conflict rule is routed the same way (kiran-access-governance.md
+ * stage rules: "a labelled exception is approved by the role owner").
  */
-export function accessRequestDecider(kind: AccessRequestKind, roleId: RoleId, raisedByRoleIds: readonly RoleId[]): RoleId {
-  if (kind === 'exception') {
-    return raisedByRoleIds.includes(EXCEPTION_DECIDER) ? (ROLES_BY_ID[EXCEPTION_DECIDER].roleAboveId ?? EXCEPTION_DECIDER) : EXCEPTION_DECIDER;
-  }
+export function accessRequestDecider(_kind: AccessRequestKind, roleId: RoleId, raisedByRoleIds: readonly RoleId[]): RoleId {
   return resolveOwnerDecider(roleId, raisedByRoleIds).decidingRoleId;
 }
 
 /** The access facts of a request, for `can(person, 'people.approve', ...)`. */
 export function accessRequestResource(req: AccessRequest): AccessResource {
-  return req.kind === 'exception'
-    ? { roleId: req.roleId, raisedByRoleIds: req.raisedByRoleIds, decidingRoleId: req.deciderRoleId }
-    : { roleId: req.roleId, raisedByRoleIds: req.raisedByRoleIds };
+  return { roleId: req.roleId, raisedByRoleIds: req.raisedByRoleIds };
 }
 
 /** May the person decide this request? R7: never the raiser, never the person it is for. */

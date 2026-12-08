@@ -1,3 +1,4 @@
+import { CoverRequestForm } from '../components/people/CoverRequestForm';
 import React, { useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { can, canAtAll } from '../access/can';
@@ -233,7 +234,9 @@ export const InboxPage: React.FC<InboxPageProps> = ({
           </div>
         </div>
         <p className="text-[14.5px] wc-wrap-anywhere">{requestWhyLine(r)}</p>
-        {r.mayComplete && caseId ? (
+        {r.mayComplete && caseId && r.coverForRoleId ? (
+          <CoverRequestForm roleId={r.coverForRoleId} onSubmit={(outcome, reason) => onCompleteRequest(caseId, r.id, outcome, reason)} />
+        ) : r.mayComplete && caseId ? (
           open === null ? (
             <div className="flex flex-wrap items-center gap-2.5">
               <button

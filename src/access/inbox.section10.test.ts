@@ -11,6 +11,7 @@ import {
   seedCase,
 } from '../data/s2pCases';
 import { S2P_STORY } from '../data/s2pStory';
+import { FIRST_DAY_CLOCK } from '../data/firstDayCase';
 import { claim, decideCase, type LifecycleResult } from '../domain/caseLifecycle';
 import { completeRequest } from '../domain/caseRequests';
 import { setupApprovalCase } from '../domain/setupApproval';
@@ -285,6 +286,15 @@ describe('10.3 c: a decision for a role with no holder goes at once to the role 
     expect(roleGapRequests().map((r) => [r.toRoleId, r.text])).toEqual([['admin', 'Budget owner has no holder']]);
     const [r] = requestsForUser(person('morgan-ellis'), POST_CYCLE_CASES, NOW);
     expect(r).toMatchObject({ caseId: null, gapRoleId: 'budget-owner', mayComplete: false });
+  });
+
+  it('the role-gap request stays with the Admin on the set-up first day and in the daily story (10.3 c)', () => {
+    const gapIds = (id: string, now: string) => requestsForUser(person(id), POST_CYCLE_CASES, now).filter((r) => r.gapRoleId).map((r) => r.id);
+    for (const now of [FIRST_DAY_CLOCK, NOW, addHoursIso(NOW, 24 * 30)]) {
+      expect(gapIds('morgan-ellis', now), now).toEqual(['REQ-GAP-budget-owner']);
+      expect(gapIds('elena-marsh', now), now).toEqual([]);
+      expect(gapIds('claire-bennett', now), now).toEqual([]);
+    }
   });
 });
 

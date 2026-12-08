@@ -137,6 +137,8 @@ export interface CaseRequest {
   done?: { personId: string; at: string; outcome: 'done' | 'cannot'; reason?: string };
   /** The button that does the work, "Record the receipt". Left out: "Mark as done". */
   actionLabel?: string;
+  /** IN-01 row 15: a request to name a cover for this role; its choices are a holder to name, or leave it open with a reason. */
+  coverForRoleId?: RoleId;
 }
 
 export interface ConflictPair { a: RoleId | 'any-deciding-role' | 'any-other-role'; b: RoleId; reason: string; }

@@ -169,11 +169,12 @@ function informationCase(
             {
               id: `${record.id}-R1`,
               toRoleId: ownerRoleId,
-              text: `Name a new cover for ${roleName(roleId)}`,
+              text: `Who covers ${roleName(roleId)} now?`,
               raisedBy: { kind: 'person' as const, id: raiser.id },
               raisedAt: ctx.at,
               dueAt,
-              actionLabel: 'Record the new cover',
+              actionLabel: 'Name the cover',
+              coverForRoleId: roleId,
             },
           ],
         }

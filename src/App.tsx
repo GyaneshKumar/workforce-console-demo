@@ -81,7 +81,7 @@ import { FirstDayInbox } from './components/setup/FirstDayInbox';
 import { SetupInbox } from './components/setup/SetupInbox';
 import { SetupCaseOpener } from './components/setup/SetupCaseLink';
 import { SetupCasePage } from './pages/setup/SetupCasePage';
-import { openSetupInboxItems, setupInboxCount, setupInboxFor, setupInformationFor } from './domain/setupInbox';
+import { openSetupInboxItems, setupInboxCount, setupInboxFor, setupInformationFor, setupItemWith } from './domain/setupInbox';
 import { isSetupTourMove, runSetupTourMove, tourActionDone, TOUR_DECISION_ACTIONS } from './data/setupTourMoves';
 import { openCaseFromRow, runTourUiOps, setupInboxRow, waitFor } from './components/tourDriver';
 import { DigitalEmployeeJoiningPage } from './pages/setup/DigitalEmployeeJoiningPage';
@@ -133,7 +133,8 @@ import {
   runSetupTourAction,
   SETUP_TOUR_SEND_BACK,
   GAP_REASON_SUGGESTION,
-  FIRST_DAY_LABEL,
+  setupDayLabel,
+  MONTH_END_PASSED_CLOCK,
   SETUP_TOUR_EMPLOYEE_ID,
 } from './data/setupData';
 import type { RoleId } from './types/access';
@@ -374,7 +375,12 @@ export default function App() {
   const viewCases = useMemo(() => casesInView(cases, firstDayCaseIds === null ? null : firstDayCaseIds.split(',').filter(Boolean)), [cases, firstDayCaseIds]);
   // R9: on the first day after go-live the demo clock reads the set-up date (Mon 15 June).
   const firstDayShown = setup.goLive.firstDayShown;
-  useLayoutEffect(() => setFirstDayClock(firstDayShown), [firstDayShown]);
+  const monthEndPassed = setup.goLive.monthEndPassed;
+  useLayoutEffect(() => {
+    setFirstDayClock(firstDayShown);
+    // The set-up clock past the first month-end (Wed 1 Jul): the first day's labels and times follow it.
+    if (firstDayShown && monthEndPassed) setDemoNow(MONTH_END_PASSED_CLOCK);
+  }, [firstDayShown, monthEndPassed]);
   const [inboxDecisions, setInboxDecisions] = useState<InboxDecision[]>(INBOX_DECISIONS_INITIAL);
   const [proposalDecisions, setProposalDecisions] = useState<ProposalDecision[]>(
     PROPOSAL_DECISIONS_POST_CYCLE
@@ -1823,6 +1829,20 @@ export default function App() {
   );
   // Access spec section 10, R14: the badge counts decisions and requests; information never counts.
   const inboxCount = useMemo(() => inboxBadgeFor(currentUser, viewCases, lifecycle.now), [currentUser, viewCases, lifecycle.now]);
+  // A tour caption that states a count reads it from the cases on screen (TourStep.liveText).
+  // The set-up tour's closing card names what is still waiting, and for whom (each in that person's Inbox).
+  const tourTrackShown = useMemo(() => {
+    const steps = activeTourTrack.steps.map((st) => (st.liveText ? { ...st, ...st.liveText(viewCases) } : st));
+    const stillWaiting =
+      activeTourTrack.id === 'new-organisation'
+        ? openSetupInboxItems(setup, goLiveLogCheck).filter((i) => i.inboxKind !== 'information')
+        : [];
+    const completionBody =
+      stillWaiting.length > 0
+        ? `${activeTourTrack.completionBody} Still waiting: ${stillWaiting.map((i) => `${i.id}, "${i.question}", ${i.deciderIds.length > 0 ? `in ${setupItemWith(i)}'s Inbox` : `with ${setupItemWith(i)}`}`).join('; ')}.`
+        : activeTourTrack.completionBody;
+    return { ...activeTourTrack, steps, completionBody };
+  }, [activeTourTrack, viewCases, lifecycle.now, setup, goLiveLogCheck]);
 
   const needsAPersonCaseCount = useMemo(
     () => countNeedsAPerson(listedCases(casesVisibleTo(currentUser, viewCases, 'source-to-pay')), 'source-to-pay'),
@@ -2014,6 +2034,7 @@ export default function App() {
             onClearInitialPersonId={() => setSelectedDirectoryPersonId(null)}
             onOpenEmployeeProfile={openEmployeeProfile}
             cases={cases}
+            onOpenCase={openCasePage}
           />
         );
       case 'governance':
@@ -2088,7 +2109,7 @@ export default function App() {
             setup={setup}
             currentUser={currentUser}
             waitingCount={setupInProgress(setup) && !setup.goLive.firstDayShown ? setupInboxCount(setup, currentUser.id, goLiveLogCheck) : inboxCount}
-            eyebrow={welcomeFirst ? `${FIRST_DAY_LABEL} · Your first day in the console` : 'My role'}
+            eyebrow={welcomeFirst ? `${setupDayLabel(setup)} · Your first day in the console` : 'My role'}
             onOpenInbox={() => navigate('inbox')}
             onGoHome={() => navigate('home')}
             onTakeCaseTour={() => handleSelectTour('source-to-pay')}
@@ -2193,7 +2214,7 @@ export default function App() {
 
       <TourOverlay
         open={tourOpen}
-        track={activeTourTrack}
+        track={tourTrackShown}
         stepIndex={tourStepIndex}
         onStepChange={handleTourStepChange}
         resolveTarget={resolveTourTarget}

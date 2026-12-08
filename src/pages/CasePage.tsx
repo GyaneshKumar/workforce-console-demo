@@ -24,7 +24,7 @@ import {
   timeLeftText,
 } from '../utils/caseView';
 import { casesVisibleTo } from '../utils/visibleCases';
-import { sentBackSubLine } from '../utils/casesList';
+import { sentBackSubLine, statusWords } from '../utils/casesList';
 import { caseTypeDef } from '../domain/decide';
 import { ActivityList, type ActivityRow } from '../components/case/ActivityList';
 import { DecisionCard, type DecisionCardMode } from '../components/case/DecisionCard';
@@ -272,8 +272,9 @@ export const CasePage: React.FC<CasePageProps> = ({
     const who = lastPersonLine ? actorText(lastPersonLine.actor) : null;
     mode = {
       kind: 'closed',
-      status: record.status,
-      subLine: sentBackSubLine(record, typeDef?.sentBackWaiting),
+      // R6: a Sent back case reads as what it waits for, with its return day; no second line.
+      status: statusWords(record),
+      subLine: typeDef?.sentBackWaiting ? undefined : sentBackSubLine(record),
       line:
         who && lastPersonLine
           ? `${who.actor} (${who.role}) ${lastPersonLine.text}`
@@ -313,7 +314,7 @@ export const CasePage: React.FC<CasePageProps> = ({
   const secondPending = record.secondApproval && !record.firstApproval ? record.secondApproval.roleId : null;
   const choices = baseChoices.map((c) => ({
     ...c,
-    ...(outside ? { reasonRequired: true } : {}),
+    ...(outside || (typeState.approveNeedsReason && c.kind === 'carry-out') ? { reasonRequired: true } : {}),
     // K6: the first of two approvals hands the case to the second approver, when the case type does not say so itself.
     ...(secondPending && c.kind === 'carry-out' && !c.effect.includes('second approver')
       ? { effect: `${c.effect} The case then goes to the ${roleName(secondPending)} as second approver.`.trim() }
@@ -407,7 +408,7 @@ export const CasePage: React.FC<CasePageProps> = ({
     .map((c) => ({
       caseId: c.id,
       title: `${c.id} · ${c.type}`,
-      lines: [c.title, c.raisedFromId === record.id ? `Raised from this case · ${c.status}` : `Raised this case · ${c.status}`],
+      lines: [c.title, c.raisedFromId === record.id ? `Raised from this case · ${statusWords(c)}` : `Raised this case · ${statusWords(c)}`],
     }));
   const related: (CaseRelatedRecord & { caseId?: string })[] = [...linked, ...(detail?.related ?? [])];
   const notes = detail?.notes ?? [];
@@ -449,7 +450,7 @@ export const CasePage: React.FC<CasePageProps> = ({
             {waitingOnPerson && record.firstApproval && currentRoleId && (
               <span className="wc-chip wc-chip-primary">Waiting on {roleName(currentRoleId)}</span>
             )}
-            {!waitingOnPerson && <span className="wc-chip wc-chip-neutral">{record.status}</span>}
+            {!waitingOnPerson && <span className="wc-chip wc-chip-neutral">{statusWords(record)}</span>}
             {detail?.businessDates?.map((d) => (
               <span key={d} className="wc-chip wc-chip-neutral">
                 {d}

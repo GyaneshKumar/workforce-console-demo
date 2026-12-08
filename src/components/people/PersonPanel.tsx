@@ -2,10 +2,10 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { can, rolesOf } from '../../access/can';
 import { describeAccess } from '../../access/describe';
-import type { ConflictHit } from '../../access/directorySync';
+import { accessRequestDecider, type ConflictHit } from '../../access/directorySync';
 import { ROLES, ROLES_BY_ID } from '../../data/access/roles';
 import type { RoleId } from '../../types/access';
-import type { PersonProfile } from '../../types/console';
+import type { OperationalCase, PersonProfile } from '../../types/console';
 import { clockTime } from '../../utils/caseView';
 import { demoNow } from '../../utils/demoClock';
 import { AccessRequestCard } from './AccessRequestCard';
@@ -19,13 +19,15 @@ interface Props {
   viewer: PersonProfile;
   access: PeopleAccess;
   onClose: () => void;
+  cases: readonly OperationalCase[];
+  onOpenCase: (caseId: string) => void;
 }
 
 /**
  * The selected person (t3): roles and scope with their source, the requests about them, and for
  * an Admin "+ Add a role" (conflict-checked, proposed to the role owner) and "Remove access".
  */
-export const PersonPanel: React.FC<Props> = ({ personId, viewer, access, onClose }) => {
+export const PersonPanel: React.FC<Props> = ({ personId, viewer, access, onClose, cases, onOpenCase }) => {
   const { state } = access;
   const record = directoryRecordOf(personId);
   const name = personNameOf(personId);
@@ -221,7 +223,7 @@ export const PersonPanel: React.FC<Props> = ({ personId, viewer, access, onClose
           )}
           {refusal.conflict && !askingException && (
             <button type="button" onClick={() => setAskingException(true)} className="wc-btn-secondary px-3 py-1.5 text-[13px] font-medium cursor-pointer">
-              Ask the Controller for an exception
+              Ask the {ROLES_BY_ID[accessRequestDecider('exception', refusal.roleId, rolesOf(viewer))].name} for an exception
             </button>
           )}
           {askingException && (
@@ -282,7 +284,7 @@ export const PersonPanel: React.FC<Props> = ({ personId, viewer, access, onClose
         <section className="space-y-4 pt-1" style={{ borderTop: '1px solid var(--wc-line)' }}>
           {[...requests].reverse().map((r) => (
             <div key={r.id} className="pt-4">
-              <AccessRequestCard request={r} viewer={viewer} decideHere={false} onDecide={(id, outcome, reason) => access.decide(viewer, id, outcome, reason)} />
+              <AccessRequestCard request={r} viewer={viewer} cases={cases} onOpenCase={onOpenCase} />
             </div>
           ))}
         </section>

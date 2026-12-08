@@ -326,6 +326,7 @@ export function caseTypeState(record: OperationalCase): CaseState {
     ...(record.firstApproval ? { firstApproval: record.firstApproval } : {}),
     ...(caseType && NEEDS_CASE_REFS.has(caseType) ? { caseId: record.id, relatedIds: record.relatedIds ?? [] } : {}),
     ...(record.firstReview ? { firstReviewOf: record.firstReview.employeeId } : {}),
+    ...(record.peopleRequest?.reasonToApprove ? { approveNeedsReason: true } : {}),
   };
 }
 

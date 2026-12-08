@@ -9,9 +9,12 @@ import {
   type DirectoryRecord,
 } from '../data/access/directory';
 import { ROLES } from '../data/access/roles';
+import { resolveOwnerDecider } from '../data/access/authority';
+import { withPeopleRequestCases } from './peopleRequestCases';
+
 import { PEOPLE, POST_CYCLE_CASES } from '../data/mockData';
 import type { RoleAssignment } from '../types/access';
-import { can, holdersOf } from './can';
+import { can, holdersOf, rolesOf } from './can';
 import {
   accessRequestDecider,
   decideAccessRequest,
@@ -136,7 +139,7 @@ describe('access requests (K10 walk-through)', () => {
     expect(r.conflict?.rule).toBe(1);
   });
 
-  it('an exception to a conflict rule needs a reason and goes to the Controller', () => {
+  it('an exception to a conflict rule needs a reason and goes to the role owner, as a case', () => {
     const base = {
       id: 'x', kind: 'exception' as const, personId: DIRECTORY_JOINER_ID, roleId: 'supplier-master-lead' as const,
       scope: { stages: ['source' as const], categories: 'all' as const, entities: 'all' as const }, group: null, raiser: morgan, at: NOW,
@@ -144,9 +147,17 @@ describe('access requests (K10 walk-through)', () => {
     };
     expect(raiseAccessRequest(base).ok).toBe(false);
     const r = raiseAccessRequest({ ...base, reason: 'Covers leave for four weeks.' });
-    expect(r.ok && r.request.deciderRoleId).toBe('controller');
-    expect(r.ok && r.request.overridesRule?.rule).toBe(1);
-    expect(accessRequestDecider('exception', 'supplier-master-lead', ['controller'])).toBe('cfo');
+    if (!r.ok) throw new Error(r.why);
+    const morganRoles = rolesOf(morgan);
+    const owner = resolveOwnerDecider('supplier-master-lead', morganRoles).decidingRoleId;
+    expect(r.request.deciderRoleId).toBe(owner);
+    expect(r.request.overridesRule?.rule).toBe(1);
+    expect(accessRequestDecider('exception', 'supplier-master-lead', ['controller'])).toBe(resolveOwnerDecider('supplier-master-lead', ['controller']).decidingRoleId);
+    // Routed like any other request: one open case, decided by the role route() gives it.
+    const cases = withPeopleRequestCases([], [r.request], (id) => id);
+    expect(cases).toHaveLength(1);
+    expect(cases?.[0].peopleRequest?.requestId).toBe('x');
+    expect(cases?.[0].decidingRoleId).toBe(owner);
   });
 
   it('the Admin who raised it cannot approve it; another role owner cannot either', () => {

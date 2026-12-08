@@ -5,7 +5,7 @@ import { money } from '../../data/s2pStory';
 import {
   catalogueEntry,
   claimFirstCaseRefusal,
-  FIRST_DAY_LABEL,
+  setupDayLabel,
   FIRST_CYCLE_AT,
   firstCycleFigures,
   firstDayCases,
@@ -54,7 +54,9 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, d
 
   return (
     <div className="max-w-[1180px]">
-      <div className="wc-label">{FIRST_DAY_LABEL} · first day live</div>
+      <div className="wc-label">
+        {setupDayLabel(setup)} · {setup.goLive.monthEndPassed ? 'after the first month-end' : 'first day live'}
+      </div>
       <h1 className="font-display text-[34px] leading-tight mt-1.5" style={{ color: 'var(--wc-ink)' }}>
         {headline}
       </h1>

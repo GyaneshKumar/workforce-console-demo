@@ -207,7 +207,8 @@ export interface OperationalCase {
   /** EO-04: the 30-day first review of a digital employee's joining (an `agent-assignment` case). */
   firstReview?: { employeeId: string; assignmentId: string };
   /** EO-05: the K10 access request (People and access) this owner's case decides. */
-  peopleRequest?: { requestId: string };
+  /** The People and access request the case decides; `reasonToApprove`: an exception, approved only with a reason (K10). */
+  peopleRequest?: { requestId: string; reasonToApprove?: true };
   /**
    * INT-11, IN-01 row 16: a case that only informs the holders of this role (a leaver's access
    * removed, a scope narrowed at a sync). It is in their "For your information" and never counts.
@@ -356,6 +357,12 @@ export interface TourStep {
   stepNumber: number;
   title: string;
   body: string;
+  /**
+   * A caption that states a count: worked out from the cases on screen when the step shows, with
+   * the same selector the screen uses, so the caption and the screen never differ. Replaces
+   * `title` and `body` where given (they keep the opening-state text).
+   */
+  liveText?: (cases: readonly OperationalCase[]) => { title?: string; body?: string };
   route: RouteId;
   targetId: string;
   targetLabel: string;

@@ -4175,6 +4175,8 @@ export function declineMoveUp(state: SetupState, personId: string, moveUpId: str
 export const MONTH_END_PASSED_DAY = 'Wed 1 Jul';
 /** "Wednesday 1 July", for headings. */
 export const MONTH_END_PASSED_LABEL = 'Wednesday 1 July';
+/** The set-up clock once the first month-end has passed, ISO local: the move-up's log time. */
+export const MONTH_END_PASSED_CLOCK = '2026-07-01T09:05';
 
 export function monthEndRefusal(state: SetupState): string | null {
   if (!state.goLive.firstCycleRan) return 'The first month-end comes after the first cycle has run.';
@@ -4274,6 +4276,10 @@ export const GO_LIVE_SIGN_DAY = 'Thu 11 Jun';
 export const FIRST_DAY_LOG_DAY = 'Mon 15 Jun';
 /** Heading date on the first-day Inbox. */
 export const FIRST_DAY_LABEL = 'Monday 15 June';
+/** The set-up clock's day as a heading: the first day live, or Wednesday 1 July once the first month-end has passed. */
+export function setupDayLabel(state: Pick<SetupState, 'goLive'>): string {
+  return state.goLive.monthEndPassed ? MONTH_END_PASSED_LABEL : FIRST_DAY_LABEL;
+}
 export const GO_LIVE_STARTS = 'Mon 15 June, 08:00';
 export const FIRST_CYCLE_AT = '08:00';
 

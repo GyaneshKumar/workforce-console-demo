@@ -275,7 +275,7 @@ export function usePeopleAccess({ onReleaseClaims, toast }: Options) {
     return { ok: true };
   };
 
-  /** An exception to a conflict rule: a request for the Controller, with the raiser's reason. */
+  /** An exception to a conflict rule: a request for the owner of the role (as any request), with the raiser's reason. */
   const requestException = (person: PersonProfile, personId: string, roleId: RoleId, reason: string): string | null => {
     const record = directoryRecordOf(personId);
     const mapping = NORVIK_GROUP_MAPPING.find((m) => m.roleId === roleId);

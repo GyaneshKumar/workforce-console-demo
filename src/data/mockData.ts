@@ -36,6 +36,8 @@ import { RECORDED_ANSWERS } from './askAnswers';
 import { SWITCH_ON_STORY } from './switchOnCases';
 import { employeeListsFor, switchOnMoreDigitalEmployees } from '../domain/switchOn';
 import { badgeCount, queueFor } from '../access/queue';
+import { homeCountsFor } from './cfoData';
+import { demoNow } from '../utils/demoClock';
 import type { RoleId } from '../types/access';
 
 export const BUSINESS_DAYS: Record<number, { chip: string; short: string; date: string }> = {
@@ -782,8 +784,8 @@ const TOUR_PRIYA_ID = 'priya-raman';
  */
 const TOUR_INBOX_ROW = 'tour-inbox-duty-decision';
 /** "Priya has one item": her Inbox badge at the opening state. */
-function inboxItemsWord(personId: string, cases: readonly OperationalCase[]): string {
-  const n = badgeCount(queueFor({ id: personId }, cases, S2P_STORY.now));
+function inboxItemsWord(personId: string, cases: readonly OperationalCase[], now: string = S2P_STORY.now): string {
+  const n = badgeCount(queueFor({ id: personId }, cases, now));
   return `${countWord(n).toLowerCase()} ${n === 1 ? 'item' : 'items'}`;
 }
 /** The short tour's figures are read after the switch, from the opening state. */
@@ -819,6 +821,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         stepNumber: 2,
         // Access spec section 10: derived, so it follows the opening cases (five with the Supervisor incident).
         title: `${countWord(teamDecisionsFor({ id: 'elena-marsh' }, POST_CYCLE_CASES).length)} decisions, none of them yours`,
+        liveText: (cases) => ({ title: `${countWord(homeCountsFor({ id: 'elena-marsh' }, cases, 'your team').withOthers.length)} decisions, none of them yours` }),
         body: 'Each decision sits with the role that has the authority. A case reaches the CFO only in her amount band or when the roles below miss the time limit.',
         route: 'home',
         targetId: 'tour-home-decisions',
@@ -840,6 +843,9 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         stepNumber: 4,
         title: 'It is in her Inbox',
         body: `Anything that needs a person lands in the Inbox of the role that decides. Priya has ${inboxItemsWord(TOUR_PRIYA_ID, POST_CYCLE_CASES)}. She opens the case from the Inbox row.`,
+        liveText: (cases) => ({
+          body: `Anything that needs a person lands in the Inbox of the role that decides. Priya has ${inboxItemsWord(TOUR_PRIYA_ID, cases, demoNow())}. She opens the case from the Inbox row.`,
+        }),
         route: 'inbox',
         personaId: TOUR_PRIYA_ID,
         inboxRowId: TOUR_DUTY_CASE_ID,
@@ -974,6 +980,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
       {
         stepNumber: 1,
         title: `${countWord(employeeListsFor(POST_CYCLE_CASES).live.length)} live, ${countWord(employeeListsFor(POST_CYCLE_CASES).designed.length).toLowerCase()} designed`,
+        liveText: (cases) => ({ title: `${countWord(employeeListsFor(cases).live.length)} live, ${countWord(employeeListsFor(cases).designed.length).toLowerCase()} designed` }),
         body: 'Each card says what it does, what stays with people and what it sends to people.',
         route: 's2p-employees',
         targetId: 'employees-region',
@@ -992,6 +999,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
       {
         stepNumber: 3,
         title: `${countWord(teamDecisionsFor({ id: 'elena-marsh' }, SWITCHED_ON_TOUR_CASES).length)} decisions are with your team`,
+        liveText: (cases) => ({ title: `${countWord(homeCountsFor({ id: 'elena-marsh' }, cases, 'your team').withOthers.length)} decisions are with your team` }),
         body: 'Each new item went to the role that decides, not to the CFO.',
         route: 'home',
         targetId: 'tour-home-decisions',

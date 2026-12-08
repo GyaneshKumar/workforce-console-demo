@@ -19,6 +19,8 @@ import type { Department } from '../types/console';
 /** What a case type's rules need to know about a case. */
 export interface CaseState {
   caseType?: CaseType;
+  /** K10: an access exception is approved only with a reason. */
+  approveNeedsReason?: boolean;
   status: CaseStatusName;
   /** The case type's evidence is on the case (duty case: Tembusu's origin evidence). */
   evidenceComplete: boolean;
@@ -1006,7 +1008,7 @@ export function decide(
   if (state.status !== 'Needs a person') return { ok: false, why: 'This case is not waiting for a decision.' };
   const available = outcome.availableWhen(state);
   if (!available.ok) return { ok: false, why: available.why ?? 'This outcome is not available yet.' };
-  if (outcome.reasonRequired && reason.trim().length === 0) {
+  if ((outcome.reasonRequired || (outcome.kind === 'carry-out' && state.approveNeedsReason)) && reason.trim().length === 0) {
     return { ok: false, why: `Give a reason to ${outcome.label.toLowerCase()}.` };
   }
   const callBack = outcome.needsCallBack && state.callBack ? { spokeTo: clause(state.callBack.spokeTo), time: clause(state.callBack.time) } : undefined;

@@ -69,14 +69,20 @@ export function completeRequest(
   const roleId = item.viaRoleId;
   const who = `${people.find((p) => p.id === person.id)?.name ?? person.id} (${roleName(roleId)})`;
   const actor: CaseActor = { kind: 'person', personId: person.id, roleId };
+  // A cover request done names the cover (`reason` carries the name); left open, it carries the reason.
+  const cover = outcome === 'done' && request.coverForRoleId ? { name: reason.trim(), role: roleName(request.coverForRoleId) } : null;
+  if (cover && !cover.name) return { ok: false, why: 'Choose who covers the role.' };
   const done: CaseRequest = {
     ...request,
-    done: { personId: person.id, at: nowIso, outcome, ...(outcome === 'cannot' ? { reason: clause(reason) } : {}) },
+    done: { personId: person.id, at: nowIso, outcome, ...(outcome === 'cannot' ? { reason: clause(reason) } : cover ? { reason: cover.name } : {}) },
   };
-  const personLine: CaseActivityLine =
-    outcome === 'done'
+  const personLine: CaseActivityLine = cover
+    ? { at, actor, text: `named ${cover.name} as cover for ${cover.role}.` }
+    : outcome === 'done'
       ? { at, actor, text: `did the request: ${request.text}.` }
-      : { at, actor, text: `could not do the request "${request.text}": ${clause(reason)}.` };
+      : request.coverForRoleId
+        ? { at, actor, text: `left ${roleName(request.coverForRoleId)} without a cover for now: ${clause(reason)}.` }
+        : { at, actor, text: `could not do the request "${request.text}": ${clause(reason)}.` };
   const lines: CaseActivityLine[] = [personLine];
   const events: LifecycleEvent[] = [
     {
@@ -84,7 +90,9 @@ export function completeRequest(
       atIso: nowIso,
       actor,
       logEvent:
-        outcome === 'done'
+        cover
+          ? `${who} named ${cover.name} as cover for ${cover.role} on ${caseId}.`
+          : outcome === 'done'
           ? `${who} completed a request on ${caseId}: ${request.text}.`
           : `${who} could not complete a request on ${caseId}: ${request.text}. Reason: ${clause(reason)}.`,
       outcome: 'Completed',

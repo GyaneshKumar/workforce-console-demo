@@ -29,6 +29,8 @@ interface Props {
   onOpenEmployeeProfile: (employeeId: string) => void;
   /** D3: the cases, so the Digital employees tab reads the three switched on as live (`employeeListsFor`). */
   cases: readonly OperationalCase[];
+  /** A waiting request is decided on its case in the approver's Inbox. */
+  onOpenCase: (caseId: string) => void;
 }
 
 /** Everyone People and access lists: the directory first, then any console person not in it. */
@@ -43,7 +45,7 @@ function listedPersonIds(): string[] {
  * directory, with the access requests role owners decide. Tabs: People, Digital employees,
  * Roles, Conflict rules. Nothing here edits access directly: every change is a request.
  */
-export const PeopleAccessPage: React.FC<Props> = ({ viewer, access, initialPersonId, onClearInitialPersonId, onOpenEmployeeProfile, cases }) => {
+export const PeopleAccessPage: React.FC<Props> = ({ viewer, access, initialPersonId, onClearInitialPersonId, onOpenEmployeeProfile, cases, onOpenCase }) => {
   const { state } = access;
   const [tab, setTab] = useState<TabId>('people');
   const [query, setQuery] = useState('');
@@ -138,10 +140,10 @@ export const PeopleAccessPage: React.FC<Props> = ({ viewer, access, initialPerso
             <div key={r.id} className="pt-4" style={{ borderTop: '1px solid var(--wc-line)' }}>
               {r.personId === JOINER_TOUR_PERSON_ID ? (
                 <div data-tour="tour-people-joiner-request">
-                  <AccessRequestCard request={r} viewer={viewer} onDecide={(id, outcome, reason) => access.decide(viewer, id, outcome, reason)} />
+                  <AccessRequestCard request={r} viewer={viewer} cases={cases} onOpenCase={onOpenCase} />
                 </div>
               ) : (
-                <AccessRequestCard request={r} viewer={viewer} onDecide={(id, outcome, reason) => access.decide(viewer, id, outcome, reason)} />
+                <AccessRequestCard request={r} viewer={viewer} cases={cases} onOpenCase={onOpenCase} />
               )}
             </div>
           ))}
@@ -254,7 +256,7 @@ export const PeopleAccessPage: React.FC<Props> = ({ viewer, access, initialPerso
                 the conflict check and the role owner's approval.
               </p>
             </section>
-            {selectedId && <PersonPanel personId={selectedId} viewer={viewer} access={access} onClose={() => select(null)} />}
+            {selectedId && <PersonPanel personId={selectedId} viewer={viewer} access={access} onClose={() => select(null)} cases={cases} onOpenCase={onOpenCase} />}
           </div>
         )}
         {tab === 'digital' && <DigitalEmployeesTab cases={cases} onOpenEmployeeProfile={onOpenEmployeeProfile} />}

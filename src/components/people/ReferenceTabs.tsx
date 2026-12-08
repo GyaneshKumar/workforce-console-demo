@@ -152,7 +152,7 @@ export const ConflictRulesTab: React.FC = () => (
       </div>
     ))}
     <p className="text-[13px]" style={muted}>
-      A blocked pair can be held only as an exception the Controller approves with a reason.
+      A blocked pair can be held only as an exception the owner of the role approves with a reason.
     </p>
   </section>
 );

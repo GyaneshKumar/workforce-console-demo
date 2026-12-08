@@ -395,18 +395,12 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
         return { left: spotlight.left - gap - sideW, top: clampY(spotlight.top), width: sideW };
       }
 
-      // Opposite-side fallback with maximum clearance if viewport is tight
-      if (spaceAbove >= spaceBelow) {
-        return {
-          left: clampX(spotlight.left, stackedW),
-          top: Math.max(edge, spotlight.top - gap - h),
-          width: stackedW,
-        };
-      }
+      // No side has room for the whole card (a tall, wide target such as a joining record): the
+      // card goes to the bottom corner, so it never hides the target's header or the page's.
       return {
-        left: clampX(spotlight.left, stackedW),
-        top: Math.min(vh - h - edge, spotlight.bottom + gap),
-        width: stackedW,
+        left: vw - sideW - edge,
+        top: vh - h - edge,
+        width: sideW,
       };
     }
 

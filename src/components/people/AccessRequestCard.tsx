@@ -1,7 +1,8 @@
-import React, { useId, useState } from 'react';
-import { canDecideAccessRequest, decisionNeedsReason, type AccessRequest } from '../../access/directorySync';
+import React from 'react';
+import { holdersOf } from '../../access/can';
+import type { AccessRequest } from '../../access/directorySync';
 import { ROLES_BY_ID } from '../../data/access/roles';
-import type { PersonProfile } from '../../types/console';
+import type { OperationalCase, PersonProfile } from '../../types/console';
 import { clockTime } from '../../utils/caseView';
 import { requestKindLabel, requestQuestion, roleWithHolders, scopeChips } from './peopleFormat';
 import { personNameOf } from './usePeopleAccess';
@@ -11,11 +12,11 @@ const muted = { color: 'var(--wc-muted)' } as const;
 interface Props {
   request: AccessRequest;
   viewer: PersonProfile;
-  onDecide: (requestId: string, outcome: 'approve' | 'reject', reason: string) => string | null;
+  /** The cases: a waiting request is decided on its case, in the approver's Inbox (IN-01 rows 13, 14). */
+  cases: readonly OperationalCase[];
+  onOpenCase?: (caseId: string) => void;
   /** Show the question as a heading (the "Waiting for your approval" card) or not (inside a person panel). */
   headingLevel?: 'h2' | 'h3';
-  /** False where the same request's decision is shown in another card on the page. */
-  decideHere?: boolean;
 }
 
 const Fact: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
@@ -26,49 +27,16 @@ const Fact: React.FC<{ label: string; children: React.ReactNode }> = ({ label, c
 );
 
 /**
- * One access request (K10): what is asked, who proposed it, who approves, and for the person
- * who may decide it, the choices with a reason and a confirm step. Everyone else sees why not.
+ * One access request (K10): what is asked, who proposed it, who approves. Nothing is decided
+ * here: a waiting request reads "With <name>" and links to its case in the approver's Inbox.
  */
-export const AccessRequestCard: React.FC<Props> = ({ request: req, viewer, onDecide, headingLevel = 'h3', decideHere = true }) => {
-  const [outcome, setOutcome] = useState<'approve' | 'reject' | null>(null);
-  const [reason, setReason] = useState('');
-  const [confirming, setConfirming] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const reasonId = useId();
-  const groupName = useId();
-  const role = ROLES_BY_ID[req.roleId].name;
-  const subject = personNameOf(req.personId);
-  const decideAccess = canDecideAccessRequest(viewer, req);
-  const reasonRequired = outcome ? decisionNeedsReason(req, outcome) : req.group === null;
+export const AccessRequestCard: React.FC<Props> = ({ request: req, viewer, cases, onOpenCase, headingLevel = 'h3' }) => {
   const Heading = headingLevel;
-
-  const choices: { id: 'approve' | 'reject'; label: string; sentence: string }[] = [
-    {
-      id: 'approve',
-      label: 'Approve access',
-      sentence: `Access starts now. ${subject} sees the ${role} queue for ${scopeChips(req.scope).join(', ')}.${
-        req.removeRoleIds.length > 0 ? ` ${req.removeRoleIds.map((id) => ROLES_BY_ID[id].name).join(', ')} ends.` : ''
-      }`,
-    },
-    { id: 'reject', label: 'Reject', sentence: 'No access is given. The request is returned with your reason.' },
-  ];
-
-  const press = () => {
-    if (!outcome) return;
-    if (reasonRequired && !reason.trim()) {
-      setError(outcome === 'reject' ? 'Say why you reject it.' : 'An exception needs a reason to approve.');
-      return;
-    }
-    setError(null);
-    setConfirming(true);
-  };
-
-  const confirm = () => {
-    if (!outcome) return;
-    const why = onDecide(req.id, outcome, reason);
-    setConfirming(false);
-    if (why) setError(why);
-  };
+  const linkedCase = cases.find((c) => c.peopleRequest?.requestId === req.id && c.status === 'Needs a person');
+  const withRoleId = linkedCase?.escalatedToRoleId ?? linkedCase?.decidingRoleId ?? req.deciderRoleId;
+  const withIds = holdersOf(withRoleId).filter((id) => id !== req.raisedById && id !== req.personId);
+  const withYou = withIds.includes(viewer.id);
+  const withText = `${withYou ? 'you' : withIds.length > 0 ? withIds.map(personNameOf).join(', ') : 'no holder'} (${ROLES_BY_ID[withRoleId].name})`;
 
   const statusChip =
     req.status === 'waiting' ? (
@@ -133,96 +101,24 @@ export const AccessRequestCard: React.FC<Props> = ({ request: req, viewer, onDec
         </p>
       )}
 
-      {req.status === 'waiting' && decideAccess.allowed && !decideHere && (
-        <p className="text-[13px]" style={muted}>
-          Waiting for your approval: decide it in the card at the top of the page.
-        </p>
-      )}
-
-      {req.status === 'waiting' && decideAccess.allowed && decideHere && (
-        <fieldset className="space-y-2.5 pt-1" aria-describedby={`${reasonId}-who`}>
-          <legend className="wc-label mb-2">Your decision</legend>
-          {choices.map((c) => {
-            const active = outcome === c.id;
-            return (
-              <label
-                key={c.id}
-                className="flex items-start gap-3 rounded-[12px] px-3.5 py-3 cursor-pointer"
-                style={{ border: `1px solid ${active ? 'var(--wc-primary)' : 'var(--wc-line-strong)'}`, backgroundColor: active ? 'var(--wc-primary-soft)' : 'var(--wc-card)' }}
-              >
-                <input
-                  type="radio"
-                  name={groupName}
-                  className="mt-1"
-                  checked={active}
-                  onChange={() => {
-                    setOutcome(c.id);
-                    setConfirming(false);
-                    setError(null);
-                  }}
-                />
-                <span>
-                  <span className="block text-[14px] font-semibold">{c.label}</span>
-                  <span className="block text-[13px]" style={muted}>
-                    {c.sentence}
-                  </span>
-                </span>
-              </label>
-            );
-          })}
-          <label htmlFor={reasonId} className="block text-[13.5px] font-semibold pt-1">
-            Reason{' '}
-            <span className="font-normal" style={muted}>
-              · {reasonRequired ? 'required' : 'required to reject'}
-            </span>
-          </label>
-          <textarea
-            id={reasonId}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            rows={2}
-            placeholder="Say why, for the audit trail"
-            className="w-full rounded-[10px] px-3 py-2 text-[14px]"
-            style={{ border: '1px solid var(--wc-line-strong)', backgroundColor: 'var(--wc-card)' }}
-          />
-          {error && (
-            <p role="alert" className="text-[13px]" style={{ color: 'var(--wc-bad)' }}>
-              {error}
-            </p>
-          )}
-          {confirming && outcome ? (
-            <div className="rounded-[12px] px-3.5 py-3 space-y-2.5" style={{ backgroundColor: 'var(--wc-ground)', border: '1px solid var(--wc-line)' }}>
-              <p className="text-[13.5px]">
-                {outcome === 'approve' ? `Confirm: ${subject} holds ${role} from now.` : `Confirm: reject ${req.id}. ${subject} is not given ${role}.`}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <button type="button" onClick={confirm} className="wc-btn-primary px-4 py-2 text-[13.5px] font-semibold cursor-pointer" autoFocus>
-                  {outcome === 'approve' ? 'Confirm approval' : 'Confirm rejection'}
-                </button>
-                <button type="button" onClick={() => setConfirming(false)} className="wc-btn-secondary px-4 py-2 text-[13.5px] font-medium cursor-pointer">
-                  Cancel
-                </button>
-              </div>
-            </div>
-          ) : (
+      {req.status === 'waiting' && (
+        <p className="text-[13.5px]" data-request-with={req.id}>
+          {linkedCase && onOpenCase ? (
             <button
               type="button"
-              onClick={press}
-              disabled={!outcome}
-              className={`w-full px-4 py-2.5 text-[14px] font-semibold ${outcome ? 'wc-btn-primary cursor-pointer' : 'wc-btn-unavailable'}`}
+              onClick={() => onOpenCase(linkedCase.id)}
+              className="font-semibold underline underline-offset-2 cursor-pointer"
+              style={{ color: 'var(--wc-primary)' }}
             >
-              {outcome === 'approve' ? 'Approve access' : outcome === 'reject' ? 'Reject the request' : 'Choose an outcome to continue'}
+              With {withText}
             </button>
+          ) : (
+            <span className="font-semibold">With {withText}</span>
           )}
-          <p id={`${reasonId}-who`} className="text-[12.5px] text-center" style={muted}>
-            Recorded as {viewer.name} ({ROLES_BY_ID[req.deciderRoleId].name}).
-          </p>
-        </fieldset>
-      )}
-
-      {req.status === 'waiting' && !decideAccess.allowed && (
-        <p className="text-[13px]" style={muted}>
-          {decideAccess.reason}
+          <span style={muted}>
+            {' '}
+            · decided on {linkedCase ? `case ${linkedCase.id}` : 'the case'} in {withYou ? 'your' : 'their'} Inbox.
+          </span>
         </p>
       )}
     </div>
