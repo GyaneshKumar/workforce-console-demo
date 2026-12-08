@@ -110,6 +110,7 @@ describe('conflict pair values', () => {
       ['supplier-master-lead', 'ap-lead'],
       ['ap-lead', 'controller'],
       ['any-deciding-role', 'admin'],
+      ['any-deciding-role', 'platform-engineer'],
       ['any-other-role', 'auditor'],
       ['buyer', 'receiving-clerk'],
       ['category-manager', 'supplier-master-lead'],
@@ -129,10 +130,12 @@ describe('conflict pair values', () => {
 
 describe('role permission values', () => {
   const READ: Permission[] = ['case.view', 'log.view', 'ask.use'];
+  // K1 (section 8): every role that owns a role approves for it; K3: and sees Integrations.
+  const OWNER: Permission[] = ['config.approve', 'people.approve', 'agent.assign.approve', 'integrations.view'];
   const FINANCE_APPROVER: Permission[] = [
     ...READ,
     'case.claim', 'case.decide', 'case.takeover',
-    'config.approve', 'people.approve', 'agent.assign.approve',
+    ...OWNER,
     'stop.all', 'stop.process', 'stop.agent',
     'log.verify',
   ];
@@ -146,7 +149,7 @@ describe('role permission values', () => {
     'ap-lead': DECIDING,
     'category-manager': DECIDING,
     'supplier-master-lead': DECIDING,
-    'procurement-operations-lead': DECIDING,
+    'procurement-operations-lead': [...DECIDING, ...OWNER],
     'budget-owner': DECIDING,
     buyer: READ,
     'receiving-clerk': READ,
@@ -157,8 +160,10 @@ describe('role permission values', () => {
       'config.propose', 'people.propose', 'agent.assign.propose',
       'stop.all', 'stop.process', 'stop.agent',
       'log.verify',
+      'integrations.view', 'integrations.manage',
     ],
-    auditor: [...READ, 'log.verify'],
+    auditor: [...READ, 'log.verify', 'integrations.view'],
+    'platform-engineer': ['integrations.view', 'integrations.manage', 'log.view', 'ask.use'],
   };
 
   it('every role has exactly its permission set', () => {
@@ -175,6 +180,14 @@ describe('role permission values', () => {
       ROLES.filter((r) => r.decidesCases || r.id === 'admin').map((r) => r.id).sort(),
     );
     expect(ROLES.every((r) => r.permissions.includes('ask.use'))).toBe(true);
+  });
+
+  it('Integrations (section 8, K3): view for Admin, Platform engineer, Auditor and role owners; manage for Admin and Platform engineer', () => {
+    const holders = (p: Permission) => ROLES.filter((r) => r.permissions.includes(p)).map((r) => r.id).sort();
+    expect(holders('integrations.view')).toEqual(
+      ['admin', 'auditor', 'cfo', 'controller', 'platform-engineer', 'procurement-operations-lead'].sort(),
+    );
+    expect(holders('integrations.manage')).toEqual(['admin', 'platform-engineer']);
   });
 });
 
@@ -203,6 +216,7 @@ describe('role assignment values', () => {
       ['tom-gallagher', 'receiving-clerk', [['receive'], 'all', US], 'directory', false, null],
       ['morgan-ellis', 'admin', ['all', 'all', 'all'], 'directory', false, null],
       ['ingrid-larsen', 'auditor', ['all', 'all', 'all'], 'directory', false, null],
+      ['sam-okafor', 'platform-engineer', ['all', 'all', 'all'], 'directory', false, null],
     ]);
     expect(NORVIK_US).toBe('Norvik Technologies Inc. (US)');
   });

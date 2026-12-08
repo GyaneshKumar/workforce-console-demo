@@ -36,7 +36,7 @@ describe('scopeCovers', () => {
 
 describe('scope wording', () => {
   it('names what a resource is in and what a scope covers', () => {
-    expect(resourcePhrase({ stage: 'source' }, 'stages')).toBe('the Source stage');
+    expect(resourcePhrase({ stage: 'source' }, 'stages')).toBe('the Source and onboard stage');
     expect(resourcePhrase({ category: 'Semiconductors' }, 'categories')).toBe('the Semiconductors category');
     expect(resourcePhrase({ entity: US }, 'entities')).toBe(US);
     expect(resourcePhrase({}, 'stages')).toBeNull();

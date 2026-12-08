@@ -1,19 +1,27 @@
 import { ROLES_BY_ID } from '../data/access/roles';
-import type { RoleId, S2PStage } from '../types/access';
+import { S2P_STORY, type S2PStageName } from '../data/s2pStory';
+import { ALL_S2P_STAGES, type RoleId, type S2PStage } from '../types/access';
 
 // Small wording helpers shared by can() reasons and describeAccess() sentences.
 // Sentence case, third person, no em-dashes (dev brief, rule 5).
 
-const STAGE_LABELS: Record<S2PStage, string> = {
-  need: 'Need',
-  source: 'Source',
-  order: 'Order',
-  receive: 'Receive',
-  invoice: 'Invoice',
-  pay: 'Pay',
-};
+/**
+ * Rohan's stage names (rohan-s2p-process.md section 2), not retyped: read from the story's
+ * stage strip, which lists the six stages in order. `ALL_S2P_STAGES` is in the same order; a test pins both.
+ */
+function stageLabels(): Record<S2PStage, S2PStageName> {
+  const names = S2P_STORY.stageStrip.map((row) => row.stage);
+  if (names.length !== ALL_S2P_STAGES.length) {
+    throw new Error(`Expected ${ALL_S2P_STAGES.length} stages in the story's stage strip, found ${names.length}`);
+  }
+  const [need, source, order, receive, invoice, pay] = names;
+  return { need, source, order, receive, invoice, pay };
+}
 
-export function stageLabel(stage: S2PStage): string {
+const STAGE_LABELS = stageLabels();
+
+/** "Need", "Source and onboard", ... */
+export function stageLabel(stage: S2PStage): S2PStageName {
   return STAGE_LABELS[stage];
 }
 

@@ -42,6 +42,7 @@ const ROLE_WORK: Partial<Record<RoleId, string>> = {
   'ap-clerk': 'prepares invoices for matching',
   admin: 'configures the console and proposes configuration, access and digital employee assignment changes, and does not decide business cases',
   auditor: 'reads everything, verifies the log and changes nothing',
+  'platform-engineer': 'builds and runs the console and its integrations, and does not decide business cases',
 };
 
 const PERMISSION_LABELS: Record<Permission, string> = {
@@ -61,6 +62,8 @@ const PERMISSION_LABELS: Record<Permission, string> = {
   'log.view': 'View the log',
   'log.verify': 'Verify the log',
   'ask.use': 'Use Ask',
+  'integrations.view': 'See integrations',
+  'integrations.manage': 'Propose integration changes',
 };
 
 export interface AmountBand {
@@ -88,7 +91,7 @@ export interface DescribedAssignment {
   roleId: RoleId;
   roleName: string;
   scope: Scope;
-  /** "Sees cases in the Invoice and Pay stages, in every category, for Norvik Technologies Inc. (US)." */
+  /** "Sees cases in the Invoice and Pay stages, in every category, for Norvik Technologies Inc. (US). Also sees ..." */
   scopeSentence: string;
   source: RoleAssignment['source'];
   directoryGroup: string | null;
@@ -220,11 +223,36 @@ function nameOf(personId: string): string | null {
   return PEOPLE.find((p) => p.id === personId)?.name ?? null;
 }
 
-function scopeSentence(scope: Scope): string {
-  return (
-    `Sees cases in ${scopeDimensionPhrase(scope, 'stages')}, in ${scopeDimensionPhrase(scope, 'categories')}, ` +
-    `for ${scopeDimensionPhrase(scope, 'entities')}.`
-  );
+/** Case types whose scope includes the category (A7); every other case type ignores it. */
+const CATEGORY_SCOPED_OBJECTS = ROUTING_ROWS.filter((r) => r.scopeFrom === 'category').map((r) => CASE_TYPE_WORDS[r.caseType].object);
+
+/**
+ * Roles that routing can bring to a case outside their stages (K5 grant): deciding roles,
+ * second approvers, informed roles, and the roles above deciding roles.
+ */
+function isRoutedRole(roleId: RoleId): boolean {
+  const role = ROLES_BY_ID[roleId];
+  if (!role.permissions.includes('case.view')) return false;
+  if (role.decidesCases) return true;
+  return AUTHORITY_ROWS.some((r) => r.secondApproverRoleId === roleId) || ROUTING_ROWS.some((r) => r.informedRoleIds.includes(roleId));
+}
+
+/**
+ * Finding 9: true and short. "Sees cases in the Source and onboard stage, for Norvik
+ * Technologies Inc. (US); sourcing recommendations and supplier awards only in the
+ * Semiconductors category. Also sees a case in another stage when it is routed to the
+ * Category manager role." A Platform engineer, who holds no case.view, sees no cases.
+ */
+function scopeSentence(roleId: RoleId, scope: Scope): string {
+  if (!ROLES_BY_ID[roleId].permissions.includes('case.view')) return 'Sees no cases.';
+  const stages = scopeDimensionPhrase(scope, 'stages');
+  const entities = scopeDimensionPhrase(scope, 'entities');
+  const where =
+    scope.categories === 'all'
+      ? `Sees cases in ${stages}, in every category, for ${entities}.`
+      : `Sees cases in ${stages}, for ${entities}; ${joinAnd(CATEGORY_SCOPED_OBJECTS)} only in ${scopeDimensionPhrase(scope, 'categories')}.`;
+  if (scope.stages === 'all' || !isRoutedRole(roleId)) return where;
+  return `${where} Also sees a case in another stage when it is routed to the ${ROLES_BY_ID[roleId].name} role.`;
 }
 
 function sourceSentence(assignment: RoleAssignment): string {
@@ -245,6 +273,7 @@ function accessLevelOf(roleIds: RoleId[]): string {
     const role = ROLES_BY_ID[id];
     if (role.readOnly) return 'Read only';
     if (role.permissions.includes('config.propose')) return 'Configures, does not decide cases';
+    if (role.permissions.includes('integrations.manage')) return 'Manages integrations, does not decide cases';
     if (role.permissions.includes('config.approve')) return 'Decides cases and approves changes';
     if (role.decidesCases) return 'Decides cases';
     return 'Sees cases, does not decide';
@@ -293,7 +322,10 @@ export function describeAccess(person: AccessPerson & { name?: string }): Access
   const permissions = PERMISSION_ORDER.filter((p) => roleIds.some((id) => ROLES_BY_ID[id].permissions.includes(p)));
   const permissionLabels = permissions.map((p) => {
     if (p === 'stop.agent' && !permissions.includes('stop.all')) return 'Stop digital employees that run under own role';
-    if (p === 'log.view' && !permissions.includes('log.verify')) return 'View the log for own cases';
+    if (p === 'log.view' && !permissions.includes('log.verify')) {
+      // Access spec section 8, K7: a role with no case.view sees integration entries only.
+      return permissions.includes('case.view') ? 'View the log for own cases' : 'View the log for integration entries';
+    }
     return PERMISSION_LABELS[p];
   });
 
@@ -323,7 +355,7 @@ export function describeAccess(person: AccessPerson & { name?: string }): Access
     roleId: a.roleId,
     roleName: ROLES_BY_ID[a.roleId].name,
     scope: a.scope,
-    scopeSentence: scopeSentence(a.scope),
+    scopeSentence: scopeSentence(a.roleId, a.scope),
     source: a.source,
     directoryGroup: ROLES_BY_ID[a.roleId].directoryGroup,
     approvedBy: a.approvedBy ?? null,
@@ -361,5 +393,5 @@ export function describeAccess(person: AccessPerson & { name?: string }): Access
 
 /** Work tied to a stage (receipts, purchase needs, POs) is placed in the person's stages; admin and audit work is not. */
 function isStageWork(work: string): boolean {
-  return work !== ROLE_WORK.admin && work !== ROLE_WORK.auditor;
+  return work !== ROLE_WORK.admin && work !== ROLE_WORK.auditor && work !== ROLE_WORK['platform-engineer'];
 }
