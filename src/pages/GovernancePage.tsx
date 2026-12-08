@@ -3,10 +3,14 @@ import { OctagonAlert, ShieldCheck } from 'lucide-react';
 import { DepartmentFilter, DepartmentFilterRow } from '../components/DepartmentFilterRow';
 import { FLOWS, PEOPLE } from '../data/mockData';
 import { formatProcessLabel } from '../utils/format';
+import type { AccessDecision } from '../access/can';
+import { describeAccess } from '../access/describe';
 
 interface GovernancePageProps {
   emergencyStop: boolean;
   onToggleEmergencyStop: () => void;
+  /** From can(person, 'stop.all'): the switch is disabled with this reason when not allowed. */
+  stopAccess: AccessDecision;
   canAccessIntegrations?: boolean;
   onOpenIntegrationsAccess?: () => void;
   tourTargetId?: string;
@@ -15,6 +19,7 @@ interface GovernancePageProps {
 export const GovernancePage: React.FC<GovernancePageProps> = ({
   emergencyStop,
   onToggleEmergencyStop,
+  stopAccess,
   canAccessIntegrations = false,
   onOpenIntegrationsAccess,
   tourTargetId,
@@ -78,7 +83,10 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({
           role="switch"
           aria-checked={emergencyStop}
           onClick={onToggleEmergencyStop}
-          className="inline-flex items-center gap-3 px-4 py-2.5 text-[13px] font-medium wc-btn-outline cursor-pointer shrink-0"
+          disabled={!stopAccess.allowed}
+          title={stopAccess.allowed ? undefined : stopAccess.reason}
+          aria-describedby={stopAccess.allowed ? undefined : 'governance-stop-reason'}
+          className="inline-flex items-center gap-3 px-4 py-2.5 text-[13px] font-medium wc-btn-outline cursor-pointer shrink-0 disabled:opacity-55 disabled:cursor-not-allowed"
           style={{
             borderColor: emergencyStop ? 'var(--wc-primary)' : 'var(--wc-border-strong)',
             color: 'var(--wc-navy)',
@@ -99,6 +107,11 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({
             />
           </span>
         </button>
+        {!stopAccess.allowed && (
+          <p id="governance-stop-reason" className="w-full text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+            {stopAccess.reason}
+          </p>
+        )}
       </section>
 
       {/* Limits table (filters by process + department) */}
@@ -221,23 +234,26 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({
               </tr>
             </thead>
             <tbody>
-              {PEOPLE.map((person) => (
+              {PEOPLE.map((person) => {
+                const access = describeAccess(person);
+                return (
                 <tr key={person.id}>
                   <td className="py-3 pr-4 font-medium wc-sticky-col min-w-[180px] whitespace-nowrap">
                     {person.name}
                   </td>
-                  <td className="py-3 pr-4 min-w-[160px]">{person.role}</td>
-                  <td className="py-3 pr-4 min-w-[240px] max-w-[300px]" title={person.scope}>
-                    <div className="line-clamp-2">{person.scope}</div>
+                  <td className="py-3 pr-4 min-w-[160px]">{access.roleNames}</td>
+                  <td className="py-3 pr-4 min-w-[240px] max-w-[300px]" title={access.sentences.sees}>
+                    <div className="line-clamp-2">{access.sentences.sees}</div>
                   </td>
-                  <td className="py-3 pr-4 min-w-[240px] max-w-[300px]" title={person.permissions}>
-                    <div className="line-clamp-2">{person.permissions}</div>
+                  <td className="py-3 pr-4 min-w-[240px] max-w-[300px]" title={access.sentences.permissions}>
+                    <div className="line-clamp-2">{access.sentences.permissions}</div>
                   </td>
                   <td className="py-3 min-w-[120px] text-right tabular-nums whitespace-nowrap" style={{ color: 'var(--wc-navy-muted)' }}>
                     {person.lastActive}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

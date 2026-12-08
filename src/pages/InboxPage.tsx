@@ -10,6 +10,8 @@ import {
 } from '../types/console';
 import { formatProcessLabel, pluralize } from '../utils/format';
 import { getDecisionsForUser } from '../utils/inboxDecisions';
+import { can } from '../access/can';
+import { caseResource } from '../access/caseResource';
 
 interface InboxPageProps {
   currentUser: PersonProfile;
@@ -50,9 +52,11 @@ export const InboxPage: React.FC<InboxPageProps> = ({
 
   const isTourDutyStep = tourTargetId === 'tour-inbox-duty-decision';
   const dutyDecisionCase = cases.find((c) => c.id === 'S2P-6105');
+  // The tour shows the duty case only to a person who may decide it (R3).
   const needsCurrentUser =
     isTourDutyStep &&
     dutyDecisionCase &&
+    can(currentUser, 'case.decide', caseResource(dutyDecisionCase)).allowed &&
     !baseNeedsCurrentUser.some((c) => c.id === dutyDecisionCase.id)
       ? [dutyDecisionCase, ...baseNeedsCurrentUser]
       : baseNeedsCurrentUser;
