@@ -370,6 +370,15 @@ export function setupInboxCount(state: SetupState, personId: string, log: LogCha
   return setupInboxFor(state, personId, log).length;
 }
 
+/**
+ * IN-01: one Inbox, so one count. What waits for this person's decision: the set-up items and the
+ * daily ones (none while the organisation is new). The left-pane badge, the Inbox headline and the
+ * list read this one selector, so they always agree.
+ */
+export function inboxWaitingCount(state: SetupState, personId: string, log: LogChainCheck, dailyCount: number, organisationIsNew: boolean): number {
+  return setupInboxCount(state, personId, log) + (organisationIsNew ? 0 : dailyCount);
+}
+
 /** An open set-up item by case id, or undefined once it is decided. */
 export function findSetupInboxItem(state: SetupState, id: string, log: LogChainCheck = null): SetupInboxItem | undefined {
   return openSetupInboxItems(state, log).find((i) => i.id === id);

@@ -835,7 +835,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         route: 's2p-cases',
         caseId: TOUR_DUTY_CASE_ID,
         targetId: 'tour-case-decision',
-        targetHeadings: ['Decision', 'Your decision'],
+        targetHeadings: ['Decision', 'Who decides', 'Your decision'],
         targetLabel: `Case ${TOUR_DUTY_CASE_ID} · Decision`,
       },
       {
@@ -860,7 +860,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         caseId: TOUR_DUTY_CASE_ID,
         personaId: 'priya-raman',
         targetId: 'tour-case-decision',
-        targetHeadings: ['Your decision', 'Decision'],
+        targetHeadings: ['Your decision', 'Decision', 'Who decides'],
         targetLabel: `Case ${TOUR_DUTY_CASE_ID} · Your decision`,
       },
       {
@@ -871,7 +871,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         caseId: TOUR_DUTY_CASE_ID,
         personaId: 'priya-raman',
         targetId: 'tour-case-decision',
-        targetHeadings: ['Your decision', 'Decision'],
+        targetHeadings: ['Your decision', 'Decision', 'Who decides'],
         targetLabel: `Case ${TOUR_DUTY_CASE_ID} · Wait for evidence`,
         prefill: {
           choiceId: 'wait-for-evidence',
@@ -920,7 +920,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         caseId: TOUR_DUTY_CASE_ID,
         personaId: 'priya-raman',
         targetId: 'tour-case-decision',
-        targetHeadings: ['Your decision', 'Decision'],
+        targetHeadings: ['Your decision', 'Decision', 'Who decides'],
         targetLabel: `Case ${TOUR_DUTY_CASE_ID} · File the refund claim`,
         action: 'file-refund-claim',
       },
@@ -932,7 +932,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         caseId: TOUR_DUTY_CASE_ID,
         personaId: 'priya-raman',
         targetId: 'tour-case-decision',
-        targetHeadings: ['Decision', 'Your decision'],
+        targetHeadings: ['Decision', 'Who decides', 'Your decision'],
         targetLabel: `Case ${TOUR_DUTY_CASE_ID} · Waiting for refund`,
       },
       {
@@ -1025,7 +1025,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         caseId: SWITCH_ON_STORY.payments.caseId,
         personaId: SWITCH_ON_TOUR_CONTROLLER_ID,
         targetId: 'tour-case-decision',
-        targetHeadings: ['Your decision', 'Decision'],
+        targetHeadings: ['Your decision', 'Decision', 'Who decides'],
         targetLabel: `Case ${SWITCH_ON_STORY.payments.caseId} · Your decision`,
       },
       {
@@ -2001,7 +2001,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         personaId: 'owen-carter',
         joinerCase: true,
         targetId: 'tour-case-decision',
-        targetHeadings: ['Your decision', 'Decision'],
+        targetHeadings: ['Your decision', 'Decision', 'Who decides'],
         targetLabel: 'Case · Give Leila Haddad the Category manager role?',
         action: 'joiner-approve',
         // SU-07: Next presses the case page's own controls; the approval is never written by the tour itself.
