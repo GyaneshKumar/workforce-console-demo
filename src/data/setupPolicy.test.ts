@@ -6,7 +6,7 @@ import { ROLES_BY_ID } from './access/roles';
 import { ROUTING_ROWS } from './access/routing';
 import { S2P_STAGES } from './s2pFlowData';
 import { money } from './s2pStory';
-import { JUN_CONFLICT, mapAsStory } from './setup/setupStory.testkit';
+import { connectSystems, JUN_CONFLICT, mapAsStory, sendDataReportAsStory } from './setup/setupStory.testkit';
 import {
   SETUP_INITIAL,
   agreeOpeningSnapshot,
@@ -56,10 +56,10 @@ function afterData(): SetupState {
   s = ok(decideConflict(s, ELENA, JUN_CONFLICT, 'keep:ap-lead', ''));
   s = ok(sendMappingForApproval(s, MORGAN));
   s = ok(approveMapping(s, ELENA));
-  s = ok(recordErpTest(s, erpTestResultFrom({ ok: false, reason: 'No gateway.' })));
+  s = connectSystems(s);
   s = ok(approveErpAccess(s, CLAIRE));
   s = ok(completeSystemsStage(s));
-  return ok(agreeOpeningSnapshot(s, CLAIRE));
+  return ok(agreeOpeningSnapshot(sendDataReportAsStory(s), CLAIRE));
 }
 
 describe('Process and policy: unlocking and the approval chain', () => {

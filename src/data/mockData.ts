@@ -1261,8 +1261,8 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
       },
       {
         stepNumber: 16,
-        title: 'The ERP is connected first, read-only',
-        body: 'Test the connection, or press Next: the tour tests it and reads the counts, marked simulated. Nothing is written to the ERP. Read access then goes to the Controller\'s Inbox.',
+        title: 'The Admin connects each system',
+        body: 'Every system starts not connected. Fill the example values, test each connection, choose its access and send, or press Next: the tour does each of these. A system can be left not connected, with a reason. Only connected systems go to the Controller\'s Inbox.',
         route: 'setup',
         setupStageId: 'systems',
         targetId: 'tour-setup-erp-test',
@@ -1303,12 +1303,13 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
       },
       {
         stepNumber: 20,
-        title: 'The console checks and counts',
-        body: 'The console reports what it found in the ERP data. Every fix is made in the ERP, never in the console. The report went to the Controller\'s Inbox.',
+        title: 'The Admin checks the data',
+        body: 'Nothing is sent until the Admin acts. Run the check on the connected systems, send a list to be fixed in the ERP and run it again, accept the rest for now with a reason, then send the report. Or press Next: the tour does each of these.',
         route: 'setup',
         setupStageId: 'data-in-step',
         targetId: 'tour-setup-data-table',
         targetLabel: 'Data in step · What the console found',
+        action: 'setup-send-data-report',
       },
       {
         stepNumber: 21,

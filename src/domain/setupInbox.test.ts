@@ -61,6 +61,9 @@ describe('IN-01: set-up approvals are Inbox items', () => {
     expect(setupInboxFor(s, CLAIRE).map((i) => i.id)).toEqual(['SYS-0001']);
     expect(setupInboxCount(s, MORGAN)).toBe(0);
     s = run(s, 'setup-complete-systems');
+    // SC-34: nothing is in the Controller's Inbox until the Admin sends the data report.
+    expect(setupInboxFor(s, CLAIRE).map((i) => i.id)).toEqual([]);
+    s = run(s, 'setup-send-data-report');
     expect(setupInboxFor(s, CLAIRE).map((i) => i.id)).toEqual(['DAT-0001']);
     s = run(s, 'setup-agree-snapshot', 'setup-load-policy');
     expect(setupInboxFor(s, CLAIRE).map((i) => i.question)).toEqual(['Review approval policy version 1?']);
@@ -76,7 +79,7 @@ describe('IN-01: set-up approvals are Inbox items', () => {
     let s = run(
       toRoles(startSetup()),
       'setup-send-conflict', 'setup-decide-conflict', 'setup-send-mapping', 'setup-approve-mapping', 'setup-test-erp', 'setup-complete-systems',
-      'setup-agree-snapshot', 'setup-load-policy', 'setup-review-policy', 'setup-approve-policy', 'setup-send-requests',
+      'setup-send-data-report', 'setup-agree-snapshot', 'setup-load-policy', 'setup-review-policy', 'setup-approve-policy', 'setup-send-requests',
     );
     const claire = setupInboxFor(s, CLAIRE);
     expect(claire.length).toBeGreaterThan(0);
@@ -104,7 +107,7 @@ describe('IN-01: set-up approvals are Inbox items', () => {
     let s = run(
       toRoles(startSetup()),
       'setup-send-conflict', 'setup-decide-conflict', 'setup-send-mapping', 'setup-approve-mapping', 'setup-test-erp', 'setup-complete-systems',
-      'setup-agree-snapshot', 'setup-load-policy', 'setup-review-policy', 'setup-approve-policy', 'setup-send-requests',
+      'setup-send-data-report', 'setup-agree-snapshot', 'setup-load-policy', 'setup-review-policy', 'setup-approve-policy', 'setup-send-requests',
       'setup-confirm-tour-request', 'setup-confirm-other-requests',
     );
     // Sanctions screening: the Controller's decision.

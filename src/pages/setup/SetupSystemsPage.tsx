@@ -1,15 +1,25 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { canAtAll } from '../../access/can';
 import { joinOr } from '../../access/wording';
 import { ChipDot, SETUP_BUTTON, SetupStageHeader } from '../../components/setup/SetupStageHeader';
 import { ROLES } from '../../data/access/roles';
 import {
+  chooseSystemAccess,
   completeSystemsStage,
+  CONNECTABLE_SYSTEMS,
+  ConnectableSystemId,
+  ConnectableSystemSpec,
+  EMPTY_SYSTEM_FORM,
   erpTestResultFrom,
+  ErpTestResult,
+  leaveSystemOut,
   personWithRole,
-  recordErpTest,
+  sendSystemsForApproval,
+  sendSystemsRefusal,
   SETUP_ERP_CONNECTION,
+  SETUP_ERP_NO_GATEWAY,
+  SETUP_ERP_SEEDED_COUNTS,
   SETUP_SYSTEMS,
   SETUP_TOUR_CAPTIONS,
   SetupStageId,
@@ -17,9 +27,15 @@ import {
   SetupState,
   SetupStep,
   SetupSystem,
+  SYSTEM_ACCESS_LEVELS,
   systemApprovalText,
+  systemConnection,
+  SystemConnectionForm,
+  systemFormErrors,
+  systemReady,
+  testSystemConnection,
 } from '../../data/setupData';
-import { fetchGatewayConnectors } from '../../integrations/gatewayClient';
+import { fetchGatewayConnectors, gatewayConfigured } from '../../integrations/gatewayClient';
 import { SetupCaseChip } from '../../components/setup/SetupCaseLink';
 import { setupItemFor } from '../../domain/setupInbox';
 
@@ -34,23 +50,285 @@ interface SetupSystemsPageProps {
 /** Roles that may test a connection: those holding integrations.manage (Admin, Platform engineer). */
 const TESTER_ROLES = ROLES.filter((r) => r.permissions.includes('integrations.manage')).map((r) => r.name);
 
-export const SetupSystemsPage: React.FC<SetupSystemsPageProps> = ({ setup, personId, statusOf, onStep, onOpenStage }) => {
+const INPUT =
+  'mt-1.5 w-full wc-control px-3 py-2 text-[14px] bg-[var(--wc-card)] focus:outline-2 focus:outline-offset-1 focus:outline-[var(--wc-primary)] disabled:bg-[var(--wc-ground)] disabled:text-[var(--wc-muted)]';
+const inputStyle = (invalid: boolean): React.CSSProperties => ({
+  border: `1px solid ${invalid ? 'var(--wc-bad)' : 'var(--wc-line-strong)'}`,
+  color: 'var(--wc-ink)',
+});
+const muted: React.CSSProperties = { color: 'var(--wc-muted)' };
+
+/** The ERP's counts: live from the gateway only when one is configured, otherwise seeded with the reason. */
+async function erpCounts(): Promise<ErpTestResult> {
+  if (!gatewayConfigured()) return { source: 'simulated', counts: SETUP_ERP_SEEDED_COUNTS, note: SETUP_ERP_NO_GATEWAY };
+  return erpTestResultFrom(await fetchGatewayConnectors());
+}
+
+const SystemCard: React.FC<{
+  spec: ConnectableSystemSpec;
+  setup: SetupState;
+  personId: string;
+  mayEdit: boolean;
+  onStep: (step: SetupStep) => void;
+}> = ({ spec, setup, personId, mayEdit, onStep }) => {
+  const uid = useId();
+  const saved = systemConnection(setup, spec.id);
+  const [form, setForm] = useState<SystemConnectionForm>(saved?.form ?? { ...EMPTY_SYSTEM_FORM });
+  const [shown, setShown] = useState(false);
   const [testing, setTesting] = useState(false);
-  const test = setup.systems.erpTest;
-  const mayTest = canAtAll({ id: personId }, 'integrations.manage').allowed;
+  const [leaving, setLeaving] = useState(false);
+  const [reason, setReason] = useState('');
+  const [reasonError, setReasonError] = useState<string | null>(null);
+  const [keyCleared, setKeyCleared] = useState(false);
+  const errors = shown ? systemFormErrors(form) : {};
+  if (keyCleared && !form.keyRef) errors.keyRef = 'Enter a vault reference (vault://...), never the key itself. Nothing was kept.';
+  const test = saved?.test ?? null;
+  const leftOut = saved?.leftOutReason ?? null;
+  const ready = systemReady(setup, spec.id);
+  const erpTest = spec.id === 'erp' ? setup.systems.erpTest : null;
+
+  const runTest = async () => {
+    setShown(true);
+    if (Object.keys(systemFormErrors(form)).length) {
+      // Never keep a key typed in place of a vault reference.
+      if (form.keyRef.trim() && !form.keyRef.trim().startsWith('vault://')) {
+        setForm({ ...form, keyRef: '' });
+        setKeyCleared(true);
+      }
+      return;
+    }
+    setKeyCleared(false);
+    setTesting(true);
+    const result = spec.id === 'erp' ? await erpCounts() : null;
+    setTesting(false);
+    onStep(testSystemConnection(setup, personId, spec.id, form, result));
+  };
+
+  const leave = () => {
+    const step = leaveSystemOut(setup, personId, spec.id, reason);
+    if (!step.ok) {
+      setReasonError(step.reason);
+      return;
+    }
+    setReasonError(null);
+    setLeaving(false);
+    onStep(step);
+  };
+
+  const fields: { key: keyof SystemConnectionForm; label: string; placeholder: string }[] = [
+    { key: 'address', label: spec.labels.address, placeholder: 'https://' },
+    { key: 'account', label: spec.labels.account, placeholder: '' },
+    { key: 'keyRef', label: 'Key, as a vault reference', placeholder: 'vault://' },
+  ];
+
+  const chip = leftOut ? (
+    <span className="wc-chip wc-chip-neutral">Not connected</span>
+  ) : ready ? (
+    <span className="wc-chip wc-chip-ok">
+      <ChipDot />
+      Tested {test?.at}
+    </span>
+  ) : test && !test.ok ? (
+    <span className="wc-chip wc-chip-bad">
+      <ChipDot />
+      Test failed
+    </span>
+  ) : (
+    <span className="wc-chip wc-chip-neutral">Not connected</span>
+  );
+
+  return (
+    <section
+      className="wc-card wc-card-pad min-w-0"
+      aria-labelledby={`${uid}-title`}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 id={`${uid}-title`} className="wc-card-title">
+          {spec.system.name}
+        </h3>
+        {chip}
+      </div>
+      <p className="mt-1 text-[13px]" style={muted}>
+        Reads {spec.system.reads.toLowerCase()}
+      </p>
+
+      {leftOut ? (
+        <p className="mt-3 text-[13.5px]">
+          Not connected. Reason: {leftOut}
+        </p>
+      ) : (
+        <>
+          {mayEdit && (
+            <button
+              type="button"
+              onClick={() => {
+                setForm({ ...spec.example });
+                setShown(false);
+              }}
+              className="mt-2 text-[13.5px] font-semibold cursor-pointer hover:underline"
+              style={{ color: 'var(--wc-primary)' }}
+            >
+              Fill example values
+            </button>
+          )}
+          <div className="mt-2 grid gap-3">
+            {fields.map((f) => {
+              const error = errors[f.key] ?? null;
+              const id = `${uid}-${f.key}`;
+              return (
+                <div key={f.key}>
+                  <label htmlFor={id} className="block text-[13.5px] font-medium" style={{ color: 'var(--wc-ink)' }}>
+                    {f.label}
+                  </label>
+                  <input
+                    id={id}
+                    type="text"
+                    spellCheck={false}
+                    autoComplete="off"
+                    placeholder={f.placeholder}
+                    value={form[f.key]}
+                    disabled={!mayEdit}
+                    onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
+                    aria-invalid={Boolean(error)}
+                    aria-describedby={error ? `${id}-err` : undefined}
+                    className={INPUT}
+                    style={inputStyle(Boolean(error))}
+                  />
+                  {error && (
+                    <p id={`${id}-err`} className="mt-1.5 text-[13px]" style={{ color: 'var(--wc-bad)' }}>
+                      {error}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <div aria-live="polite" className="mt-3 text-[13.5px]">
+            {test && !test.ok && (
+              <p style={{ color: 'var(--wc-bad)' }}>
+                <b className="font-semibold">Test failed at {test.at}.</b> {test.reason}
+              </p>
+            )}
+            {test?.ok && (
+              <p style={{ color: 'var(--wc-ok)' }}>
+                <b className="font-semibold">Test passed at {test.at}.</b> {test.reason}
+              </p>
+            )}
+            {erpTest && test?.ok && (
+              <>
+                {erpTest.source === 'simulated' ? (
+                  <p className="mt-1.5 text-[13px]" style={muted}>
+                    <span className="wc-chip wc-chip-neutral mr-1.5">Simulated</span>
+                    {erpTest.note}
+                  </p>
+                ) : (
+                  <p className="mt-1.5 text-[13px]" style={muted}>
+                    Live read from Norvik's ERP, through the integration gateway.
+                  </p>
+                )}
+                <p className="mt-1.5 text-[13px]">
+                  {erpTest.counts.suppliers} suppliers, {erpTest.counts.purchaseOrders} purchase orders, {erpTest.counts.receipts} receipts,{' '}
+                  {erpTest.counts.bills} bills
+                </p>
+              </>
+            )}
+          </div>
+          {mayEdit && (
+            <button
+              type="button"
+              onClick={runTest}
+              disabled={testing}
+              className={`mt-3 wc-btn-secondary ${SETUP_BUTTON} ${testing ? '' : 'cursor-pointer'}`}
+            >
+              {testing ? 'Testing the connection' : test ? 'Test again' : 'Test the connection'}
+            </button>
+          )}
+          {test?.ok && (
+            <fieldset className="mt-3">
+              <legend className="text-[13.5px] font-medium">Access</legend>
+              <div className="mt-1 flex flex-wrap gap-4">
+                {SYSTEM_ACCESS_LEVELS.map((a) => (
+                  <label key={a.id} className="inline-flex items-center gap-2 text-[14px] cursor-pointer">
+                    <input
+                      type="radio"
+                      name={`${uid}-access`}
+                      checked={saved?.access === a.id}
+                      disabled={!mayEdit}
+                      onChange={() => onStep(chooseSystemAccess(setup, personId, spec.id, a.id))}
+                    />
+                    {a.label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
+        </>
+      )}
+
+      {mayEdit && spec.id !== 'erp' && !leftOut && !leaving && (
+        <button
+          type="button"
+          onClick={() => setLeaving(true)}
+          className="mt-3 block text-[13.5px] font-semibold cursor-pointer hover:underline"
+          style={{ color: 'var(--wc-primary)' }}
+        >
+          Leave not connected
+        </button>
+      )}
+      {mayEdit && leaving && (
+        <div className="mt-3">
+          <label htmlFor={`${uid}-reason`} className="block text-[13.5px] font-medium">
+            Reason for leaving it not connected
+          </label>
+          <input
+            id={`${uid}-reason`}
+            type="text"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            aria-invalid={Boolean(reasonError)}
+            aria-describedby={reasonError ? `${uid}-reason-err` : undefined}
+            className={INPUT}
+            style={inputStyle(Boolean(reasonError))}
+          />
+          {reasonError && (
+            <p id={`${uid}-reason-err`} className="mt-1.5 text-[13px]" style={{ color: 'var(--wc-bad)' }}>
+              {reasonError}
+            </p>
+          )}
+          <div className="mt-2 flex gap-2">
+            <button type="button" onClick={leave} className={`wc-btn-secondary ${SETUP_BUTTON} cursor-pointer`}>
+              Leave not connected
+            </button>
+            <button type="button" onClick={() => setLeaving(false)} className={`wc-btn-secondary ${SETUP_BUTTON} cursor-pointer`}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {mayEdit && leftOut && (
+        <button
+          type="button"
+          onClick={() => onStep(chooseSystemAccess(setup, personId, spec.id, 'read-only'))}
+          className="mt-3 block text-[13.5px] font-semibold cursor-pointer hover:underline"
+          style={{ color: 'var(--wc-primary)' }}
+        >
+          Connect it after all
+        </button>
+      )}
+    </section>
+  );
+};
+
+export const SetupSystemsPage: React.FC<SetupSystemsPageProps> = ({ setup, personId, statusOf, onStep, onOpenStage }) => {
+  const mayManage = canAtAll({ id: personId }, 'integrations.manage').allowed;
   const done = statusOf('systems') === 'done';
-  const erp = SETUP_SYSTEMS[0];
+  const sent = Boolean(setup.systems.sentIds);
+  const mayEdit = mayManage && !sent && !done;
   // IN-01: the owner approves read access on the case in their Inbox; this page links to it.
   const approvedById = setup.systems.erpApprovedById ?? null;
   const approvalCase = setupItemFor(setup, 'system-access');
-  const ready = Boolean(test && approvedById);
-
-  const runTest = async () => {
-    setTesting(true);
-    const gateway = await fetchGatewayConnectors();
-    setTesting(false);
-    onStep(recordErpTest(setup, erpTestResultFrom(gateway)));
-  };
+  const ready = Boolean(sent && approvedById);
+  const sendRefusal = sendSystemsRefusal(setup, personId);
 
   const openData = () => {
     if (!done) {
@@ -61,63 +339,64 @@ export const SetupSystemsPage: React.FC<SetupSystemsPageProps> = ({ setup, perso
     onOpenStage('data-in-step');
   };
 
+  const idOf = (system: SetupSystem): ConnectableSystemId | null => CONNECTABLE_SYSTEMS.find((c) => c.system === system)?.id ?? null;
+
   const stateChip = (system: SetupSystem) => {
-    if (system.state === 'erp') {
-      if (test?.source === 'simulated') return <span className="wc-chip wc-chip-neutral">Simulated</span>;
-      return test ? (
+    const id = idOf(system);
+    if (!id) return <span className="wc-chip wc-chip-neutral">{system.state === 'simulated' ? 'Connected in stage 7' : 'Planned'}</span>;
+    const c = systemConnection(setup, id);
+    if (c?.leftOutReason) return <span className="wc-chip wc-chip-neutral">Not connected</span>;
+    if (sent && setup.systems.sentIds?.includes(id))
+      return approvedById ? (
         <span className="wc-chip wc-chip-ok">
           <ChipDot />
           Connected
         </span>
       ) : (
-        <span className="wc-chip wc-chip-neutral">Not tested yet</span>
+        <span className="wc-chip wc-chip-amber">
+          <ChipDot />
+          Sent for approval
+        </span>
       );
-    }
-    return <span className="wc-chip wc-chip-neutral">{system.state === 'simulated' ? 'Simulated' : 'Planned'}</span>;
+    if (systemReady(setup, id)) return <span className="wc-chip wc-chip-primary">Tested</span>;
+    return <span className="wc-chip wc-chip-neutral">Not connected</span>;
   };
 
-  const figures = test
-    ? [
-        { value: test.counts.suppliers, label: 'suppliers' },
-        { value: test.counts.purchaseOrders, label: 'purchase orders' },
-        { value: test.counts.receipts, label: 'receipts' },
-        { value: test.counts.bills, label: 'bills' },
-      ]
-    : [];
+  const accessText = (system: SetupSystem) => {
+    const id = idOf(system);
+    if (!id) return system.access;
+    const c = systemConnection(setup, id);
+    if (!c?.access || c.leftOutReason) return 'Not chosen';
+    return SYSTEM_ACCESS_LEVELS.find((a) => a.id === c.access)?.label ?? '';
+  };
 
-  const facts = [
-    { label: 'Keys', value: SETUP_ERP_CONNECTION.keys },
-    { label: 'Calls allowed', value: SETUP_ERP_CONNECTION.callsAllowed },
-    {
-      label: 'Proposed by',
-      value: `${personWithRole(SETUP_ERP_CONNECTION.proposedById)} · ${SETUP_ERP_CONNECTION.proposedAt}`,
-    },
-    {
-      label: 'Approved by',
-      value: approvedById ? (
-        `${personWithRole(approvedById)} · ${SETUP_ERP_CONNECTION.approvedAt}`
-      ) : approvalCase ? (
-        <SetupCaseChip item={approvalCase} personId={personId} />
-      ) : (
-        <span style={{ color: 'var(--wc-muted)' }}>Asked once the test passes</span>
-      ),
-    },
-  ];
+  const approvalCell = (system: SetupSystem) => {
+    const id = idOf(system);
+    if (!id) return system.approverRoleId ? systemApprovalText({ ...system, approvedOn: null }) : '';
+    const c = systemConnection(setup, id);
+    if (c?.leftOutReason) return <span style={muted}>Reason: {c.leftOutReason}</span>;
+    if (sent && setup.systems.sentIds?.includes(id)) {
+      if (approvedById) return `Approved by ${personWithRole(approvedById)}`;
+      return approvalCase ? <SetupCaseChip item={approvalCase} personId={personId} /> : null;
+    }
+    return <span style={muted}>Asked once sent</span>;
+  };
+
+  const nextTitle = ready || done
+    ? 'See what the console finds in the data'
+    : sent
+      ? `Read access waits for its owner's approval`
+      : 'Connect each system, then send for approval';
 
   return (
     <div className="max-w-[1180px]">
       <SetupStageHeader caption={SETUP_TOUR_CAPTIONS.systems} statusOf={statusOf} title="Connect the systems">
-        <button
-          type="button"
-          disabled
-          aria-describedby="setup-systems-add-why"
-          className={`wc-btn-primary ${SETUP_BUTTON}`}
-        >
+        <button type="button" disabled aria-describedby="setup-systems-add-why" className={`wc-btn-unavailable ${SETUP_BUTTON}`}>
           Add a connection
         </button>
       </SetupStageHeader>
-      <p id="setup-systems-add-why" className="mt-1.5 text-[13px] text-right" style={{ color: 'var(--wc-muted)' }}>
-        Not in this demo: every system Norvik needs is listed below.
+      <p id="setup-systems-add-why" className="mt-1.5 text-[13px] text-right" style={muted}>
+        Not in this demo
       </p>
 
       <div className="mt-[18px] grid gap-5 items-start xl:grid-cols-[minmax(0,1fr)_372px]">
@@ -140,7 +419,7 @@ export const SetupSystemsPage: React.FC<SetupSystemsPageProps> = ({ setup, perso
               <tbody>
                 {SETUP_SYSTEMS.map((system) => (
                   <tr key={system.name} style={{ borderTop: '1px solid var(--wc-line)' }}>
-                    <td className="px-4 py-2.5" style={{ color: 'var(--wc-muted)' }}>
+                    <td className="px-4 py-2.5" style={muted}>
                       {system.order}
                     </td>
                     <th scope="row" className="px-3 py-2.5 text-left font-semibold text-[14px]">
@@ -148,129 +427,89 @@ export const SetupSystemsPage: React.FC<SetupSystemsPageProps> = ({ setup, perso
                     </th>
                     <td className="px-3 py-2.5">{system.reads}</td>
                     <td className="px-3 py-2.5 whitespace-nowrap">
-                      <span className="wc-chip wc-chip-neutral">{system.access}</span>
+                      <span className="wc-chip wc-chip-neutral">{accessText(system)}</span>
                     </td>
                     <td className="px-3 py-2.5 whitespace-nowrap">{stateChip(system)}</td>
-                    <td className="px-4 py-2.5">
-                      {system.state === 'erp' && !approvedById ? systemApprovalText({ ...system, approvedOn: null }) : systemApprovalText(system)}
-                      {system.state === 'erp' && !approvedById && approvalCase && (
-                        <span className="block mt-1">
-                          <SetupCaseChip item={approvalCase} personId={personId} />
-                        </span>
-                      )}
-                      {system.state !== 'erp' && system.approverRoleId && !system.approvedOn && (
-                        <span className="block mt-1">
-                          <span className="wc-chip wc-chip-amber">
-                            <ChipDot />
-                            Waiting
-                          </span>
-                        </span>
-                      )}
-                    </td>
+                    <td className="px-4 py-2.5">{approvalCell(system)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <p className="px-4 py-3 text-[13px]" style={{ color: 'var(--wc-muted)', borderTop: '1px solid var(--wc-line)' }}>
-            Every system starts read-only. Write access is never given to a connection. The console never releases a
-            payment, so the bank is never written to.
+          <p className="px-4 py-3 text-[13px]" style={{ ...muted, borderTop: '1px solid var(--wc-line)' }}>
+            Every system starts not connected. Write access is never given to a connection: "read and propose" lets a
+            digital employee propose a change for a person to make. The console never releases a payment. Sanctions
+            screening is connected in stage 7.
           </p>
         </section>
 
         <div className="grid gap-4 min-w-0">
-          <section data-tour="tour-setup-erp-test" className="wc-card wc-card-pad" aria-labelledby="setup-erp-test-title">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 id="setup-erp-test-title" className="wc-card-title">
-                {erp.name} · test
-              </h3>
-              {test ? (
-                <span className="wc-chip wc-chip-ok">
-                  <ChipDot />
-                  Passed {SETUP_ERP_CONNECTION.testedAt}
-                </span>
-              ) : (
-                <span className="wc-chip wc-chip-neutral">Not run</span>
-              )}
-            </div>
-            <div aria-live="polite">
-              {test &&
-                (test.source === 'live' ? (
-                  <p className="mt-1.5 text-[13px]" style={{ color: 'var(--wc-muted)' }}>
-                    Live read from Norvik's ERP, through the integration gateway.
-                  </p>
-                ) : (
-                  <p className="mt-1.5 text-[13px]" style={{ color: 'var(--wc-muted)' }}>
-                    <span className="wc-chip wc-chip-neutral mr-1.5">Simulated</span>
-                    {test.note}
-                  </p>
-                ))}
-              {test && (
-                <div className="mt-3 grid gap-2.5 grid-cols-2">
-                  {figures.map((f) => (
-                    <div key={f.label} className="rounded-[10px] px-3 py-2.5" style={{ border: '1px solid var(--wc-line)' }}>
-                      <div className="wc-figure text-[24px] leading-none">{f.value}</div>
-                      <div className="mt-1 text-[13px]" style={{ color: 'var(--wc-muted)' }}>
-                        {f.label}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-            <dl className="mt-3 grid grid-cols-[104px_1fr] gap-x-2.5 gap-y-2 text-[13px]">
-              {facts.map((f) => (
-                <React.Fragment key={f.label}>
-                  <dt style={{ color: 'var(--wc-muted)' }}>{f.label}</dt>
-                  <dd>{f.value}</dd>
-                </React.Fragment>
-              ))}
-            </dl>
-            <button
-              type="button"
-              onClick={runTest}
-              disabled={!mayTest || testing}
-              aria-describedby={mayTest ? undefined : 'setup-erp-test-why'}
-              className={`mt-3.5 wc-btn-secondary ${SETUP_BUTTON} ${mayTest && !testing ? 'cursor-pointer' : ''}`}
-            >
-              {testing ? 'Testing the connection' : test ? 'Test again' : 'Test the ERP connection'}
-            </button>
-            {!mayTest && (
-              <p id="setup-erp-test-why" className="mt-1.5 text-[13px]" style={{ color: 'var(--wc-muted)' }}>
-                Only {joinOr(TESTER_ROLES.map((n) => `the ${n}`))} tests a connection.
-              </p>
-            )}
-          </section>
-
           <section className="wc-card-next wc-card-pad">
             <div className="wc-label" style={{ color: 'var(--wc-primary)' }}>
               Suggested next step
             </div>
             <p className="font-display text-[20px] leading-tight mt-2" style={{ color: 'var(--wc-ink)' }}>
-              {ready || done ? 'See what the console found in the ERP data' : test ? `Read access waits for its owner's approval` : `Test the ${erp.name} connection`}
+              {nextTitle}
             </p>
-            <button
-              type="button"
-              onClick={openData}
-              disabled={!(ready || done)}
-              aria-describedby={ready || done ? undefined : 'setup-systems-next-why'}
-              className={`mt-3.5 ${ready || done ? 'wc-btn-primary cursor-pointer' : 'wc-btn-unavailable'} inline-flex items-center gap-1.5 ${SETUP_BUTTON}`}
-            >
-              Open Data in step
-              <ArrowRight size={15} aria-hidden="true" />
-            </button>
-            {!(ready || done) && (
-              <p id="setup-systems-next-why" className="mt-1.5 text-[13px]" style={{ color: 'var(--wc-muted)' }}>
-                {test ? 'Opens when read access is approved.' : 'Test the ERP connection to continue.'}
-              </p>
+            {!sent && !done && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onStep(sendSystemsForApproval(setup, personId))}
+                  disabled={Boolean(sendRefusal)}
+                  aria-describedby={sendRefusal ? 'setup-systems-send-why' : undefined}
+                  className={`mt-3.5 ${sendRefusal ? 'wc-btn-unavailable' : 'wc-btn-primary cursor-pointer'} ${SETUP_BUTTON}`}
+                >
+                  Send for approval
+                </button>
+                {sendRefusal && (
+                  <p id="setup-systems-send-why" className="mt-1.5 text-[13px]" style={muted}>
+                    {mayManage ? sendRefusal : `Only ${joinOr(TESTER_ROLES.map((n) => `the ${n}`))} connects a system.`}
+                  </p>
+                )}
+              </>
             )}
-            {test && !approvedById && approvalCase && (
-              <div className="mt-2">
-                <SetupCaseChip item={approvalCase} personId={personId} />
-              </div>
+            {(sent || done) && (
+              <>
+                <p className="mt-2 text-[13px]" style={muted}>
+                  Sent {setup.systems.sentAt ?? ''}. {SETUP_ERP_CONNECTION.keys}.
+                </p>
+                <button
+                  type="button"
+                  onClick={openData}
+                  disabled={!(ready || done)}
+                  aria-describedby={ready || done ? undefined : 'setup-systems-next-why'}
+                  className={`mt-3.5 ${ready || done ? 'wc-btn-primary cursor-pointer' : 'wc-btn-unavailable'} inline-flex items-center gap-1.5 ${SETUP_BUTTON}`}
+                >
+                  Open Data in step
+                  <ArrowRight size={15} aria-hidden="true" />
+                </button>
+                {!(ready || done) && (
+                  <p id="setup-systems-next-why" className="mt-1.5 text-[13px]" style={muted}>
+                    Opens when read access is approved.
+                  </p>
+                )}
+                {!approvedById && approvalCase && (
+                  <div className="mt-2">
+                    <SetupCaseChip item={approvalCase} personId={personId} />
+                  </div>
+                )}
+              </>
             )}
           </section>
         </div>
+      </div>
+
+      <div className="mt-5 grid gap-4 items-start lg:grid-cols-3">
+        {CONNECTABLE_SYSTEMS.map((spec) =>
+          spec.id === 'erp' ? (
+            <div key={spec.id} data-tour="tour-setup-erp-test" className="min-w-0 grid">
+              <SystemCard spec={spec} setup={setup} personId={personId} mayEdit={mayEdit} onStep={onStep} />
+            </div>
+          ) : (
+            <SystemCard key={spec.id} spec={spec} setup={setup} personId={personId} mayEdit={mayEdit} onStep={onStep} />
+          ),
+        )}
       </div>
     </div>
   );

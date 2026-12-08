@@ -1,4 +1,4 @@
-import { holdsRole } from '../access/can';
+import { canAtAll, holdsRole } from '../access/can';
 import {
   choiceOf,
   type ConflictDecision,
@@ -209,9 +209,29 @@ export interface SetupState {
      * Inbox. Left out (or null) until then; the stage closes only after it.
      */
     erpApprovedById?: string | null;
+    /** SC-34: each system's connection form as tested, its access level, or the reason it is left out. */
+    connections?: Partial<Record<ConnectableSystemId, SystemConnection>>;
+    /** SC-34: the systems sent for approval (SYS-0001), null until the Admin sends. Absent in older saved states. */
+    sentIds?: ConnectableSystemId[] | null;
+    sentAt?: string | null;
+    /** SC-34: minutes after 11:30 on the systems day of the last action (the set-up clock). */
+    clock?: number;
   };
   /** Data in step (stage 4). */
-  data: { snapshotAgreedById: string | null };
+  data: {
+    snapshotAgreedById: string | null;
+    /** SC-34: the Admin's data check runs; null until the first run. */
+    check?: { runs: number; at: string } | null;
+    /** Gaps whose list went to their owner to fix in the ERP; fixed once the check runs again. */
+    fixRequested?: string[];
+    /** Gaps the last run found fixed. */
+    fixed?: string[];
+    /** Gaps accepted for now, with the reason. */
+    accepted?: Record<string, { reason: string; byId: string }>;
+    /** When the report was sent (DAT-0001); null until the Admin sends it. Absent in older saved states. */
+    reportSentAt?: string | null;
+    clock?: number;
+  };
   /** Process and policy (stage 5): approval policy version 1, loaded, reviewed, approved. */
   policy: {
     loadedById: string | null;
@@ -540,8 +560,8 @@ export const SETUP_INITIAL: SetupState = {
     mappingApprovedById: null,
   },
   iam: null,
-  systems: { erpTest: null },
-  data: { snapshotAgreedById: null },
+  systems: { erpTest: null, connections: {}, sentIds: null, sentAt: null, clock: 0 },
+  data: { snapshotAgreedById: null, check: null, fixRequested: [], fixed: [], accepted: {}, reportSentAt: null, clock: 0 },
   policy: { loadedById: null, reviewedById: null, approvedById: null },
   people: freshPeopleState(),
   digital: { screeningApprovedById: null, reminders: [], declined: [], assignments: [] },
@@ -557,8 +577,8 @@ export function startSetup(): SetupState {
     groups: {},
     roles: { ...SETUP_INITIAL.roles, leftOut: {}, conflicts: {} },
     iam: null,
-    systems: { ...SETUP_INITIAL.systems },
-    data: { ...SETUP_INITIAL.data },
+    systems: { ...SETUP_INITIAL.systems, connections: {} },
+    data: { ...SETUP_INITIAL.data, fixRequested: [], fixed: [], accepted: {} },
     policy: { ...SETUP_INITIAL.policy },
     people: freshPeopleState(),
     digital: { screeningApprovedById: null, reminders: [], declined: [], assignments: [] },
@@ -887,7 +907,7 @@ export function setupStanding(state: SetupState) {
     ...SETUP_STANDING_START,
     // K15: the roles the approved mapping gives to someone, of the roles Norvik needs an owner for.
     rolesWithOwner: rolesApproved ? SETUP_ROLES_NEEDING_OWNER.filter((r) => setupHolderCount(state, r.id) > 0).length : 0,
-    systemsConnected: systemsApproved ? SETUP_SYSTEMS.filter((s) => s.connectsInStage).length : 0,
+    systemsConnected: systemsApproved ? connectedSystemIds(state).length : 0,
     rulesApproved: state.stage >= SETUP_STAGES.findIndex((s) => s.id === 'process-and-policy') + 1 ? 'Policy version 1' : SETUP_STANDING_START.rulesApproved,
     // After the first cycle: the approved digital employees run, in "proposes only".
     digitalEmployeesRunning:
@@ -1513,7 +1533,7 @@ export const SETUP_SYSTEMS: readonly SetupSystem[] = [
     access: 'Read only',
     state: 'erp',
     approverRoleId: 'controller',
-    approvedOn: '3 Jun',
+    approvedOn: null,
     connectsInStage: true,
   },
   {
@@ -1524,7 +1544,7 @@ export const SETUP_SYSTEMS: readonly SetupSystem[] = [
     state: 'simulated',
     approverRoleId: ROLES_BY_ID['ap-lead'].ownerRoleId,
     approvedForRoleId: 'ap-lead',
-    approvedOn: '3 Jun',
+    approvedOn: null,
     connectsInStage: false,
   },
   {
@@ -1547,7 +1567,7 @@ export const SETUP_SYSTEMS: readonly SetupSystem[] = [
     state: 'simulated',
     approverRoleId: ROLES_BY_ID['trade-compliance-lead'].ownerRoleId,
     approvedForRoleId: 'trade-compliance-lead',
-    approvedOn: '3 Jun',
+    approvedOn: null,
     connectsInStage: false,
   },
   {
@@ -1618,6 +1638,9 @@ export interface ErpTestResult {
 
 export const SETUP_ERP_GATEWAY_DOWN =
   'The integration gateway is not running (start it with npm run gateway), so these are seeded counts.';
+/** SC-34: the default demo has no gateway configured, so the console does not try one. */
+export const SETUP_ERP_NO_GATEWAY =
+  'No integration gateway is configured for this demo, so these are seeded counts. Set VITE_GATEWAY=on and run npm run gateway to read live counts.';
 
 /** Live counts from the gateway when the ERP connector answers with records, otherwise the seeded counts with the reason. */
 export function erpTestResultFrom(
@@ -1647,7 +1670,7 @@ export function recordErpTest(state: SetupState, result: ErpTestResult): SetupSt
     next: { ...state, systems: { ...state.systems, erpTest: result } },
     log: {
       event: `${SETUP_SYSTEMS[0].name} test passed, read only (${result.source === 'live' ? 'live' : 'simulated'}): ${c.suppliers} suppliers, ${c.purchaseOrders} purchase orders, ${c.receipts} receipts, ${c.bills} bills`,
-      timestamp: `${SYSTEMS_LOG_DAY} · ${SETUP_ERP_CONNECTION.testedAt}`,
+      timestamp: `${SYSTEMS_LOG_DAY} · ${systemsTime(state)}`,
     },
   };
 }
@@ -1659,6 +1682,7 @@ export const ERP_APPROVER_ROLE_ID: RoleId = SETUP_SYSTEMS[0].approverRoleId ?? '
 export function approveErpAccessRefusal(state: SetupState, personId: string): string | null {
   if (state.systems.erpApprovedById) return 'Read access is approved.';
   if (!state.systems.erpTest) return 'Read access is approved once the connection test has passed.';
+  if (state.systems.sentIds === null) return 'The Admin has not sent the connections for approval yet.';
   if (!setupHolds(state, personId, ERP_APPROVER_ROLE_ID)) {
     const holder = setupRoleHolderIds(state, ERP_APPROVER_ROLE_ID)[0];
     return `Only the ${roleName(ERP_APPROVER_ROLE_ID)}${holder ? `, ${personName(holder)},` : ''} approves read access to ${SETUP_SYSTEMS[0].name}.`;
@@ -1674,8 +1698,8 @@ export function approveErpAccess(state: SetupState, personId: string): SetupStep
     ok: true,
     next: { ...state, systems: { ...state.systems, erpApprovedById: personId } },
     log: {
-      event: `Read access to ${SETUP_SYSTEMS[0].name} approved by ${personWithRole(personId)}. Nothing is written to the ERP`,
-      timestamp: `${SYSTEMS_LOG_DAY} · ${SETUP_ERP_CONNECTION.approvedAt.split(', ')[1]}`,
+      event: `Connections approved by ${personWithRole(personId)}: ${joinAnd(sentSystemNames(state))}. Nothing is written to the ERP`,
+      timestamp: `${SYSTEMS_LOG_DAY} · ${addMinutes(systemsTime(state), 30)}`,
     },
   };
 }
@@ -1693,10 +1717,245 @@ export function completeSystemsStage(state: SetupState): SetupStep {
     ok: true,
     next: approved.next,
     log: {
-      event: `Systems stage approved: ${SETUP_SYSTEMS[0].name} connected read only`,
-      timestamp: `${SYSTEMS_LOG_DAY} · 14:10`,
+      event: `Systems stage approved: ${joinAnd(sentSystemNames(state))} connected`,
+      timestamp: `${SYSTEMS_LOG_DAY} · ${addMinutes(systemsTime(state), 35)}`,
     },
   };
+}
+
+/* ---------- SC-34: the Admin connects each system by hand ---------- */
+
+/** The systems stage 3 connects; the ERP is required, the others may be left out with a reason. */
+export type ConnectableSystemId = 'erp' | 'invoice-intake' | 'customs-broker-feed';
+export const CONNECTABLE_SYSTEM_IDS: readonly ConnectableSystemId[] = ['erp', 'invoice-intake', 'customs-broker-feed'];
+export type SystemAccessLevel = 'read-only' | 'read-and-propose';
+export const SYSTEM_ACCESS_LEVELS: readonly { id: SystemAccessLevel; label: string }[] = [
+  { id: 'read-only', label: 'Read only' },
+  { id: 'read-and-propose', label: 'Read and propose' },
+];
+
+/** What the Admin enters for a connection. The key is a vault reference, never a secret. */
+export interface SystemConnectionForm {
+  address: string;
+  account: string;
+  keyRef: string;
+}
+
+export interface SystemConnection {
+  form: SystemConnectionForm;
+  test: { ok: boolean; reason: string; at: string } | null;
+  access: SystemAccessLevel | null;
+  /** Left out of this set-up, with the reason; null when it is being connected. */
+  leftOutReason: string | null;
+}
+
+export interface ConnectableSystemSpec {
+  id: ConnectableSystemId;
+  system: SetupSystem;
+  labels: { address: string; account: string };
+  /** "Fill example values": fictional, made up for the demo. */
+  example: SystemConnectionForm;
+}
+
+export const CONNECTABLE_SYSTEMS: readonly ConnectableSystemSpec[] = [
+  {
+    id: 'erp',
+    system: SETUP_SYSTEMS[0],
+    labels: { address: 'Server address', account: 'Database' },
+    example: { address: 'https://norvik.odoo.example', account: 'norvik-prod', keyRef: 'vault://norvik/odoo-reader' },
+  },
+  {
+    id: 'invoice-intake',
+    system: SETUP_SYSTEMS[1],
+    labels: { address: 'Intake address', account: 'Mailbox' },
+    example: { address: 'https://intake.norvik.example/api', account: 'invoices@norvik.example', keyRef: 'vault://norvik/invoice-intake' },
+  },
+  {
+    id: 'customs-broker-feed',
+    system: SETUP_SYSTEMS[3],
+    labels: { address: 'Feed address', account: 'Broker account' },
+    example: { address: 'https://feed.broker.example/norvik', account: 'NORVIK-0042', keyRef: 'vault://norvik/customs-feed' },
+  },
+];
+
+export const EMPTY_SYSTEM_FORM: SystemConnectionForm = { address: '', account: '', keyRef: '' };
+
+export function connectableSystem(id: ConnectableSystemId): ConnectableSystemSpec {
+  const spec = CONNECTABLE_SYSTEMS.find((c) => c.id === id);
+  if (!spec) throw new Error(`No connectable system ${id}`);
+  return spec;
+}
+
+/** Field errors before a test runs: plain reasons, by field. */
+export function systemFormErrors(form: SystemConnectionForm): Partial<Record<keyof SystemConnectionForm, string>> {
+  const errors: Partial<Record<keyof SystemConnectionForm, string>> = {};
+  if (!form.address.trim()) errors.address = 'Enter the address.';
+  else if (!/^https:\/\/[^\s/]+/.test(form.address.trim())) errors.address = 'The address must start with https://.';
+  if (!form.account.trim()) errors.account = 'Enter the account.';
+  if (!form.keyRef.trim()) errors.keyRef = 'Enter the vault reference of the key.';
+  else if (!form.keyRef.trim().startsWith('vault://')) errors.keyRef = 'Enter a vault reference (vault://...), never the key itself. Nothing was kept.';
+  return errors;
+}
+
+/** SC-34: the set-up clock on the systems day: 11:30, one minute per action. */
+const SYSTEMS_START_TIME = '11:30';
+export function systemsTime(state: Pick<SetupState, 'systems'>): string {
+  return addMinutes(SYSTEMS_START_TIME, state.systems.clock ?? 0);
+}
+function systemsTick(state: SetupState): { systems: SetupState['systems']; time: string } {
+  const clock = (state.systems.clock ?? 0) + 1;
+  return { systems: { ...state.systems, clock }, time: addMinutes(SYSTEMS_START_TIME, clock) };
+}
+
+export function systemConnection(state: Pick<SetupState, 'systems'>, id: ConnectableSystemId): SystemConnection | null {
+  return state.systems.connections?.[id] ?? null;
+}
+
+/** Ready to send: the test passed and an access level is chosen. */
+export function systemReady(state: Pick<SetupState, 'systems'>, id: ConnectableSystemId): boolean {
+  const c = systemConnection(state, id);
+  return Boolean(c && !c.leftOutReason && c.test?.ok && c.access);
+}
+
+function withConnection(state: SetupState, id: ConnectableSystemId, patch: Partial<SystemConnection>, systems = state.systems): SetupState['systems'] {
+  const before = state.systems.connections?.[id] ?? { form: { ...EMPTY_SYSTEM_FORM }, test: null, access: null, leftOutReason: null };
+  return { ...systems, connections: { ...state.systems.connections, [id]: { ...before, ...patch } } };
+}
+
+function systemsEditRefusal(state: SetupState, personId: string): string | null {
+  if (state.systems.sentIds) return 'The connections are sent for approval.';
+  if (!canAtAll({ id: personId }, 'integrations.manage').allowed) return 'Only the Admin connects a system.';
+  return null;
+}
+
+/**
+ * Tests a connection form. Simulated: it passes only on the fictional address and account of the
+ * system, and fails with a plain reason otherwise. Only the vault reference is kept, never a key.
+ * The ERP's counts come with `erpResult` (live from the gateway when configured, else seeded).
+ */
+export function testSystemConnection(
+  state: SetupState,
+  personId: string,
+  id: ConnectableSystemId,
+  form: SystemConnectionForm,
+  erpResult: ErpTestResult | null = null,
+): SetupStep {
+  const refusal = systemsEditRefusal(state, personId);
+  if (refusal) return refuse(refusal);
+  const spec = connectableSystem(id);
+  const errors = systemFormErrors(form);
+  const firstError = Object.values(errors)[0];
+  if (firstError) return refuse(firstError);
+  const { systems, time } = systemsTick(state);
+  const host = form.address.trim().replace(/^https:\/\//, '').split('/')[0];
+  const reason =
+    form.address.trim() !== spec.example.address
+      ? `Nothing answered at ${host}. Check the address with the team that runs ${spec.system.name}.`
+      : form.account.trim() !== spec.example.account
+        ? `${spec.system.name} answered, but does not know the ${spec.labels.account.toLowerCase()} "${form.account.trim()}".`
+        : form.keyRef.trim() !== spec.example.keyRef
+          ? `No key is held at ${form.keyRef.trim()} in the vault.`
+          : '';
+  const ok = reason === '';
+  const clean: SystemConnectionForm = { address: form.address.trim(), account: form.account.trim(), keyRef: form.keyRef.trim() };
+  let next: SetupState['systems'] = withConnection(state, id, { form: clean, test: { ok, reason: ok ? 'Answered, read only.' : reason, at: time }, leftOutReason: null }, systems);
+  if (id === 'erp') next = { ...next, erpTest: ok ? (erpResult ?? SETUP_TOUR_ERP_TEST) : null };
+  const counts = ok && id === 'erp' ? (erpResult ?? SETUP_TOUR_ERP_TEST).counts : null;
+  return {
+    ok: true,
+    next: { ...state, systems: next },
+    log: {
+      event: ok
+        ? `${spec.system.name} test passed${counts ? `, read only: ${counts.suppliers} suppliers, ${counts.purchaseOrders} purchase orders, ${counts.receipts} receipts, ${counts.bills} bills` : ''}`
+        : `${spec.system.name} test failed: ${reason}`,
+      timestamp: `${SYSTEMS_LOG_DAY} · ${time}`,
+    },
+  };
+}
+
+export function chooseSystemAccess(state: SetupState, personId: string, id: ConnectableSystemId, access: SystemAccessLevel): SetupStep {
+  const refusal = systemsEditRefusal(state, personId);
+  if (refusal) return refuse(refusal);
+  const { systems, time } = systemsTick(state);
+  const label = SYSTEM_ACCESS_LEVELS.find((a) => a.id === access)?.label ?? access;
+  return {
+    ok: true,
+    next: { ...state, systems: withConnection(state, id, { access, leftOutReason: null }, systems) },
+    log: { event: `${connectableSystem(id).system.name}: access set to ${label.toLowerCase()}`, timestamp: `${SYSTEMS_LOG_DAY} · ${time}` },
+  };
+}
+
+/** Leaves a system out of this set-up, with a reason. The ERP cannot be left out: Data in step reads it. */
+export function leaveSystemOut(state: SetupState, personId: string, id: ConnectableSystemId, reason: string): SetupStep {
+  const refusal = systemsEditRefusal(state, personId);
+  if (refusal) return refuse(refusal);
+  if (id === 'erp') return refuse('The ERP is needed: Data in step reads it.');
+  if (!reason.trim()) return refuse('Give a reason for leaving it out.');
+  const { systems, time } = systemsTick(state);
+  return {
+    ok: true,
+    next: { ...state, systems: withConnection(state, id, { leftOutReason: reason.trim(), access: null }, systems) },
+    log: { event: `${connectableSystem(id).system.name} left not connected. Reason: ${reason.trim()}`, timestamp: `${SYSTEMS_LOG_DAY} · ${time}` },
+  };
+}
+
+/** Why the connections cannot be sent for approval now, or null. */
+export function sendSystemsRefusal(state: SetupState, personId: string): string | null {
+  const refusal = systemsEditRefusal(state, personId);
+  if (refusal) return refusal;
+  if (!systemReady(state, 'erp')) return `Test ${SETUP_SYSTEMS[0].name} and choose its access first.`;
+  const undecided = CONNECTABLE_SYSTEMS.filter((c) => !systemReady(state, c.id) && !systemConnection(state, c.id)?.leftOutReason);
+  if (undecided.length) return `Connect ${joinAnd(undecided.map((c) => c.system.name))}, or leave ${undecided.length === 1 ? 'it' : 'them'} not connected with a reason.`;
+  return null;
+}
+
+/** Sends the connected systems (only those) to the approver's Inbox as SYS-0001. */
+export function sendSystemsForApproval(state: SetupState, personId: string): SetupStep {
+  const refusal = sendSystemsRefusal(state, personId);
+  if (refusal) return refuse(refusal);
+  const { systems, time } = systemsTick(state);
+  const sentIds = CONNECTABLE_SYSTEM_IDS.filter((id) => systemReady(state, id));
+  const next: SetupState = { ...state, systems: { ...systems, sentIds, sentAt: `${SYSTEMS_LOG_DAY.replace(/^\w+ /, '')}, ${time}` } };
+  return {
+    ok: true,
+    next,
+    log: { event: `Sent for approval: ${joinAnd(sentSystemNames(next))}`, timestamp: `${SYSTEMS_LOG_DAY} · ${time}` },
+  };
+}
+
+/** The systems sent for approval, by name. */
+export function sentSystemNames(state: Pick<SetupState, 'systems'>): string[] {
+  return (state.systems.sentIds ?? []).map((id) => connectableSystem(id).system.name);
+}
+
+/**
+ * The systems connected: sent and approved. A state saved before SC-34 (no `sentIds` field)
+ * keeps the old reading: every system connected once the ERP test passed.
+ */
+export function connectedSystemIds(state: Pick<SetupState, 'systems'>): ConnectableSystemId[] {
+  if (state.systems.sentIds === undefined) return state.systems.erpTest ? [...CONNECTABLE_SYSTEM_IDS] : [];
+  return state.systems.erpApprovedById ? [...(state.systems.sentIds ?? [])] : [];
+}
+
+/** "Odoo ERP, read only" for each system sent for approval. */
+export function sentSystemLines(state: Pick<SetupState, 'systems'>): string[] {
+  return (state.systems.sentIds ?? []).map((id) => {
+    const access = systemConnection(state, id)?.access ?? 'read-only';
+    return `${connectableSystem(id).system.name}, ${(SYSTEM_ACCESS_LEVELS.find((a) => a.id === access)?.label ?? '').toLowerCase()}`;
+  });
+}
+
+/** "Odoo ERP, read only" lines for the connected systems, and the left-out ones with their reason. */
+export function systemsSummary(state: Pick<SetupState, 'systems'>): { connected: string[]; leftOut: string[] } {
+  const connected = connectedSystemIds(state).map((id) => {
+    const access = systemConnection(state, id)?.access ?? 'read-only';
+    return `${connectableSystem(id).system.name}, ${(SYSTEM_ACCESS_LEVELS.find((a) => a.id === access)?.label ?? '').toLowerCase()}`;
+  });
+  const leftOut = CONNECTABLE_SYSTEM_IDS.flatMap((id) => {
+    const reason = systemConnection(state, id)?.leftOutReason;
+    return reason ? [`${connectableSystem(id).system.name} not connected. Reason: ${reason}`] : [];
+  });
+  return { connected, leftOut };
 }
 
 /* ---------- Stage 4: Data in step (o4) ---------- */
@@ -1713,6 +1972,8 @@ export interface DataCheckRow {
   why: string;
   /** Role that owns the records and fixes them in the ERP. */
   ownerRoleId: RoleId;
+  /** SC-34: the connected system the check compares with the ERP; the ERP alone when absent. */
+  systemId?: ConnectableSystemId;
 }
 
 /** What the console found in the ERP data. Placeholder figures (decision D5). */
@@ -1773,7 +2034,147 @@ export const SETUP_DATA_CHECKS: readonly DataCheckRow[] = [
     why: 'Left Norvik, still set as an approver',
     ownerRoleId: 'controller',
   },
+  {
+    id: 'intake-no-po',
+    label: 'Invoices in intake with no purchase order number',
+    count: 12,
+    total: SETUP_ERP_SEEDED_COUNTS.bills,
+    why: 'Cannot be matched to an order and a receipt',
+    ownerRoleId: 'ap-lead',
+    systemId: 'invoice-intake',
+  },
+  {
+    id: 'customs-no-po',
+    label: 'Customs entries with no matching purchase order',
+    count: 3,
+    total: 41,
+    why: 'Duty paid cannot be added to the landed cost',
+    ownerRoleId: 'trade-compliance-lead',
+    systemId: 'customs-broker-feed',
+  },
 ];
+
+/* ---------- SC-34: the Admin runs the data check, fixes or accepts each gap, sends the report ---------- */
+
+/** The checks that apply: the ERP's own, and those of each connected system. */
+export function dataChecksFor(state: Pick<SetupState, 'systems'>): DataCheckRow[] {
+  const connected = connectedSystemIds(state);
+  return SETUP_DATA_CHECKS.filter((r) => !r.systemId || connected.includes(r.systemId));
+}
+
+/** The count the last run found: 0 once the owner fixed it in the ERP. */
+export function dataGapCount(state: Pick<SetupState, 'data'>, row: DataCheckRow): number {
+  return (state.data.fixed ?? []).includes(row.id) ? 0 : row.count;
+}
+
+/** Gaps still open after the last run and not accepted. */
+export function openDataGaps(state: Pick<SetupState, 'systems' | 'data'>): DataCheckRow[] {
+  const accepted = state.data.accepted ?? {};
+  return dataChecksFor(state).filter((r) => dataGapCount(state, r) > 0 && !accepted[r.id]);
+}
+
+const DATA_START_TIME = '08:30';
+export function dataTime(state: Pick<SetupState, 'data'>): string {
+  return addMinutes(DATA_START_TIME, state.data.clock ?? 0);
+}
+function dataTick(state: SetupState): { data: SetupState['data']; time: string } {
+  const clock = (state.data.clock ?? 0) + 1;
+  return { data: { ...state.data, clock }, time: addMinutes(DATA_START_TIME, clock) };
+}
+
+function dataEditRefusal(state: SetupState, personId: string): string | null {
+  if (state.stage !== SETUP_STAGES.findIndex((s) => s.id === 'data-in-step')) return 'Data in step is not the current stage.';
+  if (state.data.reportSentAt) return 'The report is sent.';
+  if (!canAtAll({ id: personId }, 'integrations.manage').allowed) return 'Only the Admin runs the data check.';
+  return null;
+}
+
+/** Runs the check on the connected systems. Fixes asked for since the last run are found fixed. */
+export function runDataCheck(state: SetupState, personId: string): SetupStep {
+  const refusal = dataEditRefusal(state, personId);
+  if (refusal) return refuse(refusal);
+  const { data, time } = dataTick(state);
+  const runs = (state.data.check?.runs ?? 0) + 1;
+  const fixed = [...(state.data.fixRequested ?? [])];
+  const next: SetupState = { ...state, data: { ...data, check: { runs, at: `${DATA_LOG_DAY.replace(/^\w+ /, '')}, ${time}` }, fixed } };
+  const rows = dataChecksFor(next);
+  const open = rows.filter((r) => dataGapCount(next, r) > 0);
+  return {
+    ok: true,
+    next,
+    log: {
+      event: `Data check run ${runs} on ${joinAnd(connectedSystemIds(next).map((id) => connectableSystem(id).system.name))}: ${open.length} of ${rows.length} checks show gaps${fixed.length ? `, ${fixed.length} fixed in the ERP` : ''}`,
+      timestamp: `${DATA_LOG_DAY} · ${time}`,
+    },
+  };
+}
+
+/** "Fix in the ERP": the list goes to the owner of the records. The next run finds it fixed. */
+export function requestDataFix(state: SetupState, personId: string, rowId: string): SetupStep {
+  const refusal = dataEditRefusal(state, personId);
+  if (refusal) return refuse(refusal);
+  const row = dataChecksFor(state).find((r) => r.id === rowId);
+  if (!row || !state.data.check) return refuse('Run the check first.');
+  if ((state.data.fixRequested ?? []).includes(rowId)) return refuse('The list is already with its owner.');
+  const { data, time } = dataTick(state);
+  const accepted = { ...(state.data.accepted ?? {}) };
+  delete accepted[rowId];
+  const holder = setupRoleHolderIds(state, row.ownerRoleId)[0];
+  return {
+    ok: true,
+    next: { ...state, data: { ...data, fixRequested: [...(state.data.fixRequested ?? []), rowId], accepted } },
+    log: {
+      event: `${row.label}: list sent to ${holder ? personWithRole(holder) : `the ${roleName(row.ownerRoleId)}`} to fix in ${SETUP_SYSTEMS[0].name}`,
+      timestamp: `${DATA_LOG_DAY} · ${time}`,
+    },
+  };
+}
+
+/** "Accept for now", with a reason. It shows on the go-live checks as accepted, not fixed. */
+export function acceptDataGap(state: SetupState, personId: string, rowId: string, reason: string): SetupStep {
+  const refusal = dataEditRefusal(state, personId);
+  if (refusal) return refuse(refusal);
+  const row = dataChecksFor(state).find((r) => r.id === rowId);
+  if (!row || !state.data.check) return refuse('Run the check first.');
+  if (dataGapCount(state, row) === 0) return refuse('This gap is fixed.');
+  if (!reason.trim()) return refuse('Give a reason for accepting the gap.');
+  const { data, time } = dataTick(state);
+  return {
+    ok: true,
+    next: { ...state, data: { ...data, accepted: { ...(state.data.accepted ?? {}), [rowId]: { reason: reason.trim(), byId: personId } } } },
+    log: { event: `${row.label} (${row.count}) accepted for now. Reason: ${reason.trim()}`, timestamp: `${DATA_LOG_DAY} · ${time}` },
+  };
+}
+
+export function sendDataReportRefusal(state: SetupState, personId: string): string | null {
+  const refusal = dataEditRefusal(state, personId);
+  if (refusal) return refusal;
+  if (!state.data.check) return 'Run the data check first.';
+  const waiting = (state.data.fixRequested ?? []).filter((id) => !(state.data.fixed ?? []).includes(id));
+  if (waiting.length) return 'Run the check again to see the fixes.';
+  const open = openDataGaps(state);
+  if (open.length) return `Fix or accept every gap first: ${open.length} still open.`;
+  return null;
+}
+
+/** "Send the report": DAT-0001 goes to the Controller's Inbox, listing what was fixed and accepted. */
+export function sendDataReport(state: SetupState, personId: string): SetupStep {
+  const refusal = sendDataReportRefusal(state, personId);
+  if (refusal) return refuse(refusal);
+  const { data, time } = dataTick(state);
+  const rows = dataChecksFor(state);
+  const fixed = rows.filter((r) => dataGapCount(state, r) === 0).length;
+  const accepted = Object.keys(state.data.accepted ?? {}).length;
+  return {
+    ok: true,
+    next: { ...state, data: { ...data, reportSentAt: `${DATA_LOG_DAY.replace(/^\w+ /, '')}, ${time}` } },
+    log: { event: `Data report sent for approval: ${fixed} fixed in the ERP, ${accepted} accepted for now`, timestamp: `${DATA_LOG_DAY} · ${time}` },
+  };
+}
+
+/** The tour's reason for accepting a gap (fictional). */
+export const DATA_GAP_REASON_SUGGESTION = 'Fixed in the ERP before the first month-end; the owner tracks it.';
+
 
 /** What is open on the day the console starts. */
 export const SETUP_OPENING_SNAPSHOT: readonly { label: string; value: number }[] = [
@@ -1790,6 +2191,7 @@ export const SNAPSHOT_AGREER_ROLE_ID: RoleId = 'controller';
 /** Why `personId` may not agree the snapshot, or null. */
 export function agreeSnapshotRefusal(state: SetupState, personId: string): string | null {
   if (state.data.snapshotAgreedById) return 'The snapshot is agreed.';
+  if (state.data.reportSentAt === null) return 'The Admin has not sent the data report yet.';
   if (!setupHolds(state, personId, SNAPSHOT_AGREER_ROLE_ID)) {
     const holder = setupRoleHolderIds(state, SNAPSHOT_AGREER_ROLE_ID)[0];
     return `Only the ${ROLES_BY_ID[SNAPSHOT_AGREER_ROLE_ID].name}${holder ? `, ${personName(holder)},` : ''} agrees the opening snapshot.`;
@@ -1809,7 +2211,7 @@ export function agreeOpeningSnapshot(state: SetupState, personId: string): Setup
     next: { ...approved.next, data: { ...approved.next.data, snapshotAgreedById: personId } },
     log: {
       event: `Opening snapshot agreed: ${figures}. Data in step stage approved`,
-      timestamp: `${DATA_LOG_DAY} · 09:15`,
+      timestamp: `${DATA_LOG_DAY} · ${addMinutes(dataTime(state), 20)}`,
     },
   };
 }
@@ -3313,12 +3715,13 @@ export const STARTING_MODE = 'proposes-only' as const;
 
 /** The systems a recommendation can need, with whether each is connected in this set-up. */
 export function recommendSystems(state: Pick<SetupState, 'systems' | 'digital'>) {
-  const erpConnected = state.systems.erpTest !== null;
+  // SC-34: what the Admin connected in stage 3 and its owner approved.
+  const connected = connectedSystemIds(state);
   const list: { id: SetupSystemId; name: string; connected: boolean }[] = [
-    { id: 'erp', name: SETUP_SYSTEMS[0].name, connected: erpConnected },
-    { id: 'invoice-intake', name: SETUP_SYSTEMS[1].name, connected: erpConnected && SETUP_SYSTEMS[1].approvedOn !== null },
+    { id: 'erp', name: SETUP_SYSTEMS[0].name, connected: connected.includes('erp') },
+    { id: 'invoice-intake', name: SETUP_SYSTEMS[1].name, connected: connected.includes('invoice-intake') },
     { id: 'sanctions-screening', name: SETUP_SYSTEMS[2].name, connected: state.digital.screeningApprovedById !== null },
-    { id: 'customs-broker-feed', name: SETUP_SYSTEMS[3].name, connected: erpConnected && SETUP_SYSTEMS[3].approvedOn !== null },
+    { id: 'customs-broker-feed', name: SETUP_SYSTEMS[3].name, connected: connected.includes('customs-broker-feed') },
     { id: 'erp-write-back', name: 'ERP write-back', connected: false },
     { id: 'bank-status-feed', name: 'Bank status feed', connected: false },
     { id: 'contract-store', name: 'Contract store', connected: false },
@@ -4375,6 +4778,11 @@ export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck
     conflictOutcomes(x.conflict, state).find((o) => o.id === x.decision.outcome)?.label ?? '';
   const diff = policyDifferenceCount();
   const erp = state.systems.erpTest;
+  const sysSummary = systemsSummary(state);
+  const acceptedData = dataChecksFor(state).flatMap((row) => {
+    const a = state.data.accepted?.[row.id];
+    return a ? [{ row, reason: a.reason, byId: a.byId }] : [];
+  });
   const approved = approvedAssignments(state);
   const roleWord = (ids: RoleId[]) => joinAnd(ids.map(roleName));
 
@@ -4433,12 +4841,16 @@ export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck
     {
       id: 'data',
       title: 'Data gaps fixed or accepted',
+      // SC-34: the gaps the Admin accepted for now show here as accepted, not fixed.
       detail: state.data.snapshotAgreedById
-        ? `${SETUP_DATA_CHECKS.length} kinds of gap, each with an owner who fixes it in the ERP · opening snapshot agreed`
+        ? acceptedData.length
+          ? `${acceptedData.map((a) => `${a.row.label}: ${a.row.count} accepted for now. Reason: ${a.reason}`).join('. ')} · opening snapshot agreed`
+          : `${dataChecksFor(state).length} checks, every gap fixed in the ERP · opening snapshot agreed`
         : 'The opening snapshot is not agreed yet',
-      status: state.data.snapshotAgreedById ? 'passed' : 'open',
+      status: state.data.snapshotAgreedById ? (acceptedData.length ? 'gap-accepted' : 'passed') : 'open',
       proof: [
-        `Data check of ${DATA_CHECKED_AT}`,
+        `Data check of ${state.data.check?.at ?? DATA_CHECKED_AT}`,
+        ...acceptedData.map((a) => `${a.row.label} accepted for now by ${personWithRole(a.byId)}. Reason: ${a.reason}`),
         ...(state.data.snapshotAgreedById ? [`Opening snapshot agreed by ${personWithRole(state.data.snapshotAgreedById)} on ${SNAPSHOT_AGREED_ON}`] : []),
       ],
       stageId: 'data-in-step',
@@ -4446,12 +4858,17 @@ export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck
     {
       id: 'systems',
       title: 'Systems tested',
+      // SC-34: what was actually connected, and what was left out with its reason.
       detail: erp
-        ? `${SETUP_SYSTEMS[0].name} ${erp.source === 'live' ? 'live' : 'simulated'} · ${lowerFirst(SETUP_SYSTEMS[1].name)}, ${lowerFirst(SETUP_SYSTEMS[3].name)} and screening simulated`
+        ? [...sysSummary.connected, ...sysSummary.leftOut].join(' · ') || `${SETUP_SYSTEMS[0].name} ${erp.source === 'live' ? 'live' : 'simulated'}`
         : `${SETUP_SYSTEMS[0].name} not tested yet`,
       status: erp ? 'passed' : 'open',
       proof: erp
-        ? [`${SETUP_SYSTEMS[0].name} read only: ${erp.counts.suppliers} suppliers, ${erp.counts.purchaseOrders} purchase orders, ${erp.counts.bills} invoices${erp.source === 'live' ? '' : ' (simulated)'}`]
+        ? [
+            `${SETUP_SYSTEMS[0].name} read only: ${erp.counts.suppliers} suppliers, ${erp.counts.purchaseOrders} purchase orders, ${erp.counts.bills} invoices${erp.source === 'live' ? '' : ' (simulated)'}`,
+            ...sysSummary.connected.slice(1).map((line) => `${line}: test passed (simulated)`),
+            ...sysSummary.leftOut,
+          ]
         : [],
       stageId: 'systems',
     },
@@ -4964,6 +5381,7 @@ export type SetupTourAction =
   | 'setup-approve-mapping'
   | 'setup-test-erp'
   | 'setup-complete-systems'
+  | 'setup-send-data-report'
   | 'setup-agree-snapshot'
   | 'setup-load-policy'
   | 'setup-review-policy'
@@ -5004,6 +5422,7 @@ export const SETUP_TOUR_ACTION_ROLES: Readonly<Record<SetupTourAction, SetupActo
   // K13: no Platform engineer exists in stage 3; the first administrator connects the ERP.
   'setup-test-erp': 'first-admin',
   'setup-complete-systems': 'first-admin',
+  'setup-send-data-report': 'first-admin',
   'setup-agree-snapshot': SNAPSHOT_AGREER_ROLE_ID,
   'setup-load-policy': POLICY_CHAIN.loads,
   'setup-review-policy': POLICY_CHAIN.reviews,
@@ -5168,8 +5587,40 @@ export function runSetupTourAction(state: SetupState, action: SetupTourAction, l
         return [(s) => sendMappingForApproval(s, who)];
       case 'setup-approve-mapping':
         return [(s) => approveMapping(s, who)];
+      // SC-34: Next fills the example values, tests, chooses the access of each system, then sends.
       case 'setup-test-erp':
-        return [(s) => (s.systems.erpTest ? refuse('Tested.') : recordErpTest(s, SETUP_TOUR_ERP_TEST))];
+        return [
+          ...CONNECTABLE_SYSTEMS.flatMap((c) => [
+            (s: SetupState) =>
+              systemReady(s, c.id) || systemConnection(s, c.id)?.leftOutReason ? refuse('Done.') : testSystemConnection(s, who, c.id, c.example, SETUP_TOUR_ERP_TEST),
+            (s: SetupState) => (systemConnection(s, c.id)?.access || !systemConnection(s, c.id)?.test?.ok ? refuse('Chosen.') : chooseSystemAccess(s, who, c.id, 'read-only')),
+          ]),
+          (s) => sendSystemsForApproval(s, who),
+        ];
+      // SC-34: Next runs the check, sends one list to be fixed, runs it again, accepts the rest, sends the report.
+      case 'setup-send-data-report':
+        return [
+          (s) => (s.data.check ? refuse('Run.') : runDataCheck(s, who)),
+          (s) => {
+            const first = dataChecksFor(s)[0];
+            return first && !(s.data.fixRequested ?? []).length ? requestDataFix(s, who, first.id) : refuse('Asked.');
+          },
+          (s) => ((s.data.fixRequested ?? []).some((id) => !(s.data.fixed ?? []).includes(id)) ? runDataCheck(s, who) : refuse('Run.')),
+          (s) => {
+            const open = openDataGaps(s);
+            if (!open.length || !s.data.check) return refuse('Nothing open.');
+            let next = s;
+            const logs: SetupLogDraft[] = [];
+            for (const row of open) {
+              const r = acceptDataGap(next, who, row.id, DATA_GAP_REASON_SUGGESTION);
+              if (!r.ok) return r;
+              next = r.next;
+              logs.push(r.log);
+            }
+            return { ok: true, next, log: logs[0], more: logs.slice(1) };
+          },
+          (s) => sendDataReport(s, who),
+        ];
       case 'setup-complete-systems':
         // IN-01: the owner approves read access from the case in their Inbox, then the stage closes.
         return [(s) => approveErpAccess(s, setupTourActorId(s, ERP_APPROVER_ROLE_ID)), completeSystemsStage];

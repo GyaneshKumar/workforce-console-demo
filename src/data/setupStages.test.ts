@@ -38,7 +38,7 @@ import {
   SetupStep,
   startSetup,
 } from './setupData';
-import { ELENA, JUN_CONFLICT, mapAsStory, MORGAN, ok, settleJun } from './setup/setupStory.testkit';
+import { connectSystems, ELENA, JUN_CONFLICT, mapAsStory, MORGAN, ok, sendDataReportAsStory, settleJun } from './setup/setupStory.testkit';
 
 const CLAIRE = 'claire-bennett';
 
@@ -72,13 +72,15 @@ describe('stage locking from Directory to Data in step', () => {
     expect(setupStageStatus(roles, 'systems')).toBe('current');
     expect(setupStageStatus(roles, 'data-in-step')).toBe('locked');
     expect(completeSystemsStage(roles)).toEqual({ ok: false, reason: 'Test the ERP connection to continue.' });
-    const tested = ok(recordErpTest(roles, erpTestResultFrom({ ok: false, reason: 'No gateway.' })));
+    const tested = connectSystems(roles);
     // IN-01: the owner of the system's role approves read access from their Inbox first; the Admin cannot.
     expect(completeSystemsStage(tested)).toEqual({ ok: false, reason: 'Read access waits for Claire Bennett to approve it.' });
     expect(approveErpAccess(tested, MORGAN).ok).toBe(false);
     const systems = ok(completeSystemsStage(ok(approveErpAccess(tested, CLAIRE))));
     expect(setupStageStatus(systems, 'data-in-step')).toBe('current');
-    const data = ok(agreeOpeningSnapshot(systems, CLAIRE));
+    // SC-34: nothing is agreed before the Admin sends the report.
+    expect(agreeOpeningSnapshot(systems, CLAIRE)).toEqual({ ok: false, reason: 'The Admin has not sent the data report yet.' });
+    const data = ok(agreeOpeningSnapshot(sendDataReportAsStory(systems), CLAIRE));
     expect(setupStageStatus(data, 'data-in-step')).toBe('done');
     // Process and policy has its screen (UI-11), so it opens after Data in step; People has none yet.
     expect(setupStageStatus(data, 'process-and-policy')).toBe('current');
@@ -91,8 +93,11 @@ describe('stage locking from Directory to Data in step', () => {
     const roles = afterRoles();
     expect(setupStanding(roles).rolesWithOwner).toBe(SETUP_ROLES_NEEDING_OWNER.length);
     expect(setupStanding(roles).systemsConnected).toBe(0);
-    const tested = ok(recordErpTest(roles, erpTestResultFrom({ ok: false, reason: 'x' })));
-    expect(setupStanding(ok(completeSystemsStage(ok(approveErpAccess(tested, CLAIRE))))).systemsConnected).toBe(1);
+    const tested = connectSystems(roles);
+    expect(setupStanding(ok(completeSystemsStage(ok(approveErpAccess(tested, CLAIRE))))).systemsConnected).toBe(3);
+    // SC-34: a system left not connected is not counted.
+    const two = connectSystems(roles, ['customs-broker-feed']);
+    expect(setupStanding(ok(completeSystemsStage(ok(approveErpAccess(two, CLAIRE))))).systemsConnected).toBe(2);
   });
 });
 
@@ -243,11 +248,12 @@ describe('Systems', () => {
 });
 
 describe('Data in step', () => {
-  it('has seven rows, and agreeing the snapshot changes no number', () => {
-    expect(SETUP_DATA_CHECKS).toHaveLength(7);
+  it('has seven ERP rows and one per other connected system, and agreeing the snapshot changes no number', () => {
+    expect(SETUP_DATA_CHECKS.filter((r) => !r.systemId)).toHaveLength(7);
+    expect(SETUP_DATA_CHECKS).toHaveLength(9);
     const before = JSON.stringify({ SETUP_DATA_CHECKS, SETUP_OPENING_SNAPSHOT });
-    const tested = ok(recordErpTest(afterRoles(), erpTestResultFrom({ ok: false, reason: 'x' })));
-    const systems = ok(completeSystemsStage(ok(approveErpAccess(tested, CLAIRE))));
+    const tested = connectSystems(afterRoles());
+    const systems = sendDataReportAsStory(ok(completeSystemsStage(ok(approveErpAccess(tested, CLAIRE)))));
     expect(agreeOpeningSnapshot(systems, MORGAN).ok).toBe(false);
     ok(agreeOpeningSnapshot(systems, CLAIRE));
     expect(JSON.stringify({ SETUP_DATA_CHECKS, SETUP_OPENING_SNAPSHOT })).toBe(before);

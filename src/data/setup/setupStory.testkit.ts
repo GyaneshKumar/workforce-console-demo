@@ -1,5 +1,16 @@
 import { conflictKey } from '../../access/groupMapping';
 import {
+  acceptDataGap,
+  chooseSystemAccess,
+  CONNECTABLE_SYSTEMS,
+  erpTestResultFrom,
+  leaveSystemOut,
+  openDataGaps,
+  runDataCheck,
+  sendDataReport,
+  sendSystemsForApproval,
+  testSystemConnection,
+  type ConnectableSystemId,
   decideConflict,
   readChosenGroups,
   runSetupTourAction,
@@ -65,4 +76,28 @@ export function mapAsStory(state: SetupState): SetupState {
 export function settleJun(state: SetupState): SetupState {
   const sent = ok(sendConflictToDecider(state, MORGAN, JUN_CONFLICT));
   return ok(decideConflict(sent, ELENA, JUN_CONFLICT, 'keep:ap-lead', ''));
+}
+
+/**
+ * SC-34: stage 3 by hand, as the Admin: each system's example values are tested and set to read
+ * only, except those in `leaveOut`, which are left not connected with a reason; then sent.
+ */
+export function connectSystems(state: SetupState, leaveOut: ConnectableSystemId[] = []): SetupState {
+  let s = state;
+  for (const c of CONNECTABLE_SYSTEMS) {
+    if (leaveOut.includes(c.id)) {
+      s = ok(leaveSystemOut(s, MORGAN, c.id, 'Not used in the first process flow.'));
+      continue;
+    }
+    s = ok(testSystemConnection(s, MORGAN, c.id, c.example, erpTestResultFrom({ ok: false, reason: 'No gateway.' })));
+    s = ok(chooseSystemAccess(s, MORGAN, c.id, 'read-only'));
+  }
+  return ok(sendSystemsForApproval(s, MORGAN));
+}
+
+/** SC-34: stage 4 by hand, as the Admin: run the check, accept every gap for now, send the report. */
+export function sendDataReportAsStory(state: SetupState): SetupState {
+  let s = ok(runDataCheck(state, MORGAN));
+  for (const row of openDataGaps(s)) s = ok(acceptDataGap(s, MORGAN, row.id, 'Fixed before month-end.'));
+  return ok(sendDataReport(s, MORGAN));
 }
