@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Database,
   HelpCircle,
+  Inbox,
   Layers,
   Lock,
   ShieldCheck,
@@ -346,6 +347,45 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
         </div>
       </section>
 
+      {/* rohan-digital-employees section 3: every Inbox item it raises, after the decision tiers */}
+      <section className="wc-card p-5 sm:p-6 space-y-3" aria-labelledby="sends-to-people-heading">
+        <div className="min-w-0">
+          <h3 id="sends-to-people-heading" className="font-display text-[20px] font-medium flex items-center gap-2">
+            <Inbox size={18} style={{ color: 'var(--wc-navy-muted)' }} />
+            <span>{isLive ? 'What it sends to people' : 'What it would send to people'}</span>
+          </h3>
+          <p className="text-[13px] mt-0.5" style={{ color: 'var(--wc-navy-muted)' }}>
+            {isLive
+              ? 'Each item lands in the Inbox of every person who holds the deciding role.'
+              : 'Once live, each item would land in the Inbox of every person who holds the deciding role.'}
+          </p>
+        </div>
+        {profile.inboxItems.length > 0 ? (
+          <ul className="text-[13px]">
+            {profile.inboxItems.map((item) => (
+              <li
+                key={item.question}
+                className="py-2.5 grid grid-cols-1 md:grid-cols-12 gap-x-4 gap-y-1 min-w-0"
+                style={{ borderTop: '1px solid var(--wc-border)' }}
+              >
+                <span className="md:col-span-5 text-[15px] font-medium wc-wrap-anywhere">{item.question}</span>
+                <span className="md:col-span-3 wc-wrap-anywhere">
+                  Goes to {ROLES_BY_ID[item.goesToRoleId].name}
+                  {item.goesToNote}
+                </span>
+                <span className="md:col-span-4 wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+                  {item.when}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-[15px]" style={{ color: 'var(--wc-navy-muted)' }}>
+            Nothing. It raises no case for a person.
+          </p>
+        )}
+      </section>
+
       {/* Section 6: Systems (Reads & Writes) */}
       <section className="wc-card p-5 sm:p-6 space-y-4">
         <h3 className="font-display text-[20px] font-medium flex items-center gap-2">
@@ -411,6 +451,14 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
             </li>
           ))}
         </ul>
+        {profile.staysWithPeople?.map((action) => (
+          <p key={action} className="text-[15px] font-medium flex items-start gap-2.5">
+            <Lock size={16} className="shrink-0 mt-1" style={{ color: 'var(--wc-navy)' }} aria-hidden="true" />
+            <span className="leading-relaxed wc-wrap-anywhere">
+              Stays in proposes only for {action}: a person always decides.
+            </span>
+          </p>
+        ))}
       </section>
 
       {/* Section 8: Measures */}

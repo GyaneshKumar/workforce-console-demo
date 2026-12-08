@@ -525,13 +525,32 @@ export interface DigitalEmployeeProfile {
     writes: string[];
   };
   neverDoes: string[];
+  /**
+   * Kiran 10.2: actions that always stay with people. Each shows under "Never does" as
+   * "Stays in proposes only for {action}: a person always decides."
+   */
+  staysWithPeople?: string[];
   measures: {
     label: string;
     value: string;
     trend?: string;
   }[];
+  /** "What it sends to people": every Inbox item it raises (rohan-digital-employees section 3). */
+  inboxItems: DigitalEmployeeInboxItem[];
   healthStatus?: 'Healthy' | 'Attention' | 'Paused';
   healthNote?: string;
+}
+
+/** One kind of Inbox item a digital employee raises for a person. */
+export interface DigitalEmployeeInboxItem {
+  /** Left out for a designed digital employee whose case type does not exist yet. */
+  caseType?: CaseType;
+  /** The question pattern, with placeholders in braces. */
+  question: string;
+  goesToRoleId: RoleId;
+  /** Text after the role name where more than one role decides, e.g. ", then Controller". */
+  goesToNote?: string;
+  when: string;
 }
 
 export type NativeConnectorCategory =

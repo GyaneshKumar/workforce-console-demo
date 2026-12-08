@@ -53,7 +53,7 @@ describe('people (build spec 3.2)', () => {
 });
 
 describe('digital employees (build spec section 2)', () => {
-  it('keeps 3 live and 3 designed digital employees plus the Supervisor', () => {
+  it('keeps 3 live and 5 designed digital employees plus the Supervisor', () => {
     const workers = DIGITAL_EMPLOYEES_ROSTER.filter((e) => e.name !== 'Supervisor');
     expect(workers.filter((e) => e.state === 'Live').map((e) => e.name).sort()).toEqual([
       'Exceptions analyst',
@@ -63,9 +63,11 @@ describe('digital employees (build spec section 2)', () => {
     expect(workers.filter((e) => e.state === 'Designed').map((e) => e.name).sort()).toEqual([
       'Buying assistant',
       'Payments & close analyst',
+      'Receiving assistant',
+      'Requisition assistant',
       'Sourcing analyst',
     ]);
-    expect(DIGITAL_EMPLOYEES_ROSTER).toHaveLength(7);
+    expect(DIGITAL_EMPLOYEES_ROSTER).toHaveLength(9);
     expect(employeeNames.has('Supervisor')).toBe(true);
   });
 

@@ -5,7 +5,13 @@ import {
   FlowId,
 } from '../types/console';
 import { ROLES_BY_ID } from './access/roles';
-import { S2P_STORY } from './s2pStory';
+import { money, S2P_STORY } from './s2pStory';
+
+const BUYER_LIMIT = money(S2P_STORY.buyerLimit);
+const RUN = S2P_STORY.paymentRun;
+const role = (id: keyof typeof ROLES_BY_ID) => ROLES_BY_ID[id].name;
+/** Health note of the three designed digital employees that the demo can switch on (rohan-digital-employees D1). */
+const SWITCH_ON_NOTE = 'Designed. Switch it on in Demo controls.';
 
 export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
   // 1. Trade compliance: Trade compliance analyst
@@ -50,60 +56,89 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
       { label: 'Days to clear a new supplier', value: '1.4 days', trend: 'Estimate' },
     ],
     healthStatus: 'Healthy',
+    inboxItems: [
+      {
+        caseType: 'duty-correction',
+        question: 'Claim back ${amount} duty on lot {lot}?',
+        goesToRoleId: 'trade-compliance-lead',
+        goesToNote: ` up to ${money(25_000)}, then ${role('controller')}, then ${role('cfo')}`,
+        when: `Duty on the entry summary differs from the landed cost by more than ${money(1_000)}`,
+      },
+      {
+        caseType: 'supplier-claim',
+        question: 'Claim ${amount} from {supplier} for the duty on lot {lot}?',
+        goesToRoleId: 'ap-lead',
+        when: 'A person accepts the declared origin and the purchase order terms warranted another',
+      },
+    ],
     healthNote: 'Live on Source to Pay 5.4, the landed cost check; found the $10,500 duty difference on lot L-2211.',
   },
 
-  // 2. Procurement: Sourcing analyst
+  // 2. Procurement: Sourcing analyst (rohan-digital-employees 4.1)
   {
     id: 'emp-sourcing-analyst',
     name: 'Sourcing analyst',
     title: 'Sourcing analyst',
     department: 'Procurement',
     process: 'source-to-pay',
-    steps: ['Source to Pay 2.1'],
+    steps: ['Source to Pay 2.1', 'Source to Pay 2.6'],
     runsUnderRoleId: 'category-manager',
     mode: 'proposes-only',
-    raisesCaseTypes: ['sourcing-recommendation', 'supplier-award'],
+    raisesCaseTypes: ['sourcing-recommendation'],
     state: 'Designed',
-    brief: 'Monitors market capacity and benchmarks candidate second sources when primary suppliers enter allocation.',
+    brief: 'Watches price agreements and spend by category, compares quotes and recommends an award. A Category manager decides every award.',
     responsibilities: [
-      'Spend analysis.',
-      'Watching price agreements that are about to expire.',
-      'Comparing quotes.',
-      'Drafting the award.',
+      'Lists price agreements that end within 90 days, by category.',
+      'Finds spend that is outside any price agreement.',
+      'Asks approved suppliers for quotes and compares them on price, lead time and delivery record.',
+      'Drafts the award recommendation with the quotes attached.',
+      'Drafts the price agreement once a person has awarded.',
     ],
     decisionTiers: {
       actsWithinPolicy: [
-        'Ingests market catalog updates and supplier price break sheets',
-        'Calculates baseline price per unit and landed freight benchmarks',
-        'Flags single-source exposure when primary supplier lead times drift',
+        'Reads spend, agreements and supplier delivery records',
+        'Sends a request for quotes to suppliers that are already active',
+        'Reminds a supplier whose quote is late',
       ],
       recommendsPersonApproves: [
-        'Recommends preferred second-source candidate for Category manager qualification',
-        'Proposes volume split allocations between dual-sourced component vendors',
-        'Suggests renegotiating volume break points during quarterly vendor reviews',
+        'Which supplier to award and at what price',
+        'Whether to renew an agreement or go back to market',
+        'Adding a second source',
       ],
       peopleDecide: [
-        'Negotiation with suppliers',
-        'The award',
+        'Every award',
+        'Negotiation with a supplier',
+        'Inviting a supplier that is not yet active',
+        'Signing the price agreement',
       ],
     },
     systems: {
-      reads: ['Category catalogue', 'Open requisitions', 'Supplier contracts', 'Semiconductor market price indices'],
-      writes: ['Commercial bid comparison sheets', 'Supplier recommendation dossiers'],
+      reads: ['Spend by category', 'Price agreements', 'Supplier delivery record', 'Quotes received'],
+      writes: ['Requests for quotes', 'Award recommendations', 'Draft price agreements'],
     },
     neverDoes: [
-      'Commit purchase funds or sign binding supplier contracts',
-      'Disclose confidential competitive quotes to prospective bidders',
-      'Approve price escalations without human procurement review',
+      'Award a supplier',
+      'Negotiate or agree a price',
+      "Share one supplier's quote with another",
+      'Contact a supplier that is not active',
+      'Sign an agreement',
     ],
     measures: [
-      { label: 'Sourcing turnaround acceleration', value: '3.2 days faster', trend: 'Estimate' },
-      { label: 'Second-source availability rate', value: '88%', trend: 'Estimate' },
-      { label: 'Bid normalisation accuracy', value: '99.8%', trend: 'Estimate' },
+      { label: 'Agreements renewed before they end', value: '0 of 7 due in 90 days', trend: 'proposes only' },
+      { label: 'Spend outside an agreement', value: '22%', trend: 'Packaging and indirect' },
+      { label: 'Days from request to recommendation', value: '6' },
+    ],
+    inboxItems: [
+      {
+        caseType: 'sourcing-recommendation',
+        question: 'Award {year} {item group} to {supplier}?',
+        goesToRoleId: 'category-manager',
+        goesToNote: ' for the category',
+        when: `An agreement ends within 90 days and quotes are in, or spend outside an agreement passes ${money(50_000)} a year for one item group`,
+      },
     ],
     healthStatus: 'Healthy',
-    healthNote: 'Designed capability staged for Source to Pay Step 2.1; models Tembusu Microdevices second-source quote for NVK-IC-2207.',
+    healthNote: SWITCH_ON_NOTE,
   },
 
   // 3. Procurement: Onboarding specialist
@@ -152,65 +187,100 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
       'Modify approved supplier bank account numbers or sort codes',
       'Activate suppliers that fail statutory sanctions screenings',
     ],
+    staysWithPeople: ['supplier activation', 'supplier bank change'],
     measures: [
       { label: 'Dossiers verified cleanly', value: '94.2%', trend: 'Estimate' },
       { label: 'Bank mismatches prevented', value: '100%', trend: 'Estimate' },
       { label: 'Onboarding cycle time', value: '1.8 days', trend: 'Estimate' },
     ],
+    inboxItems: [
+      {
+        caseType: 'supplier-activation',
+        question: 'Activate the new supplier {supplier}?',
+        goesToRoleId: 'supplier-master-lead',
+        when: 'Its checks are complete and only the call-back remains',
+      },
+      {
+        caseType: 'supplier-bank-change',
+        question: 'Change the bank details for {supplier}?',
+        goesToRoleId: 'supplier-master-lead',
+        goesToNote: `, then ${role('controller')}`,
+        when: 'A supplier asks for a bank change',
+      },
+    ],
     healthStatus: 'Attention',
     healthNote: 'Live on Source and onboard 2.3, 2.5, 2.8 and 2.9; 3 new suppliers in onboarding and 1 bank change waiting on the Supplier master lead.',
   },
 
-  // 4. Procurement: Buying assistant
+  // 4. Procurement: Buying assistant (rohan-digital-employees 4.2; runs under Buyer, Kiran 10.1)
   {
     id: 'emp-buying-assistant',
     name: 'Buying assistant',
     title: 'Buying assistant',
     department: 'Procurement',
     process: 'source-to-pay',
-    steps: ['Source to Pay 3.1'],
-    runsUnderRoleId: 'procurement-operations-lead',
+    steps: ['Source to Pay 3.1', 'Source to Pay 3.2'],
+    runsUnderRoleId: 'buyer',
     mode: 'proposes-only',
+    // draft-po-confirmation joins this list when the case type exists (prompt D2).
     raisesCaseTypes: ['po-above-buyer-cap'],
     state: 'Designed',
-    brief: 'Validates cost-centre budget lines for purchase requisitions and generates draft purchase orders within contractual frameworks.',
+    brief: 'Turns approved requisitions into draft purchase orders at agreed prices, and chases order confirmations. A Buyer confirms every draft, and the Procurement operations lead approves above the buyer limit.',
     responsibilities: [
-      'Draft purchase orders at agreed prices.',
-      'Price check against the agreement.',
-      'Routing purchase orders for approval.',
+      'Drafts a purchase order from each approved requisition that has an agreed price.',
+      'Checks the price, quantity and delivery term against the price agreement.',
+      'Sends drafts with no agreed price to the Buyer untouched, and says why.',
+      'Sends the purchase order to the supplier once a person has approved it.',
+      "Chases the supplier's order confirmation and reports a late or changed date.",
     ],
     decisionTiers: {
       actsWithinPolicy: [
-        'Drafts purchase orders referencing approved pricing schedules',
-        'Validates budget line availability for requisitions under $4,000',
-        'Checks open purchase queues to prevent duplicate orders',
+        'Drafts purchase orders at agreed prices',
+        'Checks price and quantity against the agreement',
+        'Reminds a supplier whose confirmation is late',
       ],
       recommendsPersonApproves: [
-        'Proposes purchase orders between $4,000 and $25,000 for buyer approval',
-        'Recommends order quantity adjustments to meet supplier lot increments',
-        'Proposes expedited freight commitments when shortage risk is urgent',
+        `Every draft purchase order up to ${BUYER_LIMIT}, for the Buyer`,
+        `Every purchase order above ${BUYER_LIMIT}, for the Procurement operations lead`,
+        "Accepting a supplier's changed delivery date",
       ],
       peopleDecide: [
         'Orders with no agreed price',
-        'Approval above the buyer limit',
+        'Any change to price or terms',
+        'Cancelling a purchase order',
       ],
     },
     systems: {
-      reads: ['Shortage requisitions', 'Cost-centre budgets', 'Contracted supplier rate cards', 'Production BOMs'],
-      writes: ['Draft purchase orders', 'Requisition tracking status', 'Budget reservation holds'],
+      reads: ['Approved requisitions', 'Price agreements', 'Active suppliers', 'Open purchase orders'],
+      writes: ['Draft purchase orders', 'Purchase orders sent to suppliers, after approval', 'Confirmation reminders'],
     },
     neverDoes: [
-      'Transmit binding purchase orders without designated human approval',
-      'Change contracted unit prices or currency denominations',
-      'Override corporate delegation-of-authority limits',
+      'Issue a purchase order that no person has approved',
+      'Order from a supplier that is not active',
+      'Change an agreed price',
+      'Split an order to stay under the buyer limit',
     ],
     measures: [
-      { label: 'Requisition to draft PO time', value: '0.4 days', trend: 'Estimate' },
-      { label: 'Budget validation accuracy', value: '100%', trend: 'Estimate' },
-      { label: 'Admin effort saved', value: '$18,000/yr', trend: 'Estimate' },
+      { label: 'Requisitions with an agreed price', value: '64%' },
+      { label: 'Hours from approved requisition to draft', value: '0.5' },
+      { label: 'Drafts the Buyer changed', value: 'measured from switch-on' },
+    ],
+    inboxItems: [
+      {
+        // The case type draft-po-confirmation is added in prompt D2.
+        question: 'Confirm {n} draft purchase orders, ${total} together?',
+        goesToRoleId: 'buyer',
+        when: `Drafts up to ${BUYER_LIMIT} each are ready; batched twice a day`,
+      },
+      {
+        caseType: 'po-above-buyer-cap',
+        question: `Approve {PO} for \${amount}, above the ${BUYER_LIMIT} buyer limit?`,
+        goesToRoleId: 'procurement-operations-lead',
+        when: 'A draft is above the limit. The Category manager for the category is informed',
+      },
     ],
     healthStatus: 'Healthy',
-    healthNote: 'Designed capability staged for Source to Pay Step 3.1.',
+    healthNote: SWITCH_ON_NOTE,
   },
 
   // 5. Accounts payable: Exceptions analyst
@@ -264,63 +334,223 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
       { label: 'Duplicate invoices stopped before pay', value: '100%', trend: 'Estimate' },
     ],
     healthStatus: 'Healthy',
+    inboxItems: [
+      {
+        caseType: 'invoice-match-exception',
+        question: 'Accept a ${amount} price difference on {PO}?',
+        goesToRoleId: 'ap-lead',
+        when: `A match fails outside ${money(25)} or 1%, whichever is lower`,
+      },
+      {
+        caseType: 'duplicate-invoice',
+        question: 'Is invoice {number} a duplicate of {number}?',
+        goesToRoleId: 'ap-lead',
+        when: 'Only some details match. An exact duplicate is stopped without a person',
+      },
+    ],
     healthNote: 'Live on Source to Pay 5.1 and 5.2; 148 invoices matched without a person this week and 1 duplicate stopped.',
   },
 
-  // 6. Finance: Payments & close analyst
+  // 6. Finance: Payments & close analyst (rohan-digital-employees 4.3)
   {
     id: 'emp-payment-assistant',
     name: 'Payments & close analyst',
     title: 'Payments & close analyst',
     department: 'Finance',
     process: 'source-to-pay',
-    steps: ['Source to Pay 6.1'],
+    steps: ['Source to Pay 6.1', 'Source to Pay 6.4'],
     runsUnderRoleId: 'controller',
     mode: 'proposes-only',
     raisesCaseTypes: ['payment-run-release'],
     state: 'Designed',
-    brief: 'Prepares the weekly payment proposal from matched invoices while strictly enforcing bank holds.',
+    brief: 'Prepares the weekly payment proposal from invoices that are matched and due, flags anything unusual, and matches payments to the bank statement afterwards. The Controller releases every run.',
     responsibilities: [
-      'The payment proposal for each payment run.',
-      'Flagging a first payment to a changed bank account.',
-      'Early payment discounts.',
+      'Builds the payment proposal from matched invoices due by the run date.',
+      'Holds invoices for a supplier with an open bank change, and says which case holds them.',
+      'Flags a first payment to a new supplier or to a changed bank account.',
+      'Lists early payment discounts worth taking.',
+      'After the run, matches payments to the bank statement and lists what does not match.',
+      'At month end, lists goods received that have not been invoiced.',
     ],
     decisionTiers: {
       actsWithinPolicy: [
-        'Compiles payment proposals from invoices matched at 5.2',
-        'Enforces exclusions for any vendor with an active bank verification hold',
-        'Calculates early-settlement discounts based on agreed contractual terms',
+        'Builds the proposal',
+        'Holds invoices that a rule says to hold',
+        'Matches payments to the bank statement',
       ],
       recommendsPersonApproves: [
-        'Submits proposed payment runs to Controller Claire Bennett for dual-control release',
-        'Recommends payment timing adjustments to optimise corporate working capital',
-        'Proposes month-end accrual figures for unbilled dock receipts',
+        'The payment proposal, for the Controller',
+        'Taking an early payment discount',
+        'Paying an invoice before its due date',
       ],
       peopleDecide: [
-        'Releasing the payment run',
-        'Bank reconciliation',
-        'Close sign-off',
+        'Release of every payment run',
+        'Any payment outside the weekly run',
+        'Releasing a held invoice',
+        'Signing the bank reconciliation and the month-end close',
       ],
     },
     systems: {
-      reads: ['Matched invoices', 'Supplier bank hold flags', 'Treasury cash schedules', 'Discount calendars'],
-      writes: ['Draft payment batch files', 'AP accrual ledgers', 'Discount capture summaries'],
+      reads: ['Matched invoices and due dates', 'Supplier bank status', 'Open bank change cases', 'Bank statement'],
+      writes: ['Payment proposal', 'List of unmatched bank items', 'Month-end list of goods received not invoiced'],
     },
     neverDoes: [
-      'Transmit wire instructions directly to the bank without Controller sign-off',
-      'Bypass active bank-mandate or compliance payment holds',
-      'Alter vendor bank account details',
+      'Release a payment',
+      'Create or send a payment file',
+      "Change a supplier's bank details",
+      'Remove a hold',
+      'Pay an invoice that is not matched',
     ],
+    staysWithPeople: ['payment run release'],
     measures: [
-      { label: 'Early-pay discount capture', value: '$48,000/yr', trend: 'Estimate' },
-      { label: 'Payment run staging time', value: '15 mins', trend: 'Estimate' },
-      { label: 'Dual-control segregation compliance', value: '100%', trend: 'Estimate' },
+      { label: "Invoices in Friday's proposal", value: String(RUN.invoices), trend: money(RUN.amount) },
+      { label: 'Held by a rule', value: String(RUN.held), trend: money(RUN.heldAmount) },
+      { label: 'Early payment discounts found', value: '2', trend: money(412) },
+    ],
+    inboxItems: [
+      {
+        caseType: 'payment-run-release',
+        question: "Approve Friday's payment proposal: {n} invoices, ${amount}?",
+        goesToRoleId: 'controller',
+        goesToNote: `, then ${role('cfo')} as second approver above ${money(1_000_000)} or when the run holds a first payment to a changed bank account`,
+        when: `The proposal is ready, two working days before the run. ${role('ap-lead')} is informed`,
+      },
     ],
     healthStatus: 'Healthy',
-    healthNote: 'Designed capability staged for Source to Pay Step 6.1; the Controller releases the run at 6.2.',
+    healthNote: SWITCH_ON_NOTE,
   },
 
-  // 7. Oversight: Supervisor
+  // 7. Procurement: Requisition assistant (rohan-digital-employees 4.4, designed only)
+  {
+    id: 'emp-requisition-assistant',
+    name: 'Requisition assistant',
+    title: 'Requisition assistant',
+    department: 'Procurement',
+    process: 'source-to-pay',
+    steps: ['Source to Pay 1.1', 'Source to Pay 1.2'],
+    runsUnderRoleId: 'buyer',
+    mode: 'proposes-only',
+    // Going live needs the case type requisition-approval, decided by the Budget owner (Kiran 10.4).
+    raisesCaseTypes: [],
+    state: 'Designed',
+    brief: 'Helps an employee turn a need into a complete requisition: the right item, an active supplier, the agreed price and a cost centre with budget. A Budget owner approves every requisition.',
+    responsibilities: [
+      'Asks the requester for what is missing in plain questions.',
+      'Finds the item in the catalogue and the agreed price.',
+      'Checks the cost centre has budget left.',
+      'Warns when the same item was requested in the last 30 days.',
+      'Sends requests with no agreed price to the Buyer.',
+    ],
+    decisionTiers: {
+      actsWithinPolicy: [
+        'Completes a requisition from a catalogue item',
+        'Checks budget and recent requests',
+      ],
+      recommendsPersonApproves: [
+        'The completed requisition, for the Budget owner',
+        'A different item or supplier with an agreed price',
+      ],
+      peopleDecide: [
+        'Approval of the spend',
+        'Buying outside the catalogue',
+        'Spending over budget',
+      ],
+    },
+    systems: {
+      reads: ['Catalogue and price agreements', 'Cost centre budgets', 'Requisitions of the last 30 days'],
+      writes: ['Draft requisitions'],
+    },
+    neverDoes: [
+      'Approve spend',
+      'Choose a supplier that is not active',
+      'Change a cost centre',
+      'Create a purchase order',
+    ],
+    measures: [
+      { label: 'Requisitions complete the first time', value: 'target 90%' },
+      { label: 'Requests for an item with an agreed price', value: '64% today' },
+    ],
+    inboxItems: [
+      {
+        question: 'Approve a ${amount} requisition for {item}?',
+        goesToRoleId: 'budget-owner',
+        goesToNote: ' of the cost centre',
+        when: 'A requisition is complete',
+      },
+      {
+        question: 'Complete this request: no agreed price for {item}',
+        goesToRoleId: 'buyer',
+        when: 'A request has no agreed price',
+      },
+    ],
+    healthNote: 'Designed. Needs a Budget owner in the console before it can go live.',
+  },
+
+  // 8. Operations: Receiving assistant (rohan-digital-employees 4.5, designed only)
+  {
+    id: 'emp-receiving-assistant',
+    name: 'Receiving assistant',
+    title: 'Receiving assistant',
+    department: 'Operations',
+    process: 'source-to-pay',
+    steps: ['Source to Pay 4.1'],
+    runsUnderRoleId: 'receiving-clerk',
+    mode: 'proposes-only',
+    // Going live needs the case type receipt-difference, decided by the Buyer (Kiran 10.4).
+    raisesCaseTypes: [],
+    state: 'Designed',
+    brief: "Prepares the goods receipt from the supplier's delivery note and the purchase order, so the Receiving clerk confirms a count instead of typing one. It chases receipts that an invoice is waiting for.",
+    responsibilities: [
+      'Reads the delivery note and finds the purchase order and line.',
+      'Prepares the receipt with quantity and lot number for the clerk to confirm.',
+      'Flags a short, over or early delivery.',
+      'Lists purchase orders with an invoice waiting for a receipt, oldest first.',
+    ],
+    decisionTiers: {
+      actsWithinPolicy: [
+        'Prepares a receipt for confirmation',
+        'Reminds the dock about a receipt an invoice is waiting for',
+      ],
+      recommendsPersonApproves: [
+        'Every receipt, for the Receiving clerk',
+        'Accepting a short or over delivery, for the Buyer',
+      ],
+      peopleDecide: [
+        'Confirming what was physically received',
+        'Rejecting a delivery',
+        'Accepting a quantity that differs from the purchase order',
+      ],
+    },
+    systems: {
+      reads: ['Delivery notes', 'Open purchase orders', 'Invoices waiting for a receipt'],
+      writes: ['Draft goods receipts', 'Receipt reminders'],
+    },
+    neverDoes: [
+      'Record a receipt that no person has confirmed',
+      'Change a purchase order quantity',
+      'Release an invoice',
+    ],
+    measures: [
+      { label: 'Invoices waiting for a receipt', value: '2 today', trend: 'PO-4478' },
+      { label: 'Receipts recorded the day goods arrive', value: 'target 95%' },
+    ],
+    inboxItems: [
+      {
+        question: 'Confirm the receipt of {quantity} × {item} for {PO}?',
+        goesToRoleId: 'receiving-clerk',
+        goesToNote: ' for the dock',
+        when: 'A receipt is ready for the clerk to confirm',
+      },
+      {
+        question: 'Accept a delivery of {received} against {ordered} on {PO}?',
+        goesToRoleId: 'buyer',
+        when: 'A delivery is short or over',
+      },
+    ],
+    healthNote: "Designed. Would have put the PO-4478 receipt in the Plant South dock's Inbox instead of an email.",
+  },
+
+  // 9. Oversight: Supervisor
   {
     id: 'emp-supervisor',
     name: 'Supervisor',
@@ -371,6 +601,7 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
       { label: 'Ledger integrity verification', value: 'Verified intact', trend: 'Estimate' },
     ],
     healthStatus: 'Healthy',
+    inboxItems: [],
     healthNote: 'Monitors every digital employee execution run across Source to Pay.',
   },
 ];
@@ -426,19 +657,24 @@ const OPERATIONAL_META: Record<string, OperationalMeta> = {
     escalationThreshold: 'Price or quantity difference outside tolerance, or a missing receipt',
   },
   'emp-sourcing-analyst': {
-    roleByFlow: { 'source-to-pay': 'Second-source benchmarking (Source and onboard 2.1)' },
-    stageByFlow: { 'source-to-pay': 'Source and onboard · Step 2.1' },
-    projectedNote: 'Est. 3.2 days faster sourcing turnaround',
+    roleByFlow: { 'source-to-pay': 'Quotes, award recommendation and draft agreement (Source and onboard 2.1, 2.6)' },
+    stageByFlow: { 'source-to-pay': 'Source and onboard · Steps 2.1, 2.6' },
   },
   'emp-buying-assistant': {
-    roleByFlow: { 'source-to-pay': 'Purchase order drafting (Order 3.1)' },
-    stageByFlow: { 'source-to-pay': 'Order · Step 3.1' },
-    projectedNote: 'Est. ~$18,000/yr admin effort saved',
+    roleByFlow: { 'source-to-pay': 'Draft purchase orders and confirmations (Order 3.1, 3.2)' },
+    stageByFlow: { 'source-to-pay': 'Order · Steps 3.1, 3.2' },
   },
   'emp-payment-assistant': {
-    roleByFlow: { 'source-to-pay': 'Payment proposal (Pay 6.1)' },
-    stageByFlow: { 'source-to-pay': 'Pay · Step 6.1' },
-    projectedNote: 'Est. ~$48,000/yr early-pay discount capture',
+    roleByFlow: { 'source-to-pay': 'Payment proposal and bank statement (Pay 6.1, 6.4)' },
+    stageByFlow: { 'source-to-pay': 'Pay · Steps 6.1, 6.4' },
+  },
+  'emp-requisition-assistant': {
+    roleByFlow: { 'source-to-pay': 'Complete requisitions (Need 1.1, 1.2)' },
+    stageByFlow: { 'source-to-pay': 'Need · Steps 1.1, 1.2' },
+  },
+  'emp-receiving-assistant': {
+    roleByFlow: { 'source-to-pay': 'Prepared goods receipts (Receive 4.1)' },
+    stageByFlow: { 'source-to-pay': 'Receive · Step 4.1' },
   },
 };
 
@@ -506,10 +742,7 @@ export function getRosterDesignedEmployeesForFlow(flowId: FlowId): DesignedEmplo
       stageName: meta.stageByFlow?.[flowId] ?? p.steps.join(', '),
       plannedJob: p.brief,
       projectedNote:
-        meta.projectedNote ??
-        (p.measures[0]
-          ? `Est. ${p.measures[0].value} (${p.measures[0].label.toLowerCase()})`
-          : 'Estimate'),
+        meta.projectedNote ?? (p.measures[0] ? `${p.measures[0].label} · ${p.measures[0].value}` : ''),
       runsUnderRoleId: p.runsUnderRoleId,
       mode: p.mode,
       catalogueStatus: 'designed',
