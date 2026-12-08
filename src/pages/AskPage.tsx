@@ -272,7 +272,7 @@ export const AskPage: React.FC<AskPageProps> = ({
               <span>·</span>
               <span>Source to Pay</span>
             </div>
-            <h1 className="font-display text-[26px] font-medium leading-tight">Ask</h1>
+            <h2 className="font-display text-[26px] font-medium leading-tight">Ask</h2>
             <p className="text-[14px]" style={{ color: 'var(--wc-navy-muted)' }}>
               Read-only answers about Source to Pay, using this week&apos;s records.
             </p>
