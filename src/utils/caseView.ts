@@ -153,29 +153,34 @@ export interface DecisionChoice {
 
 const OUTCOME_ORDER: readonly CaseOutcome[] = ['approve', 'send-back', 'reject'];
 
-/** The generic choices, in the order Approve, Send back, Reject, limited to the case type's outcomes. */
+/**
+ * The generic choices, in the order Approve, Send back, Reject, limited to the case type's
+ * outcomes. `proposer` is who raised the case as it reads in a sentence: "the Exceptions
+ * analyst" for a digital employee, "Nadia Reyes" for a person.
+ */
 export function genericChoices(
   outcomes: readonly CaseOutcome[],
-  digitalEmployee: string,
+  proposer: string,
   proposedAction: string,
 ): DecisionChoice[] {
+  const Proposer = proposer.charAt(0).toUpperCase() + proposer.slice(1);
   const all: Record<CaseOutcome, DecisionChoice> = {
     approve: {
       outcome: 'approve',
       label: 'Approve',
-      effect: `The ${digitalEmployee} carries out the proposal. ${proposedAction}`.trim(),
+      effect: `${Proposer} carries out the proposal. ${proposedAction}`.trim(),
       reasonRequired: false,
     },
     'send-back': {
       outcome: 'send-back',
       label: 'Send back',
-      effect: `The case goes back to the ${digitalEmployee} with your reason. It returns to you when it is ready.`,
+      effect: `The case goes back to ${proposer} with your reason. It returns to you when it is ready.`,
       reasonRequired: true,
     },
     reject: {
       outcome: 'reject',
       label: 'Reject',
-      effect: `The proposal is not carried out. The case is returned to the ${digitalEmployee} with your reason.`,
+      effect: `The proposal is not carried out. The case is returned to ${proposer} with your reason.`,
       reasonRequired: true,
     },
   };

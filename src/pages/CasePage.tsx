@@ -210,12 +210,17 @@ export const CasePage: React.FC<CasePageProps> = ({
   } else if (!decide.allowed) {
     mode = { kind: 'read-only', reason: decide.reason };
   } else if (claimedByOther) {
-    mode = { kind: 'read-only', reason: `Claimed by ${personName(claimedByOther.personId) ?? 'another person'} at ${claimedByOther.at}. Only they can decide it while it is claimed.` };
+    const claimedAt = claimedByOther.at ? ` at ${claimedByOther.at}` : '';
+    mode = { kind: 'read-only', reason: `Claimed by ${personName(claimedByOther.personId) ?? 'another person'}${claimedAt}. Only they can decide it while it is claimed.` };
   } else {
     mode = { kind: 'decide' };
   }
   const deciderRoleName = decidingRoleId ? roleName(decidingRoleId) : currentUser.role;
-  const choices = genericChoices(outcomesFor(facts.caseType), record.digitalEmployee, record.proposedAction);
+  // Who raised the case, as it reads in a sentence: "the Exceptions analyst" or "Nadia Reyes".
+  const proposer = record.digitalEmployee
+    ? `the ${record.digitalEmployee}`
+    : (facts.raisedBy?.kind === 'person' ? personName(facts.raisedBy.id) : undefined) ?? record.raisedByLabel ?? 'the person who raised it';
+  const choices = genericChoices(outcomesFor(facts.caseType), proposer, record.proposedAction);
 
   // ---- Who is involved ----
   const involved: [string, React.ReactNode][] = [];
@@ -223,7 +228,7 @@ export const CasePage: React.FC<CasePageProps> = ({
     involved.push(['Decides', <b className="font-semibold">{decidingRoleHeld ? `${roleName(decidingRoleId)} · you` : roleWithHolders(decidingRoleId)}</b>]);
     if (facts.claimedBy) {
       const by = facts.claimedBy.personId === currentUser.id ? 'you' : personName(facts.claimedBy.personId);
-      involved.push(['Claimed', `By ${by} at ${facts.claimedBy.at}`]);
+      involved.push(['Claimed', `By ${by}${facts.claimedBy.at ? ` at ${facts.claimedBy.at}` : ''}`]);
     } else if (waitingOnPerson) {
       involved.push(['Claimed', 'Not claimed yet']);
     }
@@ -327,7 +332,7 @@ export const CasePage: React.FC<CasePageProps> = ({
           )}
 
           <section className="wc-card wc-card-pad min-w-0">
-            <h2 className="wc-card-title">Why the {record.digitalEmployee} proposes this</h2>
+            <h2 className="wc-card-title">Why {proposer} proposes this</h2>
             <ol className="grid gap-2.5 mt-3 text-[14.5px]">
               {(reasons?.items ?? [[record.summary]]).map((item, i) => (
                 <li key={i} className="flex items-start gap-3">

@@ -983,7 +983,7 @@ export default function App() {
             tourTargetId={activeTourTargetId}
             onRunCycle={handleRunCycle}
             onNavigate={navigate}
-            onOpenCaseModal={openCasePage}
+            onOpenCase={openCasePage}
             onOpenEmployeeProfile={openEmployeeProfile}
           />
         );
@@ -996,7 +996,7 @@ export default function App() {
             decisions={inboxDecisions}
             tourTargetId={activeTourTargetId}
             onNavigate={navigate}
-            onOpenCaseModal={openCasePage}
+            onOpenCase={openCasePage}
             onOpenEmployeeProfile={openEmployeeProfile}
           />
         );

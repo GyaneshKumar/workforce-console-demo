@@ -20,7 +20,7 @@ interface InboxPageProps {
   decisions: InboxDecision[];
   tourTargetId?: string;
   onNavigate: (route: RouteId) => void;
-  onOpenCaseModal: (caseId: string) => void;
+  onOpenCase: (caseId: string) => void;
   onOpenEmployeeProfile: (employeeIdOrTitle: string) => void;
 }
 
@@ -39,7 +39,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
   decisions,
   tourTargetId,
   onNavigate,
-  onOpenCaseModal,
+  onOpenCase,
   onOpenEmployeeProfile,
 }) => {
   const [tab, setTab] = useState<'Today' | 'Earlier'>('Today');
@@ -141,7 +141,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                     </div>
                     <button
                       type="button"
-                      onClick={() => onOpenCaseModal(item.id)}
+                      onClick={() => onOpenCase(item.id)}
                       className="px-4 py-2 text-[13px] font-medium wc-btn-primary cursor-pointer shrink-0"
                     >
                       Open case

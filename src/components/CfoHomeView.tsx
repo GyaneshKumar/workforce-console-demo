@@ -169,7 +169,7 @@ interface CfoHomeViewProps {
   tourTargetId?: string;
   onRunCycle: () => void;
   onNavigate: (route: RouteId) => void;
-  onOpenCaseModal: (caseId: string) => void;
+  onOpenCase: (caseId: string) => void;
   onOpenEmployeeProfile: (employeeIdOrTitle: string) => void;
 }
 
@@ -183,7 +183,7 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
   limitsChangedCount = 2,
   tourTargetId,
   onNavigate,
-  onOpenCaseModal,
+  onOpenCase,
   onOpenEmployeeProfile,
 }) => {
   // R5: the CFO decides none of the open cases; the four are with her team, in time-left order.
@@ -382,7 +382,7 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
 
                     <button
                       type="button"
-                      onClick={() => onOpenCaseModal(item.id)}
+                      onClick={() => onOpenCase(item.id)}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium wc-btn-outline cursor-pointer whitespace-nowrap shrink-0"
                     >
                       <span>Open case</span>
