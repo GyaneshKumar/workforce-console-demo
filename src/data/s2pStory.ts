@@ -142,6 +142,8 @@ export interface S2PStory {
   controlsHeld: readonly ControlHeld[];
   stageStrip: readonly StageStripRow[];
   lastFilingDate: string;
+  /** Section 4.2: Tembusu's origin evidence arrives on this case at this demo time. */
+  evidenceArrival: { caseId: string; at: string };
 }
 
 /**
@@ -427,6 +429,9 @@ export const S2P_STORY = {
 
   // 3.3 "Last filing date"
   lastFilingDate: LAST_FILING_DATE,
+
+  // 4.2 The evidence arriving during the tour ("Tembusu evidence received" in Demo controls)
+  evidenceArrival: { caseId: 'S2P-6105', at: '2026-11-17T14:10' },
 } as const satisfies S2PStory;
 
 export type S2PStoryData = typeof S2P_STORY;

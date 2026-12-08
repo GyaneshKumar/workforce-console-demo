@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { S2P_STORY } from '../../data/s2pStory';
+import { demoNow } from '../../utils/demoClock';
 import { clockTime } from '../../utils/caseView';
 import type { RoleId } from '../../types/access';
 import type { CaseDecisionOutcome, PersonProfile } from '../../types/console';
@@ -35,23 +35,17 @@ export interface WrittenDecision extends PendingDecision {
  * Lives in App, so leaving the case page does not lose or cancel it. Starting a second
  * decision writes the first at once.
  */
-export function usePendingDecision(
-  write: (decision: PendingDecision) => void,
-  /** The demo clock, ISO local time; the story's 11:30 when left out. */
-  now: string = S2P_STORY.now,
-) {
+export function usePendingDecision(write: (decision: PendingDecision) => void) {
   const [pending, setPending] = useState<PendingDecision | null>(null);
   const [written, setWritten] = useState<WrittenDecision[]>([]);
   const writeRef = useRef(write);
-  const nowRef = useRef(now);
   useEffect(() => {
     writeRef.current = write;
-    nowRef.current = now;
-  }, [write, now]);
+  }, [write]);
   const commit = useCallback((decision: PendingDecision) => {
     writeRef.current(decision);
-    // The demo clock, not the real one.
-    const writtenAt = clockTime(nowRef.current);
+    // The one demo clock (src/utils/demoClock.ts), not the real one.
+    const writtenAt = clockTime(demoNow());
     setWritten((prev) => [{ ...decision, writtenAt }, ...prev]);
   }, []);
 

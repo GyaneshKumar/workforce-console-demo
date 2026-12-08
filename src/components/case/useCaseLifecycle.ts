@@ -1,8 +1,8 @@
-import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useRef, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react';
 import { addHoursIso } from '../../access/route';
 import { getDigitalEmployeeProfile } from '../../data/employeeRoster';
 import { PEOPLE } from '../../data/mockData';
-import { S2P_STORY } from '../../data/s2pStory';
+import { demoNow, resetDemoClock, setDemoNow, subscribeDemoClock } from '../../utils/demoClock';
 import {
   advanceTo,
   claim,
@@ -21,8 +21,9 @@ const employeeName = (id: string) => getDigitalEmployeeProfile(id)?.name ?? id;
 /**
  * K5 and K6 in App: the demo clock, and Take this case, Release, Take over, Decide and Move
  * time forward, each through the pure functions in src/domain/caseLifecycle.ts. Every step
- * writes its Logs rows (real actor and role). The demo clock starts at the story's 11:30 and
- * moves only when the presenter moves it; the real clock is never read for case time.
+ * writes its Logs rows (real actor and role). The clock is the one demo clock in
+ * src/utils/demoClock.ts: it starts at the story's 11:30 and moves only when the presenter moves
+ * it (Move time forward, the evidence switch); the real clock is never read for case time.
  */
 export function useCaseLifecycle(input: {
   cases: OperationalCase[];
@@ -31,7 +32,7 @@ export function useCaseLifecycle(input: {
   toast: (text: string) => void;
 }) {
   const { cases, setCases, setLogs, toast } = input;
-  const [now, setNow] = useState<string>(S2P_STORY.now);
+  const now = useSyncExternalStore(subscribeDemoClock, demoNow);
   const seq = useRef(0);
 
   const commit = useCallback(
@@ -71,8 +72,22 @@ export function useCaseLifecycle(input: {
     [cases, now],
   );
   const decideNow = useCallback(
-    (caseId: string, person: AccessPerson, outcomeId: string, reason: string) => {
-      const result = decideCase(cases, caseId, person, outcomeId, reason, now, PEOPLE);
+    (
+      caseId: string,
+      person: AccessPerson,
+      outcomeId: string,
+      reason: string,
+      /** The tour's Next: take the case first when the person has not, in the same step. */
+      options: { claimFirst?: boolean } = {},
+    ) => {
+      let base: readonly OperationalCase[] = cases;
+      const target = cases.find((c) => c.id === caseId);
+      if (options.claimFirst && target && !target.claimedBy) {
+        const claimed = claim(cases, caseId, person, now, PEOPLE);
+        if (!commit(claimed, 'claim')) return null;
+        base = claimed.cases;
+      }
+      const result = decideCase(base, caseId, person, outcomeId, reason, now, PEOPLE);
       return commit(result, 'decision') ? result : null;
     },
     [cases, now, commit],
@@ -82,7 +97,7 @@ export function useCaseLifecycle(input: {
     (hours: number) => {
       const next = addHoursIso(now, hours);
       const advanced = advanceTo(cases, next, PEOPLE);
-      setNow(next);
+      setDemoNow(next);
       seq.current += 1;
       setCases(advanced.cases);
       setLogs((prev) => [
@@ -96,7 +111,7 @@ export function useCaseLifecycle(input: {
     },
     [cases, now, setCases, setLogs, toast],
   );
-  const reset = useCallback(() => setNow(S2P_STORY.now), []);
+  const reset = useCallback(() => resetDemoClock(), []);
 
   return { now, take, release: releaseCase, takeOver: takeOverCase, check, decideNow, moveTimeForward, reset };
 }
