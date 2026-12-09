@@ -5,7 +5,7 @@ import { isSetupTourAction, setGroupKeep, startSetup, translateGroup, type Setup
 import { isSetupTourMove, runTourStepAction } from '../data/setupTourMoves';
 import { isoFromDateLabel } from '../audit/ledger';
 import type { LogDraft } from '../types/console';
-import { replayAfterGoLive, type StageGoLiveRecord } from './afterGoLive';
+import { replayAfterGoLive, sampleTourStep, type StageGoLiveRecord } from './afterGoLive';
 
 /**
  * OP-01 rule 2, in the limited form Kiran agreed (K19): the sample organisation's Organisation
@@ -24,6 +24,23 @@ export interface SetupReplay {
   setUpLogCount: number;
   /** Later stages that went live after set-up's Invoice go-live, in date order. */
   laterGoLives: StageGoLiveRecord[];
+}
+
+/** When an assignment or move-up case was decided, and by whom, read from the replay's own log. */
+export interface CaseDecision {
+  day: string;
+  decidedById: string;
+}
+
+/**
+ * The day and decider of a case (ASG- or MUP-), from the entry its decider wrote about it. Null
+ * when the case is not decided.
+ */
+export function caseDecision(replay: Pick<SetupReplay, 'logs' | 'actorIds'>, caseId: string, decidedById: string | null): CaseDecision | null {
+  if (!decidedById) return null;
+  const i = replay.logs.findIndex((l, k) => replay.actorIds[k] === decidedById && l.event.startsWith(`${caseId}: `));
+  const day = i >= 0 ? replay.logs[i].timestamp?.split(' · ')[0] : undefined;
+  return day ? { day, decidedById } : null;
 }
 
 /**
@@ -51,7 +68,8 @@ function applyFoundBySearch(state: SetupState, action: string): SetupState {
   return state;
 }
 
-export function replaySetupWithDefaults(): SetupReplay {
+/** Set-up alone, replayed with default choices: the state it ends in, with its June entries and who wrote each. */
+export function replaySetUpOnly(): { state: SetupState; logs: SetupLogDraft[]; actorIds: string[] } {
   const track = TOUR_TRACKS.find((t) => t.id === 'new-organisation');
   if (!track) throw new Error('The set-up tour is missing');
   let state = startSetup();
@@ -60,7 +78,10 @@ export function replaySetupWithDefaults(): SetupReplay {
   for (const step of track.steps) {
     const action = step.action;
     if (!action || !(isSetupTourAction(action) || isSetupTourMove(action))) continue;
-    const r = runTourStepAction(state, action, step.personaId ?? track.personaId);
+    // The sample's history dates some of the tour's steps later (afterGoLive.ts, [decide]).
+    const own = sampleTourStep(state, action);
+    if (own === 'skip') continue;
+    const r = own ?? runTourStepAction(state, action, step.personaId ?? track.personaId);
     if (!r.ok) throw new Error(`Set-up replay refused at step ${step.stepNumber} (${action}): ${r.reason}`);
     state = applyFoundBySearch(r.next, action);
     const personId = step.personaId ?? track.personaId;
@@ -69,6 +90,11 @@ export function replaySetupWithDefaults(): SetupReplay {
       actorIds.push(personId);
     }
   }
+  return { state, logs, actorIds };
+}
+
+export function replaySetupWithDefaults(): SetupReplay {
+  const { state, logs, actorIds } = replaySetUpOnly();
   const setUpLogCount = logs.length;
   // After go-live, up to the sample's day: the dated events, through the same functions.
   const after = replayAfterGoLive(state);
@@ -91,7 +117,7 @@ const SET_UP_START = '2026-06-01T09:00';
 
 /**
  * The sample's June entries, as the set-up wrote them, then the dated events after go-live
- * (September): they start the sample's log chain and the November story follows in the same chain. An entry with no date of its own keeps the date of the
+ * (July to October): they start the sample's log chain and the November story follows in the same chain. An entry with no date of its own keeps the date of the
  * one before it, so the chain stays in the order set-up wrote it.
  */
 export function sampleJuneLogDrafts(personNameOf: (id: string) => string): LogDraft[] {
