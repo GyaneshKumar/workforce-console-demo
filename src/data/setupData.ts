@@ -220,6 +220,11 @@ export interface SetupState {
     sentAt?: string | null;
     /** SC-34: minutes after 11:30 on the systems day of the last action (the set-up clock). */
     clock?: number;
+    /**
+     * QA connectors-fix2 item 2: systems connected after stage 3 was sent ("Connect another
+     * system"), each its own case for the system's approver. Left out until the first one.
+     */
+    late?: LateSystemConnection[];
   };
   /** Data in step (stage 4). */
   data: {
@@ -945,11 +950,10 @@ export function setupStanding(state: SetupState) {
     rolesWithOwner: rolesApproved ? SETUP_ROLES_NEEDING_OWNER.filter((r) => setupHolderCount(state, r.id) > 0).length : 0,
     systemsConnected: systemsApproved ? connectedSystemIds(state).length : 0,
     rulesApproved: state.stage >= SETUP_STAGES.findIndex((s) => s.id === 'process-and-policy') + 1 ? 'Policy version 1' : SETUP_STANDING_START.rulesApproved,
-    // After the first cycle: the approved digital employees run, in "proposes only".
+    // QA connectors-fix2 item 1: from go-live, the digital employees live in this workspace
+    // (assigned, approved, not paused, every system it needs connected): the same count as the role map.
     digitalEmployeesRunning:
-      state.goLive?.firstCycleRan && state.digital
-        ? state.digital.assignments.filter((a) => a.status === 'approved').length
-        : SETUP_STANDING_START.digitalEmployeesRunning,
+      state.goLive?.carriedOutById && state.digital ? workspaceLiveEmployeeIds(state).length : SETUP_STANDING_START.digitalEmployeesRunning,
   };
 }
 
@@ -1975,7 +1979,166 @@ export function sentSystemNames(state: Pick<SetupState, 'systems'>): string[] {
  */
 export function connectedSystemIds(state: Pick<SetupState, 'systems'>): ConnectableSystemId[] {
   if (state.systems.sentIds === undefined) return state.systems.erpTest ? [...CONNECTABLE_SYSTEM_IDS] : [];
-  return state.systems.erpApprovedById ? [...(state.systems.sentIds ?? [])] : [];
+  const inStage = state.systems.erpApprovedById ? [...(state.systems.sentIds ?? [])] : [];
+  const late = (state.systems.late ?? []).filter((l) => l.status === 'approved').map((l) => l.systemId);
+  return CONNECTABLE_SYSTEM_IDS.filter((id) => inStage.includes(id) || late.includes(id));
+}
+
+/* ---------- QA connectors-fix2 item 2: connect another system after stage 3 ---------- */
+
+/**
+ * A system connected after the Systems stage was sent: the Admin enters the same configuration and
+ * access as in stage 3 and sends it, as its own case, to the system's approver (Kiran 8 K3: a
+ * connector change is decided by the owner of the role whose digital employee uses it; the same
+ * approver the Systems stage names for that system). Once approved it is connected in this workspace.
+ */
+export interface LateSystemConnection {
+  /** "SYS-0101": numbered apart from SYS-0001 and SYS-0002. */
+  id: string;
+  systemId: ConnectableSystemId;
+  form: SystemConnectionForm;
+  access: SystemAccessLevel;
+  approverRoleId: RoleId;
+  raisedById: string;
+  /** ISO local time on the set-up clock, and its log label: "Mon 15 Jun · 10:05". */
+  raisedIso: string;
+  raisedLabel: string;
+  status: 'waiting' | 'approved' | 'declined';
+  decidedById?: string;
+  decidedLabel?: string;
+  reason?: string;
+}
+
+/** The ISO day the set-up clock reads now (the stage's day, the signing day, go-live, month-end). */
+export function setupClockIso(state: Pick<SetupState, 'running' | 'stage' | 'goLive'>): string {
+  if (state.goLive.carriedOutById) return state.goLive.monthEndPassed ? MONTH_END_PASSED_CLOCK.slice(0, 10) : GO_LIVE_DAY_ISO;
+  if (state.stage >= 7 && state.goLive.controllerSignedById) return '2026-06-11';
+  return ['2026-06-01', '2026-06-02', '2026-06-03', '2026-06-04', '2026-06-05', '2026-06-08', '2026-06-09', '2026-06-10'][Math.min(state.stage, 7)];
+}
+
+/** The role that approves connecting this system: the one the Systems stage names for it. */
+export function lateSystemApproverRoleId(id: ConnectableSystemId): RoleId {
+  return connectableSystem(id).system.approverRoleId ?? ERP_APPROVER_ROLE_ID;
+}
+
+/** The open late connection case of a system, if any. */
+export function lateConnectionFor(state: Pick<SetupState, 'systems'>, id: ConnectableSystemId): LateSystemConnection | undefined {
+  return (state.systems.late ?? []).find((l) => l.systemId === id && l.status === 'waiting');
+}
+
+/** Catalogue systems this workspace has not connected and has no open case for: what "Connect another system" offers. */
+export function systemsToConnectLater(state: Pick<SetupState, 'systems'>): ConnectableSystemId[] {
+  const connected = connectedSystemIds(state);
+  return CONNECTABLE_SYSTEM_IDS.filter((id) => !connected.includes(id));
+}
+
+/** Why `personId` may not connect `id` after stage 3 now, or null. */
+export function lateConnectionRefusal(state: SetupState, personId: string, id: ConnectableSystemId): string | null {
+  if (!state.running) return 'Only a new organisation connects systems here.';
+  if (!state.systems.sentIds) return 'Connect it in the Systems stage, before it is sent.';
+  if (!canAtAll({ id: personId }, 'integrations.manage').allowed || !setupHolds(state, personId, 'admin')) return 'Only the Admin connects a system.';
+  if (connectedSystemIds(state).includes(id)) return `${connectableSystem(id).system.name} is connected.`;
+  const open = lateConnectionFor(state, id);
+  if (open) return `${open.id} is waiting for the ${roleName(open.approverRoleId)} to approve it.`;
+  return null;
+}
+
+/** The simulated test of stage 3: '' when the system answers, else the plain reason. */
+function simulatedTestReason(spec: ConnectableSystemSpec, form: SystemConnectionForm): string {
+  const host = form.address.trim().replace(/^https:\/\//, '').split('/')[0];
+  return form.address.trim() !== spec.example.address
+    ? `Nothing answered at ${host}. Check the address with the team that runs ${spec.system.name}.`
+    : form.account.trim() !== spec.example.account
+      ? `${spec.system.name} answered, but does not know the ${spec.labels.account.toLowerCase()} "${form.account.trim()}".`
+      : form.keyRef.trim() !== spec.example.keyRef
+        ? `No key is held at ${form.keyRef.trim()} in the vault.`
+        : '';
+}
+
+/** "Connect another system": tests the form as stage 3 does, then sends it to the system's approver. */
+export function proposeLateConnection(
+  state: SetupState,
+  personId: string,
+  id: ConnectableSystemId,
+  form: SystemConnectionForm,
+  access: SystemAccessLevel,
+): SetupStep {
+  const refusal = lateConnectionRefusal(state, personId, id);
+  if (refusal) return refuse(refusal);
+  const spec = connectableSystem(id);
+  const firstError = Object.values(systemFormErrors(form))[0];
+  if (firstError) return refuse(firstError);
+  const reason = simulatedTestReason(spec, form);
+  if (reason) return refuse(`Test failed: ${reason}`);
+  const late = state.systems.late ?? [];
+  const n = late.length;
+  const iso = setupClockIso(state);
+  const time = addMinutes('10:00', n * 5);
+  const label = `${dayShort(iso)} · ${time}`;
+  const approverRoleId = lateSystemApproverRoleId(id);
+  const record: LateSystemConnection = {
+    id: `SYS-${String(101 + n).padStart(4, '0')}`,
+    systemId: id,
+    form: { address: form.address.trim(), account: form.account.trim(), keyRef: form.keyRef.trim() },
+    access,
+    approverRoleId,
+    raisedById: personId,
+    raisedIso: `${iso}T${time}`,
+    raisedLabel: label,
+    status: 'waiting',
+  };
+  const accessLabel = (SYSTEM_ACCESS_LEVELS.find((a) => a.id === access)?.label ?? '').toLowerCase();
+  return {
+    ok: true,
+    next: { ...state, systems: { ...state.systems, late: [...late, record] } },
+    log: {
+      event: `${spec.system.name} test passed. ${personWithRole(personId)} sent the ${spec.system.name} connection, ${accessLabel}, to the ${roleName(approverRoleId)} for approval (${record.id})`,
+      timestamp: label,
+    },
+  };
+}
+
+/** Why `personId` may not decide late connection `caseId` now, or null. */
+export function decideLateConnectionRefusal(state: SetupState, personId: string, caseId: string): string | null {
+  const c = (state.systems.late ?? []).find((l) => l.id === caseId);
+  if (!c) return 'No such connection request.';
+  if (c.status !== 'waiting') return 'Decided.';
+  if (!setupHolds(state, personId, c.approverRoleId)) {
+    const holder = setupRoleHolderIds(state, c.approverRoleId)[0];
+    return `Only the ${roleName(c.approverRoleId)}${holder ? `, ${personName(holder)},` : ''} approves the ${connectableSystem(c.systemId).system.name} connection.`;
+  }
+  return null;
+}
+
+/** The approver approves (the system is connected in this workspace) or declines with a reason. */
+export function decideLateConnection(state: SetupState, personId: string, caseId: string, outcome: 'approved' | 'declined', reason = ''): SetupStep {
+  const refusal = decideLateConnectionRefusal(state, personId, caseId);
+  if (refusal) return refuse(refusal);
+  if (outcome === 'declined' && !reason.trim()) return refuse('Give a reason for declining.');
+  const late = state.systems.late ?? [];
+  const c = late.find((l) => l.id === caseId)!;
+  const time = addMinutes(c.raisedIso.slice(11, 16), 20);
+  const label = `${dayShort(c.raisedIso)} · ${time}`;
+  const decided: LateSystemConnection = { ...c, status: outcome, decidedById: personId, decidedLabel: label, reason: reason.trim() || undefined };
+  let systems: SetupState['systems'] = { ...state.systems, late: late.map((l) => (l.id === caseId ? decided : l)) };
+  if (outcome === 'approved') {
+    systems = {
+      ...systems,
+      connections: { ...state.systems.connections, [c.systemId]: { form: { ...c.form }, test: { ok: true, reason: 'Answered, read only.', at: time }, access: c.access, leftOutReason: null } },
+    };
+  }
+  const name = connectableSystem(c.systemId).system.name;
+  return {
+    ok: true,
+    next: { ...state, systems },
+    log: {
+      event:
+        outcome === 'approved'
+          ? `${name} connection approved by ${personWithRole(personId)} (${c.id}). ${name} is connected; nothing is written to it`
+          : `${name} connection declined by ${personWithRole(personId)} (${c.id}). Reason: ${reason.trim()}`,
+      timestamp: label,
+    },
+  };
 }
 
 /** "Odoo ERP, read only" for each system sent for approval. */
@@ -2783,7 +2946,8 @@ export interface RoleMapStep {
   decisions: RoleMapDecision[];
   /** Upkeep of active suppliers, not on the path of a purchase (shown under "Ongoing"). */
   ongoing: boolean;
-  digitalEmployee: { name: string; roleId: RoleId | null; state: 'Live' | 'Designed' | null } | null;
+  /** The digital employee the flow names at this step and the role it runs under. Its state is the workspace's: `workspaceEmployeeState()`. */
+  digitalEmployee: { name: string; roleId: RoleId | null } | null;
 }
 
 /** "Duplicate invoice" to "duplicate invoice"; an acronym ("AP clerk") keeps its capitals. */
@@ -2822,7 +2986,7 @@ export function roleMapStep(step: S2PStep): RoleMapStep {
     workLabel: workRoleId ? null : step.jobTitle,
     decisions: stepDecisions(step, workRoleId),
     ongoing: isS2POngoingStep(step.id),
-    digitalEmployee: deName ? { name: deName, roleId: deRoleId, state: rosterEntry(deName)?.state ?? null } : null,
+    digitalEmployee: deName ? { name: deName, roleId: deRoleId } : null,
   };
 }
 
@@ -2836,7 +3000,7 @@ export interface RoleMapStage {
   deciders: { roleId: RoleId; what: string[] }[];
   /** Every role in the stage, work then decide, each once: the roles whose holders are listed. */
   roleIds: RoleId[];
-  digitalEmployees: { name: string; roleId: RoleId | null; state: 'Live' | 'Designed' | null }[];
+  digitalEmployees: { name: string; roleId: RoleId | null }[];
   steps: RoleMapStep[];
 }
 
@@ -4559,6 +4723,33 @@ export function setupAccessPerson(state: SetupState, personId: string): AccessPe
   };
 }
 
+/**
+ * QA connectors-fix2 item 1: a digital employee's state in this workspace, read from its
+ * assignments and readiness, never from the seeded roster. Live only when assigned, approved, not
+ * paused, every system it needs connected here, and the organisation has gone live.
+ */
+export function workspaceEmployeeState(state: SetupState, employeeId: string): { live: boolean; label: string } {
+  const working = workingAssignments(state).find((a) => a.employeeId === employeeId);
+  if (working) {
+    const notReady = notReadyLine(state, employeeId, working.roleId);
+    if (notReady) return { live: false, label: notReady };
+    return state.goLive.carriedOutById ? { live: true, label: 'Live' } : { live: false, label: 'Assigned, works from go-live' };
+  }
+  const entry = catalogueEntry(employeeId);
+  if (!entry || entry.status === 'designed') return { live: false, label: 'Designed, not assigned' };
+  return { live: false, label: notReadyLine(state, employeeId) ?? 'Not assigned' };
+}
+
+/** The catalogue id of a digital employee the flow names. */
+export function catalogueIdNamed(name: string): string | null {
+  return rosterEntry(name)?.id ?? setupCatalogue().find((c) => c.name === name)?.employeeId ?? null;
+}
+
+/** The digital employees live in this workspace: what "Digital employees running" and every "· live" chip count. */
+export function workspaceLiveEmployeeIds(state: SetupState): string[] {
+  return workingAssignments(state).map((a) => a.employeeId).filter((id) => workspaceEmployeeState(state, id).live);
+}
+
 /** The open or approved case for a digital employee, if one exists. */
 export function assignmentFor(state: Pick<SetupState, 'digital'>, employeeId: string): AssignmentCase | undefined {
   return state.digital.assignments.find((a) => a.employeeId === employeeId && (a.status === 'waiting' || a.status === 'approved'));
@@ -4586,6 +4777,9 @@ export function notReadyLine(state: SetupState, employeeId: string, roleId?: Rol
   return names.length ? `Not ready: ${joinAnd(names)} ${names.length === 1 ? 'is' : 'are'} not connected` : null;
 }
 
+/** The hint's last sentence once stage 3 is sent: the page links it to "Connect another system". */
+export const NOT_READY_CONNECT_LATER = 'Connect it in Systems, with "Connect another system".';
+
 /** What to do about it: where the missing system is connected, and why it was left out when it was. */
 export function notReadyHelp(state: SetupState, employeeId: string, roleId?: RoleId): string | null {
   const line = notReadyLine(state, employeeId, roleId);
@@ -4594,7 +4788,17 @@ export function notReadyHelp(state: SetupState, employeeId: string, roleId?: Rol
   const leftOut = CONNECTABLE_SYSTEMS.filter((c) => names.includes(c.system.name) && systemConnection(state, c.id)?.leftOutReason).map(
     (c) => `${c.system.name} was left out in Systems. Reason: ${systemConnection(state, c.id)?.leftOutReason ?? ''}`,
   );
-  const where = names.includes(SETUP_SYSTEMS[2].name) ? `Connect ${SETUP_SYSTEMS[2].name} on this page first.` : 'Connect it in Systems (stage 3).';
+  const waiting = CONNECTABLE_SYSTEMS.flatMap((c) => {
+    const open = names.includes(c.system.name) ? lateConnectionFor(state, c.id) : undefined;
+    return open ? [`${c.system.name} is sent for approval as ${open.id}, waiting for the ${roleName(open.approverRoleId)}.`] : [];
+  });
+  const where = names.includes(SETUP_SYSTEMS[2].name)
+    ? `Connect ${SETUP_SYSTEMS[2].name} on this page first.`
+    : waiting.length
+      ? waiting.join(' ')
+      : state.systems.sentIds
+        ? NOT_READY_CONNECT_LATER
+        : 'Connect it in Systems (stage 3).';
   return `${line}. ${leftOut.length ? `${leftOut.join('. ')}. ` : ''}${where}`;
 }
 
