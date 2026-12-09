@@ -5315,6 +5315,10 @@ export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck
   });
   const approved = approvedAssignments(state);
   const roleWord = (ids: RoleId[]) => joinAnd(ids.map(roleName));
+  // QA item 2: a live digital employee the catalogue recommends here that cannot start because a system it needs is not connected.
+  const notReadyNotAssigned = setupRecommendations(state)
+    .filter((r) => r.status === 'live' && r.group === 'ready-when' && !approved.some((a) => a.employeeId === r.employeeId))
+    .map((r) => `${r.name} not assigned. ${notReadyLine(state, r.employeeId, r.roleId) ?? ''}`);
 
   const rolesCheck: GoLiveCheck = {
     id: 'roles',
@@ -5413,6 +5417,7 @@ export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck
               return `${catalogueEntry(a.employeeId)?.name ?? a.employeeId}, under ${roleName(a.roleId)}${a.scope.id === 'all' ? '' : `, ${a.scope.label}`}${notReady ? `. ${notReady}` : ''}`;
             })
             .join(' · ')
+            .concat(notReadyNotAssigned.length ? ` · ${notReadyNotAssigned.join(' · ')}` : '')
         : 'Nothing assigned yet. A role owner approves each digital employee',
       // QA item 2: one assigned while a system it needs is not connected keeps this check open.
       status: approved.length && approved.every((a) => !notReadyLine(state, a.employeeId, a.roleId)) ? 'passed' : 'open',

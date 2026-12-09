@@ -53,6 +53,11 @@ describe('QA item 2: a digital employee whose system is not connected is never l
     expect(end.goLive.carriedOutById).toBeTruthy();
   });
 
+  it('the go-live checklist names it as not ready', () => {
+    const check = goLiveChecks(end, null).find((x) => x.id === 'digital')!;
+    expect(check.detail).toMatch(/Trade compliance analyst not assigned\. Not ready: Customs broker feed is not connected/);
+  });
+
   it('the tour does not propose or assign the Trade compliance analyst', () => {
     expect(end.digital.assignments.some((a) => a.employeeId === TRADE)).toBe(false);
     expect(workingAssignments(end).map((a) => a.employeeId)).not.toContain(TRADE);
