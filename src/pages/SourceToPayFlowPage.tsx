@@ -75,7 +75,7 @@ interface SourceToPayFlowPageProps {
   /** Kiran 14.4: the workspace's enabled digital employees (in its set-up state) and connected systems. */
   setup?: SetupState;
   connectedSystems?: readonly FlowConnectedSystem[];
-  /** FE-06 "Ask to enable" on a digital employee that is not enabled; the link shows only when given. */
+  /** Iris FE-06 "Ask to enable" in "Objects"; given only to a person who may edit the flow and not enable. */
   onAskToEnable?: (employeeId: string) => void;
 }
 

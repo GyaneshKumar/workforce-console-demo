@@ -38,8 +38,11 @@ export function queueFor<T extends OperationalCase>(person: AccessPerson, cases:
   const toDecide = casesToDecideFor(person, cases);
   const deciding = new Set(toDecide.map((c) => c.id));
   const queue: Queue<T> = { toDecide, requests: requestsFor(person, cases, now), information: [], readOnly: [] };
+  // A case with a request for this person is in the Inbox as that request, never again as information.
+  const requested = new Set(queue.requests.map((r) => r.caseId));
   for (const c of cases) {
     if (c.listed === false || c.status === 'Resolved' || deciding.has(c.id)) continue;
+    if (requested.has(c.id) && (isInformedOn(person, caseResource(c)) || (c.forInformationOf !== undefined && holdsRole(person, c.forInformationOf)))) continue;
     const resource = caseResource(c);
     if (!can(person, 'case.view', resource).allowed) continue;
     if (isInformedOn(person, resource) || (c.forInformationOf !== undefined && holdsRole(person, c.forInformationOf))) queue.information.push(c);

@@ -23,6 +23,8 @@ import { holdersOf } from '../access/can';
 import { DESIGNED_NOT_LIVE, describeAgentLimits } from '../access/agentAccess';
 import { formatProcessLabel, pluralize } from '../utils/format';
 import { EnableSwitch, type EnablementControl } from '../components/governance/EnableSwitch';
+import { employeeRunRefusal } from '../workspace/enabledEmployees';
+import { isEnabledIn, notEnabledForLabel, PAUSED_WAS_DISABLED } from '../data/setup/enablement';
 
 interface EmployeeProfilePageProps {
   employeeId: string;
@@ -72,6 +74,13 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
   }
 
   const isLive = profile.state === 'Live';
+  // Access spec 14.3: a live one that is disabled, or paused until its owner resumes it, is not running; say so in place of its health.
+  const notRunning =
+    enablement && isLive && profile.department !== 'Oversight' && employeeRunRefusal(enablement.state.setup, profile.id) !== null
+      ? isEnabledIn(enablement.state.setup, profile.id)
+        ? PAUSED_WAS_DISABLED
+        : notEnabledForLabel()
+      : null;
   const role = ROLES_BY_ID[profile.runsUnderRoleId];
   const holders = holdersOf(profile.runsUnderRoleId)
     .map((id) => findPerson(id))
@@ -139,7 +148,14 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
               </span>
             )}
 
-            {profile.healthStatus && isLive && (
+            {notRunning && (
+              <span className="wc-badge" data-not-running>
+                <span className="wc-dot wc-dot-brick" aria-hidden="true" />
+                <span style={{ color: 'var(--wc-navy)' }}>{notRunning}</span>
+              </span>
+            )}
+
+            {profile.healthStatus && isLive && !notRunning && (
               <span className="wc-badge">
                 <span
                   className={`wc-dot ${

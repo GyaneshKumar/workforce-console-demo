@@ -108,3 +108,19 @@ export function notEnabledRefusal(employeeName: string, what: 'proposed' | 'appr
 }
 /** Section 14.1: a designed digital employee cannot be enabled. */
 export const DESIGNED_CANNOT_ENABLE = 'Designed, not live. It cannot be enabled until it is live.';
+
+/**
+ * Item 3 (set-up): during set-up a former assignment is resumed through its own set-up proposal
+ * (the ASG case goes back to the role owner), so the resume case's id is the assignment's id. The
+ * digital employee whose paused assignment that proposal resumes, or undefined.
+ */
+export function resumedBySetupProposal(state: { enabledEmployees?: EnabledEmployees }, assignmentId: string): string | undefined {
+  for (const [employeeId, record] of Object.entries(state.enabledEmployees ?? {})) {
+    if ((record.paused ?? []).some((p) => p.assignmentId === assignmentId && p.resumeCaseId === assignmentId && !p.resumedById)) return employeeId;
+  }
+  return undefined;
+}
+
+/** Item 6: the digital employee "Three more digital employees" disables, and the `data-tour` of its roster switch. */
+export const TOUR_DISABLE_EMPLOYEE_ID = 'emp-match-assistant';
+export const TOUR_ENABLE_SWITCH_TARGET = 'tour-enable-switch';

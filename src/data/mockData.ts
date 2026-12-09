@@ -19,6 +19,7 @@ import {
   TourTrackConfig,
 } from '../types/console';
 import {
+  getDigitalEmployeeProfile,
   getRosterActiveEmployeesForFlow,
   getRosterDesignedEmployeesForFlow,
 } from './employeeRoster';
@@ -36,6 +37,7 @@ import { FIRST_CYCLE, FIRST_DAY_DECIDED_SENTENCE, GO_LIVE_DAY_ISO } from './firs
 import { dayLong } from '../utils/dayLabel';
 import { RECORDED_ANSWERS } from './askAnswers';
 import { SWITCH_ON_STORY } from './switchOnCases';
+import { TOUR_DISABLE_EMPLOYEE_ID, TOUR_ENABLE_SWITCH_TARGET } from './setup/enablement';
 import { employeeListsFor, switchOnMoreDigitalEmployees } from '../domain/switchOn';
 import { badgeCount, queueFor } from '../access/queue';
 import { homeCountsFor } from './cfoData';
@@ -797,6 +799,11 @@ const SWITCHED_ON_TOUR_CASES = (() => {
 })();
 /** The Controller the payment proposal goes to (section 6, step 4). */
 const SWITCH_ON_TOUR_CONTROLLER_ID = 'claire-bennett';
+// Item 6: the digital employee the tour disables, the AP lead who gets its work, and that case.
+const TOUR_DISABLE_NAME = getDigitalEmployeeProfile(TOUR_DISABLE_EMPLOYEE_ID)?.name ?? '';
+const TOUR_DISABLE_CASE = S2P_SEEDED_CASES.find((c) => c.raisedBy?.kind === 'digital' && c.raisedBy.id === TOUR_DISABLE_EMPLOYEE_ID && c.status === 'In progress');
+const TOUR_DISABLE_CASE_ID = TOUR_DISABLE_CASE?.id ?? '';
+const TOUR_DISABLE_AP_LEAD_ID = ROLE_ASSIGNMENTS.find((a) => a.roleId === (TOUR_DISABLE_CASE?.raisedBy?.runningUnderRoleId ?? 'ap-lead'))?.personId ?? '';
 
 export const TOUR_TRACKS: TourTrackConfig[] = [
   {
@@ -977,7 +984,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
     duration: 'about 2 min',
     personaId: 'elena-marsh',
     completionTitle: 'Three more digital employees',
-    completionBody: 'Each digital employee you switched on prepares work and sends it to the Inbox of the role that decides. Reset demo switches them off.',
+    completionBody: 'Each digital employee you switched on prepares work and sends it to the Inbox of the role that decides. Switching one off for Norvik stops it at once and sends its work to a person\'s Inbox. Reset demo undoes both.',
     steps: [
       {
         stepNumber: 1,
@@ -991,8 +998,9 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
       {
         stepNumber: 2,
         title: 'Switch three on',
-        body: 'They start in proposes only.',
+        body: 'Signed in as Morgan Ellis (Admin): each is enabled for Norvik, with a reason, as it goes live. They start in proposes only.',
         route: 's2p-employees',
+        personaId: 'morgan-ellis',
         demoControlsOpen: true,
         targetId: 'tour-demo-switch-on',
         targetLabel: 'Demo controls · Switch on three more digital employees',
@@ -1040,6 +1048,27 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         inboxRowId: SWITCH_ON_STORY.payments.caseId,
         targetId: TOUR_INBOX_ROW,
         targetLabel: `Inbox · ${SWITCH_ON_STORY.payments.caseId}`,
+      },
+      {
+        // Access spec 14.2 and 14.3: the switch on each card, and what a disable sends to people.
+        stepNumber: 7,
+        title: 'Enabled for Norvik',
+        body: `Every card has this switch. Off stops a digital employee at once, even mid-work. Next disables the ${TOUR_DISABLE_NAME}, as the Admin, with a reason.`,
+        route: 's2p-employees',
+        personaId: 'morgan-ellis',
+        targetId: TOUR_ENABLE_SWITCH_TARGET,
+        targetLabel: `Digital employees · ${TOUR_DISABLE_NAME} · Enabled for Norvik`,
+        action: 'disable-tour-employee',
+      },
+      {
+        stepNumber: 8,
+        title: 'Its work is now a request to a person',
+        body: `The case the ${TOUR_DISABLE_NAME} was matching is in the AP lead's Inbox: carry it out by hand. When it is done, the result goes where the digital employee's would have. Reset demo switches it back on.`,
+        route: 'inbox',
+        personaId: TOUR_DISABLE_AP_LEAD_ID,
+        inboxRowId: TOUR_DISABLE_CASE_ID,
+        targetId: TOUR_INBOX_ROW,
+        targetLabel: `Inbox · ${TOUR_DISABLE_CASE_ID}`,
       },
     ],
   },

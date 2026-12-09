@@ -201,7 +201,7 @@ import {
 } from './workspace/workspace';
 import { dryRunRehearsalCases } from './workspace/rehearsal';
 import { loadWorkspaces, saveWorkspaces, type WorkspaceState } from './workspace/workspaceState';
-import { applyResumeDecision, enablementControl, notRunningEmployeeNames } from './workspace/enabledEmployees';
+import { applyResumeDecision, disableEmployee, enablementControl, isDisabledForRequests, liftResumedStops, mayAskToEnable, notRunningEmployeeNames, switchOnThroughEnablement, TOUR_DISABLE } from './workspace/enabledEmployees';
 import { catalogueEmployeeIds } from './data/setup/enablement';
 import { setupLogTab } from './workspace/changeHistory';
 import { emptyConnectors, initialConnectors, sampleConnectors, setupAccessMatrix, setupAssignedEmployeeIds, withSetupConnectors, type WorkspaceConnectors } from './workspace/connectors';
@@ -537,7 +537,7 @@ export default function App() {
     (employeeId: string) => isEmployeeStopped(stops, { id: employeeId, process: 'source-to-pay' }),
     [stops],
   );
-  const lifecycle = useCaseLifecycle({ cases, setCases, setLogs: writeLogs, toast: setDemoToast, isStopped: isStoppedEmployee });
+  const lifecycle = useCaseLifecycle({ cases, setCases, setLogs: writeLogs, toast: setDemoToast, isStopped: isStoppedEmployee, isDisabled: (id) => isDisabledForRequests(setup, id) });
   // K10: people and access from the simulated directory. A leaver's claims return to the queue.
   const peopleAccess = usePeopleAccess({
     onReleaseClaims: (personId) => {
@@ -1175,6 +1175,12 @@ export default function App() {
     // D3: "Three more digital employees" presses the Demo controls action when the presenter has not.
     if (action === 'switch-on') {
       if (!isSwitchedOn(cases)) handleSwitchOn();
+      return;
+    }
+    // Item 6: "Three more digital employees" disables the Exceptions analyst as the Admin, with a reason, when the presenter has not.
+    if (action === 'disable-tour-employee') {
+      const r = disableEmployee({ setup, cases, stops, versions: s2pWorkflowVersions }, currentUser, TOUR_DISABLE.employeeId, { reason: TOUR_DISABLE.reason, confirmation: TOUR_DISABLE.confirmation, at: demoNow() });
+      if (r.ok) { setSetup(r.setup); setCases(r.cases); setStops(r.stops); void appendLogs(r.logs); setDemoToast(r.toast); }
       return;
     }
     const caseId = step.caseId ?? S2P_STORY.evidenceArrival.caseId;
@@ -1932,6 +1938,14 @@ export default function App() {
       setDemoToast(result.why);
       return;
     }
+    // Access spec 14.1: live now, so each is enabled for Norvik by the signed-in Admin, or refused with the reason.
+    const enabled = switchOnThroughEnablement({ setup, cases: result.cases, stops, versions: s2pWorkflowVersions }, currentUser, result.employees.map((e) => e.id), demoNow());
+    if (!enabled.ok) {
+      setDemoToast(enabled.why);
+      return;
+    }
+    setSetup(enabled.result.setup);
+    void appendLogs(enabled.result.logs);
     setCases(result.cases);
     const raised = result.cases.filter((c) => result.raisedIds.includes(c.id));
     const rows = raised.flatMap((c) =>
@@ -2111,6 +2125,7 @@ export default function App() {
       return;
     }
     setSetup(step.next);
+    setStops((prev) => liftResumedStops(step.next, prev)); // Access spec 14.2: a resume approved in set-up lifts the disable's stop.
     // Lead ruling (14.3 B): moving past the first month-end runs the first day's time limits (Kiran K6).
     if (setup.goLive.firstCycleRan && !setup.goLive.monthEndPassed && step.next.goLive.monthEndPassed) {
       passFirstDayTimeLimits(baseCases ?? cases);
@@ -2548,6 +2563,7 @@ export default function App() {
             setupSection={setupSection}
             setupCount={setupItems.length}
             setupAccessLine={setupPersonLine(setup, currentUser.id)}
+            onOpenEmployeeProfile={openEmployeeProfile}
           />
         );
       case 'ask':
@@ -2581,6 +2597,7 @@ export default function App() {
             workspaceId={activeWorkspaceId}
             setup={setup}
             connectedSystems={connectors}
+            onAskToEnable={mayAskToEnable(setup, currentUser.id) ? (id) => { const why = enablement.onAskToEnable(id); if (why) setDemoToast(why); } : undefined}
           />
         );
       case 's2p-cases':

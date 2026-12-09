@@ -23,6 +23,7 @@ import {
   notEnabledRefusal,
   ORGANISATION_SHORT_NAME,
   PAUSED_WAS_DISABLED,
+  TOUR_DISABLE_EMPLOYEE_ID,
   WITHDRAWN_DISABLED,
   type EmployeeEnablement,
   type PausedAssignment,
@@ -31,15 +32,19 @@ import {
   catalogueEntry,
   enableEmployee,
   setupAccessPerson,
+  setupInProgress,
+  setupLogDay,
   setupPersonWithRole,
   type SetupState,
 } from '../data/setupData';
+import { switchedOnIds } from '../domain/switchOn';
 import { setupApprovalCase } from '../domain/setupApproval';
 import { ALL_S2P_STAGES, type RoleId, type S2PStage } from '../types/access';
 import type { LogDraft, OperationalCase } from '../types/console';
 import { nextFreeCaseId } from '../utils/caseView';
 import { dayShort } from '../utils/dayLabel';
 import { sampleSetupReplay } from './replay';
+import { activityTime } from '../domain/caseLifecycle';
 import type { WorkspaceId } from './workspace';
 
 export {
@@ -103,20 +108,38 @@ export function approvedAssignmentsOf(setup: SetupState, employeeId: string): Pa
 }
 
 /** Section 14.2: assigned to a role or live (its former assignments count while they are paused). */
-export function isAssignedOrLive(setup: SetupState, employeeId: string): boolean {
-  return approvedAssignmentsOf(setup, employeeId).length > 0 || (enablementOf(setup, employeeId)?.paused?.length ?? 0) > 0;
+export function isAssignedOrLive(setup: SetupState, employeeId: string, cases: readonly OperationalCase[] = []): boolean {
+  // Live: also one the Demo controls switched on in this state (it raises cases at once).
+  return switchedOnIds(cases).includes(employeeId) || approvedAssignmentsOf(setup, employeeId).length > 0 || (enablementOf(setup, employeeId)?.paused?.length ?? 0) > 0;
+}
+
+/** What the selectors below read: the records, and in a set-up its assignments (a resume there is its ASG proposal). */
+export type EnablementSetup = Pick<SetupState, 'enabledEmployees'> & Partial<Pick<SetupState, 'digital'>>;
+
+/**
+ * Where a paused former assignment stands: waiting for its owner, resumed (approved, in "proposes
+ * only"), or closed without resuming (its set-up proposal declined or withdrawn).
+ */
+function resumeStanding(setup: EnablementSetup, p: PausedAssignment): 'waiting' | 'resumed' | 'closed' {
+  if (p.resumedById) return 'resumed';
+  if (p.resumeCaseId && p.resumeCaseId === p.assignmentId) {
+    const a = setup.digital?.assignments.find((x) => x.id === p.assignmentId);
+    if (a && a.status === 'approved') return 'resumed';
+    if (a && a.status !== 'waiting' && a.status !== 'sent-back') return 'closed';
+  }
+  return 'waiting';
 }
 
 /** The paused former assignments that wait for their owner's approval to resume. */
-export function pausedAssignments(setup: Pick<SetupState, 'enabledEmployees'>, employeeId: string): PausedAssignment[] {
-  return (enablementOf(setup, employeeId)?.paused ?? []).filter((p) => !p.resumedById);
+export function pausedAssignments(setup: EnablementSetup, employeeId: string): PausedAssignment[] {
+  return (enablementOf(setup, employeeId)?.paused ?? []).filter((p) => resumeStanding(setup, p) === 'waiting');
 }
 
 /**
  * Section 14.1 and 14.3: may it run now? Never while not enabled; after it is enabled again, not
  * until the owner of each role it ran under approved resuming it.
  */
-export function employeeRunRefusal(setup: Pick<SetupState, 'enabledEmployees'>, employeeId: string): string | null {
+export function employeeRunRefusal(setup: EnablementSetup, employeeId: string): string | null {
   if (!isEnabledIn(setup, employeeId)) return notEnabledRefusal(employeeName(employeeId), 'run');
   if (pausedAssignments(setup, employeeId).length > 0) {
     return `${PAUSED_WAS_DISABLED}. The ${employeeName(employeeId)} runs again only when the owner of its role approves resuming it.`;
@@ -125,7 +148,7 @@ export function employeeRunRefusal(setup: Pick<SetupState, 'enabledEmployees'>, 
 }
 
 /** The names of catalogue digital employees that may not run now (Home's stage chips read this). */
-export function notRunningEmployeeNames(setup: Pick<SetupState, 'enabledEmployees'>, employeeIds: readonly string[]): string[] {
+export function notRunningEmployeeNames(setup: EnablementSetup, employeeIds: readonly string[]): string[] {
   return employeeIds.filter((id) => employeeRunRefusal(setup, id) !== null).map(employeeName);
 }
 
@@ -217,7 +240,7 @@ export interface DisablePreview {
 }
 
 export function disablePreview(state: EnablementState, employeeId: string): DisablePreview {
-  const assigned = isAssignedOrLive(state.setup, employeeId);
+  const assigned = isAssignedOrLive(state.setup, employeeId, state.cases);
   const fromAssignments = [...new Set([...approvedAssignmentsOf(state.setup, employeeId).map((a) => a.roleId), ...pausedAssignments(state.setup, employeeId).map((p) => p.roleId)])];
   const catalogueRole = catalogueEntry(employeeId)?.runsUnderRoleId ?? getDigitalEmployeeProfile(employeeId)?.runsUnderRoleId;
   const roleIds = fromAssignments.length ? fromAssignments : catalogueRole ? [catalogueRole] : [];
@@ -258,13 +281,13 @@ export function enableAccess(setup: SetupState, personId: string): AccessDecisio
 }
 
 /** Section 14.2 through can(): who may disable this one (Admin alone when it is not assigned anywhere). */
-export function disableAccess(setup: SetupState, personId: string, employeeId: string): AccessDecision {
-  return can(setupAccessPerson(setup, personId), 'agent.disable', { employeeAssigned: isAssignedOrLive(setup, employeeId) });
+export function disableAccess(setup: SetupState, personId: string, employeeId: string, cases: readonly OperationalCase[] = []): AccessDecision {
+  return can(setupAccessPerson(setup, personId), 'agent.disable', { employeeAssigned: isAssignedOrLive(setup, employeeId, cases) });
 }
 
 /** "Only an Admin can change this." / the read-only line for a person without the right. */
-export function whoCanChangeLine(setup: SetupState, employeeId: string): string {
-  return isAssignedOrLive(setup, employeeId)
+export function whoCanChangeLine(setup: SetupState, employeeId: string, cases: readonly OperationalCase[] = []): string {
+  return isAssignedOrLive(setup, employeeId, cases)
     ? 'Only an Admin can enable it. An Admin, the CFO or the Controller can disable it.'
     : 'Only an Admin can enable or disable it.';
 }
@@ -290,10 +313,10 @@ export function disableProblem(state: EnablementState, personId: string, employe
   const profile = getDigitalEmployeeProfile(employeeId);
   if (!profile || !catalogueEntry(employeeId)) return 'Not in the catalogue.';
   if (!isEnabledIn(state.setup, employeeId)) return `The ${employeeName(employeeId)} is not enabled for ${ORGANISATION_SHORT_NAME}.`;
-  const access = disableAccess(state.setup, personId, employeeId);
+  const access = disableAccess(state.setup, personId, employeeId, state.cases);
   if (!access.allowed) return access.reason;
   if (!input.reason.trim()) return 'Give a reason to disable it.';
-  if (isAssignedOrLive(state.setup, employeeId) && input.confirmation.trim() !== DISABLE_CONFIRMATION_WORD) {
+  if (isAssignedOrLive(state.setup, employeeId, state.cases) && input.confirmation.trim() !== DISABLE_CONFIRMATION_WORD) {
     return `Type ${DISABLE_CONFIRMATION_WORD} to confirm.`;
   }
   return null;
@@ -368,6 +391,7 @@ export function disableEmployee(state: EnablementState, actor: EnablementActor, 
           raisedBy: { kind: 'person' as const, id: actor.id },
           raisedAt: at,
           dueAt,
+          carryOutFor: employeeId,
         },
       ],
     };
@@ -465,15 +489,33 @@ export function resumeQuestion(employeeId: string, roleId: RoleId): string {
 export function enableEmployeeInWorkspace(state: EnablementState, actor: EnablementActor, employeeId: string, reason: string, at: string): EnablementResult {
   const entry = catalogueEntry(employeeId);
   if (!entry) return { ok: false, why: 'Not in the catalogue.' };
-  if (entry.status === 'designed') return { ok: false, why: DESIGNED_CANNOT_ENABLE };
-  const step = enableEmployee(state.setup, actor.id, employeeId, reason, at);
+  const liveNow = switchedOnIds(state.cases).includes(employeeId);
+  if (entry.status === 'designed' && !liveNow) return { ok: false, why: DESIGNED_CANNOT_ENABLE };
+  const step = enableEmployee(state.setup, actor.id, employeeId, reason, at, liveNow);
   if (!step.ok) return { ok: false, why: step.reason };
   let cases = [...state.cases];
   const who = setupPersonWithRole(state.setup, actor.id);
   const record = step.next.enabledEmployees[employeeId];
   const raised: string[] = [];
+  // Item 3: during set-up a resume is the assignment's own set-up proposal, back with the role
+  // owner: in the set-up Inbox and Cases like any proposal, decided on its set-up case page.
+  const inSetUp = setupInProgress(state.setup) && !state.setup.goLive.carriedOutById;
+  let assignments = step.next.digital.assignments;
   const paused = (record.paused ?? []).map((p) => {
-    if (p.resumedById) return p;
+    if (resumeStanding(step.next, p) !== 'waiting') return p;
+    if (inSetUp) {
+      const a = assignments.find((x) => x.id === p.assignmentId);
+      if (!a) return p;
+      if (a.status !== 'waiting') {
+        assignments = assignments.map((x) =>
+          x.id === a.id
+            ? { ...x, status: 'waiting' as const, decidedById: null, reason: '', moveUp: null, actsWithinLimitsFor: undefined, proposedById: actor.id, proposedAt: at.slice(11, 16), proposedDay: setupLogDay(state.setup) }
+            : x,
+        );
+      }
+      raised.push(a.id);
+      return { ...p, resumeCaseId: a.id };
+    }
     const open = p.resumeCaseId ? cases.find((c) => c.id === p.resumeCaseId && isOpen(c)) : undefined;
     if (open) return p;
     const c = setupApprovalCase({
@@ -493,7 +535,14 @@ export function enableEmployeeInWorkspace(state: EnablementState, actor: Enablem
     raised.push(c.id);
     return { ...p, resumeCaseId: c.id };
   });
-  const setup: SetupState = { ...step.next, enabledEmployees: { ...step.next.enabledEmployees, [employeeId]: { ...record, ...(paused.length ? { paused } : {}) } } };
+  // "Ask to enable": every open request about it closes, enabled.
+  const asks = openAskCases(cases, employeeId);
+  cases = cases.map((c) => (asks.some((a) => a.id === c.id) ? closeAsk(c, actor.id, at, 'done', ASK_CLOSED_ENABLED) : c));
+  const setup: SetupState = {
+    ...step.next,
+    digital: { ...step.next.digital, assignments },
+    enabledEmployees: { ...step.next.enabledEmployees, [employeeId]: { ...record, ...(paused.length ? { paused } : {}) } },
+  };
   const log: LogDraft = {
     id: `log-enable-${employeeId}-${at}`,
     tab: 'Change history',
@@ -505,15 +554,16 @@ export function enableEmployeeInWorkspace(state: EnablementState, actor: Enablem
     actorType: 'Person',
     actorPersonId: actor.id,
     actorRole: roleWords(who),
-    event: `${step.log.event}${raised.length ? `. ${plural(raised.length, 'resume case', 'resume cases')} raised for the role owner: ${raised.join(', ')}` : ''}.`,
+    event: `${step.log.event}${raised.length ? `. ${plural(raised.length, 'resume case', 'resume cases')} raised for the role owner: ${raised.join(', ')}` : ''}${asks.length ? `. ${plural(asks.length, 'request to enable it', 'requests to enable it')} closed: ${asks.map((a) => a.id).join(', ')}` : ''}.`,
     outcome: 'Completed',
-    ...(raised[0] ? { caseId: raised[0] } : {}),
+    ...(raised[0] ? { caseId: raised[0] } : asks[0] ? { caseId: asks[0].id } : {}),
   };
   return {
     ok: true,
     setup,
     cases,
-    stops: state.stops,
+    // A stop by a disable with nothing paused to resume (never assigned, or switched on) lifts now.
+    stops: liftResumedStops(setup, state.stops),
     logs: [log],
     toast: raised.length
       ? `${entry.name} enabled for ${ORGANISATION_SHORT_NAME}. Nothing resumed: ${raised.length === 1 ? 'its role owner decides' : 'the role owners decide'} in ${raised.join(', ')}.`
@@ -543,12 +593,27 @@ export function applyResumeDecision(
 }
 
 /** Its mode after a resume: always "proposes only" (section 14.2), whatever the job card says. */
-export function resumedInProposesOnly(setup: Pick<SetupState, 'enabledEmployees'>, employeeId: string): boolean {
-  return (enablementOf(setup, employeeId)?.paused ?? []).some((p) => p.resumedById);
+export function resumedInProposesOnly(setup: EnablementSetup, employeeId: string): boolean {
+  return (enablementOf(setup, employeeId)?.paused ?? []).some((p) => resumeStanding(setup, p) === 'resumed');
+}
+
+/**
+ * Item 3: a stop recorded by a disable is lifted once the digital employee is enabled and no former
+ * assignment waits to resume. The set-up path (the owner approves its ASG proposal) calls this after
+ * each set-up step; the daily path lifts it in `applyResumeDecision`.
+ */
+export function liftResumedStops(setup: EnablementSetup, stops: Stops): Stops {
+  const lift = stops.employees.filter(
+    (id) => stops.causes?.[id] === DISABLED_CAUSE && isEnabledIn(setup, id) && pausedAssignments(setup, id).length === 0,
+  );
+  if (lift.length === 0) return stops;
+  const causes = { ...(stops.causes ?? {}) };
+  for (const id of lift) delete causes[id];
+  return { ...stops, employees: stops.employees.filter((id) => !lift.includes(id)), causes };
 }
 
 /** The state line under an assignment: "Paused, was disabled" until its owner approves resuming it. */
-export function assignmentEnablementLine(setup: Pick<SetupState, 'enabledEmployees'>, employeeId: string): string | null {
+export function assignmentEnablementLine(setup: EnablementSetup, employeeId: string): string | null {
   // While disabled, the switch and the card's status already say so.
   if (!isEnabledIn(setup, employeeId)) return null;
   const waiting = pausedAssignments(setup, employeeId);
@@ -582,15 +647,19 @@ export interface EnableSwitchView {
   previewLines: string[];
   /** The typed word, when one is needed to disable. */
   confirmationWord: string | null;
+  /** Open "Ask to enable" requests about it: "S2P-6125 · asked by Ana Ruiz (Admin) at 10:42". */
+  asks: { caseId: string; line: string }[];
+  /** May this person decline them (the Admin, who may enable)? */
+  mayDeclineAsks: boolean;
 }
 
 export function enableSwitchView(state: EnablementState, personId: string, employeeId: string): EnableSwitchView {
   const entry = catalogueEntry(employeeId);
-  const designed = !entry || entry.status === 'designed';
+  const designed = !entry || (entry.status === 'designed' && !switchedOnIds(state.cases).includes(employeeId));
   const on = isEnabledIn(state.setup, employeeId);
   const steps = publishedStepsUsing(state.versions, employeeId);
   const preview = disablePreview(state, employeeId);
-  const access = designed ? { allowed: false, reason: DESIGNED_CANNOT_ENABLE } : on ? disableAccess(state.setup, personId, employeeId) : enableAccess(state.setup, personId);
+  const access = designed ? { allowed: false, reason: DESIGNED_CANNOT_ENABLE } : on ? disableAccess(state.setup, personId, employeeId, state.cases) : enableAccess(state.setup, personId);
   const record = enablementOf(state.setup, employeeId);
   const by = record ? setupPersonWithRole(state.setup, record.by) : '';
   return {
@@ -604,11 +673,18 @@ export function enableSwitchView(state: EnablementState, personId: string, emplo
     stateLine: assignmentEnablementLine(state.setup, employeeId),
     lastChange: record ? `${record.enabled ? 'Enabled' : 'Disabled'} by ${by} on ${dayShort(record.at)} at ${record.at.slice(11, 16)}. Reason: ${record.reason}` : null,
     mayChange: access.allowed,
-    readOnlyLine: access.allowed ? null : designed ? null : `${whoCanChangeLine(state.setup, employeeId)}`,
+    readOnlyLine: access.allowed ? null : designed ? null : `${whoCanChangeLine(state.setup, employeeId, state.cases)}`,
     assigned: preview.assigned,
     preview,
     previewLines: disablePreviewLines(preview),
     confirmationWord: preview.assigned ? DISABLE_CONFIRMATION_WORD : null,
+    asks: on
+      ? []
+      : openAskCases(state.cases, employeeId).map((c) => ({
+          caseId: c.id,
+          line: `${c.id} · asked by ${c.raisedByLabel ?? 'a person'} on ${dayShort(c.raisedAt ?? '')} at ${(c.raisedAt ?? '').slice(11, 16)}`,
+        })),
+    mayDeclineAsks: enableAccess(state.setup, personId).allowed,
   };
 }
 
@@ -620,6 +696,10 @@ export interface EnablementControl {
   onEnable: (employeeId: string, reason: string) => string | null;
   /** Returns the refusal, or null when it was disabled. */
   onDisable: (employeeId: string, reason: string, confirmation: string) => string | null;
+  /** "Ask to enable" from the flow editor: returns the refusal, or null when the request was raised. */
+  onAskToEnable: (employeeId: string) => string | null;
+  /** An Admin declines an "Ask to enable" request with a reason: returns the refusal, or null. */
+  onDeclineAsk: (caseId: string, reason: string) => string | null;
 }
 
 /**
@@ -642,6 +722,8 @@ export function enablementControl(
     personId: actor.id,
     onEnable: (employeeId, reason) => run(enableEmployeeInWorkspace(state, actor, employeeId, reason, now())),
     onDisable: (employeeId, reason, confirmation) => run(disableEmployee(state, actor, employeeId, { reason, confirmation, at: now() })),
+    onAskToEnable: (employeeId) => run(askToEnable(state, actor, employeeId, now())),
+    onDeclineAsk: (caseId, reason) => run(declineAskToEnable(state, actor, caseId, reason, now())),
   };
 }
 
@@ -677,3 +759,211 @@ export function flowStepEnablementProblems(
     }),
   );
 }
+
+// ---- "Ask to enable" (Iris FE-06, Kiran 14.4): from the flow editor's "Objects" list ----
+
+/** How an "Ask to enable" request closes. */
+export const ASK_CLOSED_ENABLED = 'Enabled';
+export const ASK_CLOSED_DECLINED = 'Declined';
+
+/** The request's words in the Admin's Inbox. */
+export const askToEnableText = (employeeName: string): string => `Enable the ${employeeName} for ${ORGANISATION_SHORT_NAME}`;
+
+/** Open "Ask to enable" requests about a digital employee. */
+export function openAskCases(cases: readonly OperationalCase[], employeeId?: string): OperationalCase[] {
+  return cases.filter((c) => c.enablement?.kind === 'ask' && (employeeId === undefined || c.enablement.employeeId === employeeId) && c.status !== 'Resolved' && c.closedOutcome === undefined);
+}
+
+function closeAsk(c: OperationalCase, personId: string, at: string, outcome: 'done' | 'cannot', closedOutcome: string, reason?: string): OperationalCase {
+  const text = outcome === 'done' ? `enabled it for ${ORGANISATION_SHORT_NAME}, which closed this request.` : `declined to enable it: ${reason ?? ''}.`;
+  return {
+    ...c,
+    addedActivity: [{ at: activityTime(at), actor: { kind: 'person', personId, roleId: 'admin' }, text }, ...(c.addedActivity ?? [])],
+    status: 'Resolved',
+    closedOutcome,
+    updatedAt: clockWords(at),
+    requests: (c.requests ?? []).map((r) => (r.done ? r : { ...r, done: { personId, at, outcome, ...(reason ? { reason } : {}) } })),
+  };
+}
+
+/**
+ * Who sees "Ask to enable": a person with the right to edit the flow (flow.edit) and not to enable
+ * (agent.enable). The Admin enables directly, so the link is not theirs.
+ */
+export function mayAskToEnable(setup: SetupState, personId: string): boolean {
+  const person = setupAccessPerson(setup, personId);
+  return can(person, 'flow.edit').allowed && !can(person, 'agent.enable').allowed;
+}
+
+/** Why this person may not ask to enable this one now, or null. */
+export function askToEnableRefusal(state: EnablementState, personId: string, employeeId: string): string | null {
+  const entry = catalogueEntry(employeeId);
+  if (!entry) return 'Not in the catalogue.';
+  if (entry.status === 'designed' && !switchedOnIds(state.cases).includes(employeeId)) return DESIGNED_CANNOT_ENABLE;
+  if (isEnabledIn(state.setup, employeeId)) return `The ${entry.name} is already enabled for ${ORGANISATION_SHORT_NAME}.`;
+  if (!mayAskToEnable(state.setup, personId)) {
+    return can(setupAccessPerson(state.setup, personId), 'agent.enable').allowed
+      ? 'You can enable it yourself.'
+      : 'Only a person who can edit the process flow can ask to enable a digital employee.';
+  }
+  const open = openAskCases(state.cases, employeeId)[0];
+  if (open) return `Already asked in ${open.id}. It closes when an Admin enables it or declines.`;
+  return null;
+}
+
+/**
+ * "Ask to enable": a request in the Admin's Inbox, on a case listed in Cases, logged. It closes when
+ * an Admin enables the digital employee (`enableEmployeeInWorkspace`) or declines with a reason
+ * (`declineAskToEnable`). Asking grants nothing.
+ */
+export function askToEnable(state: EnablementState, actor: EnablementActor, employeeId: string, at: string): EnablementResult {
+  const refusal = askToEnableRefusal(state, actor.id, employeeId);
+  if (refusal) return { ok: false, why: refusal };
+  return raiseAskToEnable(state, actor, employeeId, at);
+}
+
+/**
+ * The request itself, once `askToEnableRefusal` allowed it. [decide] Exported apart because no
+ * seeded role holds flow.edit without agent.enable today, so tests raise it here directly.
+ */
+export function raiseAskToEnable(state: EnablementState, actor: EnablementActor, employeeId: string, at: string): EnablementResult {
+  const open = openAskCases(state.cases, employeeId)[0];
+  if (open) return { ok: false, why: `Already asked in ${open.id}. It closes when an Admin enables it or declines.` };
+  if (isEnabledIn(state.setup, employeeId)) return { ok: false, why: `The ${employeeName(employeeId)} is already enabled for ${ORGANISATION_SHORT_NAME}.` };
+  const name = employeeName(employeeId);
+  const runsUnder = catalogueEntry(employeeId)?.runsUnderRoleId ?? getDigitalEmployeeProfile(employeeId)?.runsUnderRoleId ?? 'ap-lead';
+  const who = setupPersonWithRole(state.setup, actor.id);
+  const id = nextFreeCaseId(state.cases);
+  const base = setupApprovalCase({
+    id,
+    kind: 'agent-assignment',
+    question: `Ask to enable the ${name} for ${ORGANISATION_SHORT_NAME}`,
+    concernsRoleId: runsUnder,
+    raisedBy: { kind: 'person', id: actor.id },
+    raisedByLabel: who,
+    raisedAt: at,
+    stage: stageOf(employeeId, publishedStepsUsing(state.versions, employeeId)),
+    stageLine: 'Digital employees · Ask to enable',
+    summary: `${who} asked an Admin to enable the ${name} for ${ORGANISATION_SHORT_NAME}, to use it in the process flow. Enabling grants nothing: the owner of ${roleName(runsUnder)} still approves any assignment.`,
+  });
+  const c: OperationalCase = {
+    ...base,
+    status: 'In progress',
+    needsDecision: false,
+    decidingRoleId: null,
+    timeLimitAt: null,
+    assignedTo: roleName('admin'),
+    decidesText: roleName('admin'),
+    proposedAction: 'Nothing to decide here. An Admin enables it, or declines with a reason.',
+    enablement: { employeeId, kind: 'ask' },
+    requests: [
+      {
+        id: `${id}-ASK`,
+        toRoleId: 'admin',
+        text: askToEnableText(name),
+        raisedBy: { kind: 'person', id: actor.id },
+        raisedAt: at,
+        dueAt: addHoursIso(at, DEFAULT_TIME_LIMIT_HOURS),
+      },
+    ],
+  };
+  const log: LogDraft = {
+    id: `log-ask-enable-${employeeId}-${at}`,
+    tab: 'Change history',
+    at,
+    flow: 'Source to Pay',
+    process: 'source-to-pay',
+    department: 'Oversight',
+    actor: actor.name,
+    actorType: 'Person',
+    actorPersonId: actor.id,
+    actorRole: roleWords(who),
+    event: `${who} asked an Admin to enable ${name} for ${ORGANISATION_SHORT_NAME} (${id}).`,
+    outcome: 'Completed',
+    caseId: id,
+  };
+  return { ok: true, setup: state.setup, cases: [...state.cases, c], stops: state.stops, logs: [log], toast: `Asked. ${id} is in the Admin's Inbox.` };
+}
+
+/** An Admin declines an "Ask to enable" request, with a reason. The asker sees why on the case. */
+export function declineAskToEnable(state: EnablementState, actor: EnablementActor, caseId: string, reason: string, at: string): EnablementResult {
+  const c = openAskCases(state.cases).find((x) => x.id === caseId);
+  if (!c || !c.enablement) return { ok: false, why: 'This request is already closed.' };
+  const access = enableAccess(state.setup, actor.id);
+  if (!access.allowed) return { ok: false, why: access.reason };
+  const trimmed = reason.trim().replace(/[.\s]+$/, '');
+  if (!trimmed) return { ok: false, why: 'Give a reason to decline.' };
+  const who = setupPersonWithRole(state.setup, actor.id);
+  const name = employeeName(c.enablement.employeeId);
+  const log: LogDraft = {
+    id: `log-ask-decline-${caseId}-${at}`,
+    tab: 'Change history',
+    at,
+    flow: 'Source to Pay',
+    process: 'source-to-pay',
+    department: 'Oversight',
+    actor: actor.name,
+    actorType: 'Person',
+    actorPersonId: actor.id,
+    actorRole: roleWords(who),
+    event: `${who} declined to enable ${name} for ${ORGANISATION_SHORT_NAME} (${caseId}). Reason: ${trimmed}.`,
+    outcome: 'Completed',
+    caseId,
+  };
+  return {
+    ok: true,
+    setup: state.setup,
+    cases: state.cases.map((x) => (x.id === caseId ? closeAsk(x, actor.id, at, 'cannot', ASK_CLOSED_DECLINED, trimmed) : x)),
+    stops: state.stops,
+    logs: [log],
+    toast: `${caseId} declined. The ${name} stays not enabled.`,
+  };
+}
+
+// ---- Demo controls: "Switch on three more digital employees" goes through enablement ----
+
+export const SWITCH_ON_ENABLE_REASON = 'Live in the catalogue from today; enabled so it can start in "proposes only".';
+
+/**
+ * Item 4: the three designed digital employees the Demo control switches on become live, and each
+ * is enabled for the organisation through `enableEmployeeInWorkspace`, by the signed-in Admin with a
+ * reason, in the same state update. Anyone else is refused with the reason, and nothing changes.
+ */
+export function switchOnThroughEnablement(
+  state: EnablementState,
+  actor: EnablementActor,
+  employeeIds: readonly string[],
+  at: string,
+): { ok: true; result: Extract<EnablementResult, { ok: true }> } | { ok: false; why: string } {
+  const access = enableAccess(state.setup, actor.id);
+  if (!access.allowed) {
+    return { ok: false, why: `Switching them on enables them for ${ORGANISATION_SHORT_NAME}, and only an Admin does that. Switch person to an Admin, such as Morgan Ellis.` };
+  }
+  let cur: EnablementState = state;
+  const logs: LogDraft[] = [];
+  for (const id of employeeIds) {
+    if (isEnabledIn(cur.setup, id)) continue;
+    const r = enableEmployeeInWorkspace(cur, actor, id, SWITCH_ON_ENABLE_REASON, at);
+    if (!r.ok) return { ok: false, why: r.why };
+    cur = { ...cur, setup: r.setup, cases: r.cases, stops: r.stops };
+    logs.push(...r.logs);
+  }
+  return { ok: true, result: { ok: true, setup: cur.setup, cases: [...cur.cases], stops: cur.stops, logs, toast: '' } };
+}
+
+/**
+ * Section 14.3 points 4 and 5, for completing requests: a catalogue digital employee that may not
+ * run now (disabled, or paused until its owner resumes it). Requests it raised wake nothing.
+ */
+export function isDisabledForRequests(setup: EnablementSetup, employeeId: string): boolean {
+  return catalogueEntry(employeeId) !== undefined && employeeRunRefusal(setup, employeeId) !== null;
+}
+
+/** Item 6: what "Three more digital employees" disables, as the Admin, when the presenter has not. */
+export const TOUR_DISABLE = {
+  employeeId: TOUR_DISABLE_EMPLOYEE_ID,
+  reason: 'Matching rules are being reviewed after the supplier price change.',
+  confirmation: DISABLE_CONFIRMATION_WORD,
+} as const;
+
+export { TOUR_ENABLE_SWITCH_TARGET } from '../data/setup/enablement';

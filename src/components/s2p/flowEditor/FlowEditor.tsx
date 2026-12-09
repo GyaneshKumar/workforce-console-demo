@@ -37,7 +37,7 @@ interface FlowEditorProps {
   narrowView?: React.ReactNode;
   /** FE-05 load failure: the kept draft could not be read. The canvas is covered until one is chosen. */
   loadFailed?: { onRetry: () => void; onOpenPublished: () => void } | null;
-  /** FE-06 "Ask to enable" in "Objects"; the link shows only when given. */
+  /** Iris FE-06: "Ask to enable" on a "Not enabled for Norvik" item; left out when the person may not ask. */
   onAskToEnable?: (employeeId: string) => void;
 }
 
