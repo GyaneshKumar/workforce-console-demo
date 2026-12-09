@@ -8,6 +8,7 @@ import {
   proposeLateConnection,
   setupRoleHolderIds,
   personName,
+  SETUP_SYSTEMS,
   SYSTEM_ACCESS_LEVELS,
   systemConnection,
   systemFormErrors,
@@ -162,7 +163,13 @@ export const ConnectAnotherSystem: React.FC<{
       </h3>
       {ids.length === 0 ? (
         <p className="mt-1 text-[13.5px]" style={muted}>
-          Every system in the catalogue is connected.
+          {(() => {
+            // QA PR16 2a: only what can be connected here is connected; the planned systems are not.
+            const planned = SETUP_SYSTEMS.filter((s) => s.state === 'planned').map((s) => s.name);
+            return planned.length === 0
+              ? 'Every system in the catalogue is connected.'
+              : `Every system that can be connected now is connected. Not connected yet: ${planned.join('; ')}. These are planned for when later stages go live.`;
+          })()}
         </p>
       ) : (
         <ul className="mt-2 grid gap-3">

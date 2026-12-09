@@ -9,6 +9,7 @@ import { money } from '../data/s2pStory';
 import type { RoleId } from '../types/access';
 import type { CaseActor, CaseChipTone, CaseRelatedRecord, RichText } from '../types/caseDetail';
 import type { OperationalCase, PersonProfile } from '../types/console';
+import type { CaseDetail } from '../types/caseDetail';
 import {
   caseContext,
   caseDocuments,
@@ -453,7 +454,7 @@ export const CasePage: React.FC<CasePageProps> = ({
               <span className="wc-chip wc-chip-primary">Waiting on {roleName(currentRoleId)}</span>
             )}
             {!waitingOnPerson && <span className="wc-chip wc-chip-neutral">{statusWords(record)}</span>}
-            {detail?.businessDates?.map((d) => (
+            {businessDatesShown(detail, record).map((d) => (
               <span key={d} className="wc-chip wc-chip-neutral">
                 {d}
               </span>
@@ -780,3 +781,9 @@ export const CasePage: React.FC<CasePageProps> = ({
     </div>
   );
 };
+
+/** QA PR16 2f: the business date chips, true for the outcome a person chose, or as raised. */
+function businessDatesShown(detail: CaseDetail | undefined, record: OperationalCase): string[] {
+  const outcome = decidedOutcome(record);
+  return (outcome && detail?.businessDatesAfter?.[outcome.id]) ?? detail?.businessDates ?? [];
+}

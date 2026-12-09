@@ -4681,6 +4681,8 @@ export interface AssignmentCase {
    * when a move-up is approved. Every other step it proposes; a people-only step never appears here.
    */
   actsWithinLimitsFor?: string[];
+  /** QA PR16 2b: the ISO day it was approved, when that was after go-live (the late path). */
+  approvedAfterGoLiveIso?: string;
 }
 
 /** What the Admin proposes: a digital employee, the role it runs under and its scope (default: the role's full scope). */
@@ -4743,6 +4745,19 @@ export function workspaceEmployeeState(state: SetupState, employeeId: string): {
 /** The catalogue id of a digital employee the flow names. */
 export function catalogueIdNamed(name: string): string | null {
   return rosterEntry(name)?.id ?? setupCatalogue().find((c) => c.name === name)?.employeeId ?? null;
+}
+
+/**
+ * QA PR16 2b: the ISO day a live digital employee went live in this workspace: go-live, or later
+ * when it was approved after go-live or a system it needs was connected after go-live.
+ */
+export function liveSinceIso(state: SetupState, employeeId: string): string {
+  const days = [GO_LIVE_DAY_ISO];
+  const approved = state.digital.assignments.find((a) => a.employeeId === employeeId && a.status === 'approved');
+  if (approved?.approvedAfterGoLiveIso) days.push(approved.approvedAfterGoLiveIso);
+  const needs: readonly string[] = catalogueEntry(employeeId)?.needsSystemIds ?? [];
+  for (const l of state.systems.late ?? []) if (l.status === 'approved' && needs.includes(l.systemId)) days.push(l.raisedIso.slice(0, 10));
+  return days.sort().at(-1) ?? GO_LIVE_DAY_ISO;
 }
 
 /** The digital employees live in this workspace: what "Digital employees running" and every "· live" chip count. */
@@ -4992,7 +5007,10 @@ export function decideAssignment(
   }
   const name = catalogueEntry(c.employeeId)?.name ?? c.employeeId;
   const status: AssignmentStatus = outcome === 'approve' ? 'approved' : outcome === 'decline' ? 'declined' : 'sent-back';
-  const assignments = state.digital.assignments.map((a) => (a.id === caseId ? { ...a, status, decidedById: personId, reason: trimmed } : a));
+  const lateIso = outcome === 'approve' && state.goLive.carriedOutById ? setupClockIso(state) : undefined;
+  const assignments = state.digital.assignments.map((a) =>
+    a.id === caseId ? { ...a, status, decidedById: personId, reason: trimmed, ...(lateIso ? { approvedAfterGoLiveIso: lateIso } : {}) } : a,
+  );
   const declined =
     outcome === 'decline'
       ? [...state.digital.declined, { employeeId: c.employeeId, inputsKey: c.inputsKey, reason: trimmed, byId: personId }]

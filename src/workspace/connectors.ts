@@ -86,6 +86,8 @@ export function connectorFromSetup(setup: Pick<SetupState, 'systems'>, id: Conne
   const c = systemConnection(setup, id);
   const access = c?.access ?? 'read-only';
   const label = SYSTEM_ACCESS_LEVELS.find((a) => a.id === access)?.label ?? 'Read only';
+  // QA PR16 2c: a system connected after stage 3 shows the day its connection was approved here.
+  const late = (setup.systems.late ?? []).find((l) => l.systemId === id && l.status === 'approved');
   return {
     id: setupConnectorId(id),
     name: spec.system.name,
@@ -93,7 +95,7 @@ export function connectorFromSetup(setup: Pick<SetupState, 'systems'>, id: Conne
     environment: 'Production',
     authMethod: 'API key stored in vault',
     status: 'Connected',
-    lastSync: c?.test?.at ? `${SYSTEMS_LOG_DAY} · ${c.test.at}` : SYSTEMS_LOG_DAY,
+    lastSync: late?.decidedLabel ?? (c?.test?.at ? `${SYSTEMS_LOG_DAY} · ${c.test.at}` : SYSTEMS_LOG_DAY),
     usedBy: ['source-to-pay'],
     process: 'source-to-pay',
     department: 'Operations',
