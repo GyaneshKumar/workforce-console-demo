@@ -15,6 +15,7 @@ import type { RoleId } from '../../types/access';
 import type { OperationalCase } from '../../types/console';
 import {
   addMinutes,
+  assignmentProposedDay,
   type AssignmentCase,
   catalogueEntry,
   DIGITAL_LOG_DAY,
@@ -191,7 +192,7 @@ export function joiningRecord(state: SetupState, employeeId: string): JoiningRec
       n: 1,
       title: `Proposed for the ${role} role`,
       detail: `By ${personName(a.proposedById)}, ${setupPersonLabel(state, a.proposedById)}. ${a.changes.length ? `${a.changes.join('. ')}.` : 'As recommended.'}`,
-      when: `${DIGITAL_LOG_DAY} · ${a.proposedAt}`,
+      when: `${assignmentProposedDay(a)} · ${a.proposedAt}`,
     },
     {
       n: 2,

@@ -82,6 +82,7 @@ import { dayZeroLogEntries, dayZeroView, firstDayView, firstDayWaitingCount, isD
 import { SetupInbox } from './components/setup/SetupInbox';
 import { SetupCaseOpener } from './components/setup/SetupCaseLink';
 import { SetupCasePage } from './pages/setup/SetupCasePage';
+import { firstDayInboxFor } from './domain/firstDayInbox';
 import { isSetupCaseId, openSetupInboxItems, setupCasesFor, inboxWaitingCount, setupInboxCount, setupInboxFor, setupInformationFor, setupItemWith } from './domain/setupInbox';
 import { tourAllProgressText } from './data/setupTourProgress';
 import { isSetupTourMove, runSetupTourMove, tourActionDone, TOUR_DECISION_ACTIONS, setupTourAdaptedBody } from './data/setupTourMoves';
@@ -203,7 +204,7 @@ import { isoFromDateLabel, logDayLabel } from './audit/ledger';
 import { isEmployeeStopped, isProcessStopped, NO_STOPS, requestStop, withoutStoppedWork, type Stops, type StopTarget } from './access/stops';
 import { evidenceControl } from './utils/evidenceControl';
 import { formatProcessLabel } from './utils/format';
-import { getDecisionsForUser, inboxBadgeFor, raisedLine } from './utils/inboxDecisions';
+import { getDecisionsForUser, inboxBadgeFor, raisedLine, requestSentLine } from './utils/inboxDecisions';
 import { can, holdsRole } from './access/can';
 import { joinOr } from './access/wording';
 import { caseResource } from './access/caseResource';
@@ -2253,6 +2254,12 @@ export default function App() {
   );
   // Access spec section 10, R14: the badge counts decisions and requests; information never counts.
   const inboxCount = useMemo(() => inboxBadgeFor(currentUser, viewCases, lifecycle.now), [currentUser, viewCases, lifecycle.now]);
+  // QA PR17 tessa5 item 1: after a new organisation's go-live, one selector gives the badge, the headline and the list.
+  const firstDayInbox = useMemo(
+    () => (firstDayOn ? firstDayInboxFor(setup, currentUser, viewCases, lifecycle.now, goLiveLogCheck) : null),
+    [firstDayOn, setup, currentUser, viewCases, lifecycle.now, goLiveLogCheck],
+  );
+  const waitingCount = firstDayInbox ? firstDayInbox.count : inboxWaitingCount(setup, currentUser.id, goLiveLogCheck, inboxCount, dayZero);
   // A tour caption that states a count reads it from the cases on screen (TourStep.liveText).
   // The set-up tour's closing card names what is still waiting, and for whom (each in that person's Inbox).
   // A step that decides every item of a kind (`inbox.all`) shows where it stands, so each Next visibly moves the card on.
@@ -2406,10 +2413,13 @@ export default function App() {
             <FirstDayInbox
               setup={setup}
               personId={currentUser.id}
-              decisionIds={decisionsForUser.map((c) => c.id)}
-              waitingCount={inboxWaitingCount(setup, currentUser.id, goLiveLogCheck, inboxCount, dayZero)}
+              decisionIds={(firstDayInbox?.firstDay ?? []).map((c) => c.id)}
+              waitingCount={waitingCount}
               decidedIds={cases.filter((c) => c.status === 'Resolved').map((c) => c.id)}
-              otherDecisions={decisionsForUser.filter((c) => !firstDayCases(setup).some((f) => f.id === c.id)).map((c) => ({ id: c.id, title: c.title, raised: raisedLine(c) }))}
+              otherDecisions={[
+                ...(firstDayInbox?.otherDecisions ?? []).map((c) => ({ id: c.id, opens: c.id, title: c.title, raised: raisedLine(c) })),
+                ...(firstDayInbox?.requests ?? []).flatMap((r) => (r.caseId ? [{ id: r.id, opens: r.caseId, title: r.text, raised: requestSentLine(r) }] : [])),
+              ]}
               onTakeCase={(id) => {
                 takeFirstDayCase();
                 openCasePage(id);
@@ -2636,7 +2646,7 @@ export default function App() {
             key={currentUser.id}
             setup={setup}
             currentUser={currentUser}
-            waitingCount={inboxWaitingCount(setup, currentUser.id, goLiveLogCheck, inboxCount, dayZero)}
+            waitingCount={waitingCount}
             eyebrow={welcomeFirst ? `${setupDayLabel(setup)} · Your first day in the console` : 'My role'}
             onOpenInbox={() => navigate('inbox')}
             onGoHome={() => navigate('home')}
@@ -2713,7 +2723,7 @@ export default function App() {
         currentUser={currentUser}
         businessDay={businessDay}
         // IN-01: one Inbox, so one badge: set-up items and daily items, on every screen. Cases and Supervisor show real counts too.
-        inboxCount={inboxWaitingCount(setup, currentUser.id, goLiveLogCheck, inboxCount, dayZero)}
+        inboxCount={waitingCount}
         caseCount={(dayZero ? 0 : needsAPersonCaseCount) + setupCaseRows.filter((c) => c.status === 'Needs a person').length}
         supervisorCount={dayZero || firstDayOn ? 0 : supervisorIncidentCount}
         emergencyStop={workforceStopped}

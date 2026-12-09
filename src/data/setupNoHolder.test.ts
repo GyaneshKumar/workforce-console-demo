@@ -21,12 +21,24 @@ import {
   startSetup,
   approveMapping,
   approveAccessRequestRefusal,
+  declineRecommendation,
+  firstDayCaseRecords,
+  lateRecommendations,
+  proposeAssignment,
+  runFirstCycle,
+  setupLogDay,
   type SetupState,
   type SetupStep,
 } from './setupData';
 import { isSetupTourMove, runTourStepAction } from './setupTourMoves';
 import { openSetupInboxItems, setupWhyLine, type SetupInboxItem } from '../domain/setupInbox';
 import { firstDayView } from '../domain/orgMode';
+import { firstDayInboxFor } from '../domain/firstDayInbox';
+import { findSetupInboxItem } from '../domain/setupInbox';
+import { PEOPLE } from './mockData';
+import { casesInView } from '../utils/casesInView';
+import { setFirstDayClock, demoNow } from '../utils/demoClock';
+import { requestsFor } from '../access/requests';
 import {
   acceptGapRefusal,
   goLiveChecks,
@@ -51,6 +63,8 @@ const held = (s: SetupState): RoleId[] => ROLES.filter((r) => setupRoleHolders(s
 
 /** When true, the Admin never proposes a holder by hand: the run stops at the stated block. */
 let noHand = false;
+/** The stage from which the Admin proposes a holder by hand (QA Run A: 7, at go-live). */
+let handFromStage = 0;
 
 /** The decision the Inbox item asks for, made by the first person it names. */
 function actOn(s: SetupState, item: SetupInboxItem): SetupStep | null {
@@ -82,7 +96,7 @@ function actOn(s: SetupState, item: SetupInboxItem): SetupStep | null {
     case 'carry-out':
       return carryOutGoLive(s, p);
     case 'role-gap': {
-      if (noHand) return null;
+      if (noHand || s.stage < handFromStage) return null;
       if (!item.roleId || s.people.requests[item.roleId]?.status === 'waiting') return null;
       // The first person read from the kept groups whose request its owner can approve (no conflict).
       for (const c of byHandCandidates(s)) {
@@ -98,6 +112,20 @@ function actOn(s: SetupState, item: SetupInboxItem): SetupStep | null {
   }
 }
 
+/** At go-live, a recommendation whose role got a holder late: "Propose it" or "Not now" (QA PR17 tessa5). */
+type LatePath = 'propose' | 'not-now' | null;
+function lateMove(s: SetupState, path: Exclude<LatePath, null>): SetupStep | null {
+  const rec = lateRecommendations(s).find((r) => !s.digital.assignments.some((a) => a.employeeId === r.employeeId && a.status === 'waiting'));
+  if (!rec) return null;
+  const step =
+    path === 'not-now'
+      ? declineRecommendation(s, MORGAN, rec, 'Exceptions are checked in the ERP by the AP team for now')
+      : proposeAssignment(s, MORGAN, { employeeId: rec.employeeId, roleId: rec.roleId });
+  if (step.ok) lateSeen.push({ state: s, step });
+  return step;
+}
+const lateSeen: { state: SetupState; step: Extract<SetupStep, { ok: true }> }[] = [];
+
 function checkInvariants(s: SetupState, label: string) {
   const roles = held(s);
   for (const item of openSetupInboxItems(s)) {
@@ -112,12 +140,16 @@ function checkInvariants(s: SetupState, label: string) {
   }
 }
 
-function driveToGoLive(leaveOut: string): { state: SetupState; log: string[] } {
+function driveToGoLive(leaveOut: string, late: LatePath = null): { state: SetupState; log: string[]; firstDay: SetupState | null } {
   let s = startSetup();
+  let firstDay: SetupState | null = null;
+  // QA Run A: with a late path, the holder is proposed by hand only at go-live (stage 8).
+  handFromStage = late ? 7 : 0;
   const log: string[] = [];
   const apply = (r: SetupStep | null) => {
     if (r?.ok) {
       s = r.next;
+      if (s.goLive.firstCycleRan && !s.goLive.monthEndPassed && !firstDay) firstDay = s;
       log.push(r.log.event, ...(r.more ?? []).map((m) => m.event));
       return true;
     }
@@ -126,6 +158,7 @@ function driveToGoLive(leaveOut: string): { state: SetupState; log: string[] } {
   for (const step of track.steps) {
     if (!step.action || !(isSetupTourAction(step.action) || isSetupTourMove(step.action))) continue;
     if (s.stage === 1) s = setGroupKeep(s, leaveOut, false);
+    if (late) apply(lateMove(s, late));
     if (apply(runTourStepAction(s, step.action, step.personaId ?? track.personaId))) {
       checkInvariants(s, `${leaveOut} after ${step.action}`);
       continue;
@@ -135,11 +168,13 @@ function driveToGoLive(leaveOut: string): { state: SetupState; log: string[] } {
       const items = openSetupInboxItems(s).filter((x) => x.inboxKind !== 'information');
       if (!items.some((x) => apply(actOn(s, x)))) break;
       checkInvariants(s, `${leaveOut} while unblocking ${step.action}`);
+      if (late) apply(lateMove(s, late));
     }
     apply(runTourStepAction(s, step.action, step.personaId ?? track.personaId));
     if (s.goLive.carriedOutById) break;
   }
   for (let i = 0; i < 40 && !s.goLive.carriedOutById; i += 1) {
+    if (late) apply(lateMove(s, late));
     const items = openSetupInboxItems(s).filter((x) => x.inboxKind !== 'information');
     if (!items.some((x) => apply(actOn(s, x)))) {
       if (process.env.DBG) for (const x of items) { const r = actOn(s, x); console.log(x.id, r && !r.ok ? r.reason : r); }
@@ -147,7 +182,8 @@ function driveToGoLive(leaveOut: string): { state: SetupState; log: string[] } {
     }
     checkInvariants(s, `${leaveOut} at the end`);
   }
-  return { state: s, log };
+  handFromStage = 0;
+  return { state: s, log, firstDay };
 }
 
 describe('a role left without a holder at stage 2 (PR 17 item 1, Kiran section 13)', () => {
@@ -282,5 +318,68 @@ describe('a role left without a holder at stage 2 (PR 17 item 1, Kiran section 1
     const people = byHandCandidates(state);
     expect(people.length).toBeGreaterThan(0);
     expect(people.some((p) => /Supplier contact/.test(p.jobTitle))).toBe(false);
+  });
+});
+
+// QA PR17 tessa5 item 1: on the first day, the Inbox badge, the headline count and the rows listed
+// come from one selector, for every confirmed person, and every listed row opens.
+describe('the first day Inbox: badge, headline and list agree (QA PR17 tessa5)', () => {
+  const runs: [string, string | null, LatePath][] = [
+    ['default', null, null],
+    ['without SG-Finance-CFO', 'SG-Finance-CFO', null],
+    ['without SG-Finance-Controllers', 'SG-Finance-Controllers', null],
+    ['without SG-AP-Leads, "Propose it"', 'SG-AP-Leads', 'propose'],
+    ['without SG-AP-Leads, "Not now"', 'SG-AP-Leads', 'not-now'],
+  ];
+  for (const [label, group, late] of runs) {
+    it(`${label}: every confirmed person's count equals the rows listed, and every row opens`, () => {
+      const run = driveToGoLive(group ?? 'none', late);
+      expect(run.state.goLive.carriedOutById, label).toBeTruthy();
+      const cycle = run.firstDay || run.state.goLive.firstCycleRan ? null : runFirstCycle(run.state);
+      if (cycle && !cycle.ok) throw new Error(`${label}: ${cycle.reason}`);
+      const s = run.firstDay ?? (cycle ? cycle.next : run.state);
+      expect(s.goLive.firstCycleRan, label).toBe(true);
+      expect(s.goLive.monthEndPassed, label).toBeFalsy();
+      setFirstDayClock(true);
+      const now = demoNow();
+      const cases = casesInView(firstDayCaseRecords(s), null);
+      const confirmed = s.accounts.map((a) => a.personId);
+      expect(confirmed).toContain(MORGAN);
+      for (const id of confirmed) {
+        const person = PEOPLE.find((p) => p.id === id);
+        if (!person) continue;
+        const inbox = firstDayInboxFor(s, person, cases, now);
+        expect(inbox.count, `${label} ${id}`).toBe(inbox.rows.length);
+        expect(inbox.count, `${label} ${id}`).toBe(inbox.firstDay.length + inbox.otherDecisions.length + inbox.requests.length + inbox.setup.length);
+        for (const row of inbox.rows) {
+          const opens = row.part === 'setup' ? findSetupInboxItem(s, row.opens) !== undefined : cases.some((c) => c.id === row.opens);
+          expect(opens, `${label} ${id}: ${row.id} opens ${row.opens}`).toBe(true);
+        }
+      }
+      // The sample organisation's role-gap request ("Budget owner has no holder") is not this organisation's: never counted.
+      const morgan = PEOPLE.find((p) => p.id === MORGAN)!;
+      expect(requestsFor(morgan, cases, now).some((r) => r.gapRoleId)).toBe(true);
+      expect(firstDayInboxFor(s, morgan, cases, now).rows.some((r) => r.id.startsWith('REQ-GAP-') && !findSetupInboxItem(s, r.id))).toBe(false);
+      if (late === 'not-now') expect(s.digital.declined.length).toBeGreaterThan(0);
+      if (late === 'propose') expect(s.digital.assignments.length).toBeGreaterThan(0);
+    });
+  }
+
+  it('QA PR17 tessa5 item 2: "Not now" and a late proposal at go-live take the set-up clock when written', () => {
+    for (const late of ['not-now', 'propose'] as const) {
+      lateSeen.length = 0;
+      driveToGoLive('SG-AP-Leads', late);
+      expect(lateSeen.length, late).toBeGreaterThan(0);
+      for (const { state, step } of lateSeen) {
+        expect(state.stage, late).toBe(7);
+        expect(setupLogDay(state)).toBe('Wed 10 Jun');
+        expect(step.log.timestamp.startsWith('Wed 10 Jun '), `${late}: ${step.log.timestamp}`).toBe(true);
+        if (late === 'propose') {
+          const a = step.next.digital.assignments.at(-1)!;
+          expect(a.proposedDay).toBe('Wed 10 Jun');
+          expect(openSetupInboxItems(step.next).find((i) => i.id === a.id)?.sentLine).toContain('Wed 10 Jun');
+        }
+      }
+    }
   });
 });
