@@ -148,6 +148,8 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
   const editorRef = useRef<EditorStore | null>(null);
   const persistenceRef = useRef<DraftPersistence | null>(null);
   const [discardAsk, setDiscardAsk] = useState<boolean>(false);
+  /** FE-05: the kept draft was there but could not be read; the editor shows the published version under a notice. */
+  const [draftLoadFailed, setDraftLoadFailed] = useState<boolean>(false);
   const isEditing = editor !== null;
   const draftStage = useOptionalEditorState(editor, (s) => s.stage, null);
   const editSelection = useOptionalEditorState(editor, (s) => s.selection, EMPTY_SELECTION);
@@ -193,7 +195,9 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
     (stage: S2PStageWorkflow, keep: boolean): EditorStore => {
       editorRef.current?.dispose();
       const persistence = keep ? draftPersistence(workspaceId, stage.stageIndex, latestVersion.version) : null;
-      const resumed = persistence?.load() ?? null;
+      const loaded = persistence?.loadResult() ?? { draft: null, failed: false };
+      const resumed = loaded.draft;
+      setDraftLoadFailed(loaded.failed);
       const store = createEditorStore({
         stage: resumed ? resumed.stage : cloneSingleStage(stage),
         persistence,
@@ -220,6 +224,7 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
     persistenceRef.current = null;
     setEditor(null);
     setDiscardAsk(false);
+    setDraftLoadFailed(false);
   }, []);
 
   useEffect(() => () => editorRef.current?.dispose(), []);
@@ -879,6 +884,38 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
                 editor={editor}
                 nodeErrors={validationErrors.nodeErrors}
                 forcePanelsOpen={Boolean(tourTargetId)}
+                publishedStage={activeStageWorkflow}
+                loadFailed={
+                  draftLoadFailed
+                    ? {
+                        onRetry: () => openEditor(activeStageWorkflow, true),
+                        onOpenPublished: () => {
+                          persistenceRef.current?.clear();
+                          setDraftLoadFailed(false);
+                        },
+                      }
+                    : null
+                }
+                narrowView={
+                  <S2PStageCanvas
+                    stage={draftStage}
+                    isEditing={false}
+                    showWorkings={showWorkings}
+                    stepPhases={stepPhases}
+                    selectedViewNodeId={null}
+                    selectedEditNodeId={null}
+                    selectedEditConnectorId={null}
+                    nodeErrors={{}}
+                    connectMode={false}
+                    onSelectViewNode={() => {}}
+                    onSelectEditNode={() => {}}
+                    onSelectEditConnector={() => {}}
+                    onMoveNode={() => {}}
+                    onDeleteNode={() => {}}
+                    onCreateConnector={() => {}}
+                    onDropPaletteNode={() => {}}
+                  />
+                }
                 actions={
                   <>
                     {discardAsk ? (

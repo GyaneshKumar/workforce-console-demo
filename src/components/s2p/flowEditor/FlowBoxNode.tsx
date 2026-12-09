@@ -103,4 +103,17 @@ function useSingleSelected(id: string): boolean {
   return sel.nodeIds.length === 1 && sel.nodeIds[0] === id;
 }
 
-export const FlowBoxNode = memo(FlowBoxNodeComponent);
+/**
+ * A box re-renders only when what it shows changes. React Flow passes the box's place on the
+ * canvas (`positionAbsoluteX`, `positionAbsoluteY`) as props, and those change on every frame of
+ * a drag; the box does not draw them (its wrapper is moved), so they are left out of the check.
+ */
+function sameBoxProps(a: NodeProps<BoxNode>, b: NodeProps<BoxNode>): boolean {
+  for (const key of Object.keys(b) as (keyof NodeProps<BoxNode>)[]) {
+    if (key === 'positionAbsoluteX' || key === 'positionAbsoluteY') continue;
+    if (!Object.is(a[key], b[key])) return false;
+  }
+  return Object.keys(a).length === Object.keys(b).length;
+}
+
+export const FlowBoxNode = memo(FlowBoxNodeComponent, sameBoxProps);

@@ -51,11 +51,24 @@ function kindWord(node: S2PStageNode): string {
   if (node.nodeKind === 'decision') return 'decision';
   if (node.nodeKind === 'approval') return 'approval';
   if (node.nodeKind === 'invoke-digital') return 'digital employee step';
-  return 'process step';
+  const other: Partial<Record<S2PStageNode['nodeKind'], string>> = {
+    start: 'start',
+    end: 'end',
+    check: 'check',
+    wait: 'wait',
+    message: 'message',
+    system: 'system step',
+    structure: 'group',
+    note: 'note',
+  };
+  return other[node.nodeKind] ?? 'process step';
 }
 
-export function boxAriaLabel(node: S2PStageNode): string {
-  return `Step ${node.code}, ${node.title}, ${kindWord(node)}`;
+/** FE-05: "Step 5.2, Three-way match, decision, 2 connectors out, selected". */
+export function boxAriaLabel(node: S2PStageNode, connectorsOut = 0, selected = false): string {
+  const name = node.code && /^\d/.test(node.code) ? `Step ${node.code}, ${node.title}` : node.title || 'Untitled step';
+  const out = connectorsOut === 1 ? '1 connector out' : `${connectorsOut} connectors out`;
+  return `${name}, ${kindWord(node)}, ${out}${selected ? ', selected' : ''}`;
 }
 
 /** Re-uses a box's data object while nothing it shows has changed, so unchanged boxes do not re-render. */
@@ -81,13 +94,15 @@ export function stageToNodes(
   cache: BoxDataCache
 ): BoxNode[] {
   const selected = new Set(selection.nodeIds);
+  const outCount = new Map<string, number>();
+  for (const c of stage.connectors) outCount.set(c.sourceId, (outCount.get(c.sourceId) ?? 0) + 1);
   return stage.nodes.map((node) => ({
     id: node.id,
     type: 'box',
     position: { x: node.x, y: node.y },
     width: boxWidth(node),
     selected: selected.has(node.id),
-    ariaLabel: boxAriaLabel(node),
+    ariaLabel: boxAriaLabel(node, outCount.get(node.id) ?? 0, selected.has(node.id)),
     data: cache.get(node, nodeErrors[node.id], editingTitleId === node.id),
   }));
 }

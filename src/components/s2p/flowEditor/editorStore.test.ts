@@ -94,6 +94,7 @@ describe('editor store: undo and redo', () => {
     const saved: unknown[] = [];
     const persistence: DraftPersistence = {
       load: () => null,
+      loadResult: () => ({ draft: null, failed: false }),
       save: (s) => {
         saved.push(s);
         return '10:42';
