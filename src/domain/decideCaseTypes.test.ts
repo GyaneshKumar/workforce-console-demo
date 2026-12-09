@@ -209,7 +209,7 @@ describe('supplier activation (section 4.5)', () => {
       'activated Kestrel Components in the ERP. It can receive purchase orders and payments.',
     ]);
   });
-  it('Send back for documents: reason required, Sent back', () => {
+  it('Ask for documents: reason required, Sent back', () => {
     expect(decide(ACTIVATION, 'send-back-for-documents', RAFAEL, '', '11:30').ok).toBe(false);
     expect(decide(ACTIVATION, 'send-back-for-documents', RAFAEL, 'Insurance missing', '11:30')).toMatchObject({ ok: true, status: 'Sent back' });
   });
@@ -222,7 +222,7 @@ describe('supplier activation (section 4.5)', () => {
   it('offers the three outcomes of the table', () => {
     expect(caseTypeChoices(SUPPLIER_ACTIVATION, ACTIVATION).map((c) => c.label)).toEqual([
       'Confirm the call-back and activate',
-      'Send back for documents',
+      'Ask for documents',
       'Reject the supplier',
     ]);
   });

@@ -107,8 +107,9 @@ const RoleHolders: React.FC<{ setup: SetupState; roleId: RoleId; peopleShown: bo
           <React.Fragment key={h.key}>
             {i > 0 && ', '}
             <span title={assignment?.scopeSentence}>{h.personId ? personName(h.personId) : h.name}</span>
+            {exceptionOf(h.key, h.personId) && ' '}
             {exceptionOf(h.key, h.personId) && (
-              <span className="wc-chip wc-chip-amber ml-1" title={exceptionOf(h.key, h.personId)?.line}>
+              <span className="wc-chip wc-chip-amber" title={exceptionOf(h.key, h.personId)?.line}>
                 exception · {exceptionOf(h.key, h.personId)?.reason}
               </span>
             )}

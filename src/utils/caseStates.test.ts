@@ -26,7 +26,8 @@ import { stateCell } from './casesList';
 
 const OLD_NAMES = /\b(Returned|Sent back)\b/;
 /** Past forms of "send back" and "return the case" inside a string, in any letter case. */
-const LEFTOVER_FORMS = /[^\n]*\bsent[- ](?:[^\s,:;'"`]+ ){0,4}?back\b[^\n]*|[^\n]*\breturn(?:s|ed|ing)? (?:the|this|that|it|a) (?:case|request)\b[^\n]*/gi;
+// No-holder QA 3, item 5: "returned for clarification", "Return to AP lead", "Send back for documents".
+const LEFTOVER_FORMS = /[^\n]*\breturned for\b[^\n]*|[^\n]*\breturn to (?:the )?(?:AP lead|requester|sourcing analyst|originator)\b[^\n]*|[^\n]*\bSend back for documents\b[^\n]*|[^\n]*\bsent[- ](?:[^\s,:;'"`]+ ){0,4}?back\b[^\n]*|[^\n]*\breturn(?:s|ed|ing)? (?:the|this|that|it|a) (?:case|request)\b[^\n]*/gi;
 const NOW = '2026-11-17T11:30';
 const person = (id: string) => {
   const p = PEOPLE.find((x) => x.id === id);
@@ -217,7 +218,7 @@ describe('"Returned" and "Sent back" leave every screen', () => {
   });
 
   it('the scan catches every leftover form it is meant to', () => {
-    for (const s of ['Buyer sent back', 'Its owner sent it back', 'The sent-back request', 'and returned the case.', 'SENT THEM BACK', 'returns this request', 'Owen Carter sent ${roleName(roleId)} back: change', 'sent ${poOf(s).number} back to'])
+    for (const s of ['returned for clarification', 'Return to AP lead', 'Send back for documents', 'Buyer sent back', 'Its owner sent it back', 'The sent-back request', 'and returned the case.', 'SENT THEM BACK', 'returns this request', 'Owen Carter sent ${roleName(roleId)} back: change', 'sent ${poOf(s).number} back to'])
       expect(`"${s}"`, s).toMatch(new RegExp(LEFTOVER_FORMS.source, 'i'));
     for (const s of ['Waiting on Owen Carter for a change · back by Tue 24 Nov', 'Back to Home', 'Send back to Morgan Ellis', 'sentBack'])
       expect(`"${s}"`, s).not.toMatch(new RegExp(LEFTOVER_FORMS.source, 'i'));

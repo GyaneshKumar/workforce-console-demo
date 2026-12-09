@@ -9,6 +9,10 @@ import { NORVIK_US } from '../../data/access/assignments';
 import { ROLES_BY_ID } from '../../data/access/roles';
 import {
   acceptGapRefusal,
+  lateRecommendations,
+  proposeAssignment,
+  proposeRefusal,
+  gapMustBeFilledReason,
   carryOutRefusal,
   dryRunRefusal,
   findSetupStage,
@@ -83,16 +87,89 @@ const CheckItem: React.FC<{
   let waitingNote: string | null = null;
   if (check.status === 'open') {
     if (check.id === 'roles') {
-      const gap = goLiveRoleGaps(setup).find((id) => !setup.goLive.acceptedGaps.some((a) => a.roleId === id));
-      if (gap) {
-        // IN-01: the owner of the role accepts the gap on the case in their Inbox; the chip opens it.
-        const gapCase = setupItemFor(setup, 'gap', { roleId: gap });
-        // Kiran section 13: a gap that must be filled opens the "propose a holder by hand" request.
-        const fillCase = setupItemFor(setup, 'role-gap', { roleId: gap });
-        if (gapCase) action = <SetupCaseChip item={gapCase} personId={personId} />;
-        else if (fillCase) action = <SetupCaseChip item={fillCase} personId={personId} className="mt-2.5" />;
-        if (!gapCase) waitingNote = acceptGapRefusal(setup, personId, gap);
+      // QA no-holder 3, item 3: every open gap at once, each with its own state and action.
+      const open = goLiveRoleGaps(setup).filter((id) => !setup.goLive.acceptedGaps.some((a) => a.roleId === id));
+      if (open.length > 0) {
+        action = (
+          <ul className="mt-2 grid gap-2" aria-label="Roles with no holder">
+            {open.map((gap) => {
+              // IN-01: the owner of the role accepts the gap on the case in their Inbox; the chip opens it.
+              const gapCase = setupItemFor(setup, 'gap', { roleId: gap });
+              // Kiran section 13: a gap that must be filled opens the "propose a holder by hand" request.
+              const fillCase = setupItemFor(setup, 'role-gap', { roleId: gap });
+              const must = gapMustBeFilledReason(gap);
+              const note = gapCase || must ? null : acceptGapRefusal(setup, personId, gap);
+              return (
+                <li key={gap} className="text-[13px]" style={{ color: 'var(--wc-ink)' }}>
+                  <span className="font-semibold">{roleName(gap)}</span> has no holder yet.{' '}
+                  <span className={`wc-chip ${must ? 'wc-chip-bad' : 'wc-chip-amber'}`}>{must ? 'Must be filled' : 'May be accepted'}</span>
+                  <span className="block mt-0.5" style={muted}>
+                    {must
+                      ? `${must.replace(/^Must be filled: the /, 'The ')} The first administrator proposes a holder by hand, and the owner of the role approves.`
+                      : 'Its owner accepts the gap with a reason, or the first administrator proposes a holder by hand.'}
+                  </span>
+                  <span className="mt-1 flex flex-wrap items-center gap-2">
+                    {!must && gapCase && (
+                      <>
+                        <span className="text-[12.5px] font-semibold">Accept the gap:</span>
+                        <SetupCaseChip item={gapCase} personId={personId} />
+                      </>
+                    )}
+                    {fillCase && (
+                      <>
+                        <span className="text-[12.5px] font-semibold">Fill it:</span>
+                        <SetupCaseChip item={fillCase} personId={personId} />
+                      </>
+                    )}
+                  </span>
+                  {note && (
+                    <span className="block mt-0.5 text-[12.5px]" style={muted}>
+                      {note}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        );
       }
+    } else if (check.id === 'digital' && lateRecommendations(setup).length > 0) {
+      // QA no-holder 3, item 2: a recommended digital employee whose role got a holder after stage 7 closed.
+      action = (
+        <ul className="mt-2 grid gap-2" aria-label="Recommended, not assigned">
+          {lateRecommendations(setup).map((r) => {
+            const waiting = setup.digital.assignments.find((a) => a.employeeId === r.employeeId && a.status === 'waiting');
+            const item = waiting ? setupItemFor(setup, 'agent-assignment', { roleId: r.roleId }) : undefined;
+            const proposal = { employeeId: r.employeeId, roleId: r.roleId };
+            const refusal = waiting ? null : proposeRefusal(setup, personId, proposal);
+            return (
+              <li key={r.employeeId} className="text-[13px] flex flex-wrap items-center gap-2" style={{ color: 'var(--wc-ink)' }}>
+                <span>
+                  <span className="font-semibold">{r.name}</span> is not assigned{waiting ? ': proposed, waiting for the role owner' : ''}.
+                </span>
+                {item ? (
+                  <SetupCaseChip item={item} personId={personId} />
+                ) : (
+                  <button
+                    type="button"
+                    disabled={refusal !== null}
+                    title={refusal ?? undefined}
+                    onClick={() => onStep(proposeAssignment(setup, personId, proposal))}
+                    className={`px-3 py-1.5 text-[12.5px] font-semibold whitespace-nowrap ${refusal ? 'wc-btn-unavailable' : 'wc-btn-primary cursor-pointer'}`}
+                  >
+                    Propose it
+                  </button>
+                )}
+                {refusal && (
+                  <span className="text-[12.5px]" style={muted}>
+                    {refusal}
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      );
     } else if (check.id === 'stop' || check.id === 'dry-run') {
       // IN-01: the stop test and the dry run are requests in the right person's Inbox; the chip opens the case.
       const item = setupItemFor(setup, check.id === 'stop' ? 'stop-test' : 'dry-run');
@@ -207,7 +284,7 @@ export const SetupGoLivePage: React.FC<SetupGoLivePageProps> = ({ setup, personI
 
   return (
     <div className="max-w-[1180px]">
-      <SetupStageHeader caption={SETUP_TOUR_CAPTIONS['go-live']} statusOf={statusOf} title={`Ready to go live for ${GO_LIVE_STAGE_NAME}`}>
+      <SetupStageHeader caption={SETUP_TOUR_CAPTIONS['go-live']} statusOf={statusOf} title={openCount > 0 && !g.carriedOutById ? `Not ready yet: ${openCount} ${openCount === 1 ? 'check' : 'checks'} open` : `Ready to go live for ${GO_LIVE_STAGE_NAME}`}>
         <span className="wc-chip wc-chip-ok">
           <ChipDot />
           {passed} passed

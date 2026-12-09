@@ -249,7 +249,7 @@ export const S2P_STAGES: S2PStage[] = [
       },
     ],
     backArrows: [
-      { id: 'b-1', fromStepId: '1.3', toStepId: '1.1', label: 'returned for clarification' },
+      { id: 'b-1', fromStepId: '1.3', toStepId: '1.1', label: 'asked for clarification' },
     ],
   },
   {

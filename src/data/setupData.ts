@@ -269,6 +269,8 @@ export interface SetupState {
     /** Declined recommendations, with the inputs they were declined on. */
     declined: { employeeId: string; inputsKey: string; reason: string; byId: string }[];
     assignments: AssignmentCase[];
+    /** QA no-holder 3, item 2: roles nobody held when Digital employees (stage 7) closed. */
+    closedWithoutHolder?: RoleId[];
     /**
      * IN-01, first review after one month-end: assignment cases whose role owner chose to keep
      * the digital employee in "proposes only". Left out until the first one is kept.
@@ -1103,7 +1105,7 @@ export function sponsorHoldsTopByContract(state: SetupState): boolean {
 export function topRoleByContractLine(state: SetupState): string | null {
   const proposed = setupMapping(state).proposals.some((h) => h.roleId === SETUP_SPONSOR_ROLE_ID && !h.dropped);
   if (proposed) return null;
-  return `No group gives anyone the ${roleName(SETUP_SPONSOR_ROLE_ID)} role. ${personName(SETUP_BOOTSTRAP.sponsorId)}, the Sponsor, will hold it, as named in the contract.`;
+  return `No group gives anyone the ${roleName(SETUP_SPONSOR_ROLE_ID)} role. ${personName(SETUP_BOOTSTRAP.sponsorId)}, the sponsor, will hold it, as named in the contract.`;
 }
 
 /**
@@ -1590,7 +1592,7 @@ export function approveMapping(state: SetupState, personId: string): SetupStep {
     },
     // Kiran section 13: the contract is the authority; no second approver.
     ...(topRoleByContractLine(state)
-      ? { more: [{ event: `${personName(SETUP_BOOTSTRAP.sponsorId)}, the Sponsor, holds the ${roleName(SETUP_SPONSOR_ROLE_ID)} role as an exception. Reason: Named in the contract. No group gives it`, timestamp: `${ROLES_LOG_DAY} · 15:30` }] }
+      ? { more: [{ event: `${personName(SETUP_BOOTSTRAP.sponsorId)}, the sponsor, holds the ${roleName(SETUP_SPONSOR_ROLE_ID)} role as an exception. Reason: Named in the contract. No group gives it`, timestamp: `${ROLES_LOG_DAY} · 15:30` }] }
       : {}),
   };
 }
@@ -1604,7 +1606,9 @@ export const ROLES_STEP_LABELS: Readonly<Record<RolesStep, string>> = {
 
 /** The tour's choices in stage 2 (Kiran 9.4 story): keep the suggestions, drop the supplier portal group, find the North America buyers. */
 export function tourChooseGroups(state: SetupState): SetupState {
-  let next = keepSuggestedGroups(state);
+  // QA no-holder 3, item 1: a group the presenter left out by hand stays left out.
+  let next = state;
+  for (const id of suggestedGroupIds(state)) if (state.groups[id]?.keep !== false) next = setGroupKeep(next, id, true);
   next = setGroupKeep(next, NORVIK_STORY_GROUPS.supplierPortal, false);
   if (foundGroups(next).some((g) => g.id === NORVIK_STORY_GROUPS.foundBySearch)) next = setGroupKeep(next, NORVIK_STORY_GROUPS.foundBySearch, true);
   return next;
@@ -3434,7 +3438,7 @@ export function accessRequestRoleIds(state: SetupState): RoleId[] {
 }
 
 /**
- * Where a request stands among the owner's own: "Request 2 of 4: Claire Bennett, Buyer". Counts the
+ * Where a request stands among the owner's own: "Request 2 of 4 for Claire Bennett: the Buyer role". Counts the
  * requests this person approved and those waiting for them, so each approval visibly moves it on
  * (the set-up tour's "she approves each" step). Null when the person decides only one.
  */
@@ -3446,7 +3450,7 @@ export function ownRequestProgress(state: SetupState, personId: string, roleId: 
   const at = waiting.indexOf(roleId);
   if (total < 2 || at < 0) return null;
   const index = decided.length + at + 1;
-  return { index, total, text: `Request ${index} of ${total}: ${personName(personId)}, ${roleName(roleId)}` };
+  return { index, total, text: `Request ${index} of ${total} for ${personName(personId)}: the ${roleName(roleId)} role` };
 }
 
 /** The request's id ("ACC-0003"), or "" before it is sent. */
@@ -3593,7 +3597,7 @@ export function setupRoleGapText(state: SetupState): string {
 export function setupRoleGapLines(state: SetupState, keepAdvice = 'keep a group that gives it'): string[] {
   return setupRoleGaps(state).map((g) => {
     const name = roleName(g.roleId);
-    if (g.roleId === SETUP_SPONSOR_ROLE_ID && topRoleByContractLine(state)) return `${name} (${g.reason}): ${personName(SETUP_BOOTSTRAP.sponsorId)}, the Sponsor, will hold it, as named in the contract.`;
+    if (g.roleId === SETUP_SPONSOR_ROLE_ID && topRoleByContractLine(state)) return `${name} (${g.reason}): ${personName(SETUP_BOOTSTRAP.sponsorId)}, the sponsor, will hold it, as named in the contract.`;
     const must = gapMustBeFilledReason(g.roleId);
     if (must) return `${name} (${g.reason}): must be filled before go-live, ${must.replace(/^Must be filled: /, '').replace(/\.$/, '')}. ${upperFirstText(keepAdvice)}, or after approval propose a holder by hand from the request in the first administrator's Inbox.`;
     if (/directory has no group/.test(g.reason)) return `${name} (${g.reason}): the sponsor can accept the gap in stage 8.`;
@@ -3731,7 +3735,7 @@ export function accessRequestChecks(state: SetupState, roleId: RoleId): RequestC
   const coverRole = coverRoleHeld(state, roleId);
   if (included.length === 0) out.push({ tone: 'bad', blocks: true, text: 'Nobody is left to hold the role. Put someone back, or send the request back.' });
   else if (included.some((r) => r.cover)) out.push({ tone: 'ok', blocks: false, text: 'The role has a holder and a cover' });
-  else if (coverRole) out.push({ tone: 'ok', blocks: false, text: `The role has a holder. ${coverRole} covers it, as named in stage 2` });
+  else if (coverRole) out.push({ tone: 'ok', blocks: false, text: `Once approved, the role has a holder. ${coverRole} covers it, as named in stage 2` });
   else out.push({ tone: 'amber', blocks: false, text: 'No one is marked as cover, and the cover role has no holder. The gap is listed for the sponsor in stage 8.' });
   const unscoped = rows.find((r) => r.included && scopeRefusal(roleId, r.scope));
   if (unscoped) out.push({ tone: 'bad', blocks: true, text: `${unscoped.name}: ${scopeRefusal(roleId, unscoped.scope)}` });
@@ -4064,7 +4068,7 @@ export function proposeByHand(state: SetupState, personId: string, roleId: RoleI
   const refusal = proposalEditRefusal(state, personId, roleId);
   if (refusal) return refuse(refusal);
   // Kiran section 13, amendment 2: the top role is the sponsor's, as named in the contract; no lower role decides who holds it.
-  if (roleId === SETUP_SPONSOR_ROLE_ID && sponsorHoldsTopByContract(state)) return refuse(`${personName(SETUP_BOOTSTRAP.sponsorId)}, the Sponsor, holds the ${roleName(roleId)} role as named in the contract. It is not proposed by hand.`);
+  if (roleId === SETUP_SPONSOR_ROLE_ID && sponsorHoldsTopByContract(state)) return refuse(`${personName(SETUP_BOOTSTRAP.sponsorId)}, the sponsor, holds the ${roleName(roleId)} role as named in the contract. It is not proposed by hand.`);
   const read = new Set(byHandCandidates(state).map((p) => p.key));
   const unknown = keys.find((k) => !read.has(k));
   if (unknown) return refuse('Only employees read from a kept group can be proposed.');
@@ -5546,8 +5550,10 @@ export function completeDigitalRefusal(state: SetupState): string | null {
 export function completeDigitalStage(state: SetupState): SetupStep {
   const refusal = completeDigitalRefusal(state);
   if (refusal) return refuse(refusal);
-  const approved = approveSetupStage(state, 'digital-employees');
-  if (!approved.ok) return approved;
+  const closed = approveSetupStage(state, 'digital-employees');
+  if (!closed.ok) return closed;
+  const closedWithoutHolder = (Object.keys(ROLES_BY_ID) as RoleId[]).filter((id) => setupHolderCount(state, id) === 0);
+  const approved = { ...closed, next: { ...closed.next, digital: { ...closed.next.digital, closedWithoutHolder } } };
   const names = state.digital.assignments
     .filter((a) => a.status === 'approved')
     .map((a) => catalogueEntry(a.employeeId)?.name ?? a.employeeId);
@@ -5832,6 +5838,25 @@ export const isJoiningPaused = (state: Pick<SetupState, 'joining'>, assignmentId
 /** Approved and not paused: the digital employees that run in the dry run and start at go-live. */
 export const workingAssignments = (state: Pick<SetupState, 'digital' | 'joining'>) => approvedAssignments(state).filter((a) => !isJoiningPaused(state, a.id));
 
+/**
+ * QA no-holder 3, item 2: a recommended live digital employee that is not assigned because its
+ * role had no holder when Digital employees (stage 7) closed, and now has one. The go-live
+ * checklist keeps it open until it is proposed and approved, or set aside with a reason.
+ */
+export function lateRecommendations(state: SetupState): Recommendation[] {
+  const digitalIndex = SETUP_STAGES.findIndex((st) => st.id === 'digital-employees');
+  if (state.stage <= digitalIndex || state.goLive.carriedOutById) return [];
+  return setupRecommendations(state).filter(
+    (r) =>
+      r.status === 'live' &&
+      r.group === 'ready' &&
+      (state.digital.closedWithoutHolder ?? []).includes(r.roleId) &&
+      setupHolderCount(state, r.roleId) > 0 &&
+      !state.digital.assignments.some((a) => a.employeeId === r.employeeId && a.status === 'approved') &&
+      !state.digital.declined.some((d) => d.employeeId === r.employeeId && d.inputsKey === r.inputsKey),
+  );
+}
+
 /** The ten go-live checks, in o8's order, worked out from the set-up state. */
 export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck[] {
   const g = state.goLive;
@@ -5854,6 +5879,12 @@ export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck
   const notReadyNotAssigned = setupRecommendations(state)
     .filter((r) => r.status === 'live' && r.group === 'ready-when' && !approved.some((a) => a.employeeId === r.employeeId))
     .map((r) => `${r.name} not assigned. ${notReadyLine(state, r.employeeId, r.roleId) ?? ''}`);
+  const late = lateRecommendations(state);
+  const lateLines = late.map((r) =>
+    assignmentFor(state, r.employeeId)?.status === 'waiting'
+      ? `${r.name} is not assigned yet: proposed, waiting for the owner of the ${roleName(r.roleId)} role`
+      : `${r.name} is not assigned: propose it. The ${roleName(r.roleId)} role got a holder after Digital employees closed`,
+  );
 
   const rolesCheck: GoLiveCheck = {
     id: 'roles',
@@ -5864,7 +5895,7 @@ export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck
         : openGaps.length > 0
           ? openGaps.every((r) => gapMustBeFilledReason(r) !== null)
             ? `${roleWord(openGaps)} ${openGaps.length === 1 ? 'has' : 'have'} no holder yet. Must be filled before go-live: the first administrator proposes a holder by hand from the request in their Inbox, and the owner of the role approves`
-            : `${roleWord(openGaps)} ${openGaps.length === 1 ? 'has' : 'have'} no holder yet. The first administrator proposes a holder by hand, or the sponsor accepts a gap that may be accepted`
+            : `${roleWord(openGaps)} ${openGaps.length === 1 ? 'has' : 'have'} no holder yet. Each is listed below with what it needs: a gap that must be filled, or one its owner may accept`
           : g.acceptedGaps
               .map((a) => `${roleName(a.roleId)} has no holder yet. Gap accepted by ${setupPersonWithRole(state, a.byId)}. Reason: ${a.reason}`)
               .join('. '),
@@ -5955,9 +5986,11 @@ export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck
             })
             .join(' · ')
             .concat(notReadyNotAssigned.length ? ` · ${notReadyNotAssigned.join(' · ')}` : '')
+            .concat(lateLines.length ? ` · ${lateLines.join(' · ')}` : '')
         : 'Nothing assigned yet. A role owner approves each digital employee',
-      // QA item 2: one assigned while a system it needs is not connected keeps this check open.
-      status: approved.length && approved.every((a) => !notReadyLine(state, a.employeeId, a.roleId)) ? 'passed' : 'open',
+      // QA item 2: one assigned while a system it needs is not connected keeps this check open,
+      // and so does a recommended one whose role got a holder after stage 7 closed (no-holder QA 3).
+      status: approved.length && approved.every((a) => !notReadyLine(state, a.employeeId, a.roleId)) && late.length === 0 ? 'passed' : 'open',
       proof: approved.map(
         (a) =>
           `${a.id}: proposed by ${setupPersonWithRole(state, a.proposedById)} ${a.changes.length ? `with changes (${a.changes.join('; ')})` : 'as recommended'}, approved by ${setupPersonWithRole(state, a.decidedById ?? '')}, in "proposes only"`,
@@ -6307,9 +6340,14 @@ export function withFirstDayClaim(c: OperationalCase, personId: string): Operati
  */
 export function firstCycleFigures(state: SetupState): { label: string; value: number }[] {
   const ran = state.goLive.firstCycleRan;
+  const [read, matched] = [ran ? 41 : 0, ran ? 33 : 0];
+  // QA no-holder 3, item 2: every invoice read is accounted for. With no digital employee assigned
+  // to check exceptions, the invoices not matched wait, and the figures say so.
+  const checked = workingAssignments(state).some((a) => a.employeeId === FIRST_DAY_CASE.employeeId);
   return [
-    { label: 'Invoices read', value: ran ? 41 : 0 },
-    { label: 'Matched, proposed to clear', value: ran ? 33 : 0 },
+    { label: 'Invoices read', value: read },
+    { label: 'Matched, proposed to clear', value: matched },
+    ...(ran && !checked ? [{ label: 'Not matched, waiting: no one is assigned to check exceptions', value: read - matched }] : []),
     { label: 'Cases raised for a person', value: firstDayCases(state).length },
     { label: 'Written to any system', value: 0 },
   ];

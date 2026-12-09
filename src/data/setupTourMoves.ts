@@ -8,8 +8,15 @@
 // the step's Inbox item does not exist yet (see `tourDecide` in App.tsx). Pure: no React.
 
 import type { RoleId } from '../types/access';
+import type { SetupInboxItem } from '../domain/setupInbox';
 import {
   acceptGap,
+  decideAssignment,
+  runDryRun,
+  reviewPolicy,
+  approvePolicy,
+  approveMapping,
+  agreeOpeningSnapshot,
   SETUP_BOOTSTRAP,
   acceptGapRefusal,
   accessRequestId,
@@ -289,3 +296,35 @@ export function setupTourAdaptedBody(state: SetupState, action: string | undefin
 }
 
 const lowerFirstWord = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
+
+/** What the case page decides for a step's Inbox item, as `personId`: the model of Next's presses there. */
+export function decideTourCase(state: SetupState, item: SetupInboxItem, personId: string, log: LogChainCheck): SetupStep | null {
+  switch (item.kind) {
+    case 'role-mapping':
+      return approveMapping(state, personId);
+    case 'system-access':
+      return approveErpAccess(state, personId);
+    case 'data-report':
+      return agreeOpeningSnapshot(state, personId);
+    case 'policy':
+      return state.policy.reviewedById ? approvePolicy(state, personId) : reviewPolicy(state, personId);
+    case 'people':
+      return item.roleId ? decideAccessRequest(state, item.id, personId, 'approve', '') : null;
+    case 'agent-assignment':
+      return item.inboxKind === 'decision' ? decideAssignment(state, personId, item.id, 'approve', '') : null;
+    case 'screening':
+      return approveScreening(state, personId);
+    case 'gap':
+      return item.roleId ? acceptGap(state, personId, item.roleId, GAP_REASON_SUGGESTION) : null;
+    case 'dry-run':
+      return runDryRun(state, personId);
+    case 'stop-test':
+      return runStopTest(state, personId);
+    case 'go-live':
+      return signGoLive(state, personId, log);
+    case 'carry-out':
+      return carryOutGoLive(state, personId);
+    default:
+      return null;
+  }
+}
