@@ -817,7 +817,9 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
             <div className="min-w-0">
               <h2 className="font-display text-[20px] font-medium">Digital employee tool access</h2>
               <p className="text-[13px] mt-0.5" style={{ color: 'var(--wc-navy-muted)' }}>
-                Select any cell to propose a change with a reason. Segregation of duties is checked first, and the owner of the role approves it.
+                {seededSystemsConnected
+                  ? 'Select any cell to propose a change with a reason. Segregation of duties is checked first, and the owner of the role approves it.'
+                  : 'Each assigned digital employee reaches the systems it needs, with the access chosen and approved in set-up. Changing it here opens once this organisation has its own connector registry.'}
               </p>
             </div>
             <button
