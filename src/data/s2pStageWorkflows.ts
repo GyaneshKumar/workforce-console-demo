@@ -9,8 +9,66 @@ import {
   S2PStep,
 } from './s2pFlowData';
 import { money, S2P_STORY } from './s2pStory';
+import { reachableFrom } from './flowGraphChecks';
+import type { CaseType } from '../types/access';
+import type { DigitalEmployeeMode } from '../types/console';
 
-export type S2PNodeKind = 'process' | 'decision' | 'approval' | 'invoke-digital';
+/**
+ * The box a node is drawn as. The first four are the original kinds; the rest came with the flow
+ * editor's "Objects" list (Rohan 15.1), where `objectKind` says exactly which object it is.
+ */
+export type S2PNodeKind =
+  | 'process'
+  | 'decision'
+  | 'approval'
+  | 'invoke-digital'
+  | 'start'
+  | 'end'
+  | 'check'
+  | 'wait'
+  | 'message'
+  | 'system'
+  | 'structure'
+  | 'note';
+
+/** Rohan 15.1: which object of the "Objects" list a node is (his `kind` column). */
+export type FlowObjectKind =
+  | 'start'
+  | 'end'
+  | 'stage'
+  | 'person'
+  | 'approval-gate'
+  | 'second-approval'
+  | 'callback-check'
+  | 'external'
+  | 'digital'
+  | 'condition'
+  | 'amount-limit'
+  | 'match-check'
+  | 'duplicate-check'
+  | 'screening-check'
+  | 'evidence-gate'
+  | 'sod-check'
+  | 'system'
+  | 'wait-event'
+  | 'wait-time'
+  | 'time-limit'
+  | 'schedule'
+  | 'inform'
+  | 'request'
+  | 'notify-external'
+  | 'branch'
+  | 'parallel'
+  | 'subflow'
+  | 'ongoing'
+  | 'note'
+  | 'control';
+
+/** Kiran 14.4 and Rohan V9: actions that only a person may decide, named by their case type. */
+export type PeopleOnlyAction = 'payment-run-release' | 'supplier-activation' | 'supplier-bank-change';
+
+/** A value of an object's own field (Rohan 15.1 "Fields when dropped") kept in `fields`. */
+export type FlowFieldValue = string | number | boolean | string[];
 
 export type S2PPerformedBy = 'Person' | 'Digital employee' | 'System job' | 'External';
 
@@ -49,6 +107,39 @@ export interface S2PStageNode {
   compact?: boolean;
   /** Flow editor: the object in the "Objects" list this box was made from (src/data/flowObjects.ts). */
   objectId?: string;
+  /** Flow editor: Rohan's kind of the object. Absent on steps made before the "Objects" list. */
+  objectKind?: FlowObjectKind;
+  /** Flow editor: the outcomes of a decision, check or wait. Each needs exactly one arrow (V7). */
+  outcomes?: string[];
+  /** Flow editor: the case type a decision decides, or the one a digital employee step raises. */
+  caseType?: CaseType;
+  /** Flow editor: a people-only action this step carries out (V9, Kiran 14.4). */
+  peopleOnlyAction?: PeopleOnlyAction;
+  /** Flow editor: the digital employee's id in the roster (src/data/employeeRoster.ts). */
+  digitalEmployeeId?: string;
+  /** Flow editor: the role a digital employee runs under, filled in from the roster. */
+  runsUnderRole?: string;
+  /** Flow editor: "proposes only" or "acts within limits", never above the digital employee's own. */
+  mode?: DigitalEmployeeMode;
+  /** Flow editor: what a digital employee may do alone (an amount or a rule). */
+  mayDoAlone?: string;
+  /** Flow editor: when a digital employee's work needs a person. */
+  needsPersonWhen?: string;
+  /** Flow editor: the second approver's role on a decision. */
+  secondApproverRole?: string;
+  /** Flow editor: the system a system action uses (a connector kind) and its name. */
+  systemKind?: string;
+  systemName?: string;
+  /** Flow editor: what the system action does: "read", "write", "send-payment-file", ... */
+  systemAction?: string;
+  /** Flow editor: the money limit of an "Amount limit", in USD. */
+  limitAmount?: number;
+  /** Flow editor: a "Time limit" or "Control marker" is attached to this node instead of wired. */
+  attachedTo?: string;
+  /** Flow editor: the stage band, ongoing group or branch this node sits in. */
+  groupId?: string;
+  /** Flow editor: the object's other fields (Rohan 15.1 "Fields when dropped"). */
+  fields?: Record<string, FlowFieldValue>;
   isStageStart?: boolean;
   live: boolean;
   /** A control point, labelled "Control" on the whole map. */
@@ -104,6 +195,10 @@ export interface S2PStageConnector {
   routing?: S2PConnectorRouting;
   /** Flow editor (FE-03): where the label sits along the line, 0 to 1. Absent means the middle. */
   labelAt?: number;
+  /** Flow editor (Rohan 15.2): the outcome of the decision, check or wait this arrow leaves by. */
+  outcome?: string;
+  /** Flow editor (Rohan 15.2): a dotted "informs" arrow, to "Inform a role" or a "Note"; never carries the item. */
+  informs?: boolean;
 }
 
 export type S2PBoxSide = 'top' | 'right' | 'bottom' | 'left';
@@ -409,21 +504,12 @@ export function validateStageWorkflow(workflow: S2PStageWorkflow): StageValidati
   const nodeIds = new Set(workflow.nodes.map((n) => n.id));
   const startId = getStageStartNodeId(workflow);
 
-  // 1. Every node reachable from stage start
-  const reachable = new Set<string>();
-  if (startId) {
-    const queue = [startId];
-    reachable.add(startId);
-    while (queue.length > 0) {
-      const cur = queue.shift()!;
-      for (const conn of workflow.connectors) {
-        if (conn.sourceId === cur && nodeIds.has(conn.targetId) && !reachable.has(conn.targetId)) {
-          reachable.add(conn.targetId);
-          queue.push(conn.targetId);
-        }
-      }
-    }
-  }
+  // 1. Every node reachable from stage start (shared with the flow editor's rule V3)
+  const reachable = reachableFrom(
+    startId ? [startId] : [],
+    workflow.connectors.map((c) => ({ id: c.id, source: c.sourceId, target: c.targetId })),
+    nodeIds
+  );
 
   for (const node of workflow.nodes) {
     // Ongoing steps (analyst answers 13.1) are not on the path of a purchase: they may stand alone.
