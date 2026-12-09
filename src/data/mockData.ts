@@ -32,7 +32,7 @@ import { ROLE_ASSIGNMENTS } from './access/assignments';
 import { ROLES_BY_ID } from './access/roles';
 import { briefAttentionItems, countWord, S2P_HISTORY_CASES, S2P_LISTED_CASES, S2P_SECTION10_CASES, S2P_SEEDED_CASES, SUPERVISOR_INCIDENT_CASE_ID, teamDecisionsFor, withHolderNames } from './s2pCases';
 import { money, S2P_STORY } from './s2pStory';
-import { FIRST_CYCLE, GO_LIVE_DAY_ISO } from './firstDayCase';
+import { FIRST_CYCLE, FIRST_DAY_DECIDED_SENTENCE, GO_LIVE_DAY_ISO } from './firstDayCase';
 import { dayLong } from '../utils/dayLabel';
 import { RECORDED_ANSWERS } from './askAnswers';
 import { SWITCH_ON_STORY } from './switchOnCases';
@@ -1855,7 +1855,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
       {
         stepNumber: 71,
         title: 'The first case, on the normal case page',
-        body: 'The same case page as on any other day: the question, why the Exceptions analyst raised it, and the AP lead who decides. In "proposes only" even an exact duplicate waits for a person. Next moves the date past the first month-end close, Tue 30 Jun, to Mon 27 Jul: six weeks in "proposes only".',
+        body: `The same case page as on any other day: the question, why the Exceptions analyst raised it, and the AP lead who decides. In "proposes only" even an exact duplicate waits for a person. Next moves the date past the first month-end close, Tue 30 Jun, to Mon 27 Jul: six weeks in "proposes only". ${FIRST_DAY_DECIDED_SENTENCE}`,
         route: 's2p-cases',
         caseId: ONBOARDING_FIRST_CASE_ID,
         personaId: 'david-patel',
@@ -1898,7 +1898,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
       {
         stepNumber: 75,
         title: 'The CFO approves the move-up',
-        body: `The proposer cannot decide it; the CFO does, on the case. Once it acts within limits, batches of matched invoices like the one in the AP lead's Inbox since the first day no longer appear: invoices that match are scheduled without a person. Approve it, or press Next.`,
+        body: `The proposer cannot decide it; the CFO does, on the case. Once it acts within limits, batches of matched invoices like the one the AP lead confirmed on the first day no longer appear: invoices that match are scheduled without a person. Approve it, or press Next.`,
         route: 'setup',
         personaId: 'elena-marsh',
         inbox: { at: 'case', kind: 'move-up', roleId: 'ap-lead', ops: [{ choose: 'approve' }, { confirm: true }] },

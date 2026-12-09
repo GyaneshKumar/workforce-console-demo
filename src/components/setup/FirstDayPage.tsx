@@ -57,6 +57,11 @@ export function FirstDayPage({
                 <dd className="text-[14.5px] font-semibold" data-invoice-stage={r.label} style={{ color: 'var(--wc-ink)' }}>
                   {r.value}
                 </dd>
+                {r.note ? (
+                  <dd className="text-[13px]" style={{ color: 'var(--wc-muted)' }}>
+                    {r.note}
+                  </dd>
+                ) : null}
               </div>
             ))}
           </dl>
@@ -78,6 +83,11 @@ export function FirstDayPage({
                   {f.label}
                 </dt>
                 <dd className="wc-figure">{f.value}</dd>
+                {f.note ? (
+                  <dd className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-muted)' }}>
+                    {f.note}
+                  </dd>
+                ) : null}
               </div>
             ))}
           </dl>

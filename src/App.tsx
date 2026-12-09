@@ -107,6 +107,8 @@ import {
 } from './access/peopleChanges';
 import { DIRECTORY_SOURCE_NAME } from './data/access/directory';
 import { raiseRoleChangeRequest, welcomeAssignments } from './data/setup/welcome';
+import { decideFirstDayForTour, escalateFirstDay } from './domain/firstDayCases';
+import { lifecycleLogEntries } from './domain/caseLifecycle';
 import { applyFirstReviewOutcome, firstReviewRefusal, joiningChip, joiningRecord, raiseFirstReviews } from './data/setup/joining';
 import { OnboardingDemoContext, type OnboardingDemoControl } from './components/OnboardingDemoControls';
 import {
@@ -1128,6 +1130,12 @@ export default function App() {
         applyTourSetupStep(runSetupTourAction({ ...setup, directory: { ...setup.directory, groupPrefix: prefix } }, action, goLiveLogCheck));
         return;
       }
+      // Lead ruling (14.3 B): the first day's cases are decided before the clock moves to month-end.
+      if (action === 'setup-pass-month-end' && setup.goLive.firstCycleRan && !setup.goLive.monthEndPassed) {
+        const step = runSetupTourAction(setup, action, goLiveLogCheck);
+        if (step.ok) applyTourSetupStep(step, decideFirstDayInTour());
+        return;
+      }
       applyTourSetupStep(runSetupTourAction(setup, action, goLiveLogCheck));
       return;
     }
@@ -1200,10 +1208,10 @@ export default function App() {
   const tourNextSetupRef = useRef<SetupState | null>(null);
   /** The case decision held for its undo, read where it is needed before `caseDecisions` exists in render order. */
   const pendingDecisionRef = useRef<PendingDecision | null>(null);
-  const applyTourSetupStep = (step: SetupStep) => {
+  const applyTourSetupStep = (step: SetupStep, baseCases?: OperationalCase[]) => {
     if (!step.ok) return;
     tourNextSetupRef.current = step.next;
-    applySetupStep(step);
+    applySetupStep(step, baseCases);
   };
   /** The latest state, for the visible presses that run across renders. */
   const tourLatestRef = useRef({ setup, personId: currentUser.id, log: goLiveLogCheck });
@@ -2052,7 +2060,7 @@ export default function App() {
   const setupStatusOf = (stageId: SetupStageId) => setupStageStatus(setup, stageId);
 
   /** Applies a set-up action from a stage screen and writes its log line. */
-  const applySetupStep = (step: SetupStep) => {
+  const applySetupStep = (step: SetupStep, baseCases?: OperationalCase[]) => {
     if (!step.ok) return;
     const logs = [step.log, ...(step.more ?? [])];
     // K19: the dry run's entry and the go-live closing entry are rehearsal entries (Rehearsal filter on Logs).
@@ -2067,6 +2075,12 @@ export default function App() {
       return;
     }
     setSetup(step.next);
+    // Lead ruling (14.3 B): moving past the first month-end runs the first day's time limits (Kiran K6).
+    if (setup.goLive.firstCycleRan && !setup.goLive.monthEndPassed && step.next.goLive.monthEndPassed) {
+      passFirstDayTimeLimits(baseCases ?? cases);
+    } else if (baseCases) {
+      setCases(baseCases);
+    }
     // K19 (Kiran 11.2): the dry run's proposals are the new organisation's rehearsal cases.
     if (!setup.goLive.dryRunById && step.next.goLive.dryRunById) {
       const rehearsal = dryRunRehearsalCases(step.next);
@@ -2098,6 +2112,35 @@ export default function App() {
     }
   };
 
+  /** A person of this workspace as the access rules read them, with the roles set-up gave them. */
+  const workspacePerson = (personId: string) => {
+    const p = PEOPLE.find((x) => x.id === personId);
+    return p ? { ...p, borrowedAssignments: welcomeAssignments(setup, personId) } : null;
+  };
+  const writeLifecycleEvents = (events: Parameters<typeof lifecycleLogEntries>[0], next: OperationalCase[], kind: string) => {
+    if (events.length === 0) return;
+    const prefix = `log-${kind}-${Date.now()}`;
+    writeLogs((prev) => [...lifecycleLogEntries(events, next, PEOPLE, (id) => getDigitalEmployeeProfile(id)?.name ?? id, prefix), ...prev]);
+  };
+  /**
+   * Lead ruling (14.3 B): the clock moves past the first month-end. A first-day case still open
+   * follows its time limit, as daily cases do: it moves to the role above, with a log line.
+   */
+  const passFirstDayTimeLimits = (base: OperationalCase[]) => {
+    const moved = escalateFirstDay(setup, base, MONTH_END_PASSED_CLOCK, PEOPLE);
+    setCases(moved.cases);
+    writeLifecycleEvents(moved.events, moved.cases, 'first-day-limit');
+  };
+  /**
+   * Lead ruling (14.3 B): before the tour moves the clock to month-end, the AP lead and the
+   * Controller (whoever holds the roles here) decide the first day's five cases, on 15 and 16 June.
+   */
+  const decideFirstDayInTour = (): OperationalCase[] => {
+    const decided = decideFirstDayForTour(setup, cases, workspacePerson, PEOPLE);
+    writeLifecycleEvents(decided.events, decided.cases, 'first-day-tour');
+    return decided.cases;
+  };
+
   /**
    * EO-04 Demo control "Jump to the first review": 30 days after go-live, each working digital
    * employee's first review is raised as an agent-assignment case in the role owner's Inbox.
@@ -2111,7 +2154,10 @@ export default function App() {
       return;
     }
     setSetup({ ...raised.next, goLive: { ...raised.next.goLive, firstDayShown: false } });
-    setCases((prev) => [...prev, ...raised.records]);
+    // Lead ruling (14.3 B): by hand nothing is decided for anyone; open first-day cases follow their time limits.
+    const base = setup.goLive.firstCycleRan && !setup.goLive.monthEndPassed ? escalateFirstDay(setup, cases, MONTH_END_PASSED_CLOCK, PEOPLE) : { cases, events: [] };
+    writeLifecycleEvents(base.events, base.cases, 'first-day-limit');
+    setCases([...base.cases, ...raised.records]);
     for (const log of raised.logs) {
       appendChangeLog({ process: 'source-to-pay', department: 'Oversight', event: log.event, tab: 'Activity', timestamp: log.timestamp, actor: log.actor });
     }
@@ -2342,7 +2388,7 @@ export default function App() {
       );
     }
     if (firstDayOn && isFirstDayViewPage(currentRoute)) {
-      return <FirstDayPage view={firstDayView(currentRoute, setup, currentUser.id)} onOpenCase={openCasePage} onOpenInbox={() => navigate('inbox')} />;
+      return <FirstDayPage view={firstDayView(currentRoute, setup, currentUser.id, cases)} onOpenCase={openCasePage} onOpenInbox={() => navigate('inbox')} />;
     }
     if (!dayZero || !isDayZeroPage(currentRoute)) return null;
     if (currentRoute === 's2p-cases' && !openCaseId && setupCaseRows.length > 0) {
@@ -2428,6 +2474,7 @@ export default function App() {
                 .map((c) => c.id)}
               waitingCount={waitingCount}
               decidedIds={cases.filter((c) => c.status !== 'Needs a person').map((c) => c.id)}
+              allRecords={cases}
               otherDecisions={[
                 ...(firstDayInbox?.otherDecisions ?? []).map((c) => ({ id: c.id, opens: c.id, title: c.title, raised: raisedLine(c) })),
                 ...(firstDayInbox?.requests ?? []).flatMap((r) => (r.caseId ? [{ id: r.id, opens: r.caseId, title: r.text, raised: requestSentLine(r) }] : [])),
@@ -2812,7 +2859,11 @@ export default function App() {
         switchedOn={isSwitchedOn(cases)}
         onSwitchOn={handleSwitchOn}
         clockLabel={dayAndTime(lifecycle.now)}
-        onMoveTimeForward={() => lifecycle.moveTimeForward(24)}
+        onMoveTimeForward={() => {
+          // The first day's cases run on the first day's clock: the daily story's clock leaves them as they are.
+          const firstDayIds = firstDayOn ? null : new Set(firstDayCaseRecords(setup).map((c) => c.id));
+          lifecycle.moveTimeForward(24, firstDayIds ? (c) => firstDayIds.has(c.id) : undefined);
+        }}
       />
 
       <TourOverlay

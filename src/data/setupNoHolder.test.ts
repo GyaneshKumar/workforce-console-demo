@@ -26,6 +26,7 @@ import {
   firstDayCases,
   firstDayDecisionsFor,
   firstCycleSummary,
+  firstCycleFigures,
   exceptionsChecked,
   lateRecommendations,
   proposeAssignment,
@@ -378,11 +379,18 @@ describe('the first day Inbox: badge, headline and list agree (QA PR17 tessa5)',
       expect(summary.matched.amount + summary.waiting.amount + summary.raised.amount + (summary.notMatched?.amount ?? 0), label).toBe(146_810);
       if (exceptionsChecked(s)) {
         expect(firstDayCases(s).map((c) => c.id), label).toEqual(['S2P-0001', 'S2P-0002', 'S2P-0003', 'S2P-0004', 'S2P-0005']);
-        expect(summary.line).toBe('41 invoices read · 33 matched · 4 waiting for a receipt · 4 raised to a person');
+        expect(summary.line).toBe('41 invoices read · 33 matched, waiting for one confirmation · 4 waiting for a receipt · 4 raised one by one');
       } else {
         // 14.2: no case; one request to the owner of the AP lead role, the Admin informed.
         expect(firstDayCases(s), label).toEqual([]);
-        expect(summary.notMatchedLine).toBe("8 invoices did not match. No digital employee is assigned to check exceptions, so they stay in the AP team's worklist in the ERP, as before.");
+        // 14.3 points 1 and 2: the 8 by group; the ERP matched the 33, no digital employee is credited.
+        expect(summary.notMatchedLine).toBe("33 invoices matched in the ERP. 8 need attention and stay in the AP team's worklist in the ERP, as before: 4 wait for a receipt, 2 did not match, 1 is a likely duplicate and 1 has no purchase order. No digital employee is assigned to check them.");
+        expect(summary.line).toBe("33 matched in the ERP · 8 in the AP team's ERP worklist · no digital employee assigned");
+        expect(summary.exceptions).toBe('Manual today');
+        expect([summary.touchless, summary.touchlessNote]).toEqual(['–', 'No digital employee assigned']);
+        const without = firstCycleFigures(s).find((f) => f.label === 'Matched without a person');
+        expect([without?.value, without?.note]).toEqual(['–', 'No digital employee assigned']);
+        expect(firstCycleFigures(s).some((f) => f.label === 'Matched')).toBe(false);
         const open = openSetupInboxItems(s).filter((i) => i.kind === 'no-exceptions-check');
         expect(open.map((i) => i.inboxKind).sort(), label).toEqual(['information', 'request']);
         const request = open.find((i) => i.inboxKind === 'request')!;

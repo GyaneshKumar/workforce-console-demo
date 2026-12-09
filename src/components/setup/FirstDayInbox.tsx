@@ -17,6 +17,7 @@ import {
 import { ChipDot, SETUP_BUTTON } from './SetupStageHeader';
 import { muted } from './SetupCaseParts';
 import type { OperationalCase } from '../../types/console';
+import { timeLeftHours } from '../../data/s2pCases';
 import { waitingOnLabel } from '../../utils/inboxDecisions';
 
 interface FirstDayInboxProps {
@@ -43,19 +44,33 @@ interface FirstDayInboxProps {
   decidedIds?: readonly string[];
   /** Everything waiting for this person, from the one selector the Inbox badge reads (`firstDayInboxFor`): the rows listed here and in the set-up part below. */
   waitingCount: number;
+  /** Every case record of the workspace, for the one first-cycle selector (the batch confirmed or not). */
+  allRecords?: readonly OperationalCase[];
+}
+
+/** "23h left", or "Time limit passed", from the case record's own time limit on the demo clock. */
+function firstDayTimeLeft(record: OperationalCase | undefined, routedHours: number): string {
+  const h = record ? timeLeftHours(record) : null;
+  if (h === null) return `${routedHours}h left`;
+  return h > 0 ? `${h}h left` : 'Time limit passed';
 }
 
 const article = (word: string) => (/^[AEIOU]/.test(word) ? 'an' : 'a');
 
 /** The Inbox on the first day live (Iris UI-13, o9a): the first case in the AP lead queue and the "First cycle" card. */
-export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, decisionIds, records = [], claimableIds = [], onTakeCase, onOpenCase, onSwitchToAuditor, otherDecisions = [], decidedIds = [], waitingCount }) => {
+export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, decisionIds, records = [], claimableIds = [], onTakeCase, onOpenCase, onSwitchToAuditor, otherDecisions = [], decidedIds = [], waitingCount, allRecords = [] }) => {
   const raised = firstDayCases(setup);
   const all = raised.filter((c) => !decidedIds.includes(c.id));
   const mine = all.filter((c) => decisionIds.includes(c.id));
-  const figures = firstCycleFigures(setup);
-  const summary = firstCycleSummary(setup);
-  // 14.1: the cases wait in more than one queue (the AP lead's and the Controller's); name them all.
-  const queues = [...new Set(all.map((c) => ROLES_BY_ID[c.actingRoleId].name))];
+  const figures = firstCycleFigures(setup, allRecords);
+  const summary = firstCycleSummary(setup, allRecords);
+  // 14.1: the cases wait in more than one queue (the AP lead's and the Controller's); name them all,
+  // where each is now (a case whose time limit passed has moved to the role above).
+  const actingNow = (c: (typeof all)[number]) => {
+    const r = allRecords.find((x) => x.id === c.id);
+    return (r && (r.escalatedToRoleId ?? r.decidingRoleId)) || c.actingRoleId;
+  };
+  const queues = [...new Set(all.map((c) => ROLES_BY_ID[actingNow(c)].name))];
   const queueText = queues.map((q) => `${article(q)} ${q}`).join(' and ');
   const headline =
     !setup.goLive.firstCycleRan
@@ -129,8 +144,8 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, d
                         <div className="flex items-center gap-2.5">
                           <span className="wc-chip wc-chip-amber">
                             <ChipDot />
-                            {/* QA cycle fix 4: past the first month-end the first day's time limit has passed. */}
-                            {setup.goLive.monthEndPassed ? 'Time limit passed' : `${c.hoursLeft}h left`}
+                            {/* Lead ruling (14.3 B): the case's own time limit on the clock, as on any day. */}
+                            {firstDayTimeLeft(record, c.hoursLeft)}
                           </span>
                           {mayTake ? (
                             <button type="button" onClick={() => onTakeCase(c.id)} className={`wc-btn-primary ${SETUP_BUTTON} cursor-pointer`}>
@@ -222,15 +237,18 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, d
             )}
             <dl className="mt-3 grid gap-2.5 text-[13.5px]">
               {figures.map((f) => (
-                <div key={f.label} className="flex items-center justify-between gap-3">
-                  <dt>{f.label}</dt>
+                <div key={f.label} className="flex items-start justify-between gap-3">
+                  <dt>
+                    {f.label}
+                    {f.note ? <span className="block text-[12.5px]" style={muted}>{f.note}</span> : null}
+                  </dt>
                   <dd className="wc-figure">{f.value}</dd>
                 </div>
               ))}
             </dl>
             {summary.notMatchedLine && <p className="mt-3 text-[13.5px]">{summary.notMatchedLine}</p>}
             <p className="mt-3 pt-3 text-[13px]" style={{ ...muted, borderTop: '1px solid var(--wc-line)' }}>
-              {summary.ran ? `${money(summary.amount)} read in all · touchless rate ${summary.touchless}. ` : ''}{summary.exceptions.endsWith('acts within limits') ? 'The Exceptions analyst acts within limits since the move-up.' : 'Nothing is written while digital employees are in "proposes only".'}
+              {summary.ran ? `${money(summary.amount)} read in all · touchless rate ${summary.touchless}${summary.touchlessNote ? `, ${summary.touchlessNote.toLowerCase()}` : ''}. ` : ''}{summary.exceptions.endsWith('acts within limits') ? 'The Exceptions analyst acts within limits since the move-up.' : 'Nothing is written while digital employees are in "proposes only".'}
             </p>
           </section>
 

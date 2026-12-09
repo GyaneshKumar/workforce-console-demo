@@ -51,3 +51,6 @@ export const FIRST_CYCLE_NOT_MATCHED = FIRST_CYCLE.read - FIRST_CYCLE.matched.co
  * Home's header shows this date, so first-day mode reads the set-up date throughout.
  */
 export const FIRST_DAY_CLOCK = `${GO_LIVE_DAY_ISO}T08:30`;
+
+/** Lead ruling (14.3 B): what the set-up tour's month-end card says once the tour decided the first day's cases. */
+export const FIRST_DAY_DECIDED_SENTENCE = "In the weeks before month-end the AP lead and the Controller decided the first day's five cases.";
