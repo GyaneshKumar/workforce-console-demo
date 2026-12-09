@@ -499,7 +499,9 @@ export type ConnectorKind =
   | 'supplier portal'
   | 'bank'
   | 'ticketing'
-  | 'data warehouse';
+  | 'data warehouse'
+  | 'invoice intake'
+  | 'customs broker feed';
 
 export type ConnectorEnvironment = 'Production' | 'Sandbox';
 

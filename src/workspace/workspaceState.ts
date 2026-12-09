@@ -4,6 +4,7 @@ import type { PeopleAccessState } from '../components/people/usePeopleAccess';
 import type { S2PWorkflowVersion } from '../data/s2pStageWorkflows';
 import type { SetupState } from '../data/setupData';
 import type { InboxDecision, OperationalCase, PersonProfile, ProposalDecision } from '../types/console';
+import { initialConnectors, isWorkspaceConnectors, type WorkspaceConnectors } from './connectors';
 import { WORKSPACE_IDS, workspaceStorageKey, type WorkspaceId, type WorkspaceStore } from './workspace';
 
 /**
@@ -27,6 +28,8 @@ export interface WorkspaceState {
   leftPersonIds: string[];
   /** The process flow policy: its versions and the count of limit changes. */
   policy: { versions: S2PWorkflowVersion[]; limitsChangedCount: number };
+  /** Connected systems and native connectors: their access, tests, health and tool calls. */
+  connectors: WorkspaceConnectors;
 }
 
 /**
@@ -65,7 +68,9 @@ function isWorkspaceState(v: unknown): v is WorkspaceState {
     Array.isArray(v.leftPersonIds) &&
     isRecord(v.policy) &&
     Array.isArray(v.policy.versions) &&
-    typeof v.policy.limitsChangedCount === 'number'
+    typeof v.policy.limitsChangedCount === 'number' &&
+    // Saved before connectors were held per workspace: filled in from the workspace's start on load.
+    (v.connectors === undefined || isWorkspaceConnectors(v.connectors))
   );
 }
 
@@ -100,7 +105,12 @@ export function saveWorkspaces(storage: KeyValueStorage, store: WorkspaceStore<W
  * app starts it at its start), and the other's held state. Never mixes: each comes from its own key.
  */
 export function loadWorkspaces(storage: KeyValueStorage | null): { store: WorkspaceStore<WorkspaceState>; active: WorkspaceState | null } {
-  const read = (id: WorkspaceId) => (storage ? parseWorkspaceState(storage.getItem(workspaceStateKey(id))) : null);
+  const read = (id: WorkspaceId): WorkspaceState | null => {
+    const state = storage ? parseWorkspaceState(storage.getItem(workspaceStateKey(id))) : null;
+    if (!state) return null;
+    // A state saved before connectors were held per workspace gets the workspace's own start.
+    return isWorkspaceConnectors(state.connectors) ? state : { ...state, connectors: initialConnectors(id) };
+  };
   const stored = storage?.getItem(ACTIVE_WORKSPACE_KEY) ?? null;
   const sample = read('sample');
   const newOrg = read('new-org');
