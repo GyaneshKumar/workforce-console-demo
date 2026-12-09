@@ -1,13 +1,35 @@
-# Behind the Google load balancer: it holds the certificates and runs IAP, so Caddy speaks plain HTTP
-# on port 80 (reachable only from the load balancer's ranges) and routes by hostname.
-{
-	auto_https off
+# The VM faces the internet directly: Caddy gets HTTPS certificates itself, and oauth2-proxy (Google
+# sign-in, named accounts only) gates the console, its API and Odoo. Claude's own calls (/mcp, OAuth
+# discovery, token, registration) skip the gate because Claude's servers can't sign in to Google;
+# /mcp checks its own OAuth tokens. /oauth/authorize stays behind the gate, so the person who connects
+# Claude is the Google account that signed in here.
+
+(google_signin) {
+	forward_auth oauth2-proxy:4180 {
+		uri /oauth2/auth
+		copy_headers X-Auth-Request-Email
+		@signin status 401
+		handle_response @signin {
+			redir * /oauth2/start?rd={scheme}://{host}{uri}
+		}
+	}
 }
 
-http://{$DEMO_HOST} {
+{$DEMO_HOST} {
 	encode gzip
-	# The gateway itself checks IAP's signed header on everything except /mcp (own sign-in) and health.
-	reverse_proxy gateway:8787
+	# Only the gate may say who is signed in.
+	request_header -X-Auth-Request-Email
+	@claude path /mcp /mcp/* /.well-known/* /oauth/token /oauth/register /api/health
+	handle @claude {
+		reverse_proxy gateway:8787
+	}
+	handle /oauth2/* {
+		reverse_proxy oauth2-proxy:4180
+	}
+	handle {
+		import google_signin
+		reverse_proxy gateway:8787
+	}
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options nosniff
@@ -16,23 +38,18 @@ http://{$DEMO_HOST} {
 	}
 }
 
-http://{$ODOO_HOST} {
+{$ODOO_HOST} {
 	encode gzip
+	request_header -X-Auth-Request-Email
 	# Odoo's database manager is never served, even to signed-in people.
 	@dbmanager path /web/database*
 	respond @dbmanager 404
-	# Same IAP check as the console: the gateway verifies the signed header before Odoo sees the request.
-	forward_auth gateway:8787 {
-		uri /api/iap-check
+	handle /oauth2/* {
+		reverse_proxy oauth2-proxy:4180
 	}
-	reverse_proxy odoo:8069
+	handle {
+		import google_signin
+		reverse_proxy odoo:8069
+	}
 	header -Server
-}
-
-# The load balancer's health check arrives without a hostname we know.
-:80 {
-	handle /api/health {
-		reverse_proxy gateway:8787
-	}
-	respond 404
 }

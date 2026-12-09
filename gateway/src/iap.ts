@@ -68,3 +68,18 @@ export function iapGuard(audience: string, open: RegExp, fetchImpl?: typeof fetc
       .catch(() => res.status(401).json({ error: { code: 'iap_invalid', message: 'Sign-in could not be verified.' } }));
   };
 }
+
+/**
+ * The on-VM gate (oauth2-proxy behind Caddy) passes the signed-in Google account in a header. Caddy
+ * strips any copy a client sends and the gateway is reachable only through Caddy, so the header is
+ * trusted here; requests without it are refused. Paths in `open` skip the check.
+ */
+export function proxyEmailGuard(header: string, open: RegExp): RequestHandler {
+  return (req, res, next) => {
+    if (open.test(req.path)) return next();
+    const email = req.get(header)?.trim().toLowerCase();
+    if (!email) return res.status(401).json({ error: { code: 'signin_required', message: 'Sign in through the demo address.' } });
+    res.locals.iapEmail = email;
+    next();
+  };
+}

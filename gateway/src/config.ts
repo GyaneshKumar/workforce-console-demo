@@ -31,6 +31,8 @@ export interface GatewayConfig {
   staticDir: string | null;
   /** IAP backend-service audience. When set, every route but /mcp and /api/health needs IAP's signed header. */
   iapAudience: string | null;
+  /** Header in which the on-VM Google sign-in gate passes the signed-in email (e.g. x-auth-request-email). */
+  authEmailHeader: string | null;
   /** OAuth for /mcp (claude.ai custom connector). On when OAUTH_ISSUER (the public origin) is set. */
   oauth: { issuer: string; allowedEmails: string[]; devEmail: string | null; statePath: string | null; cimdHosts: string[] } | null;
 }
@@ -54,6 +56,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig 
     host: env.GATEWAY_HOST || '127.0.0.1',
     staticDir: env.STATIC_DIR || null,
     iapAudience: env.IAP_AUDIENCE || null,
+    authEmailHeader: env.AUTH_EMAIL_HEADER || null,
     oauth: env.OAUTH_ISSUER
       ? {
           issuer: env.OAUTH_ISSUER,

@@ -6,7 +6,7 @@ import type { GatewayConfig } from './config.ts';
 import { ConnectorRegistry } from './connectors.ts';
 import { createLiveRouter } from './live/router.ts';
 import { createMcpRouter } from './mcp.ts';
-import { iapGuard } from './iap.ts';
+import { iapGuard, proxyEmailGuard } from './iap.ts';
 import { OAuthServer } from './oauth.ts';
 import type { LiveStore } from './live/store.ts';
 
@@ -23,10 +23,13 @@ export function createApp(config: GatewayConfig, opts: { fetchImpl?: typeof fetc
   const app = express();
   app.disable('x-powered-by');
 
-  // Hosted behind Google IAP: refuse anything that didn't come through it. /mcp signs people in itself,
+  // Hosted behind a Google sign-in gate (IAP, or oauth2-proxy on the VM): refuse anything that didn't come through it. /mcp signs people in itself,
   // and the load balancer's health checks don't pass through IAP.
+  const open = /^\/(mcp|api\/health|\.well-known|oauth\/(token|register))(\/|$)/;
   if (config.iapAudience) {
-    app.use(iapGuard(config.iapAudience, /^\/(mcp|api\/health|\.well-known|oauth\/(token|register))(\/|$)/, opts.fetchImpl));
+    app.use(iapGuard(config.iapAudience, open, opts.fetchImpl));
+  } else if (config.authEmailHeader) {
+    app.use(proxyEmailGuard(config.authEmailHeader, open));
   }
   // Caddy asks this before passing a request to Odoo (forward_auth), so Odoo gets the same check.
   app.get('/api/iap-check', (_req, res) => {

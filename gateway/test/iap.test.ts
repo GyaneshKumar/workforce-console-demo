@@ -50,3 +50,20 @@ test('with IAP_AUDIENCE set, the app refuses requests without the header, except
     server.close();
   }
 });
+
+test('with AUTH_EMAIL_HEADER set, the gateway needs the gate header except on Claude and health paths', async () => {
+  const config = { ...readConfig({ ODOO_URL: 'http://localhost:8069', ODOO_API_KEY: 'k', AUTH_EMAIL_HEADER: 'x-auth-request-email', OAUTH_ISSUER: 'https://demo.example.test' }), mcpToken: 't' };
+  const server = createApp(config, { liveStore: new LiveStore(null), fetchImpl: (async () => new Response('[]')) as typeof fetch }).listen(0);
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    assert.equal((await fetch(`${base}/api/live/people`)).status, 401);
+    assert.equal((await fetch(`${base}/api/health`)).status, 200);
+    assert.equal((await fetch(`${base}/.well-known/oauth-protected-resource/mcp`)).status, 200);
+    assert.equal((await fetch(`${base}/api/live/people`, { headers: { 'x-auth-request-email': 'cfo@example.com' } })).status, 200);
+    const consent = await fetch(`${base}/oauth/authorize?client_id=x`, { headers: { 'x-auth-request-email': 'cfo@example.com' } });
+    assert.equal(consent.status, 400); // reaches the OAuth server (unknown client), not refused by the gate
+    assert.equal((await fetch(`${base}/oauth/authorize?client_id=x`)).status, 401);
+  } finally {
+    server.close();
+  }
+});

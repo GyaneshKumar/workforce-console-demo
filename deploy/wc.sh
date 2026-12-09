@@ -14,7 +14,8 @@ if [ -n "${GCP_WC_KEY:-}" ]; then
 fi
 g() { gcloud --project "$PROJECT" --quiet "$@"; }
 vm() { g compute instances describe "$VM" --zone "$ZONE" --format 'value(status)'; }
-health() { g compute backend-services get-health "$1" --global --format 'value(status.healthStatus[0].healthState)' 2>/dev/null || echo UNKNOWN; }
+# The VM's startup script (deploy/vm-health.sh) writes wc/health: starting, ok or failed.
+health() { g compute instances get-guest-attributes "$VM" --zone "$ZONE" --query-path wc/health --format 'value(value)' 2>/dev/null || echo unknown; }
 
 case "$ACTION" in
   start) [ "$(vm)" = RUNNING ] || g compute instances start "$VM" --zone "$ZONE" >/dev/null ;;
@@ -23,16 +24,17 @@ case "$ACTION" in
   *) echo "usage: wc.sh start|stop|status" >&2; exit 2 ;;
 esac
 echo "VM: $(vm)"
-[ "$ACTION" = start ] || { [ "$(vm)" = RUNNING ] && echo "Console route: $(health norvik-demo-app); Claude route: $(health norvik-demo-mcp)"; exit 0; }
+[ "$ACTION" = start ] || { [ "$(vm)" = RUNNING ] && echo "Demo health: $(health)"; exit 0; }
 
-# After a start: the load balancer marks the VM healthy once Caddy and the gateway answer /api/health.
-for i in $(seq 1 36); do
-  app=$(health norvik-demo-app); mcp=$(health norvik-demo-mcp)
-  if [ "$app" = HEALTHY ] && [ "$mcp" = HEALTHY ]; then
-    echo "Healthy after about $((i * 10)) s. Console route: $app; Claude route: $mcp"
-    exit 0
-  fi
+# After a start: wait until the VM reports the gateway and Odoo answering.
+sleep 15
+for i in $(seq 1 40); do
+  h=$(health)
+  case "$h" in
+    ok) echo "Healthy after about $((15 + i * 10)) s: console and Odoo are answering."; exit 0 ;;
+    failed) echo "The VM started but the demo did not come up (health: failed)." >&2; exit 1 ;;
+  esac
   sleep 10
 done
-echo "Started, but not healthy after 6 minutes (console route: $app, Claude route: $mcp)." >&2
+echo "Started, but no healthy signal after about 7 minutes (last: $h)." >&2
 exit 1

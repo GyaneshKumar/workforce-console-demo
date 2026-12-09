@@ -1,6 +1,6 @@
 # Hosted demo: one VM. Run from the repository root:
 #   docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env up -d
-# Only Caddy (port 80) listens, and the VM firewall admits only the Google load balancer, which runs IAP. Fictional Norvik data only.
+# Only Caddy (ports 80 and 443) is public; oauth2-proxy gates everything with Google sign-in, named accounts only. Fictional Norvik data only.
 name: norvik-demo
 services:
   odoo-db:
@@ -78,8 +78,9 @@ services:
       ODOO_PUBLIC_URL: https://${ODOO_HOST}
       SANDBOX_HOSTS: odoo
       MCP_TOKEN: ${MCP_TOKEN:?set MCP_TOKEN}
-      IAP_AUDIENCE: ${IAP_AUDIENCE:?set IAP_AUDIENCE (the app backend service audience)}
-      # OAuth for claude.ai: sign-in happens at /oauth/authorize, behind IAP; the list below is an extra check.
+      # Who is signed in, as passed by the gate through Caddy.
+      AUTH_EMAIL_HEADER: x-auth-request-email
+      # OAuth for claude.ai: sign-in happens at /oauth/authorize, behind the gate; the list is an extra check.
       OAUTH_ISSUER: https://${DEMO_HOST}
       OAUTH_ALLOWED_EMAILS: ${OAUTH_ALLOWED_EMAILS:-}
       OAUTH_STATE_PATH: /data/oauth.json
@@ -87,16 +88,44 @@ services:
       PGHOST: odoo-db
       PGUSER: odoo
       PGPASSWORD: ${PG_PASSWORD}
+    ports:
+      - "127.0.0.1:8787:8787"   # for the VM's own health signal (deploy/vm-health.sh)
     volumes:
       - live-state:/data
+
+  # Google sign-in gate. Caddy asks it before passing a request to the console or Odoo.
+  oauth2-proxy:
+    image: quay.io/oauth2-proxy/oauth2-proxy:${OAUTH2_PROXY_VERSION:-v7.15.6}
+    restart: unless-stopped
+    environment:
+      OAUTH2_PROXY_PROVIDER: google
+      OAUTH2_PROXY_CLIENT_ID: ${GOOGLE_CLIENT_ID:?set GOOGLE_CLIENT_ID}
+      OAUTH2_PROXY_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?set GOOGLE_CLIENT_SECRET}
+      OAUTH2_PROXY_COOKIE_SECRET: ${COOKIE_SECRET:?set COOKIE_SECRET}
+      OAUTH2_PROXY_REDIRECT_URL: https://${DEMO_HOST}/oauth2/callback
+      OAUTH2_PROXY_AUTHENTICATED_EMAILS_FILE: /etc/oauth2-proxy/allowed-emails.txt
+      OAUTH2_PROXY_COOKIE_DOMAINS: .${BASE_HOST:?set BASE_HOST}
+      OAUTH2_PROXY_WHITELIST_DOMAINS: .${BASE_HOST}
+      OAUTH2_PROXY_COOKIE_SECURE: "true"
+      OAUTH2_PROXY_COOKIE_EXPIRE: 12h
+      OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
+      OAUTH2_PROXY_REVERSE_PROXY: "true"
+      OAUTH2_PROXY_SET_XAUTHREQUEST: "true"
+      OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: "true"
+      OAUTH2_PROXY_UPSTREAMS: static://202
+    volumes:
+      - ./allowed-emails.txt:/etc/oauth2-proxy/allowed-emails.txt:ro
 
   proxy:
     image: caddy:2
     restart: unless-stopped
     depends_on:
       - gateway
+      - oauth2-proxy
     ports:
       - "80:80"
+      - "443:443"
+      - "443:443/udp"
     environment:
       DEMO_HOST: ${DEMO_HOST:?set DEMO_HOST}
       ODOO_HOST: ${ODOO_HOST:?set ODOO_HOST}
