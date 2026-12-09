@@ -51,6 +51,8 @@ export interface FlowCheckResult {
   /** Warning messages per box (warnings and old problems): the amber outline and badge. */
   nodeWarnings: Record<string, string[]>;
   connectorLevels: Record<string, 'error' | 'warning'>;
+  /** The messages per connector (errors first): the connector's badge, as a box's. */
+  connectorMessages: Record<string, string[]>;
   /** Boxes whose digital employee is not enabled: the amber band "Not enabled · this step will not run". */
   notEnabledNodeIds: string[];
 }
@@ -63,6 +65,7 @@ export const EMPTY_CHECK_RESULT: FlowCheckResult = {
   nodeErrors: {},
   nodeWarnings: {},
   connectorLevels: {},
+  connectorMessages: {},
   notEnabledNodeIds: [],
 };
 
@@ -118,13 +121,15 @@ export function runFlowChecks(draft: S2PStageWorkflow, published: S2PStageWorkfl
   const nodeErrors: Record<string, string[]> = {};
   const nodeWarnings: Record<string, string[]> = {};
   const connectorLevels: Record<string, 'error' | 'warning'> = {};
-  for (const i of checked) {
+  const connectorMessages: Record<string, string[]> = {};
+  for (const i of [...checked].sort((a, b) => Number(b.section === 'fix') - Number(a.section === 'fix'))) {
     const blocking = i.section === 'fix';
     if (i.nodeId) {
       const into = blocking ? nodeErrors : nodeWarnings;
       (into[i.nodeId] ??= []).push(i.message);
     }
     if (i.connectorId) {
+      (connectorMessages[i.connectorId] ??= []).push(i.message);
       if (blocking) connectorLevels[i.connectorId] = 'error';
       else if (!connectorLevels[i.connectorId]) connectorLevels[i.connectorId] = 'warning';
     }
@@ -137,6 +142,7 @@ export function runFlowChecks(draft: S2PStageWorkflow, published: S2PStageWorkfl
     nodeErrors,
     nodeWarnings,
     connectorLevels,
+    connectorMessages,
     notEnabledNodeIds: [...notEnabled.keys()],
   };
 }

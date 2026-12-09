@@ -26,6 +26,8 @@ interface S2PEditorPropertiesProps {
   selectedNodeErrors: string[];
   /** Boxes and connectors selected on the canvas; several show "4 objects selected". */
   selectedCount?: number;
+  /** Shown for a multiple selection: the editor's align and arrange actions (SelectionProperties). */
+  multiSelection?: React.ReactNode;
   tourTargetId?: string;
   onUpdateNode: (nodeId: string, patch: Partial<S2PStageNode>) => void;
   onDeleteNode: (nodeId: string) => void;
@@ -73,6 +75,7 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
   selectedConnector,
   selectedNodeErrors,
   selectedCount = 0,
+  multiSelection,
   tourTargetId,
   onUpdateNode,
   onDeleteNode,
@@ -895,15 +898,15 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
       )}
 
       {/* SEVERAL SELECTED */}
-      {!selectedNode && !selectedConnector && selectedCount > 1 && (
-        <div className="space-y-2">
-          <h3 className="font-display text-[17px] font-medium">{selectedCount} objects selected</h3>
-          <p className="text-[13px] leading-relaxed" style={{ color: 'var(--wc-navy-muted)' }}>
-            Drag any of them to move them together. Duplicate or delete them from the bar above the selection, or press Delete.
-          </p>
-          {/* EXTENSION POINT (FE-04): the align and arrange actions for a multiple selection go here. */}
-        </div>
-      )}
+      {!selectedNode && !selectedConnector && selectedCount > 1 &&
+        (multiSelection ?? (
+          <div className="space-y-2">
+            <h3 className="font-display text-[17px] font-medium">{selectedCount} objects selected</h3>
+            <p className="text-[13px] leading-relaxed" style={{ color: 'var(--wc-navy-muted)' }}>
+              Drag any of them to move them together. Duplicate or delete them from the bar above the selection, or press Delete.
+            </p>
+          </div>
+        ))}
 
       {/* NOTHING SELECTED */}
       {!selectedNode && !selectedConnector && selectedCount <= 1 && (

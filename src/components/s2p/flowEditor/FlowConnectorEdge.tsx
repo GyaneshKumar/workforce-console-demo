@@ -44,6 +44,7 @@ import {
 } from './connectorOps';
 import { useConnectorUi, useConnectorUiState } from './connectorUi';
 import { deleteObjects } from './stageOps';
+import { useFlowChecksValue } from './flowChecksContext';
 import './flowConnectors.css';
 
 export const ARROW_MARKER_ID = 'fe-arrow';
@@ -170,6 +171,11 @@ function FlowConnectorEdgeComponent({
 
   const labelAt = live?.labelAt ?? connector?.labelAt ?? 0.5;
   const labelPoint = pointAtFraction(geo.samples, labelAt);
+
+  // "Things to fix" on a connector: the same small badge as a box, beside the line's middle (or its label).
+  const checks = useFlowChecksValue();
+  const issueLevel = checks?.result.connectorLevels[id];
+  const issueMessages = checks?.result.connectorMessages?.[id] ?? [];
   const active = Boolean(selected || data?.insertTarget || live || hovered);
   const muted = Boolean(end && end.snap === null);
   const className = [
@@ -381,6 +387,16 @@ function FlowConnectorEdgeComponent({
           >
             {editingLabel ? <LabelInput initial={connector?.label ?? ''} onCommit={commitLabel} onCancel={() => ui.editLabel(null)} /> : connector?.label}
           </div>
+        </EdgeLabelRenderer>
+      )}
+      {issueLevel && issueMessages.length > 0 && !live && (
+        <EdgeLabelRenderer>
+          <ConnectorIssueBadge
+            level={issueLevel}
+            messages={issueMessages}
+            at={badgePoint(geo.samples, connector?.label ? { point: labelPoint, halfW: ((connector.label.length ?? 0) * 6.6 + 12) / 2 } : null)}
+            onSelect={selectThis}
+          />
         </EdgeLabelRenderer>
       )}
       {showControls && connector && (
@@ -630,4 +646,53 @@ export const FlowArrowMarkers: React.FC = () => (
       ))}
     </defs>
   </svg>
+);
+
+/**
+ * Where a connector's problem badge sits: at the top right of its label when it has one;
+ * otherwise 18 canvas units off the line's middle, to the side facing up (or right on an upright
+ * line), so it never covers the bend handle in the middle.
+ */
+function badgePoint(samples: readonly Pt[], label: { point: Pt; halfW: number } | null): Pt {
+  if (label) return { x: label.point.x + label.halfW + 2, y: label.point.y - 10 };
+  const mid = pointAtFraction(samples, 0.5);
+  const a = pointAtFraction(samples, 0.45);
+  const b = pointAtFraction(samples, 0.55);
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = Math.hypot(dx, dy) || 1;
+  let nx = -dy / len;
+  let ny = dx / len;
+  if (Math.abs(ny) < 0.3) {
+    // Upright line: to the right.
+    if (nx < 0) {
+      nx = -nx;
+      ny = -ny;
+    }
+  } else if (ny > 0) {
+    nx = -nx;
+    ny = -ny;
+  }
+  return { x: mid.x + nx * 18, y: mid.y + ny * 18 };
+}
+
+const ConnectorIssueBadge: React.FC<{ level: 'error' | 'warning'; messages: string[]; at: Pt; onSelect: () => void }> = ({
+  level,
+  messages,
+  at,
+  onSelect,
+}) => (
+  <span
+    className={`fe-box-badge fe-conn-badge nodrag nopan ${level === 'warning' ? 'is-warning' : ''}`}
+    style={{ transform: `translate(-50%, -50%) translate(${at.x}px, ${at.y}px)` }}
+    title={messages.join(' ')}
+    role="img"
+    aria-label={`${messages.length} ${level === 'error' ? 'to fix' : 'to read'}: ${messages.join(' ')}`}
+    onPointerDown={(e) => {
+      e.stopPropagation();
+      onSelect();
+    }}
+  >
+    {level === 'error' && messages.length > 1 ? messages.length : '!'}
+  </span>
 );

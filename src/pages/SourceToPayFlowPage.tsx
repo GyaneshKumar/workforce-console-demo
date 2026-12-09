@@ -24,6 +24,8 @@ import {
 import { draftPersistence, type DraftPersistence } from '../components/s2p/flowEditor/draftStorage';
 import { deleteObjects, patchConnector, patchNode } from '../components/s2p/flowEditor/stageOps';
 import { FlowChecks } from '../components/s2p/flowEditor/flowChecksContext';
+import { SelectionProperties } from '../components/s2p/flowEditor/FlowArrangeMenus';
+import { DiscardDraftControl } from '../components/s2p/flowEditor/DiscardDraftControl';
 import { fixFirstLabel, runFlowChecks } from '../components/s2p/flowEditor/flowChecks';
 import { useEditorChecks } from '../components/s2p/flowEditor/useEditorChecks';
 import type { FlowConnectedSystem } from '../data/flowObjects';
@@ -157,7 +159,6 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
   const [editor, setEditor] = useState<EditorStore | null>(null);
   const editorRef = useRef<EditorStore | null>(null);
   const persistenceRef = useRef<DraftPersistence | null>(null);
-  const [discardAsk, setDiscardAsk] = useState<boolean>(false);
   /** FE-05: the kept draft was there but could not be read; the editor shows the published version under a notice. */
   const [draftLoadFailed, setDraftLoadFailed] = useState<boolean>(false);
   const isEditing = editor !== null;
@@ -215,7 +216,6 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
       editorRef.current = store;
       persistenceRef.current = persistence;
       setEditor(store);
-      setDiscardAsk(false);
       return store;
     },
     [workspaceId, latestVersion.version]
@@ -232,7 +232,6 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
     editorRef.current = null;
     persistenceRef.current = null;
     setEditor(null);
-    setDiscardAsk(false);
     setDraftLoadFailed(false);
   }, []);
 
@@ -416,7 +415,7 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
 
   const selectedEditNode = useMemo(
     () =>
-      editSelection.nodeIds.length === 1
+      editSelection.nodeIds.length === 1 && editSelection.connectorIds.length === 0
         ? draftStage?.nodes.find((n) => n.id === editSelection.nodeIds[0]) ?? null
         : null,
     [draftStage, editSelection]
@@ -879,47 +878,10 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
                 }
                 actions={
                   <>
-                    {discardAsk ? (
-                      <span
-                        role="group"
-                        aria-label="Discard this draft?"
-                        className="inline-flex flex-wrap items-center gap-2 px-3 py-1.5 wc-control"
-                        style={{ border: '1px solid var(--wc-border-strong)', backgroundColor: 'var(--wc-card)' }}
-                      >
-                        <span className="text-[13px]">Discard this draft? The published version stays as it is.</span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            closeEditor(true);
-                          }}
-                          className="px-3 py-1 text-[13px] font-medium wc-btn-primary cursor-pointer"
-                        >
-                          Discard
-                        </button>
-                        <button
-                          type="button"
-                          autoFocus
-                          onClick={() => setDiscardAsk(false)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Escape') setDiscardAsk(false);
-                          }}
-                          className="px-3 py-1 text-[13px] font-medium wc-btn-outline cursor-pointer"
-                        >
-                          Keep editing
-                        </button>
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setDiscardAsk(true)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-medium wc-btn-outline cursor-pointer whitespace-nowrap"
-                      >
-                        <span>Discard draft</span>
-                      </button>
-                    )}
+                    <DiscardDraftControl onDiscard={() => closeEditor(true)} />
                     <span
                       data-tour="tour-s2p-save-version"
-                      className="inline-flex flex-wrap items-center gap-2"
+                      className="inline-flex items-center"
                     >
                       <button
                         type="button"
@@ -941,7 +903,8 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
                     stage={draftStage}
                     selectedNode={selectedEditNode}
                     selectedConnector={selectedEditConnector}
-                    selectedCount={editSelection.nodeIds.length || editSelection.connectorIds.length}
+                    selectedCount={editSelection.nodeIds.length + editSelection.connectorIds.length}
+                    multiSelection={<SelectionProperties editor={editor} />}
                     selectedNodeErrors={
                       selectedEditNode ? flowChecks.result.nodeErrors[selectedEditNode.id] ?? [] : []
                     }

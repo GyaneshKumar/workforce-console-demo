@@ -98,8 +98,11 @@ const initialsOf = (name: string): string =>
     .map((w) => w[0]?.toUpperCase() ?? '')
     .join('');
 
-/** An "Add next" row for an object of Rohan's list. */
-export function addNextItemFromObject(o: FlowObject): AddNextItem {
+/** The workspace's context without the stage: the stage is read when the box is made. */
+export type AddNextContext = Omit<FlowObjectContext, 'workflow'>;
+
+/** An "Add next" row for an object of Rohan's list, made with the workspace's context. */
+export function addNextItemFromObject(o: FlowObject, ctx?: AddNextContext): AddNextItem {
   return {
     id: o.id,
     name: o.name,
@@ -107,7 +110,8 @@ export function addNextItemFromObject(o: FlowObject): AddNextItem {
     icon: o.group === 'digital' ? Bot : ICONS[o.icon] ?? Square,
     initials: o.group === 'digital' ? initialsOf(o.name) : undefined,
     create: (stage, at) => {
-      const made = createFromObject(o.id, { x: Math.round(at.x), y: Math.round(at.y), stageIndex: stage.stageIndex }, defaultContext(stage));
+      const context = ctx ? { ...ctx, workflow: stage } : defaultContext(stage);
+      const made = createFromObject(o.id, { x: Math.round(at.x), y: Math.round(at.y), stageIndex: stage.stageIndex }, context);
       return made.refused || made.nodes.length !== 1 ? null : made.nodes[0];
     },
   };
@@ -118,16 +122,23 @@ function canFollow(o: FlowObject): boolean {
   return o.available && !o.template && !o.freeStanding && !o.attaches && o.objectKind !== 'start' && o.objectKind !== 'note';
 }
 
-export function defaultAddNextItems(stage: S2PStageWorkflow): AddNextItem[] {
-  const all = allFlowObjects(defaultContext(stage));
+/** The six most used objects, read with the workspace's context (enabled digital employees, connected systems). */
+export function addNextItemsFor(stage: S2PStageWorkflow, ctx?: AddNextContext): AddNextItem[] {
+  const all = allFlowObjects(ctx ? { ...ctx, workflow: stage } : defaultContext(stage));
   return ADD_NEXT_DEFAULT_IDS.map((id) => all.find((o) => o.id === id))
     .filter((o): o is FlowObject => Boolean(o && canFollow(o)))
-    .map(addNextItemFromObject);
+    .map((o) => addNextItemFromObject(o, ctx));
 }
 
-export function defaultMoreItems(stage: S2PStageWorkflow): AddNextItem[] {
-  return allFlowObjects(defaultContext(stage)).filter(canFollow).map(addNextItemFromObject);
+/** What "More…" searches: every object of the workspace that can follow a connector. */
+export function moreItemsFor(stage: S2PStageWorkflow, ctx?: AddNextContext): AddNextItem[] {
+  return allFlowObjects(ctx ? { ...ctx, workflow: stage } : defaultContext(stage))
+    .filter(canFollow)
+    .map((o) => addNextItemFromObject(o, ctx));
 }
+
+export const defaultAddNextItems = (stage: S2PStageWorkflow): AddNextItem[] => addNextItemsFor(stage);
+export const defaultMoreItems = (stage: S2PStageWorkflow): AddNextItem[] => moreItemsFor(stage);
 
 export interface AddNextRequest {
   sourceId: string;

@@ -97,6 +97,16 @@ describe('auto arrange: left to right', () => {
     expect(back.targetSide).toBe(back.sourceSide);
   });
 
+  it('starts each branch at its outcome dot: Yes on the right, No at the bottom', () => {
+    const yes = out.connectors.find((c) => c.id === 'c3')!;
+    const no = out.connectors.find((c) => c.id === 'c4')!;
+    expect(yes.sourceSide).toBe('right');
+    expect(yes.targetSide).toBe('left');
+    expect(no.sourceSide).toBe('bottom');
+    expect(['left', 'top']).toContain(no.targetSide);
+    expect(yes.routing).toBe(tangled().stage.connectors.find((c) => c.id === 'c3')!.routing);
+  });
+
   it('does not change the input', () => {
     expect(at(stage, 'C').x).toBe(40);
     expect(stage.connectors[0].bends).toEqual([{ x: 5, y: 5 }]);

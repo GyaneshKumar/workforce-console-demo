@@ -21,6 +21,14 @@ const published = (i: number): S2PStageWorkflow => createDefaultS2PStageWorkflow
 const copy = (w: S2PStageWorkflow): S2PStageWorkflow => JSON.parse(JSON.stringify(w));
 
 describe('runFlowChecks: things to fix', () => {
+  it('gives a connector with a problem its messages, for the badge on the line', () => {
+    const draft = copy(published(5));
+    draft.connectors = draft.connectors.map((c) => (c.id === 'c-5.3-5.4' ? { ...c, dashed: true, label: '' } : c));
+    const r = runFlowChecks(draft, published(5), ctxFor(sampleSetup()));
+    expect(r.connectorLevels['c-5.3-5.4']).toBe('error');
+    expect(r.connectorMessages['c-5.3-5.4']?.[0]).toMatch(/Name this return arrow/);
+  });
+
   it('lists the published version’s own errors (V13 on 1.3, V11 on 2.1) as old problems that do not block', () => {
     const ctx = ctxFor(sampleSetup());
     const one = runFlowChecks(copy(published(1)), published(1), ctx);

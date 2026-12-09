@@ -142,6 +142,39 @@ function sidesFor(dir: ArrangeDirection, a: Rect, b: Rect, back: boolean): { sou
   return { sourceSide: 'bottom', targetSide: 'top' };
 }
 
+/** Mateo's labelled dots (connectorOps.sideTags): the first outcome on the right, the second at the bottom, more on top. */
+const OUTCOME_SIDE_ORDER: readonly S2PBoxSide[] = ['right', 'bottom', 'top'];
+
+/**
+ * Left to right, a branch of a box with outcomes leaves by its outcome's dot, so the line starts
+ * where the box shows "Yes" or "No"; the target side is the one that gives Mateo's right-angled
+ * and curved routes a single clean turn. Other cases, and top to bottom, keep sidesFor.
+ */
+function branchSidesFor(
+  dir: ArrangeDirection,
+  a: Rect,
+  b: Rect,
+  back: boolean,
+  outcomeIndex: number
+): { sourceSide: S2PBoxSide; targetSide: S2PBoxSide } {
+  const plain = sidesFor(dir, a, b, back);
+  const side = OUTCOME_SIDE_ORDER[outcomeIndex];
+  if (dir !== 'LR' || back || !side) return plain;
+  const bcx = b.x + b.w / 2;
+  const bcy = b.y + b.h / 2;
+  const overlapsAcross = b.x < a.x + a.w && b.x + b.w > a.x;
+  if (side === 'right') {
+    if (bcx <= a.x + a.w) return plain;
+    return { sourceSide: 'right', targetSide: 'left' };
+  }
+  if (side === 'bottom') {
+    if (bcy <= a.y + a.h / 2) return plain;
+    return { sourceSide: 'bottom', targetSide: overlapsAcross || (b.y > a.y + a.h + 8 && bcx < a.x + a.w) ? 'top' : 'left' };
+  }
+  if (bcy >= a.y + a.h / 2) return plain;
+  return { sourceSide: 'top', targetSide: overlapsAcross ? 'bottom' : 'left' };
+}
+
 export interface ArrangeResult {
   stage: S2PStageWorkflow;
   /** Ids of the boxes that moved. */
@@ -241,7 +274,15 @@ export function arrangeStage(
     if (!touched.has(c.sourceId) && !touched.has(c.targetId)) return c;
     if (!all.has(c.sourceId) || !all.has(c.targetId)) return c;
     const both = touched.has(c.sourceId) && touched.has(c.targetId) && c.sourceId !== c.targetId;
-    const sides = both ? sidesFor(dir, rectOf(c.sourceId), rectOf(c.targetId), back.has(c.id)) : {};
+    const source = all.get(c.sourceId)!;
+    const outcomes = outcomesOf(source);
+    const outcome = outcomes.length > 1 ? outcomeOfConnector(c, source) : undefined;
+    const outcomeIndex = outcome ? outcomes.indexOf(outcome) : -1;
+    const sides = both
+      ? outcomeIndex >= 0
+        ? branchSidesFor(dir, rectOf(c.sourceId), rectOf(c.targetId), back.has(c.id), outcomeIndex)
+        : sidesFor(dir, rectOf(c.sourceId), rectOf(c.targetId), back.has(c.id))
+      : {};
     const next: S2PStageConnector = { ...c, ...sides };
     delete next.bends;
     return next;

@@ -18,6 +18,8 @@ import { FlowMinimap } from './FlowMinimap';
 import { ShortcutList } from './ShortcutList';
 import { useEditorShellKeys } from './useCanvasKeyboard';
 import { FlowEmptyStage, FlowLoadFailed, FlowToast, announcementFor, type ToastState } from './FlowEditorStates';
+import { addNextItemsFor, moreItemsFor } from './AddNextMenu';
+import { useFlowChecksValue } from './flowChecksContext';
 
 interface FlowEditorProps {
   editor: EditorStore;
@@ -207,6 +209,22 @@ const FlowEditorInner: React.FC<FlowEditorProps> = ({
   const propertiesCollapsed = prefs.propertiesCollapsed && !forcePanelsOpen;
   const empty = useEditorState(editor, (s) => s.stage.nodes.length === 0);
 
+  // FE-03 "Add next": the workspace's own lists (enabled digital employees, connected systems),
+  // from src/data/flowObjects.ts with the same context as "Objects" and "things to fix".
+  const checksInput = useFlowChecksValue()?.input;
+  const stageIndex = useEditorState(editor, (s) => s.stage.stageIndex);
+  const addNext = useMemo(() => {
+    if (!checksInput) return { items: undefined, more: undefined };
+    const ctx = {
+      isEnabled: checksInput.isEnabled,
+      connectedSystems: checksInput.connectedSystems,
+      organisationName: checksInput.organisationName,
+    };
+    const stageNow = editor.getState().stage;
+    return { items: addNextItemsFor(stageNow, ctx), more: moreItemsFor(stageNow, ctx) };
+    // The lists depend on the stage only through its index (stageIndex); a box is made from the live stage.
+  }, [checksInput, stageIndex, editor]);
+
   return (
     <FlowUiContext.Provider value={ui}>
       <div className="fe-root">
@@ -248,6 +266,8 @@ const FlowEditorInner: React.FC<FlowEditorProps> = ({
                 externalGuides={externalGuides}
                 canvasRef={canvasRef}
                 pointerRef={pointerRef}
+                addNextItems={addNext.items}
+                addNextMore={addNext.more}
               >
                 {prefs.minimap && !empty && <FlowMinimap />}
                 {empty && <FlowEmptyStage editor={editor} publishedStage={publishedStage ?? null} canvasRef={canvasRef} />}
