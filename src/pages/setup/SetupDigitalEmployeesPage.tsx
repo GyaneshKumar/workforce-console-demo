@@ -258,9 +258,12 @@ const RowState: React.FC<{
               Paused · joining stopped
             </span>
           ) : (
-            <span className="wc-chip wc-chip-ok">
-              <ChipDot />
-              Assigned · proposes only
+            <span className="inline-flex flex-col items-start gap-1">
+              <span className="wc-chip wc-chip-ok">
+                <ChipDot />
+                Assigned
+              </span>
+              <EmployeeMode employeeId={row.assignment.employeeId} {...assignmentMode(row.assignment)} />
             </span>
           )}
           <span className="flex flex-wrap gap-3 md:justify-end">
@@ -830,8 +833,9 @@ const ProposalForm: React.FC<{
         <div className="mt-4 flex flex-wrap items-center gap-3 text-[13px]">
           <span className={`wc-chip ${open.status === 'approved' ? 'wc-chip-ok' : 'wc-chip-amber'}`}>
             <ChipDot />
-            {open.status === 'approved' ? 'Assigned · proposes only' : `Proposed · with ${deciderName(setup, open.roleId)}`}
+            {open.status === 'approved' ? 'Assigned' : `Proposed · with ${deciderName(setup, open.roleId)}`}
           </span>
+          {open.status === 'approved' && <EmployeeMode employeeId={open.employeeId} {...assignmentMode(open)} />}
           <button type="button" onClick={() => onOpenCase(open.id)} className={LINK} style={LINK_STYLE}>
             {open.status === 'approved' ? 'Open the approved case' : 'See the proposal'}
           </button>
@@ -1118,6 +1122,7 @@ export const AssignmentCaseView: React.FC<{
                         ? `Withdrawn by ${personName(assignment.proposedById)}`
                         : statusWord[assignment.status]}
                 </span>
+                {assignment.status === 'approved' && <EmployeeMode employeeId={assignment.employeeId} {...assignmentMode(assignment)} />}
                 {undoable && decided && assignment.decidedById === personId && !assignment.moveUp && (
                   <UndoForTenSeconds
                     onUndo={() => {

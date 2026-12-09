@@ -707,7 +707,7 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
                   onChange={(e) =>
                     onUpdateNode(selectedNode.id, { onRejectPath: e.target.value })
                   }
-                  placeholder="e.g. Return to Trade compliance analyst"
+                  placeholder="e.g. Goes back to the Trade compliance analyst"
                   className="w-full px-2.5 py-1.5 text-[13px] wc-control"
                   style={inputStyle}
                 />

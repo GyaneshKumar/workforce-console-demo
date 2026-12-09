@@ -61,7 +61,7 @@ export const DigitalEmployeesTab: React.FC<{ cases: readonly OperationalCase[]; 
                     {holders.length > 0 ? `Held by ${holders.join(', ')}` : 'No holder'}
                   </span>
                 </td>
-                <td className="px-4 py-3 align-top"><EmployeeMode employeeId={e.id} mode={e.mode} /></td>
+                <td className="px-4 py-3 align-top"><EmployeeMode employeeId={e.id} mode={e.mode} designed={e.catalogueStatus !== 'live'} /></td>
                 <td className="px-4 py-3 align-top">
                   <span className={`wc-chip ${e.catalogueStatus === 'live' ? 'wc-chip-ok' : 'wc-chip-neutral'}`}>
                     {e.catalogueStatus === 'live' ? 'Live' : 'Designed, not live'}
@@ -74,7 +74,7 @@ export const DigitalEmployeesTab: React.FC<{ cases: readonly OperationalCase[]; 
       </table>
     </div>
     <p className="px-6 py-3 text-[13px]" style={{ ...muted, borderTop: '1px solid var(--wc-line)' }}>
-      A digital employee borrows the access of the role it runs under, to read and prepare. It never decides.
+      A digital employee borrows the access of the role it runs under, to read and prepare. What it decides itself, and what always goes to a person, is on its row.
     </p>
   </section>
 );

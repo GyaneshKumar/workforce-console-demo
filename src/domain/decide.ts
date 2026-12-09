@@ -385,8 +385,8 @@ const CONFIRM_CALL_BACK_AND_ACTIVATE: OutcomeDef = {
 
 const SEND_BACK_FOR_DOCUMENTS: OutcomeDef = {
   id: 'send-back-for-documents',
-  label: 'Send back for documents',
-  buttonLabel: 'Send back for documents',
+  label: 'Ask for documents',
+  buttonLabel: 'Ask for documents',
   kind: 'send-back',
   reasonRequired: true,
   sentence: () => `The Onboarding specialist asks ${KESTREL.supplier} for what is missing. The first order keeps waiting.`,

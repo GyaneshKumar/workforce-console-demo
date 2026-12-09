@@ -1105,7 +1105,7 @@ export function sponsorHoldsTopByContract(state: SetupState): boolean {
 export function topRoleByContractLine(state: SetupState): string | null {
   const proposed = setupMapping(state).proposals.some((h) => h.roleId === SETUP_SPONSOR_ROLE_ID && !h.dropped);
   if (proposed) return null;
-  return `No group gives anyone the ${roleName(SETUP_SPONSOR_ROLE_ID)} role. ${personName(SETUP_BOOTSTRAP.sponsorId)}, the Sponsor, will hold it, as named in the contract.`;
+  return `No group gives anyone the ${roleName(SETUP_SPONSOR_ROLE_ID)} role. ${personName(SETUP_BOOTSTRAP.sponsorId)}, the sponsor, will hold it, as named in the contract.`;
 }
 
 /**
@@ -1592,7 +1592,7 @@ export function approveMapping(state: SetupState, personId: string): SetupStep {
     },
     // Kiran section 13: the contract is the authority; no second approver.
     ...(topRoleByContractLine(state)
-      ? { more: [{ event: `${personName(SETUP_BOOTSTRAP.sponsorId)}, the Sponsor, holds the ${roleName(SETUP_SPONSOR_ROLE_ID)} role as an exception. Reason: Named in the contract. No group gives it`, timestamp: `${ROLES_LOG_DAY} · 15:30` }] }
+      ? { more: [{ event: `${personName(SETUP_BOOTSTRAP.sponsorId)}, the sponsor, holds the ${roleName(SETUP_SPONSOR_ROLE_ID)} role as an exception. Reason: Named in the contract. No group gives it`, timestamp: `${ROLES_LOG_DAY} · 15:30` }] }
       : {}),
   };
 }
@@ -3438,7 +3438,7 @@ export function accessRequestRoleIds(state: SetupState): RoleId[] {
 }
 
 /**
- * Where a request stands among the owner's own: "Request 2 of 4: Claire Bennett, Buyer". Counts the
+ * Where a request stands among the owner's own: "Request 2 of 4 for Claire Bennett: the Buyer role". Counts the
  * requests this person approved and those waiting for them, so each approval visibly moves it on
  * (the set-up tour's "she approves each" step). Null when the person decides only one.
  */
@@ -3450,7 +3450,7 @@ export function ownRequestProgress(state: SetupState, personId: string, roleId: 
   const at = waiting.indexOf(roleId);
   if (total < 2 || at < 0) return null;
   const index = decided.length + at + 1;
-  return { index, total, text: `Request ${index} of ${total}: ${personName(personId)}, ${roleName(roleId)}` };
+  return { index, total, text: `Request ${index} of ${total} for ${personName(personId)}: the ${roleName(roleId)} role` };
 }
 
 /** The request's id ("ACC-0003"), or "" before it is sent. */
@@ -3597,7 +3597,7 @@ export function setupRoleGapText(state: SetupState): string {
 export function setupRoleGapLines(state: SetupState, keepAdvice = 'keep a group that gives it'): string[] {
   return setupRoleGaps(state).map((g) => {
     const name = roleName(g.roleId);
-    if (g.roleId === SETUP_SPONSOR_ROLE_ID && topRoleByContractLine(state)) return `${name} (${g.reason}): ${personName(SETUP_BOOTSTRAP.sponsorId)}, the Sponsor, will hold it, as named in the contract.`;
+    if (g.roleId === SETUP_SPONSOR_ROLE_ID && topRoleByContractLine(state)) return `${name} (${g.reason}): ${personName(SETUP_BOOTSTRAP.sponsorId)}, the sponsor, will hold it, as named in the contract.`;
     const must = gapMustBeFilledReason(g.roleId);
     if (must) return `${name} (${g.reason}): must be filled before go-live, ${must.replace(/^Must be filled: /, '').replace(/\.$/, '')}. ${upperFirstText(keepAdvice)}, or after approval propose a holder by hand from the request in the first administrator's Inbox.`;
     if (/directory has no group/.test(g.reason)) return `${name} (${g.reason}): the sponsor can accept the gap in stage 8.`;
@@ -3735,7 +3735,7 @@ export function accessRequestChecks(state: SetupState, roleId: RoleId): RequestC
   const coverRole = coverRoleHeld(state, roleId);
   if (included.length === 0) out.push({ tone: 'bad', blocks: true, text: 'Nobody is left to hold the role. Put someone back, or send the request back.' });
   else if (included.some((r) => r.cover)) out.push({ tone: 'ok', blocks: false, text: 'The role has a holder and a cover' });
-  else if (coverRole) out.push({ tone: 'ok', blocks: false, text: `The role has a holder. ${coverRole} covers it, as named in stage 2` });
+  else if (coverRole) out.push({ tone: 'ok', blocks: false, text: `Once approved, the role has a holder. ${coverRole} covers it, as named in stage 2` });
   else out.push({ tone: 'amber', blocks: false, text: 'No one is marked as cover, and the cover role has no holder. The gap is listed for the sponsor in stage 8.' });
   const unscoped = rows.find((r) => r.included && scopeRefusal(roleId, r.scope));
   if (unscoped) out.push({ tone: 'bad', blocks: true, text: `${unscoped.name}: ${scopeRefusal(roleId, unscoped.scope)}` });
@@ -4068,7 +4068,7 @@ export function proposeByHand(state: SetupState, personId: string, roleId: RoleI
   const refusal = proposalEditRefusal(state, personId, roleId);
   if (refusal) return refuse(refusal);
   // Kiran section 13, amendment 2: the top role is the sponsor's, as named in the contract; no lower role decides who holds it.
-  if (roleId === SETUP_SPONSOR_ROLE_ID && sponsorHoldsTopByContract(state)) return refuse(`${personName(SETUP_BOOTSTRAP.sponsorId)}, the Sponsor, holds the ${roleName(roleId)} role as named in the contract. It is not proposed by hand.`);
+  if (roleId === SETUP_SPONSOR_ROLE_ID && sponsorHoldsTopByContract(state)) return refuse(`${personName(SETUP_BOOTSTRAP.sponsorId)}, the sponsor, holds the ${roleName(roleId)} role as named in the contract. It is not proposed by hand.`);
   const read = new Set(byHandCandidates(state).map((p) => p.key));
   const unknown = keys.find((k) => !read.has(k));
   if (unknown) return refuse('Only employees read from a kept group can be proposed.');

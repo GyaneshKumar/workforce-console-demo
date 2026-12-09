@@ -33,7 +33,7 @@ describe('"<role> has no holder" during set-up', () => {
 
   it('leaving SG-Finance-CFO out in stage 2: the sponsor holds the CFO role, as named in the contract, so no CFO gap is raised (Kiran section 13)', () => {
     const before = run(['SG-Finance-CFO'], 'setup-send-mapping');
-    expect(topRoleByContractLine(before)).toBe('No group gives anyone the CFO role. Elena Marsh, the Sponsor, will hold it, as named in the contract.');
+    expect(topRoleByContractLine(before)).toBe('No group gives anyone the CFO role. Elena Marsh, the sponsor, will hold it, as named in the contract.');
     const s = run(['SG-Finance-CFO'], 'setup-test-erp');
     expect(setupRoleHolderIds(s, 'cfo')).toEqual(['elena-marsh']);
     expect(gaps(s).map((i) => i.id)).not.toContain('REQ-GAP-cfo');

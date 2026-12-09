@@ -119,7 +119,7 @@ function createBlankNode(
       triggerCondition: 'Above automated threshold',
       escalateTo: 'Claire Bennett',
       escalateAfterHours: 24,
-      onRejectPath: 'Return to originator',
+      onRejectPath: 'Goes back to whoever raised it',
       authorityLabel: 'Decision made here',
     };
   }
