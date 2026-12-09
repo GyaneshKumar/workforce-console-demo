@@ -207,7 +207,7 @@ export const SetupStartPage: React.FC<SetupStartPageProps> = ({ setup, personId,
 
       {/* The role map, filled as the stages are approved. The onboarding tour returns to it after stages 2, 5, 6 and 7. */}
       <div className="mt-6">
-        <RoleMap setup={setup} />
+        <RoleMap setup={setup} personId={personId} />
       </div>
     </div>
   );

@@ -33,6 +33,11 @@ const DUTY_CASE: CaseDetail = {
     `Duty paid ${po.dutyPayment.paidOn} ${po.dutyPayment.basis}`,
     po.lastFilingDate.text,
   ],
+  // QA PR16 2f: filed, the claim no longer waits on its last filing date; accepted, no claim is filed.
+  businessDatesAfter: {
+    'file-refund-claim': [`Duty paid ${po.dutyPayment.paidOn} ${po.dutyPayment.basis}`, 'Refund claim filed'],
+    'accept-declared-origin': [`Duty paid ${po.dutyPayment.paidOn} ${po.dutyPayment.basis}`],
+  },
   laterSteps: [
     { label: 'Claim filed', detail: 'With the customs broker' },
     { label: 'Refund received', detail: `Landed cost back to ${money(landed.unitCost)} a unit` },
@@ -168,6 +173,8 @@ const EXCEPTIONS_ACTOR = { kind: 'digital', employeeId: 'emp-match-assistant', r
 const BANK_CHANGE_CASE: CaseDetail = {
   facts: {},
   businessDates: ["Before Friday's run"],
+  // QA PR16 2f: decided, nothing waits on Friday's run; asked for a bank letter, it still does.
+  businessDatesAfter: { 'confirm-call-back-and-approve': [], 'approve-bank-change': [], 'reject-bank-change': [] },
   laterSteps: [
     { label: 'Second approval', detail: 'Controller' },
     { label: 'Bank details updated', detail: 'Invoices released to the next run' },
@@ -205,6 +212,8 @@ const BANK_CHANGE_CASE: CaseDetail = {
 const ACTIVATION_CASE: CaseDetail = {
   facts: { category: 'Semiconductors' },
   businessDates: ['First order waiting'],
+  // QA PR16 2f: activated, the first order can go ahead; rejected, it never will with this supplier. Sent back, it keeps waiting.
+  businessDatesAfter: { 'confirm-call-back-and-activate': ['First order can go ahead'], 'reject-supplier': [] },
   laterSteps: [
     { label: 'Supplier active', detail: 'In the ERP' },
     { label: 'Open for orders', detail: `First order of ${money(kestrel.firstOrderAmount)} can go ahead` },

@@ -553,7 +553,7 @@ export const SetupPolicyPage: React.FC<SetupPolicyPageProps> = ({ setup, personI
         className="mt-[18px]"
       >
         {tab === 'role-map' ? (
-          <RoleMap setup={setup} />
+          <RoleMap setup={setup} personId={personId} />
         ) : (
           <div className="grid gap-5 items-start xl:grid-cols-[minmax(0,1fr)_340px]">
             {tab === 'policy' ? <PolicyTable setup={setup} personId={personId} onStep={onStep} onDirty={onDirty} /> : <RoutingTable setup={setup} />}

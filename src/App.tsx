@@ -2681,7 +2681,8 @@ export default function App() {
         topStrip={
           <>
           {/* QA: the toast takes its own line under the top bar, so it covers no content or control. */}
-          {demoToast && !demoDrawerOpen && !tourOpen ? toastView(demoToast, 'mb-3 w-fit max-w-full') : null}
+          {/* QA PR16 2e: with Demo controls open too, the toast keeps its own line, so it covers no content. */}
+          {demoToast && !tourOpen ? toastView(demoToast, 'mb-3 w-fit max-w-full') : null}
           {caseDecisions.pending && !tourOpen && !(currentRoute === 's2p-cases' && openCaseId === caseDecisions.pending.caseId) ? (
             <PendingDecisionStrip pending={caseDecisions.pending} onUndo={caseDecisions.undo} />
           ) : null}
@@ -2770,8 +2771,6 @@ export default function App() {
         <LeaveSetupTourPrompt onKeep={() => setLeaveSetupTourOpen(false)} onReturn={handleReturnToLive} />
       )}
 
-      {/* QA: with Demo controls open the toast sits left of the drawer, over the dimmed page only. */}
-      {demoToast && demoDrawerOpen && toastView(demoToast, 'fixed bottom-5 right-[420px] z-[60]')}
     </OnboardingDemoContext.Provider>
   );
 }
