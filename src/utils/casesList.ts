@@ -4,7 +4,9 @@ import { stageLabel } from '../access/wording';
 import type { AccessPerson } from '../access/can';
 import type { S2PStage } from '../types/access';
 import type { OperationalCase } from '../types/console';
-import { caseTypeDef } from '../domain/decide';
+import { caseTypeDef, type OutcomeDef } from '../domain/decide';
+import { outcomeDid } from '../domain/decisionWording';
+import { getDigitalEmployeeProfile } from '../data/employeeRoster';
 
 // The Cases list (iris-ui-ux.md UI-05): the cell text of one row, search and the claim.
 // Visibility comes from `casesVisibleTo`; these helpers only word what the person may see.
@@ -34,6 +36,8 @@ export interface DecidesCell {
 export function decidesCell(c: OperationalCase, viewer: AccessPerson, people: readonly NamedPerson[]): DecidesCell {
   // K6: the role that decides now, after escalation, take-over or a first approval.
   const roleId = c.decidingRoleId ? (c.escalatedToRoleId ?? c.decidingRoleId) : c.decidingRoleId;
+  // QA: a decided case names the role that decided it, never a second approver it no longer needs.
+  if (c.decidingRoleId && decidedOutcome(c)) return { role: ROLES_BY_ID[c.decidingRoleId].name, person: null, second: null };
   if (!roleId || c.status !== TO_DECIDE_STATUS) {
     return { role: c.decidesText ?? 'None yet', person: null, second: null };
   }
@@ -60,7 +64,7 @@ export function stateCell(
   }
   if (c.status === 'Resolved') return { label: 'Resolved', tone: 'ok', live: true };
   if (c.status === 'Sent back') return { label: statusWords(c), tone: 'bad', live: false };
-  if (c.status === 'Returned') return { label: c.status, tone: 'bad', live: false };
+  if (c.status === 'Returned') return { label: statusWords(c), tone: 'neutral', live: false };
   return { label: c.status, tone: 'neutral', live: false };
 }
 
@@ -77,10 +81,47 @@ export function returnsByLabel(c: OperationalCase): string | null {
  * "Waiting for Tembusu's origin evidence · returns by Tue 24 Nov". Other states read as named.
  */
 export function statusWords(c: OperationalCase): string {
+  if (c.status === 'Returned') return returnedWords(c);
   if (c.status !== 'Sent back') return c.status;
   const waiting = caseTypeDef(c.caseType, { firstReview: Boolean(c.firstReview) })?.sentBackWaiting;
   return [waiting ?? c.status, returnsByLabel(c)].filter(Boolean).join(' · ');
 }
+
+/**
+ * The outcome a person chose on this case, while the case is still in the state it led to.
+ * Undefined for a case no person has decided (or one that has since come back to decide).
+ */
+export function decidedOutcome(c: Pick<OperationalCase, 'caseType' | 'status' | 'decidedOutcomeId' | 'firstReview'>): OutcomeDef | undefined {
+  if (!c.decidedOutcomeId) return undefined;
+  const outcome = caseTypeDef(c.caseType, { firstReview: Boolean(c.firstReview) })?.outcomes.find((o) => o.id === c.decidedOutcomeId);
+  return outcome && outcome.resultState === c.status ? outcome : undefined;
+}
+
+/** Who a Returned case goes back to: the digital employee that raised it, or the person. */
+function raisedByName(c: OperationalCase): string | undefined {
+  if (c.raisedBy?.kind === 'digital') {
+    const name = getDigitalEmployeeProfile(c.raisedBy.id)?.name ?? c.raisedByLabel;
+    return name ? `the ${name} to carry out` : undefined;
+  }
+  return c.raisedByLabel;
+}
+
+/**
+ * Rohan 4.1 to 4.4, Kiran R6: "Returned" is the state of a case a person decided against what
+ * was proposed; it goes back to whoever raised it to carry out the decision. On screen it reads
+ * as the decision and where the case is now, never a bare "Returned":
+ * "Decided: accepted China origin · back with the Trade compliance analyst to carry out".
+ */
+export function returnedWords(c: OperationalCase): string {
+  const outcome = decidedOutcome(c);
+  const did = outcome ? outcomeDid(outcome) : 'not approved';
+  const back = raisedByName(c);
+  return back ? `Decided: ${did} · back with ${back}` : `Decided: ${did}`;
+}
+
+/** What the Returned filter means, under the filter pills. */
+export const RETURNED_FILTER_HELP =
+  'Returned: a person decided against what was proposed, and the case went back to whoever raised it to carry out the decision.';
 
 /** Under a Sent back case's state: "Waiting for ... · returns by Tue 24 Nov", or "Returns by Tue 24 Nov". */
 export function sentBackSubLine(c: OperationalCase, waiting?: string): string | undefined {

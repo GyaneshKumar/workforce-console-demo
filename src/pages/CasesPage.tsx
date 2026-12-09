@@ -12,7 +12,7 @@ import {
 import { money } from '../data/s2pStory';
 import type { CaseStatusName, S2PStage } from '../types/access';
 import { FlowId, OperationalCase, PersonProfile } from '../types/console';
-import { decidesCell, isOwnCase, matchesSearch, questionSubline, stagesOf, stateCell } from '../utils/casesList';
+import { RETURNED_FILTER_HELP, decidesCell, isOwnCase, matchesSearch, questionSubline, stagesOf, stateCell } from '../utils/casesList';
 import { casesVisibleTo } from '../utils/visibleCases';
 
 // The Cases list (iris-ui-ux.md UI-05, cases.png; rohan-s2p-process.md section 3.4).
@@ -253,6 +253,7 @@ export const CasesPage: React.FC<CasesPageProps> = ({ rehearsalCases = null, flo
                 key={f.id}
                 type="button"
                 aria-pressed={active}
+                title={f.id === 'Returned' ? RETURNED_FILTER_HELP : undefined}
                 onClick={() => setStatusFilter(f.id)}
                 className="px-3.5 py-1.5 text-[13.5px] font-semibold rounded-full cursor-pointer whitespace-nowrap"
                 style={{
@@ -311,6 +312,12 @@ export const CasesPage: React.FC<CasesPageProps> = ({ rehearsalCases = null, flo
           </span>
         </div>
       </div>
+
+      {statusFilter === 'Returned' && (
+        <p className="text-[13.5px]" style={{ color: 'var(--wc-muted)' }} data-testid="cases-returned-help">
+          {RETURNED_FILTER_HELP}
+        </p>
+      )}
 
       <section className="wc-card min-w-0 overflow-hidden" style={{ padding: 0 }}>
         {matching.length === 0 ? (

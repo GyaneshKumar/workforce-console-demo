@@ -313,7 +313,7 @@ export function decideCase(
     };
   }
 
-  let next = withActivity({ ...withCallBack(target), status: result.status }, result.activity, nowIso);
+  let next = withActivity({ ...withCallBack(target), status: result.status, decidedOutcomeId: result.outcome.id }, result.activity, nowIso);
   if (result.status === 'Sent back') next = { ...next, returnsAt: addWorkingDaysIso(nowIso, SENT_BACK_WORKING_DAYS) };
   if (result.outcome.kind === 'carry-out' && target.secondApproval) {
     next = { ...next, secondApproval: { ...target.secondApproval, personId: person.id, at: clockTime(nowIso) } };
@@ -462,7 +462,7 @@ export function advanceTo(
       const role = actingRoleOf(c);
       const limit = addHoursIso(back, timeLimitHoursFor(c.caseType));
       c = withActivity(
-        { ...without(c, 'returnsAt'), status: 'Needs a person', timeLimitAt: limit },
+        { ...without(c, 'returnsAt', 'decidedOutcomeId'), status: 'Needs a person', timeLimitAt: limit },
         [{ at: activityTime(back), text: `Five working days passed. The case returned to the ${role ? roleName(role) : 'deciding role'} with a new time limit.` }],
         back,
       );

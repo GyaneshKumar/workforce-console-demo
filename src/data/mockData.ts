@@ -280,7 +280,7 @@ export const FLOWS: Record<FlowId, FlowConfig> = {
     briefByDay: {
       1: {
         dayLabel: 'Day 1 - Tue 17 Nov',
-        headline: `Norvik Technologies this week: ${S2P_STORY.homeTiles.touchless.value} of invoices touchless (${S2P_STORY.homeTiles.touchless.note}), cost per invoice ${S2P_STORY.homeTiles.costPerInvoice.value} (${S2P_STORY.homeTiles.costPerInvoice.note}), duplicate invoices stopped ${S2P_STORY.weeklyInvoices.duplicatesStopped} this week, duty refund claims open ${OPEN_DUTY_CLAIMS.length} (${money(OPEN_DUTY_CLAIMS.reduce((sum, c) => sum + (c.amount ?? 0), 0))}).`,
+        headline: `Norvik Technologies this week: ${S2P_STORY.homeTiles.touchless.value} of invoices touchless (${S2P_STORY.homeTiles.touchless.note}), cost per invoice ${S2P_STORY.homeTiles.costPerInvoice.value} (${S2P_STORY.homeTiles.costPerInvoice.note}), duplicate invoices stopped ${S2P_STORY.weeklyInvoices.duplicatesStopped} this week, and ${OPEN_DUTY_CLAIMS.length} duty refund ${OPEN_DUTY_CLAIMS.length === 1 ? 'claim is' : 'claims are'} open (${money(OPEN_DUTY_CLAIMS.reduce((sum, c) => sum + (c.amount ?? 0), 0))}).`,
         authoredBy: 'Cycle Summary · Verified by Supervisor',
         highlights: [
           `Source and onboard 2.8: Onboarding specialist re-screened ${S2P_STORY.homeTiles.screenings.value} active suppliers this week with 0 hits.`,

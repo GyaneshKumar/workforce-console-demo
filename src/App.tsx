@@ -1733,7 +1733,7 @@ export default function App() {
     if (raised) setDemoToast(`${raised.id} raised for the ${raised.decidesText ?? raised.assignedTo}`);
 
     // The demo clock, in the style of the seeded rows.
-    const timeShort = clockTime(lifecycle.now);
+    const timeShort = clockTime(demoNow());
     const { kind, reason } = pending;
     const approved = kind === 'carry-out';
     const sentBack = kind === 'send-back';

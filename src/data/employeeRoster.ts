@@ -5,6 +5,7 @@ import {
   FlowId,
 } from '../types/console';
 import { ROLES_BY_ID } from './access/roles';
+import { modePhrase } from './digitalEmployeeSteps';
 import { money, S2P_STORY } from './s2pStory';
 
 const BUYER_LIMIT = money(S2P_STORY.buyerLimit);
@@ -742,6 +743,7 @@ export function getRosterActiveEmployeesForFlow(flowId: FlowId, switchedOnIds: r
       ...catalogueFacts(p),
       status: 'Active',
       autonomy: p.mode === 'acts-within-limits' ? 'Acts within its limits' : 'Reports only',
+      ...(p.mode === 'acts-within-limits' ? { modeText: modePhrase(p.id, p.mode) } : {}),
       healthNote: p.healthNote ?? p.brief,
       dailyLimit: meta.dailyLimit ?? p.decisionTiers.actsWithinPolicy[0] ?? '',
       escalationThreshold: meta.escalationThreshold ?? p.decisionTiers.peopleDecide[0] ?? '',
