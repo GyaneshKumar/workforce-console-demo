@@ -42,6 +42,13 @@ export interface S2PStageNode {
   slaHours: number;
   x: number;
   y: number;
+  /** Flow editor (FE-01): a size set by hand. Absent means the box sizes itself. */
+  w?: number;
+  h?: number;
+  /** Flow editor (FE-01): shown as title only. */
+  compact?: boolean;
+  /** Flow editor: the object in the "Objects" list this box was made from (src/data/flowObjects.ts). */
+  objectId?: string;
   isStageStart?: boolean;
   live: boolean;
   /** A control point, labelled "Control" on the whole map. */
@@ -88,7 +95,19 @@ export interface S2PStageConnector {
   label: string;
   condition?: string;
   dashed?: boolean;
+  /** Flow editor (FE-03): the side of each box the connector attaches to. Absent means right to left. */
+  sourceSide?: S2PBoxSide;
+  targetSide?: S2PBoxSide;
+  /** Flow editor (FE-03): points placed by hand that the path passes through, in canvas coordinates. */
+  bends?: { x: number; y: number }[];
+  /** Flow editor (FE-03): absent means the editor's default, "curved". */
+  routing?: S2PConnectorRouting;
+  /** Flow editor (FE-03): where the label sits along the line, 0 to 1. Absent means the middle. */
+  labelAt?: number;
 }
+
+export type S2PBoxSide = 'top' | 'right' | 'bottom' | 'left';
+export type S2PConnectorRouting = 'curved' | 'right-angled' | 'straight';
 
 export interface S2PStageWorkflow {
   stageIndex: number;
