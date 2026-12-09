@@ -34,6 +34,7 @@ import type { LogEntry, OperationalCase } from '../types/console';
 import { caseScreenState, caseTypeState, raiseFollowOn, clockTime } from '../utils/caseView';
 import { decide, caseTypeDef, type CallBack, type DecideResult } from './decide';
 import { outcomeConsequence, outcomeDid, outcomeLine, type WordingContext } from './decisionWording';
+import { personNameIn } from '../data/workspacePeople';
 
 export interface NamedPerson {
   id: string;
@@ -56,7 +57,7 @@ export type LifecycleResult =
   | { ok: false; why: string };
 
 const roleName = (id: RoleId) => ROLES_BY_ID[id].name;
-const nameOf = (id: string, people: readonly NamedPerson[]) => people.find((p) => p.id === id)?.name ?? id;
+const nameOf = (id: string, people: readonly NamedPerson[]) => personNameIn(people, id);
 /** "Priya Raman (Trade compliance lead)". */
 const named = (personId: string, roleId: RoleId, people: readonly NamedPerson[]) =>
   `${nameOf(personId, people)} (${roleName(roleId)})`;
@@ -440,7 +441,7 @@ function callBackLogEvents(
 
 /** The outcome ids a person may choose on a case: its case type's own. */
 export function outcomeIdsFor(c: OperationalCase): string[] {
-  return caseTypeDef(c.caseType, { firstReview: Boolean(c.firstReview) })?.outcomes.map((o) => o.id) ?? [];
+  return caseTypeDef(c.caseType, { firstReview: Boolean(c.firstReview), caseId: c.id })?.outcomes.map((o) => o.id) ?? [];
 }
 
 // ---- The demo clock moves (K6) ----

@@ -12,6 +12,7 @@ import {
   declineRecommendation,
   declineRecommendationRefusal,
   lateRecommendations,
+  setAsideRecommendations,
   proposeAssignment,
   proposeRefusal,
   gapMustBeFilledReason,
@@ -45,6 +46,7 @@ import {
   stopTestRefusal,
 } from '../../data/setupData';
 import type { RoleId } from '../../types/access';
+import { demoNow } from '../../utils/demoClock';
 
 interface SetupGoLivePageProps {
   setup: SetupState;
@@ -72,6 +74,46 @@ const STATUS_ICON: Record<GoLiveCheck['status'], { icon: React.ReactNode; style:
 
 
 /** One readiness check: mark, title, detail, then "See proof", "Gap accepted" or what the person can do now. */
+/** QA PR18 item 2: a recommendation set aside with "Not now" can be proposed at any later time ("Propose it now"). */
+const SetAsideRow: React.FC<{ setup: SetupState; personId: string; rec: ReturnType<typeof setAsideRecommendations>[number]; onStep: (step: SetupStep) => void }> = ({
+  setup,
+  personId,
+  rec,
+  onStep,
+}) => {
+  const waiting = setup.digital.assignments.some((a) => a.employeeId === rec.employeeId && a.status === 'waiting');
+  const item = waiting ? setupItemFor(setup, 'agent-assignment', { roleId: rec.roleId }) : undefined;
+  const proposal = { employeeId: rec.employeeId, roleId: rec.roleId };
+  const refusal = waiting ? null : proposeRefusal(setup, personId, proposal);
+  return (
+    <li className="text-[13px] flex flex-wrap items-center gap-2" style={{ color: 'var(--wc-ink)' }}>
+      <span>
+        <span className="font-semibold">{rec.name}</span> is set aside{waiting ? ', now proposed: waiting for the role owner' : `: Not now · ${rec.asideReason}`}.
+      </span>
+      {item ? (
+        <SetupCaseChip item={item} personId={personId} />
+      ) : (
+        <>
+          <button
+            type="button"
+            disabled={refusal !== null}
+            title={refusal ?? undefined}
+            onClick={() => onStep(proposeAssignment(setup, personId, proposal, demoNow()))}
+            className={`px-3 py-1.5 text-[12.5px] font-semibold whitespace-nowrap ${refusal ? 'wc-btn-unavailable' : 'wc-btn-secondary cursor-pointer'}`}
+          >
+            Propose it now
+          </button>
+          {refusal && (
+            <span className="text-[12.5px]" style={muted}>
+              {refusal}
+            </span>
+          )}
+        </>
+      )}
+    </li>
+  );
+};
+
 type LateRecommendation = ReturnType<typeof lateRecommendations>[number];
 
 /** QA 4, item 3: one recommended digital employee not assigned at go-live, with "Propose it" and "Not now" (reason required, logged). */
@@ -103,7 +145,7 @@ const LateRecommendationRow: React.FC<{ setup: SetupState; personId: string; rec
               type="button"
               disabled={refusal !== null}
               title={refusal ?? undefined}
-              onClick={() => onStep(proposeAssignment(setup, personId, proposal))}
+              onClick={() => onStep(proposeAssignment(setup, personId, proposal, demoNow()))}
               className={`px-3 py-1.5 text-[12.5px] font-semibold whitespace-nowrap ${refusal ? 'wc-btn-unavailable' : 'wc-btn-primary cursor-pointer'}`}
             >
               Propose it
@@ -223,12 +265,16 @@ const CheckItem: React.FC<{
           </ul>
         );
       }
-    } else if (check.id === 'digital' && lateRecommendations(setup).length > 0) {
+    } else if (check.id === 'digital' && (lateRecommendations(setup).length > 0 || setAsideRecommendations(setup).length > 0)) {
       // QA 4, item 3: each recommended, ready digital employee not assigned: Propose it, or Not now with a reason.
+      // QA PR18 item 2: one set aside with "Not now" can still be proposed.
       action = (
         <ul className="mt-2 grid gap-2" aria-label="Recommended, not assigned">
           {lateRecommendations(setup).map((r) => (
             <LateRecommendationRow key={r.employeeId} setup={setup} personId={personId} rec={r} onStep={onStep} />
+          ))}
+          {setAsideRecommendations(setup).map((r) => (
+            <SetAsideRow key={`aside-${r.employeeId}`} setup={setup} personId={personId} rec={r} onStep={onStep} />
           ))}
         </ul>
       );

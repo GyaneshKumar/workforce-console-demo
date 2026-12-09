@@ -1,6 +1,8 @@
 import { can, canAtAll, holdsRole, type AccessPerson } from '../access/can';
 import { moveUpRefusal } from '../access/peopleOnly';
 import { DIGITAL_EMPLOYEE_STEPS, movableStepIds, stepLabels, stepsOf } from './digitalEmployeeSteps';
+import { findPersonName, isConsolePerson } from './workspacePeople';
+import { seededAssignments } from '../access/liveAccess';
 import { isoFromDateLabel } from '../audit/ledger';
 import {
   choiceOf,
@@ -29,13 +31,13 @@ import { actingRoleFor, route, Routed } from '../access/route';
 import { NORVIK_US, PURCHASING_CATEGORIES, ROLE_ASSIGNMENTS } from './access/assignments';
 import { describeAccess } from '../access/describe';
 import { joinAnd, stageLabel } from '../access/wording';
-import { ALL_S2P_STAGES, type AuthorityRow, type CaseOutcome, type CaseType, type RoleId, type S2PStage as AccessStage, type Scope } from '../types/access';
+import { ALL_S2P_STAGES, type AuthorityRow, type CaseOutcome, type CaseType, type RoleAssignment, type RoleId, type S2PStage as AccessStage, type Scope } from '../types/access';
 import { AUTHORITY_ROWS, resolveOwnerDecider } from './access/authority';
 import { DEFAULT_TIME_LIMIT_HOURS, ROUTING_ROWS } from './access/routing';
 import { DIGITAL_EMPLOYEES_ROSTER } from './employeeRoster';
 import { isS2POngoingStep, S2P_BRANCH_STAGE_INDEX, S2P_STAGES, S2P_STAGE_STRIP_NOTE, S2PStage, S2PStep } from './s2pFlowData';
 import { money, S2P_STORY } from './s2pStory';
-import { FIRST_DAY_DUPLICATE, GO_LIVE_DAY_ISO } from './firstDayCase';
+import { FIRST_CYCLE, FIRST_CYCLE_NOT_MATCHED, FIRST_DAY_DUPLICATE, GO_LIVE_DAY_ISO } from './firstDayCase';
 import { dayLong, dayShort, dayShortWeekdayLongMonth } from '../utils/dayLabel';
 import { CONFLICT_PAIRS } from './access/conflicts';
 import { acceptedConflict, blockingConflict } from '../access/directorySync';
@@ -350,7 +352,7 @@ function accountsOnApproval(state: SetupState, approvedStages: number): SetupAcc
   const accounts = [...state.accounts];
   const add = (ids: (string | null)[], kind: SetupAccountKind) => {
     for (const id of ids) {
-      if (!id || accounts.some((a) => a.personId === id) || !PEOPLE.some((p) => p.id === id)) continue;
+      if (!id || accounts.some((a) => a.personId === id) || !isConsolePerson(id)) continue;
       accounts.push({ personId: id, kind, since: approvedStages });
     }
   };
@@ -386,10 +388,7 @@ export function setupSignInIds(state: Pick<SetupState, 'running' | 'stage' | 'ac
 }
 
 /** The console roles a person holds: during set-up, from the mapping and People; otherwise the seeded assignments. */
-const rolesHeldBy = (state: SetupState, personId: string): RoleId[] =>
-  state.running
-    ? ROLES.filter((r) => setupRoleHolderIds(state, r.id).includes(personId)).map((r) => r.id)
-    : ROLE_ASSIGNMENTS.filter((a) => a.personId === personId).map((a) => a.roleId);
+const rolesHeldBy = (state: SetupState, personId: string): RoleId[] => workspaceRolesOf(state, personId);
 
 /** "first administrator", "sponsor" (before stage 2), or the console roles the person holds. */
 export function setupPersonLabel(state: SetupState, personId: string): string {
@@ -927,7 +926,7 @@ function refuse(reason: string): SetupStep {
 }
 
 export function personName(personId: string): string {
-  return PEOPLE.find((p) => p.id === personId)?.name ?? personId;
+  return findPersonName(personId);
 }
 
 /** "Claire Bennett (Controller)": the name from PEOPLE, the role from describeAccess(). */
@@ -2416,12 +2415,11 @@ export function requestDataFix(state: SetupState, personId: string, rowId: strin
   const { data, time } = dataTick(state);
   const accepted = { ...(state.data.accepted ?? {}) };
   delete accepted[rowId];
-  const holder = setupRoleHolderIds(state, row.ownerRoleId)[0];
   return {
     ok: true,
     next: { ...state, data: { ...data, fixRequested: [...(state.data.fixRequested ?? []), rowId], accepted } },
     log: {
-      event: `${row.label}: list sent to ${holder ? setupPersonWithRole(state, holder) : `the ${roleName(row.ownerRoleId)}`} to fix in ${SETUP_SYSTEMS[0].name}`,
+      event: `${row.label}: list sent to ${deciderWords(state, row.ownerRoleId)} to fix in ${SETUP_SYSTEMS[0].name}`,
       timestamp: `${DATA_LOG_DAY} · ${time}`,
     },
   };
@@ -2942,12 +2940,11 @@ export function reviewPolicyRefusal(state: SetupState, personId: string): string
 export function reviewPolicy(state: SetupState, personId: string): SetupStep {
   const refusal = reviewPolicyRefusal(state, personId);
   if (refusal) return refuse(refusal);
-  const approver = setupRoleHolderIds(state, POLICY_CHAIN.approves)[0];
   return {
     ok: true,
     next: { ...state, policy: { ...state.policy, reviewedById: personId } },
     log: {
-      event: `Approval policy version 1 reviewed by ${setupPersonWithRole(state, personId)} and sent to ${approver ? setupPersonWithRole(state, approver) : roleName(POLICY_CHAIN.approves)} for approval${routedUpLogNote(state, POLICY_CHAIN.reviews, personId)}`,
+      event: `Approval policy version 1 reviewed by ${setupPersonWithRole(state, personId)} and sent to ${deciderWords(state, POLICY_CHAIN.approves)} for approval${routedUpLogNote(state, POLICY_CHAIN.reviews, personId)}`,
       timestamp: `${POLICY_LOG_DAY} · 15:10`,
     },
   };
@@ -3366,6 +3363,11 @@ export function peopleRead(state: SetupState): SetupHolder[] {
     .map((p) => ({ key: p.key, personId: p.personId, name: p.name, jobTitle: p.jobTitle }));
 }
 
+/** QA PR18: the console id of a person added to a role by hand: the persona's, else the directory key of an employee. */
+function consoleIdOf(p: DirectoryPerson): string | null {
+  return p.personId ?? (p.external ? null : p.key);
+}
+
 function directoryPerson(state: SetupState, key: string): DirectoryPerson | undefined {
   return setupMapping(state).people.find((p) => p.key === key) ?? NORVIK_DIRECTORY.person(key);
 }
@@ -3411,7 +3413,8 @@ export function proposedPeople(state: SetupState, roleId: RoleId): ProposedPerso
     if (!p) return;
     rows.push({
       key,
-      personId: p.personId,
+      // QA PR18: a directory-only employee proposed by hand gets a console id (their directory key).
+      personId: consoleIdOf(p),
       name: p.name,
       jobTitle: p.jobTitle,
       roleId,
@@ -3616,7 +3619,7 @@ export function accessRequestRows(state: SetupState, roleId: RoleId): RequestRow
     return [
       {
         key,
-        personId: p.personId,
+        personId: consoleIdOf(p),
         name: p.name,
         jobTitle: p.jobTitle,
         roleId,
@@ -4229,6 +4232,61 @@ export function setupExceptionHoldings(state: SetupState): SetupExceptionHolding
   return out;
 }
 
+/**
+ * QA PR18 hand-holder views: the workspace's role holdings as console assignments, from the
+ * mapping (and People) plus the exceptions (by hand, the contract). After go-live these are the
+ * assignments `can()`, `route()` and `rolesOf()` read, so every view and permission check takes a
+ * person's roles from this workspace, never from the seeded profile. The first administrator
+ * keeps Admin. Scope from the approved holding, else the mapping's proposal, else all.
+ */
+export function workspaceAssignments(state: SetupState): RoleAssignment[] {
+  if (!state.running) return ROLE_ASSIGNMENTS.map((a) => ({ ...a }));
+  // The exceptions as setupExceptionHoldings lists them, without their wording (which names roles from here).
+  const exceptions: { roleId: RoleId; key: string; personId: string | null; approvedById: string | null }[] = [];
+  if (state.stage >= OWNERS_NAMED_IN_STAGE && sponsorHoldsTopByContract(state)) {
+    const h = sponsorByContract();
+    exceptions.push({ roleId: SETUP_SPONSOR_ROLE_ID, key: h.key, personId: h.personId, approvedById: null });
+  }
+  for (const roleId of state.stage >= OWNERS_NAMED_IN_STAGE ? peopleBoardRoleIds() : []) {
+    const request = state.people.requests[roleId];
+    if (request?.status !== 'approved') continue;
+    for (const h of request.holders.filter((x) => x.origin === 'by-hand')) exceptions.push({ roleId, key: h.key, personId: h.personId, approvedById: request.decidedById });
+  }
+  const seeded = seededAssignments();
+  const proposals = setupMapping(state).proposals;
+  const ALL: Scope = { stages: 'all', categories: 'all', entities: 'all' };
+  const out: RoleAssignment[] = [];
+  for (const role of ROLES) {
+    for (const h of setupRoleHolders(state, role.id)) {
+      const personId = h.personId ?? (isConsolePerson(h.key) ? h.key : null);
+      if (!personId || out.some((a) => a.personId === personId && a.roleId === role.id)) continue;
+      const confirmed = confirmedMembers(state, role.id).find((m) => m.key === h.key) ?? null;
+      const seed = seeded.find((a) => a.personId === personId && a.roleId === role.id);
+      const scope = confirmed?.scope ?? seed?.scope ?? proposals.find((p) => p.roleId === role.id && p.personKey === h.key && !p.dropped)?.scope ?? ALL;
+      const x = exceptions.find((e) => e.roleId === role.id && (e.key === h.key || e.personId === personId));
+      const decidedById = state.people.requests[role.id]?.decidedById ?? null;
+      out.push({
+        personId,
+        roleId: role.id,
+        scope,
+        ...((confirmed?.cover ?? seed?.cover) ? { cover: true } : {}),
+        source: x || confirmed?.origin === 'exception' ? 'exception' : 'directory',
+        ...(x?.approvedById ? { approvedBy: x.approvedById } : confirmed && decidedById ? { approvedBy: decidedById } : {}),
+      });
+    }
+  }
+  const firstAdmin = SETUP_BOOTSTRAP.firstAdminId;
+  if (!out.some((a) => a.personId === firstAdmin && a.roleId === 'admin')) {
+    out.push({ personId: firstAdmin, roleId: 'admin', scope: ALL, source: 'directory' });
+  }
+  return out;
+}
+
+/** The roles a person holds in this workspace, from `workspaceAssignments`. */
+export function workspaceRolesOf(state: SetupState, personId: string): RoleId[] {
+  return [...new Set(workspaceAssignments(state).filter((a) => a.personId === personId).map((a) => a.roleId))];
+}
+
 /** The exception holding of `personId` (or directory key) for `roleId`, or null. */
 export function setupExceptionHoldingOf(state: SetupState, roleId: RoleId, personIdOrKey: string): SetupExceptionHolding | null {
   return setupExceptionHoldings(state).find((x) => x.roleId === roleId && (x.personId === personIdOrKey || x.key === personIdOrKey)) ?? null;
@@ -4434,7 +4492,7 @@ export function decideAccessRequest(
   const approved: AccessRequestState = { ...request, reopenedReason: null, status: 'approved', reason: trimmed, decidedById: personId, decidedAt: peopleTime(state), holders, changes };
   const accounts = [...state.accounts];
   for (const h of holders) {
-    if (h.personId && !accounts.some((a) => a.personId === h.personId) && PEOPLE.some((p) => p.id === h.personId)) {
+    if (h.personId && !accounts.some((a) => a.personId === h.personId) && isConsolePerson(h.personId)) {
       accounts.push({ personId: h.personId, kind: 'member', since: state.stage + 1 });
     }
   }
@@ -4908,6 +4966,8 @@ export interface AssignmentCase {
   actsWithinLimitsFor?: string[];
   /** QA PR16 2b: the ISO day it was approved, when that was after go-live (the late path). */
   approvedAfterGoLiveIso?: string;
+  /** QA PR18 item 2: approved after the first cycle ran, so it works from the next cycle; the first cycle's facts stand. */
+  fromNextCycle?: true;
   /** QA PR17 tessa5 item 2: the set-up clock's day when it was proposed ("Wed 10 Jun" at go-live). Absent: stage 7's day. */
   proposedDay?: string;
 }
@@ -5062,6 +5122,9 @@ export function notReadyHelp(state: SetupState, employeeId: string, roleId?: Rol
   return `${line}. ${leftOut.length ? `${leftOut.join('. ')}. ` : ''}${where}`;
 }
 
+/** The refusal for someone who is not an Admin: only an Admin proposes an assignment (Kiran 9.6). */
+export const PROPOSE_ADMIN_ONLY = 'Only an Admin proposes. The role owner decides.';
+
 /** Why `personId` may not propose this, or null. Designed digital employees are never proposed. */
 export function proposeRefusal(state: SetupState, personId: string, proposal: AssignmentProposal): string | null {
   const entry = catalogueEntry(proposal.employeeId);
@@ -5069,7 +5132,7 @@ export function proposeRefusal(state: SetupState, personId: string, proposal: As
   if (entry.status === 'designed') return 'Designed, not live. It cannot be proposed until it is live.';
   const open = assignmentFor(state, proposal.employeeId);
   if (open) return open.status === 'approved' ? 'Already assigned.' : 'Already proposed to the role owner.';
-  if (!setupHolds(state, personId, 'admin')) return 'Only an Admin proposes. The role owner decides.';
+  if (!setupHolds(state, personId, 'admin')) return PROPOSE_ADMIN_ONLY;
   if (state.stage < PEOPLE_CONFIRMED_IN_STAGE) return 'Opens once People is approved.';
   if (!runUnderRoleOptions(proposal.employeeId).includes(proposal.roleId)) {
     return `Only a role that owns steps the ${entry.name} prepares can be chosen.`;
@@ -5108,7 +5171,7 @@ export function proposalDifferences(
  * recommended, or with changes (another role that owns steps it prepares, a narrower scope).
  * Nothing runs and nothing is assigned until the owner approves; it starts in "proposes only".
  */
-export function proposeAssignment(state: SetupState, personId: string, proposal: AssignmentProposal): SetupStep {
+export function proposeAssignment(state: SetupState, personId: string, proposal: AssignmentProposal, nowIso?: string): SetupStep {
   const refusal = proposeRefusal(state, personId, proposal);
   if (refusal) return refuse(refusal);
   const entry = catalogueEntry(proposal.employeeId)!;
@@ -5116,7 +5179,11 @@ export function proposeAssignment(state: SetupState, personId: string, proposal:
   if (!scope || !rec) return refuse('Not in the catalogue.');
   const n = state.digital.assignments.length;
   const id = `ASG-${String(n + 1).padStart(4, '0')}`;
-  const proposedAt = addMinutes('15:52', n * 4);
+  // QA PR18 t3 B: after go-live a proposal is made on the console's clock (the first day's), so
+  // its time limit, the Inbox and Cases all count from when it was really sent. During set-up
+  // the stage's own times stand.
+  const liveAt = state.goLive.carriedOutById && nowIso ? nowIso : null;
+  const proposedAt = liveAt ? liveAt.slice(11, 16) : addMinutes('15:52', n * 4);
   const decider = assignmentDeciderRoleId(proposal.roleId);
   const holder = setupRoleHolderIds(state, decider)[0];
   const assignment: AssignmentCase = {
@@ -5129,7 +5196,7 @@ export function proposeAssignment(state: SetupState, personId: string, proposal:
     inputsKey: rec.inputsKey,
     proposedById: personId,
     proposedAt,
-    proposedDay: setupLogDay(state),
+    proposedDay: liveAt ? dayShort(liveAt.slice(0, 10)) : setupLogDay(state),
     status: 'waiting',
     changes,
     shortfalls,
@@ -5143,8 +5210,8 @@ export function proposeAssignment(state: SetupState, personId: string, proposal:
     ok: true,
     next: { ...state, digital: { ...state.digital, assignments: [...state.digital.assignments, assignment] } },
     log: {
-      event: `${id}: ${setupPersonWithRole(state, personId)} proposed the ${entry.name} for the ${roleName(proposal.roleId)} role ${how}, in "proposes only", and sent it to ${holder ? setupPersonWithRole(state, holder) : roleName(decider)}, owner of the role${warn}`,
-      timestamp: `${setupLogDay(state)} · ${proposedAt}`,
+      event: `${id}: ${setupPersonWithRole(state, personId)} proposed the ${entry.name} for the ${roleName(proposal.roleId)} role ${how}, in "proposes only", and sent it to ${holder ? `${setupPersonWithRole(state, holder)}, owner of the role` : `${deciderWords(state, decider)}, for the owner of the role`}${warn}`,
+      timestamp: `${assignment.proposedDay} · ${proposedAt}`,
     },
   };
 }
@@ -5254,16 +5321,21 @@ export function decideAssignment(
   const name = catalogueEntry(c.employeeId)?.name ?? c.employeeId;
   const status: AssignmentStatus = outcome === 'approve' ? 'approved' : outcome === 'decline' ? 'declined' : 'sent-back';
   const lateIso = outcome === 'approve' && state.goLive.carriedOutById ? setupClockIso(state) : undefined;
+  const nextCycle = outcome === 'approve' && state.goLive.firstCycleRan;
   const assignments = state.digital.assignments.map((a) =>
-    a.id === caseId ? { ...a, status, decidedById: personId, reason: trimmed, ...(lateIso ? { approvedAfterGoLiveIso: lateIso } : {}) } : a,
+    a.id === caseId
+      ? { ...a, status, decidedById: personId, reason: trimmed, ...(lateIso ? { approvedAfterGoLiveIso: lateIso } : {}), ...(nextCycle ? { fromNextCycle: true as const } : {}) }
+      : a,
   );
+  // QA PR18 item 2: approving the Exceptions analyst after the first cycle closes the request "Assign one?".
+  const closesRequest = nextCycle && c.employeeId === EXCEPTIONS_EMPLOYEE_ID && noExceptionsCheckRequest(state) !== null;
   const declined =
     outcome === 'decline'
       ? [...state.digital.declined, { employeeId: c.employeeId, inputsKey: c.inputsKey, reason: trimmed, byId: personId }]
       : state.digital.declined;
   const event =
     outcome === 'approve'
-      ? `${c.id}: ${setupPersonWithRole(state, personId)} approved the ${name} under the ${roleName(c.roleId)} role, ${lowerFirst(c.scope.label)}, in "proposes only" from go-live`
+      ? `${c.id}: ${setupPersonWithRole(state, personId)} approved the ${name} under the ${roleName(c.roleId)} role, ${lowerFirst(c.scope.label)}, in "proposes only" ${nextCycle ? 'from the next cycle' : 'from go-live'}`
       : outcome === 'decline'
         ? `${c.id}: ${setupPersonWithRole(state, personId)} declined the ${name} for the ${roleName(c.roleId)} role. Reason: ${trimmed}`
         : `${c.id}: ${setupPersonWithRole(state, personId)} sent the proposal of the ${name} back to ${setupPersonWithRole(state, c.proposedById)} to change. Reason: ${trimmed}`;
@@ -5271,6 +5343,16 @@ export function decideAssignment(
     ok: true,
     next: { ...state, digital: { ...state.digital, assignments, declined } },
     log: { event, timestamp: `${setupLogDay(state)} · ${addMinutes(c.proposedAt, 38)}` },
+    ...(closesRequest
+      ? {
+          more: [
+            {
+              event: `${NO_EXCEPTIONS_CHECK_REQUEST_ID} closed: the ${name} checks invoice exceptions from the next cycle. Until then the first cycle's unmatched invoices stay in the AP team's worklist in the ERP`,
+              timestamp: `${setupLogDay(state)} · ${addMinutes(c.proposedAt, 38)}`,
+            },
+          ],
+        }
+      : {}),
   };
 }
 
@@ -5426,7 +5508,11 @@ export function proposeMoveUpRefusal(state: SetupState, personId: string, caseId
 /** The person who decides a case of `roleId` now, as "Elena Marsh (CFO)", or the role's name. */
 function deciderWords(state: SetupState, roleId: RoleId): string {
   const holder = setupRoleHolderIds(state, roleId)[0];
-  return holder ? setupPersonWithRole(state, holder) : `the ${roleName(roleId)}`;
+  if (holder) return setupPersonWithRole(state, holder);
+  // QA PR18 item 2: routed to the role above when nobody holds it here, named as the standing log format does.
+  const acting = setupActingRoleId(state, roleId);
+  const above = acting !== roleId ? setupRoleHolderIds(state, acting)[0] : undefined;
+  return above ? `${setupPersonWithRole(state, above)}, as no one holds the ${roleName(roleId)} role` : `the ${roleName(roleId)}`;
 }
 
 /**
@@ -5773,6 +5859,8 @@ export function setupDayLabel(state: Pick<SetupState, 'goLive'>): string {
 }
 export const GO_LIVE_STARTS = `${dayShortWeekdayLongMonth(GO_LIVE_DAY_ISO)}, 08:00`;
 export const FIRST_CYCLE_AT = '08:00';
+/** When the first cycle writes its summary: after the last case it raised (08:18). */
+export const FIRST_CYCLE_SUMMARY_AT = '08:19';
 
 export const GO_LIVE_TIMES = {
   dryRun: '10:00',
@@ -5875,6 +5963,20 @@ export function lateRecommendations(state: SetupState): Recommendation[] {
       !state.digital.assignments.some((a) => a.employeeId === r.employeeId && a.status === 'approved') &&
       !state.digital.declined.some((d) => d.employeeId === r.employeeId && d.inputsKey === r.inputsKey),
   );
+}
+
+/**
+ * QA PR18 item 2: the recommendations for the stage going live that were set aside ("Not now") and
+ * are not assigned: stage 8 lists them with "Propose it now", as the Digital employees page does.
+ */
+export function setAsideRecommendations(state: SetupState): (Recommendation & { asideReason: string; asideById: string })[] {
+  const digitalIndex = SETUP_STAGES.findIndex((st) => st.id === 'digital-employees');
+  if (state.stage <= digitalIndex || state.goLive.carriedOutById) return [];
+  return setupRecommendations(state).flatMap((r) => {
+    const d = state.digital.declined.find((x) => x.employeeId === r.employeeId && x.inputsKey === r.inputsKey);
+    if (!d || r.status !== 'live' || state.digital.assignments.some((a) => a.employeeId === r.employeeId && a.status === 'approved')) return [];
+    return [{ ...r, asideReason: d.reason, asideById: d.byId }];
+  });
 }
 
 /** The ten go-live checks, in o8's order, worked out from the set-up state. */
@@ -6285,77 +6387,194 @@ function digitalEmployeeRoleIdById(employeeId: string): RoleId | undefined {
   return DIGITAL_EMPLOYEES_ROSTER.find((e) => e.id === employeeId)?.runsUnderRoleId;
 }
 
-/** The first case with who decides it from route(), like every other case. */
-function firstDayCase(routed: Routed) {
-  if (!routed.decidingRoleId) throw new Error('The first case must be decided by a person');
-  return {
+/**
+ * A finding of the first cycle that a person decides (rohan-s2p-process.md 14.1). Who decides comes
+ * from route(), like every other case: `decidingRoleId` is the routed role and `actingRoleId` the role
+ * that has it now (the role above when nobody in this workspace holds the routed role).
+ */
+export interface FirstDayFinding {
+  id: string;
+  question: string;
+  kind: string;
+  caseType: CaseType;
+  employeeId: string;
+  decidingRoleId: RoleId;
+  actingRoleId: RoleId;
+  /** The role the digital employee that raised it runs under: "running under AP lead". */
+  runningUnderRoleId?: RoleId;
+  raisedAt: string;
+  amount: number;
+  /** How many invoices the case covers (the batch covers 33). */
+  invoices: number;
+  facts: string;
+  policy: string;
+  hoursLeft: number;
+  summary: string;
+  proposedAction: string;
+  /** Section 10.3 c: "No one holds Budget owner. Sent to Controller." From route(). */
+  noHolderLine?: string;
+  /** What the log says was raised: "exact duplicate stopped". */
+  logWhat: string;
+}
+
+type FirstDayFindingBase = Omit<FirstDayFinding, 'decidingRoleId' | 'actingRoleId' | 'runningUnderRoleId' | 'hoursLeft' | 'noHolderLine'>;
+
+/** The digital employee that checks invoice exceptions: the Exceptions analyst. */
+export const EXCEPTIONS_EMPLOYEE_ID = 'emp-match-assistant';
+const FC = FIRST_CYCLE;
+
+/** 14.1: the five findings of the first cycle, S2P-0001 to S2P-0005, the duplicate keeping S2P-0001. */
+const FIRST_CYCLE_BASES: readonly FirstDayFindingBase[] = [
+  {
     id: FIRST_DAY_DUPLICATE.caseId,
     question: `Is invoice ${FIRST_DAY_DUPLICATE.invoice} a duplicate of one already paid?`,
     kind: 'Duplicate invoice',
-    employeeId: 'emp-match-assistant',
-    decidingRoleId: routed.decidingRoleId,
+    caseType: 'duplicate-invoice',
+    employeeId: EXCEPTIONS_EMPLOYEE_ID,
     raisedAt: GO_LIVE_TIMES.firstCase,
     amount: FIRST_DAY_DUPLICATE.amount,
-    facts: `same supplier, number and amount as a bill paid on ${FIRST_DAY_DUPLICATE.paidOn.slice(4)} · stopped before the payment proposal`,
+    invoices: FC.duplicate.count,
+    facts: `exact duplicate of a bill paid on ${FIRST_DAY_DUPLICATE.paidOn.slice(4)}: same supplier, number, amount and purchase order · stopped before the payment proposal`,
     policy: 'Policy v1 · duplicate invoice',
-    hoursLeft: DEFAULT_TIME_LIMIT_HOURS,
-  };
-}
+    summary: `Duplicate invoice ${money(FIRST_DAY_DUPLICATE.amount)}: an exact duplicate of a bill already paid. In "proposes only" even an exact duplicate is confirmed by a person.`,
+    proposedAction: 'Stopped before the payment proposal. A person confirms whether it is a duplicate.',
+    logWhat: 'exact duplicate stopped',
+  },
+  {
+    id: FC.matched.caseId,
+    question: `Confirm ${FC.matched.count} matched invoices, ${money(FC.matched.amount)} together?`,
+    kind: 'Matched invoices to confirm',
+    caseType: 'invoice-match-exception',
+    employeeId: EXCEPTIONS_EMPLOYEE_ID,
+    raisedAt: FC.matched.raisedAt,
+    amount: FC.matched.amount,
+    invoices: FC.matched.count,
+    facts: `${FC.matched.count} invoices · ${FC.matched.suppliers} suppliers · largest ${money(FC.matched.largest)} · all matched purchase order and receipt ${S2P_STORY.tolerance}`,
+    policy: 'Policy v1 · invoice match',
+    summary: `${FC.matched.count} invoices matched the purchase order and receipt ${S2P_STORY.tolerance}. The Exceptions analyst is in "proposes only", so nothing is scheduled without a person.`,
+    proposedAction: 'Confirm the batch, and the invoices are scheduled for payment on their due dates.',
+    logWhat: `${FC.matched.count} matched invoices proposed for payment`,
+  },
+  {
+    id: FC.priceDifference.caseId,
+    question: `Accept a price difference of ${money(FC.priceDifference.difference)} on invoice ${FC.priceDifference.invoice}?`,
+    kind: 'Invoice match exception',
+    caseType: 'invoice-match-exception',
+    employeeId: EXCEPTIONS_EMPLOYEE_ID,
+    raisedAt: FC.priceDifference.raisedAt,
+    amount: FC.priceDifference.amount,
+    invoices: 1,
+    facts: `${FC.priceDifference.supplier} invoiced ${money(FC.priceDifference.amount)} against ${FC.priceDifference.po} for ${money(FC.priceDifference.poAmount)} · ${money(FC.priceDifference.difference)} above the purchase order price`,
+    policy: 'Policy v1 · invoice match exception',
+    summary: `Price difference of ${money(FC.priceDifference.difference)} on a ${money(FC.priceDifference.amount)} invoice, outside the tolerance (${S2P_STORY.tolerance}).`,
+    proposedAction: 'Held before the payment proposal. A person decides whether the difference is paid.',
+    logWhat: 'price difference held',
+  },
+  {
+    id: FC.shortReceipt.caseId,
+    question: `Pay invoice ${FC.shortReceipt.invoice} for ${FC.shortReceipt.invoiced} when ${FC.shortReceipt.received} were received?`,
+    kind: 'Invoice match exception',
+    caseType: 'invoice-match-exception',
+    employeeId: EXCEPTIONS_EMPLOYEE_ID,
+    raisedAt: FC.shortReceipt.raisedAt,
+    amount: FC.shortReceipt.amount,
+    invoices: 1,
+    facts: `${FC.shortReceipt.supplier} invoiced ${FC.shortReceipt.invoiced} on ${FC.shortReceipt.po}, ${FC.shortReceipt.received} received · short receipt`,
+    policy: 'Policy v1 · invoice match exception',
+    summary: `Short receipt: ${FC.shortReceipt.received} received, ${FC.shortReceipt.invoiced} invoiced, ${money(FC.shortReceipt.amount)}.`,
+    proposedAction: 'Held before the payment proposal. A person decides what is paid.',
+    logWhat: 'short receipt held',
+  },
+  {
+    id: FC.withoutPo.caseId,
+    question: `Approve invoice ${FC.withoutPo.invoice} without a purchase order?`,
+    kind: 'Invoice without a purchase order',
+    caseType: 'invoice-without-po',
+    employeeId: EXCEPTIONS_EMPLOYEE_ID,
+    raisedAt: FC.withoutPo.raisedAt,
+    amount: FC.withoutPo.amount,
+    invoices: 1,
+    facts: `${FC.withoutPo.supplier} · no purchase order quoted`,
+    policy: 'Policy v1 · invoice without a purchase order',
+    summary: `Invoice without a purchase order, ${money(FC.withoutPo.amount)}. The Budget owner approves it by amount band.`,
+    proposedAction: 'Held before the payment proposal. A person approves it or asks for a purchase order.',
+    logWhat: 'invoice without a purchase order held',
+  },
+];
 
 /** The first day live, Mon 15 June, as an ISO date. */
 const FIRST_DAY_DATE = GO_LIVE_DAY_ISO;
 
-/** The first finding of the first cycle: a duplicate invoice stopped before the payment proposal. Placeholder figures (D5). */
-export const FIRST_DAY_CASE = firstDayCase(
-  route({
-    caseType: 'duplicate-invoice',
-    stage: 'invoice',
-    amount: FIRST_DAY_DUPLICATE.amount,
-    entity: NORVIK_US,
-    raisedAt: `${FIRST_DAY_DATE}T${GO_LIVE_TIMES.firstCase}`,
-    raisedBy: { kind: 'digital', id: 'emp-match-assistant', runningUnderRoleId: digitalEmployeeRoleIdById('emp-match-assistant') },
-  }),
-);
+/** The roles someone holds in this workspace, for route(); undefined outside a new organisation. */
+function workspaceHeldRoleIds(state: SetupState): RoleId[] | undefined {
+  if (!state.running) return undefined;
+  return ROLES.filter((r) => setupRoleHolders(state, r.id).length > 0).map((r) => r.id);
+}
+
+/** A finding as a case record, routed by route() through seedCase like every other case. */
+function firstDayRecord(base: FirstDayFindingBase, state: SetupState | null): OperationalCase {
+  const heldRoleIds = state ? workspaceHeldRoleIds(state) : undefined;
+  return {
+    ...seedCase({
+      id: base.id,
+      title: base.question,
+      caseType: base.caseType,
+      stage: 'invoice',
+      stageLine: `${stageLabel('invoice')} ${base.caseType === 'duplicate-invoice' ? '5.1' : base.caseType === 'invoice-without-po' ? '5.2' : '5.3'}`,
+      department: 'Accounts payable',
+      raisedBy: digitalRaiser(base.employeeId),
+      raisedByLabel: catalogueEntry(base.employeeId)?.name ?? base.employeeId,
+      raisedAt: `${FIRST_DAY_DATE}T${base.raisedAt}`,
+      amount: base.amount,
+      status: TO_DECIDE_STATUS,
+      severity: 'Medium',
+      needsDecision: true,
+      // 14.1: in "proposes only" every finding waits for a person, whatever the amount; the policy
+      // approved in stage 5 sets the time limit.
+      policy: { limit: null, hoursAllowed: policyRowValues(state, base.caseType).hoursAllowed },
+      ...(heldRoleIds ? { heldRoleIds } : {}),
+      businessDeadline: null,
+      summary: `${base.summary} ${base.policy}.`,
+      proposedAction: base.proposedAction,
+      listed: false,
+      updatedAt: base.raisedAt,
+    }),
+    // Lead ruling (prompt 14.3 B): the time limit route() sets runs from when the case was raised,
+    // on the first day's clock, like daily cases (Kiran K6): once it passes, the role above has it.
+  };
+}
+
+function findingOf(base: FirstDayFindingBase, record: OperationalCase, hoursLeft: number): FirstDayFinding | null {
+  if (!record.decidingRoleId) return null;
+  return {
+    ...base,
+    decidingRoleId: record.decidingRoleId,
+    actingRoleId: record.escalatedToRoleId ?? record.decidingRoleId,
+    ...(record.raisedBy?.runningUnderRoleId ? { runningUnderRoleId: record.raisedBy?.runningUnderRoleId } : {}),
+    hoursLeft,
+    ...(record.noHolderLine ? { noHolderLine: record.noHolderLine } : {}),
+  };
+}
+
+/** The first finding of the first cycle, S2P-0001, routed with the seeded holders: the duplicate the set-up tour opens. Placeholder figures (D5). */
+export const FIRST_DAY_CASE: FirstDayFinding = (() => {
+  const f = findingOf(FIRST_CYCLE_BASES[0], firstDayRecord(FIRST_CYCLE_BASES[0], null), DEFAULT_TIME_LIMIT_HOURS);
+  if (!f) throw new Error('The first case must be decided by a person');
+  return f;
+})();
 
 /**
  * The first day's cases as case records, routed by route() like every other case (through
- * seedCase), so the AP lead can take one and open it on the case page. Not listed with the
- * daily story's cases.
+ * seedCase), so the person who decides can take one and open it on the case page. Not listed with
+ * the daily story's cases.
  */
 export function firstDayCaseRecords(state: SetupState): OperationalCase[] {
   return firstDayRecordsAll(state).filter((r) => r.decidingRoleId);
 }
 
-/** Every finding of the first cycle as a record routed by the policy approved in stage 5, whether or not a person decides it. */
+/** Every finding of the first cycle as a record routed in this workspace. */
 function firstDayRecordsAll(state: SetupState): OperationalCase[] {
-  return firstDayFindings(state).map((c) => ({
-    ...seedCase({
-      id: c.id,
-      title: c.question,
-      caseType: 'duplicate-invoice',
-      stage: 'invoice',
-      stageLine: `${stageLabel('invoice')} 5.1`,
-      department: 'Accounts payable',
-      raisedBy: digitalRaiser(c.employeeId),
-      raisedByLabel: catalogueEntry(c.employeeId)?.name ?? c.employeeId,
-      raisedAt: `${FIRST_DAY_DATE}T${c.raisedAt}`,
-      amount: c.amount,
-      status: TO_DECIDE_STATUS,
-      severity: 'Medium',
-      needsDecision: true,
-      // The policy the Admin edited and the sponsor approved in stage 5: its limit and hours.
-      policy: policyRowValues(state, 'duplicate-invoice'),
-      businessDeadline: null,
-      summary: `${c.kind} ${money(c.amount)}: ${c.facts}. ${c.policy}.`,
-      proposedAction: 'Stopped before the payment proposal. A person decides whether it is a duplicate.',
-      listed: false,
-      updatedAt: c.raisedAt,
-    }),
-    // [decide] The first day sits outside the demo clock, which stays on the daily story and never
-    // moves back to June: the record carries no running time limit, so it neither shows as passed
-    // nor escalates when time is moved forward. The first-day Inbox shows the routed limit.
-    timeLimitAt: null,
-  }));
+  return firstDayFindings(state).map((base) => firstDayRecord(base, state));
 }
 
 /** The first case taken on the first day: claimed at its own time, as the set-up log says. */
@@ -6363,52 +6582,204 @@ export function withFirstDayClaim(c: OperationalCase, personId: string): Operati
   return { ...c, claimedBy: { personId, at: GO_LIVE_TIMES.claimed }, updatedAt: GO_LIVE_TIMES.claimed };
 }
 
+/** True when the Exceptions analyst works in this workspace: it checks invoice exceptions (14.2). */
+export function exceptionsChecked(state: SetupState): boolean {
+  return workingAssignments(state).some((a) => a.employeeId === EXCEPTIONS_EMPLOYEE_ID && !a.fromNextCycle);
+}
+
+/** QA PR18 item 2: the Exceptions analyst was approved after the first cycle: it checks exceptions from the next cycle. */
+export function exceptionsCheckedFromNextCycle(state: SetupState): boolean {
+  return !exceptionsChecked(state) && workingAssignments(state).some((a) => a.employeeId === EXCEPTIONS_EMPLOYEE_ID && a.fromNextCycle);
+}
+
+/** The id of the request "No digital employee checks invoice exceptions. Assign one?" (the Inbox's id for it). */
+export const NO_EXCEPTIONS_CHECK_REQUEST_ID = 'REQ-EXC-0001';
+
 /**
- * What the first cycle did, as on the "First cycle" card, Home, Process flow, Brief and Ask.
- * Zero until the first cycle runs: no page shows a result the user did not cause. Placeholder figures (D5).
+ * THE one selector of what the first cycle did (14.1, 14.2, 14.3), read by the Inbox's "First cycle"
+ * card, Home, Process flow, Brief and Ask. Zero and "not run yet" until the first cycle runs: no
+ * page shows a result the user did not cause. Every invoice read is accounted for.
  */
-export function firstCycleFigures(state: SetupState): { label: string; value: number }[] {
+export interface FirstCycleSummary {
+  ran: boolean;
+  read: number;
+  /** Total of every invoice read. */
+  amount: number;
+  matched: { count: number; amount: number };
+  /** Match the purchase order; the receipt is not recorded yet. No case yet. */
+  waiting: { count: number; amount: number };
+  /** Invoices raised to a person one by one besides the batch (duplicate, exceptions, without a purchase order). */
+  raised: { count: number; amount: number };
+  /** 14.2 and 14.3: invoices left in the AP team's ERP worklist while no digital employee checks exceptions. */
+  notMatched: { count: number; amount: number } | null;
+  /** Cases raised for a person. */
+  cases: number;
+  /** 14.3 point 3: "4 single invoices and 1 batch of 33 matched invoices"; null with no batch. */
+  casesNote: string | null;
+  /** True once a person confirmed the batch of matched invoices. */
+  batchConfirmed: boolean;
+  /** 14.3: "41 invoices read · 33 matched, waiting for one confirmation · ..."; the short form with no digital employee assigned. */
+  line: string;
+  /** 14.3 point 1: "33 invoices matched in the ERP. 8 need attention ..."; null otherwise. */
+  notMatchedLine: string | null;
+  /** 14.1: what a first-day touchless rate reads; a dash with no digital employee assigned (14.3 point 2). */
+  touchless: string;
+  /** Beside the touchless rate: "No digital employee assigned" when nobody checks exceptions, else null. */
+  touchlessNote: string | null;
+  /** What the Invoice stage shows for exceptions: "Manual today" when nobody checks them. */
+  exceptions: string;
+}
+
+/** 14.1: a first-day touchless rate, wherever one is shown. */
+export const FIRST_DAY_TOUCHLESS = '0% · proposes only';
+/** 14.3 point 2: a figure no digital employee produced reads as a dash. [decide] An en dash, as em-dashes are banned in copy. */
+export const NO_FIGURE = '–';
+export const NO_EXCEPTIONS_EMPLOYEE = 'No digital employee assigned';
+
+/** The outcome that confirms the batch of matched invoices. */
+export const CONFIRM_BATCH_OUTCOME_ID = 'confirm-matched-batch';
+
+/** 14.3 point 1: the 8 left in the ERP worklist, by group (4 waiting, 2 not matched, 1 likely duplicate, 1 without a purchase order). */
+function worklistGroups(): string {
+  const notMatched = [FC.priceDifference, FC.shortReceipt].length;
+  return `${FC.waiting.count} wait for a receipt, ${notMatched} did not match, ${FC.duplicate.count} is a likely duplicate and 1 has no purchase order`;
+}
+
+export function firstCycleSummary(
+  state: SetupState,
+  /** The workspace's case records, to know whether the batch was confirmed (14.3 point 3). */
+  records: readonly Pick<OperationalCase, 'id' | 'decidedOutcomeId'>[] = [],
+): FirstCycleSummary {
   const ran = state.goLive.firstCycleRan;
-  const [read, matched] = [ran ? 41 : 0, ran ? 33 : 0];
-  // QA no-holder 3, item 2: every invoice read is accounted for. With no digital employee assigned
-  // to check exceptions, the invoices not matched wait, and the figures say so.
-  const checked = workingAssignments(state).some((a) => a.employeeId === FIRST_DAY_CASE.employeeId);
+  const checked = exceptionsChecked(state);
+  const fromNext = exceptionsCheckedFromNextCycle(state);
+  const exceptionsAssignment = workingAssignments(state).find((a) => a.employeeId === EXCEPTIONS_EMPLOYEE_ID);
+  const exceptionsMode = exceptionsAssignment ? assignmentMode(exceptionsAssignment).mode : 'proposes-only';
+  const cases = firstDayCases(state);
+  const zero = { count: 0, amount: 0 };
+  const matched = ran ? { count: FC.matched.count, amount: FC.matched.amount } : zero;
+  const raisedCases = cases.filter((c) => c.id !== FC.matched.caseId);
+  const hasBatch = cases.some((c) => c.id === FC.matched.caseId);
+  const raised = ran && checked ? { count: raisedCases.reduce((n, c) => n + c.invoices, 0), amount: raisedCases.reduce((n, c) => n + c.amount, 0) } : zero;
+  const waiting = ran && checked ? { count: FC.waiting.count, amount: FC.waiting.amount } : zero;
+  const notMatched = ran && !checked ? { count: FIRST_CYCLE_NOT_MATCHED, amount: FC.total - FC.matched.amount } : null;
+  const read = ran ? FC.read : 0;
+  const batchConfirmed = hasBatch && records.some((r) => r.id === FC.matched.caseId && r.decidedOutcomeId === CONFIRM_BATCH_OUTCOME_ID);
+  // [decide] Once confirmed, "33 matched and confirmed" (14.3 point 3 asks only that the line stays true).
+  const matchedText = batchConfirmed ? `${matched.count} matched and confirmed` : `${matched.count} matched, waiting for one confirmation`;
+  const line = !ran
+    ? 'The first cycle has not run yet: 0 invoices read.'
+    : notMatched
+      ? fromNext
+        ? `${matched.count} matched in the ERP · ${notMatched.count} in the AP team's ERP worklist · the Exceptions analyst starts at the next cycle`
+        : `${matched.count} matched in the ERP · ${notMatched.count} in the AP team's ERP worklist · no digital employee assigned`
+      : `${read} invoices read · ${matchedText} · ${waiting.count} waiting for a receipt · ${raised.count} raised one by one`;
+  return {
+    ran,
+    read,
+    amount: ran ? FC.total : 0,
+    matched,
+    waiting,
+    raised,
+    notMatched,
+    cases: cases.length,
+    casesNote: hasBatch ? `${raisedCases.length} single invoice${raisedCases.length === 1 ? '' : 's'} and 1 batch of ${FC.matched.count} matched invoices` : null,
+    batchConfirmed,
+    line,
+    notMatchedLine: notMatched
+      ? fromNext
+        ? `${matched.count} invoices matched in the ERP. ${notMatched.count} need attention and stay in the AP team's worklist in the ERP today: ${worklistGroups()}. The Exceptions analyst, approved after this cycle, checks them from the next cycle.`
+        : `${matched.count} invoices matched in the ERP. ${notMatched.count} need attention and stay in the AP team's worklist in the ERP, as before: ${worklistGroups()}. No digital employee is assigned to check them.`
+      : null,
+    // One selector for the mode (assignmentMode, as the Digital employees list reads it). The first-day
+    // rate "0% · proposes only" is shown only while it is still true; a dash with no digital employee (14.3 point 2).
+    touchless: !ran ? 'Not run yet' : notMatched ? NO_FIGURE : exceptionsMode === 'acts-within-limits' ? 'Not measured yet since the move-up' : FIRST_DAY_TOUCHLESS,
+    touchlessNote: ran && notMatched ? (fromNext ? 'The Exceptions analyst starts at the next cycle' : NO_EXCEPTIONS_EMPLOYEE) : null,
+    exceptions: checked
+      ? exceptionsMode === 'acts-within-limits' ? 'Exceptions analyst · acts within limits' : 'Exceptions analyst · proposes only'
+      : fromNext
+        ? 'Manual today · the Exceptions analyst starts at the next cycle'
+        : 'Manual today',
+  };
+}
+
+/** Rohan 14.1: what happens to the invoices waiting for a receipt, said wherever their count is shown. */
+export const WAITING_FOR_RECEIPT_NOTE = `Checked again each cycle. If a receipt is still missing after two working days, they go to the ${ROLES_BY_ID['receiving-clerk'].name} role.`;
+
+/** One figure on the "First cycle" card, Home, Process flow, Brief and Ask: a count, or a dash with its note. */
+export interface FirstCycleFigure {
+  label: string;
+  value: number | string;
+  note?: string;
+}
+
+/**
+ * What the first cycle did, as figures on the "First cycle" card, Home, Process flow, Brief and
+ * Ask, from `firstCycleSummary`. Zero until the first cycle runs. Placeholder figures (D5).
+ */
+export function firstCycleFigures(state: SetupState, records: readonly Pick<OperationalCase, 'id' | 'decidedOutcomeId'>[] = []): FirstCycleFigure[] {
+  const s = firstCycleSummary(state, records);
+  const casesFigure: FirstCycleFigure = { label: 'Cases raised for a person', value: s.cases, ...(s.casesNote ? { note: s.casesNote } : {}) };
+  if (s.notMatched) {
+    // 14.3 point 2: the ERP's own three-way match matched them; no digital employee is credited.
+    return [
+      { label: 'Invoices read', value: s.read },
+      { label: 'Matched in the ERP', value: s.matched.count },
+      { label: "In the AP team's ERP worklist", value: s.notMatched.count },
+      { label: 'Matched without a person', value: NO_FIGURE, note: s.touchlessNote ?? NO_EXCEPTIONS_EMPLOYEE },
+      casesFigure,
+    ];
+  }
   return [
-    { label: 'Invoices read', value: read },
-    { label: 'Matched, proposed to clear', value: matched },
-    ...(ran && !checked ? [{ label: 'Not matched, waiting: no one is assigned to check exceptions', value: read - matched }] : []),
-    { label: 'Cases raised for a person', value: firstDayCases(state).length },
-    { label: 'Written to any system', value: 0 },
+    { label: 'Invoices read', value: s.read },
+    { label: s.batchConfirmed ? 'Matched and confirmed' : 'Matched, waiting for one confirmation', value: s.matched.count },
+    { label: 'Waiting for a receipt', value: s.waiting.count, ...(s.waiting.count ? { note: WAITING_FOR_RECEIPT_NOTE } : {}) },
+    { label: 'Raised one by one', value: s.raised.count },
+    casesFigure,
+    // [decide] "Written without a person": in "proposes only" nothing is written until a person decides.
+    { label: 'Written without a person', value: 0 },
   ];
 }
 
-/** The first day's cases: raised only when the digital employee that finds them was approved. */
-function firstDayFindings(state: SetupState): (typeof FIRST_DAY_CASE)[] {
+/** The first day's findings: raised only when the digital employee that finds them was approved (14.2). */
+function firstDayFindings(state: SetupState): readonly FirstDayFindingBase[] {
   if (!state.goLive.firstCycleRan) return [];
-  return workingAssignments(state).some((a) => a.employeeId === FIRST_DAY_CASE.employeeId) ? [FIRST_DAY_CASE] : [];
+  return exceptionsChecked(state) ? FIRST_CYCLE_BASES : [];
 }
 
-/** The first day's cases for a person: the findings the approved policy sends to a person (route() decides). */
-export function firstDayCases(state: SetupState): (typeof FIRST_DAY_CASE)[] {
+/** The first day's cases for a person: the findings route() sends to a person in this workspace. */
+export function firstDayCases(state: SetupState): FirstDayFinding[] {
   const routed = firstDayRecordsAll(state);
-  const hoursLeft = policyRowValues(state, 'duplicate-invoice').hoursAllowed;
-  return firstDayFindings(state).flatMap((c) => {
-    const record = routed.find((x) => x.id === c.id);
-    return record?.decidingRoleId ? [{ ...c, decidingRoleId: record.decidingRoleId, hoursLeft }] : [];
+  return firstDayFindings(state).flatMap((base) => {
+    const record = routed.find((x) => x.id === base.id);
+    const f = record ? findingOf(base, record, policyRowValues(state, base.caseType).hoursAllowed) : null;
+    return f ? [f] : [];
   });
 }
 
-/** The role route() gives a first-day case under the approved policy, or null when no person decides. */
+/** The role route() gives a first-day case in this workspace, or null when no person decides. */
 export function firstDayDecidingRoleId(state: SetupState, caseId: string): RoleId | null {
   return firstDayRecordsAll(state).find((r) => r.id === caseId)?.decidingRoleId ?? null;
 }
 
-/** Cases on the first day that `personId` decides: the holders of the deciding role route() gives. */
-export function firstDayDecisionsFor(state: SetupState, personId: string): (typeof FIRST_DAY_CASE)[] {
-  return firstDayCases(state).filter((c) => {
-    const roleId = firstDayDecidingRoleId(state, c.id);
-    return roleId !== null && setupHolds(state, personId, roleId);
-  });
+/** Cases on the first day that `personId` decides: the holders of the role that has it now. */
+export function firstDayDecisionsFor(state: SetupState, personId: string): FirstDayFinding[] {
+  return firstDayCases(state).filter((c) => setupHolds(state, personId, c.actingRoleId));
+}
+
+/** 14.2: the request raised when no digital employee checks invoice exceptions. */
+export const NO_EXCEPTIONS_CHECK_QUESTION = 'No digital employee checks invoice exceptions. Assign one?';
+
+/**
+ * 14.2: after the first cycle, with no digital employee assigned to check exceptions, one request
+ * goes to the owner of the AP lead role (the Controller), or the role that acts for it when nobody
+ * holds it (route()'s escalation, as for every set-up item); the Admin is informed. It closes
+ * itself once a digital employee checks exceptions. Null otherwise.
+ */
+export function noExceptionsCheckRequest(state: SetupState): { toRoleId: RoleId; ownerRoleId: RoleId } | null {
+  if (!state.goLive.firstCycleRan || exceptionsChecked(state) || exceptionsCheckedFromNextCycle(state)) return null;
+  const ownerRoleId = ROLES_BY_ID['ap-lead'].ownerRoleId;
+  return { toRoleId: setupActingRoleId(state, ownerRoleId), ownerRoleId };
 }
 
 export function firstCycleRefusal(state: SetupState): string | null {
@@ -6426,14 +6797,36 @@ export function runFirstCycle(state: SetupState): SetupStep {
   if (refusal) return refuse(refusal);
   const next = { ...state, goLive: { ...state.goLive, firstCycleRan: true, firstDayShown: true } };
   const names = workingAssignments(state).map((a) => catalogueEntry(a.employeeId)?.name ?? a.employeeId);
-  const more: SetupLogDraft[] = firstDayCases(next).map((c) => {
-    const entry = catalogueEntry(c.employeeId);
-    return {
-      event: `Raised case ${c.id} for the ${roleName(c.decidingRoleId)} queue: ${lowerFirst(c.kind)} stopped`,
-      timestamp: `${FIRST_DAY_LOG_DAY} · ${c.raisedAt}`,
-      actor: { name: entry?.name ?? c.employeeId, type: 'Digital' as const, role: `running under ${roleName(entry?.runsUnderRoleId ?? c.decidingRoleId)}` },
-    };
-  });
+  const raised: SetupLogDraft[] = [...firstDayCases(next)]
+    .sort((a, b) => a.raisedAt.localeCompare(b.raisedAt))
+    .map((c) => {
+      const entry = catalogueEntry(c.employeeId);
+      return {
+        event: `Raised case ${c.id} for the ${roleName(c.actingRoleId)} queue: ${c.logWhat}${c.noHolderLine ? `. ${c.noHolderLine}` : ''}`,
+        timestamp: `${FIRST_DAY_LOG_DAY} · ${c.raisedAt}`,
+        actor: { name: entry?.name ?? c.employeeId, type: 'Digital' as const, role: `running under ${roleName(entry?.runsUnderRoleId ?? c.decidingRoleId)}` },
+      };
+    });
+  // 14.1 and 14.2: the cycle's summary, every invoice read accounted for, after the cases it raised.
+  const summary = firstCycleSummary(next);
+  const unassigned = noExceptionsCheckRequest(next);
+  const more: SetupLogDraft[] = [
+    ...raised,
+    {
+      event: `First cycle on ${GO_LIVE_STAGE_NAME}: ${summary.line}${summary.notMatchedLine ? `. ${summary.notMatchedLine}` : ''}`,
+      timestamp: `${FIRST_DAY_LOG_DAY} · ${FIRST_CYCLE_SUMMARY_AT}`,
+      actor: { name: 'First cycle', type: 'System', role: 'scheduled' },
+    },
+    ...(unassigned
+      ? [
+          {
+            event: `Raised a request to the ${roleName(unassigned.toRoleId)}, the owner of the ${roleName('ap-lead')} role: "${NO_EXCEPTIONS_CHECK_QUESTION}" The ${roleName('admin')} is informed`,
+            timestamp: `${FIRST_DAY_LOG_DAY} · ${FIRST_CYCLE_SUMMARY_AT}`,
+            actor: { name: 'First cycle', type: 'System' as const, role: 'scheduled' },
+          },
+        ]
+      : []),
+  ];
   return {
     ok: true,
     next,
@@ -6457,10 +6850,10 @@ export function leaveFirstDay(state: SetupState): SetupState {
 }
 
 export function claimFirstCaseRefusal(state: SetupState, personId: string): string | null {
-  const c = firstDayCases(state)[0];
+  const c = firstDayCases(state).find((x) => x.id === FIRST_DAY_CASE.id);
   if (!c) return 'No case is waiting.';
   if (state.goLive.firstCaseClaimedById) return `Taken by ${personName(state.goLive.firstCaseClaimedById)}.`;
-  if (!setupHolds(state, personId, c.decidingRoleId)) return `Only ${/^[AEIOU]/.test(roleName(c.decidingRoleId)) ? 'an' : 'a'} ${roleName(c.decidingRoleId)} takes this case.`;
+  if (!setupHolds(state, personId, c.actingRoleId)) return `Only ${/^[AEIOU]/.test(roleName(c.actingRoleId)) ? 'an' : 'a'} ${roleName(c.actingRoleId)} takes this case.`;
   return null;
 }
 

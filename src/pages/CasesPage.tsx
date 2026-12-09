@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronRight, Search } from 'lucide-react';
 import { TO_DECIDE_STATUS } from '../data/access/caseNames';
 import { PEOPLE } from '../data/mockData';
-import { S2P_MORE_RESOLVED_IDS, timeLeftHours, timeLeftLabel } from '../data/s2pCases';
+import { S2P_MORE_RESOLVED_IDS, timeLeftHours, timeLeftLine } from '../data/s2pCases';
 import { money } from '../data/s2pStory';
 import type { S2PStage } from '../types/access';
 import { FlowId, OperationalCase, PersonProfile } from '../types/console';
@@ -115,7 +115,7 @@ export const CasesPage: React.FC<CasesPageProps> = ({ rehearsalCases = null, flo
   const renderRow = (c: OperationalCase) => {
     const needsPerson = c.status === TO_DECIDE_STATUS;
     const own = isOwnCase(c, currentUser);
-    const timeLeft = needsPerson ? timeLeftLabel(c) : null;
+    const timeLeft = needsPerson ? timeLeftLine(c) : null;
     // Amber edge: a person is needed. The person's own case is tinted and its edge follows priority.
     const edge = !needsPerson ? 'transparent' : own && c.severity === 'High' ? 'var(--wc-bad)' : 'var(--wc-accent)';
     const decides = decidesCell(c, currentUser, PEOPLE);

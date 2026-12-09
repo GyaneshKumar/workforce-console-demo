@@ -1,4 +1,5 @@
 import { CoverRequestForm } from '../components/people/CoverRequestForm';
+import { findPerson } from '../data/workspacePeople';
 import React, { useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { can, canAtAll } from '../access/can';
@@ -7,7 +8,7 @@ import { canOpenRoute } from '../access/screens';
 import type { InboxRequest } from '../access/requests';
 import type { RequestOutcome } from '../domain/caseRequests';
 import { PEOPLE } from '../data/mockData';
-import { timeLeftLabel } from '../data/s2pCases';
+import { timeLeftLine } from '../data/s2pCases';
 import { OperationalCase, PersonProfile, RouteId } from '../types/console';
 import { demoTodayLabel } from '../utils/demoClock';
 import {
@@ -52,7 +53,7 @@ interface InboxPageProps {
 const DUTY_TOUR_TARGET = 'tour-inbox-duty-decision';
 const DUTY_CASE_ID = 'S2P-6105';
 
-const nameOf = (id: string) => PEOPLE.find((p) => p.id === id)?.name ?? id;
+const nameOf = (id: string) => findPerson(id)?.name ?? id;
 
 interface NextStep {
   title: string;
@@ -113,7 +114,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
   const renderDecision = (c: OperationalCase) => {
     const claimer = c.claimedBy?.personId;
     const mine = claimer === currentUser.id;
-    const timeLeft = timeLeftLabel(c);
+    const timeLeft = timeLeftLine(c);
     const waitingOn = waitingOnLabel(c);
     const mayClaim = !claimer && can(currentUser, 'case.claim', caseResource(c)).allowed;
     return (
@@ -145,7 +146,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
             {timeLeft && (
               <span className="wc-chip wc-chip-amber">
                 <span className="wc-dot wc-dot-amber" aria-hidden="true" />
-                {timeLeft} left
+                {timeLeft}
               </span>
             )}
             {mayClaim ? (

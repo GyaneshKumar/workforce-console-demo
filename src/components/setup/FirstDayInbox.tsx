@@ -4,26 +4,37 @@ import { ROLES_BY_ID } from '../../data/access/roles';
 import { money } from '../../data/s2pStory';
 import {
   catalogueEntry,
-  claimFirstCaseRefusal,
   setupDayLabel,
   FIRST_CYCLE_AT,
   firstCycleFigures,
+  firstCycleSummary,
   firstDayCases,
+  FIRST_DAY_CASE,
   personName,
   POLICY_APPROVED_AT,
   SetupState,
 } from '../../data/setupData';
 import { ChipDot, SETUP_BUTTON } from './SetupStageHeader';
 import { muted } from './SetupCaseParts';
+import type { OperationalCase } from '../../types/console';
+import { timeLeftHours, timeLeftWords } from '../../data/s2pCases';
+import { waitingOnLabel } from '../../utils/inboxDecisions';
 
 interface FirstDayInboxProps {
   setup: SetupState;
   personId: string;
   /** The cases waiting for this person's decision, from the same queue as the Inbox badge (`getDecisionsForUser`). */
   decisionIds: readonly string[];
-  /** "Take this case": claims the first case for the signed-in AP lead and opens it, as in the daily story. */
+  /**
+   * The workspace's records of the cases waiting for this person: who they wait on (route() in this
+   * workspace, after any escalation) and who claimed them are read from these, as in the daily Inbox.
+   */
+  records?: readonly OperationalCase[];
+  /** The cases this person may take now ("Take this case"), as `can(..., 'case.claim')` says. */
+  claimableIds?: readonly string[];
+  /** "Take this case": claims the case for the signed-in person and opens it, as in the daily story. */
   onTakeCase: (caseId: string) => void;
-  /** "Open case": the case page of a first-day case. */
+  /** "Open the case": the case page of a first-day case. */
   onOpenCase: (caseId: string) => void;
   /** "Switch to the Auditor": signs in as the Auditor and opens Logs. */
   onSwitchToAuditor: (() => void) | null;
@@ -33,17 +44,33 @@ interface FirstDayInboxProps {
   decidedIds?: readonly string[];
   /** Everything waiting for this person, from the one selector the Inbox badge reads (`firstDayInboxFor`): the rows listed here and in the set-up part below. */
   waitingCount: number;
+  /** Every case record of the workspace, for the one first-cycle selector (the batch confirmed or not). */
+  allRecords?: readonly OperationalCase[];
+}
+
+/** "23h left", or "Time limit passed", from the case record's own time limit on the demo clock. */
+function firstDayTimeLeft(record: OperationalCase | undefined, routedHours: number): string {
+  const h = record ? timeLeftHours(record) : null;
+  return timeLeftWords(h ?? routedHours);
 }
 
 const article = (word: string) => (/^[AEIOU]/.test(word) ? 'an' : 'a');
 
 /** The Inbox on the first day live (Iris UI-13, o9a): the first case in the AP lead queue and the "First cycle" card. */
-export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, decisionIds, onTakeCase, onOpenCase, onSwitchToAuditor, otherDecisions = [], decidedIds = [], waitingCount }) => {
+export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, decisionIds, records = [], claimableIds = [], onTakeCase, onOpenCase, onSwitchToAuditor, otherDecisions = [], decidedIds = [], waitingCount, allRecords = [] }) => {
   const raised = firstDayCases(setup);
   const all = raised.filter((c) => !decidedIds.includes(c.id));
   const mine = all.filter((c) => decisionIds.includes(c.id));
-  const figures = firstCycleFigures(setup);
-  const queueRole = all[0] ? ROLES_BY_ID[all[0].decidingRoleId].name : null;
+  const figures = firstCycleFigures(setup, allRecords);
+  const summary = firstCycleSummary(setup, allRecords);
+  // 14.1: the cases wait in more than one queue (the AP lead's and the Controller's); name them all,
+  // where each is now (a case whose time limit passed has moved to the role above).
+  const actingNow = (c: (typeof all)[number]) => {
+    const r = allRecords.find((x) => x.id === c.id);
+    return (r && (r.escalatedToRoleId ?? r.decidingRoleId)) || c.actingRoleId;
+  };
+  const queues = [...new Set(all.map((c) => ROLES_BY_ID[actingNow(c)].name))];
+  const queueText = queues.map((q) => `${article(q)} ${q}`).join(' and ');
   const headline =
     !setup.goLive.firstCycleRan
       ? 'The first cycle has not run yet.'
@@ -51,7 +78,9 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, d
       ? 'No case was raised for a person.'
       : all.length === 0
         ? `${raised.length === 1 ? 'The first case is' : `All ${raised.length} cases are`} decided.`
-        : `${all.length === 1 ? 'One case is' : `${all.length} cases are`} waiting for ${article(queueRole ?? '')} ${queueRole}.`;
+        : mine.length > 0
+          ? `${mine.length === 1 ? 'One case waits' : `${mine.length} cases wait`} for your decision.`
+          : `${all.length === 1 ? 'One case is' : `${all.length} cases are`} waiting for ${queueText}.`;
   const claimedBy = setup.goLive.firstCaseClaimedById;
 
   return (
@@ -79,14 +108,19 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, d
                 {waitingCount > 0
                   ? `No first-day case waits for you. ${waitingCount === 1 ? 'One other case below waits' : `${waitingCount} other cases below wait`} for your decision.`
                   : 'Nothing waits for you to decide.'}
-                {queueRole ? ` The first case is in the ${queueRole} queue.` : ''}
+                {queues.length ? ` The first cycle's cases are in the ${queues.join(' and ')} ${queues.length === 1 ? 'queue' : 'queues'}.` : ''}
               </p>
             ) : (
               <ul>
                 {mine.map((c) => {
                   const entry = catalogueEntry(c.employeeId);
-                  const refusal = claimFirstCaseRefusal(setup, personId);
-                  const role = ROLES_BY_ID[c.decidingRoleId].name;
+                  const record = records.find((r) => r.id === c.id);
+                  const role = ROLES_BY_ID[c.runningUnderRoleId ?? c.actingRoleId].name;
+                  // QA cycle fix 1: who it waits on is the case's routed role in this workspace, never who raised it.
+                  const waitingOn = (record && waitingOnLabel(record)) ?? `Waiting on ${ROLES_BY_ID[c.actingRoleId].name}`;
+                  const claimed = record?.claimedBy?.personId ?? (c.id === FIRST_DAY_CASE.id ? (claimedBy ?? undefined) : undefined);
+                  // QA cycle fix 3: every row as in the daily Inbox: "Take this case" while it may be taken, else "Open the case".
+                  const mayTake = !claimed && claimableIds.includes(c.id);
                   return (
                     <li key={c.id} className="px-6 py-4" style={{ boxShadow: 'inset 3px 0 0 var(--wc-accent)' }}>
                       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -100,30 +134,33 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, d
                           <p className="mt-1.5 text-[13.5px]">
                             {money(c.amount)} · {c.facts}
                           </p>
+                          {c.noHolderLine && (
+                            <p className="mt-1 text-[13.5px] font-semibold" style={{ color: 'var(--wc-ink)' }}>
+                              {c.noHolderLine}
+                            </p>
+                          )}
                         </div>
                         <div className="flex items-center gap-2.5">
                           <span className="wc-chip wc-chip-amber">
                             <ChipDot />
-                            {c.hoursLeft}h left
+                            {/* Lead ruling (14.3 B): the case's own time limit on the clock, as on any day. */}
+                            {firstDayTimeLeft(record, c.hoursLeft)}
                           </span>
-                          {!claimedBy && refusal === null && (
+                          {mayTake ? (
                             <button type="button" onClick={() => onTakeCase(c.id)} className={`wc-btn-primary ${SETUP_BUTTON} cursor-pointer`}>
                               Take this case
                             </button>
+                          ) : (
+                            <button type="button" onClick={() => onOpenCase(c.id)} className={`wc-btn-secondary ${SETUP_BUTTON} cursor-pointer`}>
+                              Open the case
+                            </button>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => onOpenCase(c.id)}
-                            className={`${claimedBy ? 'wc-btn-primary' : 'wc-btn-secondary'} ${SETUP_BUTTON} cursor-pointer`}
-                          >
-                            Open case
-                          </button>
                         </div>
                       </div>
                       <div className="mt-2.5 flex flex-wrap gap-2">
-                        <span className="wc-chip wc-chip-neutral">Waiting on {role}</span>
-                        <span className={`wc-chip ${claimedBy ? 'wc-chip-primary' : 'wc-chip-neutral'}`}>
-                          {claimedBy ? (claimedBy === personId ? 'Claimed by you' : `Claimed by ${personName(claimedBy)}`) : 'Not claimed yet'}
+                        <span className="wc-chip wc-chip-neutral">{waitingOn}</span>
+                        <span className={`wc-chip ${claimed === personId ? 'wc-chip-primary' : 'wc-chip-neutral'}`}>
+                          {claimed ? (claimed === personId ? 'Claimed by you' : `Claimed by ${personName(claimed)}`) : 'Not claimed yet'}
                         </span>
                         <span className="wc-chip wc-chip-neutral">{c.policy}</span>
                       </div>
@@ -188,21 +225,29 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, d
             <h2 id="fd-cycle-title" className="wc-card-title">
               First cycle · {FIRST_CYCLE_AT}
             </h2>
-            {!setup.goLive.firstCycleRan && (
+            {!setup.goLive.firstCycleRan ? (
               <p className="mt-2 text-[13.5px]" style={muted}>
                 Not run yet. Nothing has been read, matched or raised since go-live.
+              </p>
+            ) : (
+              <p className="mt-2 text-[13.5px] font-semibold" data-first-cycle-line style={{ color: 'var(--wc-ink)' }}>
+                {summary.line}
               </p>
             )}
             <dl className="mt-3 grid gap-2.5 text-[13.5px]">
               {figures.map((f) => (
-                <div key={f.label} className="flex items-center justify-between gap-3">
-                  <dt>{f.label}</dt>
+                <div key={f.label} className="flex items-start justify-between gap-3">
+                  <dt>
+                    {f.label}
+                    {f.note ? <span className="block text-[12.5px]" style={muted}>{f.note}</span> : null}
+                  </dt>
                   <dd className="wc-figure">{f.value}</dd>
                 </div>
               ))}
             </dl>
+            {summary.notMatchedLine && <p className="mt-3 text-[13.5px]">{summary.notMatchedLine}</p>}
             <p className="mt-3 pt-3 text-[13px]" style={{ ...muted, borderTop: '1px solid var(--wc-line)' }}>
-              Nothing is written while digital employees are in "proposes only".
+              {summary.ran ? `${money(summary.amount)} read in all · touchless rate ${summary.touchless}${summary.touchlessNote ? `, ${summary.touchlessNote.toLowerCase()}` : ''}. ` : ''}{summary.exceptions.endsWith('acts within limits') ? 'The Exceptions analyst acts within limits since the move-up.' : 'Nothing is written while digital employees are in "proposes only".'}
             </p>
           </section>
 

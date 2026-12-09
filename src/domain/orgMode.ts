@@ -3,6 +3,9 @@ import {
   catalogueEntry,
   digitalRowState,
   firstCycleFigures,
+  firstCycleSummary,
+  type FirstCycleSummary,
+  type FirstCycleFigure,
   firstDayCases,
   setupClockLabel,
   setupDayLabel,
@@ -28,6 +31,7 @@ import {
   setupExceptionHoldings,
   type SetupExceptionHolding,
 } from '../data/setupData';
+import { findPerson } from '../data/workspacePeople';
 import { ROLES_BY_ID } from '../data/access/roles';
 import { PEOPLE } from '../data/mockData';
 import { joinAnd } from '../access/wording';
@@ -185,7 +189,7 @@ export function dayZeroView(page: DayZeroPageId, setup: SetupState, viewerId: st
   const current = SETUP_STAGES[Math.min(setup.stage, SETUP_STAGES.length - 1)];
   const ids = setupSignInIds(setup) ?? [];
   const people = ids.flatMap((id) => {
-    const p = PEOPLE.find((x) => x.id === id);
+    const p = findPerson(id);
     return p ? [{ id, name: p.name, line: setupPersonLine(setup, id) ?? 'Account in set-up' }] : [];
   });
   const viewer = people.find((p) => p.id === viewerId);
@@ -238,7 +242,14 @@ export interface FirstDayView {
   /** Cases raised since go-live. */
   cases: { id: string; title: string; line: string }[];
   /** Figures since go-live: zero until the first cycle runs. */
-  figures: { label: string; value: number }[];
+  figures: FirstCycleFigure[];
+  /**
+   * Rohan 14.1 and 14.2: the first cycle's summary line, from the one selector (`firstCycleSummary`),
+   * on Home, Flow, Brief and Ask; null where the page shows no figures.
+   */
+  cycle: FirstCycleSummary | null;
+  /** Home: the Invoice stage, with what checks exceptions ("Manual today" when nobody does, 14.2). */
+  invoiceStage: { label: string; value: string; note?: string }[] | null;
 }
 
 /** Which first-day content each page shows. */
@@ -260,7 +271,13 @@ const FIRST_DAY_SECTIONS: Record<DayZeroPageId, { people?: boolean; employees?: 
   'people-changes': {},
 };
 
-export function firstDayView(page: DayZeroPageId, setup: SetupState, viewerId: string): FirstDayView {
+export function firstDayView(
+  page: DayZeroPageId,
+  setup: SetupState,
+  viewerId: string,
+  /** The workspace's case records: the summary says once the batch is confirmed (14.3 point 3). */
+  records: readonly Pick<OperationalCase, 'id' | 'decidedOutcomeId'>[] = [],
+): FirstDayView {
   const date = setupDayLabel(setup);
   // The go-live day is one value, whatever day the set-up clock reads now.
   const goLiveDay = setupGoLiveDayLabel(setup) ?? FIRST_DAY_LABEL;
@@ -274,7 +291,7 @@ export function firstDayView(page: DayZeroPageId, setup: SetupState, viewerId: s
       .map((x) => ` · exception, ${ROLES_BY_ID[x.roleId].name}: ${x.line.replace(/^Exception · /, '')}`)
       .join('');
   const people = setup.accounts.flatMap((a) => {
-    const p = PEOPLE.find((x) => x.id === a.personId);
+    const p = findPerson(a.personId);
     return p ? [{ id: p.id, name: p.name, line: `${setupPersonLabel(setup, p.id)}${exceptionText((x) => x.personId === p.id)}` }] : [];
   });
   for (const x of exceptions) {
@@ -312,7 +329,7 @@ export function firstDayView(page: DayZeroPageId, setup: SetupState, viewerId: s
     listed.add(rec.employeeId);
     const needed = leftOut.filter((sys) => (catalogueEntry(rec.employeeId)?.needsSystemIds ?? []).some((n) => n === sys));
     const names = joinAnd(needed.map((sys) => connectableSystem(sys).system.name));
-    const admins = setupRoleHolderIds(setup, 'admin').map((id) => PEOPLE.find((p) => p.id === id)?.name ?? id);
+    const admins = setupRoleHolderIds(setup, 'admin').map((id) => findPerson(id)?.name ?? id);
     employees.push({
       id: rec.employeeId,
       name: catalogueEntry(rec.employeeId)?.name ?? rec.employeeId,
@@ -331,7 +348,8 @@ export function firstDayView(page: DayZeroPageId, setup: SetupState, viewerId: s
     });
   }
   const cases = firstDayCases(setup).map((c) => ({ id: c.id, title: c.question, line: `${c.kind} · raised ${goLiveDay}, ${c.raisedAt}` }));
-  const figures = firstCycleFigures(setup);
+  const figures = firstCycleFigures(setup, records);
+  const summary = firstCycleSummary(setup, records);
   const shown = {
     people: sections.people ? people : [],
     employees: sections.employees ? employees : [],
@@ -351,6 +369,15 @@ export function firstDayView(page: DayZeroPageId, setup: SetupState, viewerId: s
     status: `${SETUP_ORGANISATION_NAME} went live on ${goLiveDay}: ${liveCount} digital employee${liveCount === 1 ? '' : 's'} assigned in set-up${late}, ${cases.length} case${cases.length === 1 ? '' : 's'} raised since go-live.`,
     empty: hasContent ? null : `Nothing yet since go-live on ${goLiveDay}.`,
     ...shown,
+    cycle: shown.figures.length > 0 ? summary : null,
+    invoiceStage:
+      page === 'home'
+        ? [
+            { label: 'Invoice stage', value: summary.ran ? 'Live since go-live, first cycle run' : 'Live since go-live, first cycle not run yet' },
+            { label: 'Exceptions', value: summary.exceptions },
+            { label: 'Touchless rate', value: summary.touchless, ...(summary.touchlessNote ? { note: summary.touchlessNote } : {}) },
+          ]
+        : null,
   };
 }
 

@@ -45,9 +45,37 @@ export function FirstDayPage({
         </section>
       ) : null}
 
+      {view.invoiceStage ? (
+        <section className="wc-card wc-card-pad space-y-3 min-w-0" aria-label="Invoice stage">
+          <h2 className="wc-card-title">Invoice stage</h2>
+          <dl className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {view.invoiceStage.map((r) => (
+              <div key={r.label}>
+                <dt className="wc-label" style={{ color: 'var(--wc-muted)' }}>
+                  {r.label}
+                </dt>
+                <dd className="text-[14.5px] font-semibold" data-invoice-stage={r.label} style={{ color: 'var(--wc-ink)' }}>
+                  {r.value}
+                </dd>
+                {r.note ? (
+                  <dd className="text-[13px]" style={{ color: 'var(--wc-muted)' }}>
+                    {r.note}
+                  </dd>
+                ) : null}
+              </div>
+            ))}
+          </dl>
+        </section>
+      ) : null}
       {view.figures.length > 0 ? (
         <section className="wc-card wc-card-pad space-y-3 min-w-0" aria-label="Since go-live figures">
           <h2 className="wc-card-title">Since go-live</h2>
+          {view.cycle ? (
+            <p className="text-[15px] font-semibold wc-wrap-anywhere" data-first-cycle-line style={{ color: 'var(--wc-ink)' }}>
+              {view.cycle.ran ? view.cycle.line : 'The first cycle has not run yet.'}
+            </p>
+          ) : null}
+          {view.cycle?.notMatchedLine ? <p className="text-[14px] wc-wrap-anywhere">{view.cycle.notMatchedLine}</p> : null}
           <dl className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             {view.figures.map((f) => (
               <div key={f.label}>
@@ -55,6 +83,11 @@ export function FirstDayPage({
                   {f.label}
                 </dt>
                 <dd className="wc-figure">{f.value}</dd>
+                {f.note ? (
+                  <dd className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-muted)' }}>
+                    {f.note}
+                  </dd>
+                ) : null}
               </div>
             ))}
           </dl>

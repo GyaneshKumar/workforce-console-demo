@@ -46,6 +46,7 @@ import {
   proposeAssignment,
   proposeMoveUpRefusal,
   proposeRefusal,
+  PROPOSE_ADMIN_ONLY,
   notReadyHelp,
   RECOMMENDED_AT,
   RECOMMENDED_ON,
@@ -80,6 +81,7 @@ import {
 import type { RoleId } from '../../types/access';
 import { EmployeeMode } from '../../components/EmployeeMode';
 import type { Recommendation } from '../../utils/recommendDigitalEmployees';
+import { demoNow } from '../../utils/demoClock';
 
 interface SetupDigitalEmployeesPageProps {
   setup: SetupState;
@@ -353,13 +355,27 @@ const RowState: React.FC<{
         </>
       );
     }
-    case 'not-now':
+    case 'not-now': {
+      // QA PR18 item 2: a set-aside digital employee can be proposed at any later time, during
+      // set-up and after go-live, by whoever may propose (an Admin); anyone else is told who can.
+      const block = proposeRefusal(setup, personId, { employeeId: rec.employeeId, roleId: rec.roleId });
+      const adminNames = setupRoleHolderIds(setup, 'admin').map(personName);
       return (
         <>
           <span className="wc-chip wc-chip-neutral">Not now · {row.reason}</span>
-          <span style={muted}>Set aside by {personName(row.byId)}. Comes back when something it depends on changes</span>
+          {block === null ? (
+            review('Propose it now', true)
+          ) : (
+            <span style={muted}>
+              {block === PROPOSE_ADMIN_ONLY && adminNames.length > 0
+                ? `${joinAnd(adminNames)} (${roleName('admin')}) can propose it now; ${deciderName(setup, rec.roleId)} then approves it.`
+                : block}
+            </span>
+          )}
+          <span style={muted}>Set aside by {personName(row.byId)}. Comes back when something it depends on changes, or when it is proposed</span>
         </>
       );
+    }
     case 'not-yet':
       return (
         <>
@@ -845,7 +861,7 @@ const ProposalForm: React.FC<{
           <button
             type="button"
             disabled={!!block}
-            onClick={() => onStep(proposeAssignment(setup, personId, proposal))}
+            onClick={() => onStep(proposeAssignment(setup, personId, proposal, demoNow()))}
             className={`mt-4 ${block ? 'wc-btn-unavailable' : 'wc-btn-primary cursor-pointer'} ${SETUP_BUTTON}`}
           >
             {changes.length ? 'Propose with these changes' : 'Propose as recommended'}
@@ -930,7 +946,8 @@ export const AssignmentCaseView: React.FC<{
             : `Owner of the ${rec.roleName} role${isDecider ? '' : ' decides'}`,
       state: decided ? 'done' : 'current',
     },
-    { label: 'Starts', detail: 'In "proposes only", at go-live', state: 'later' },
+    // QA PR18 item 2: proposed after the first cycle, it starts at the next cycle.
+    { label: 'Starts', detail: setup.goLive.firstCycleRan ? 'In "proposes only", from the next cycle' : 'In "proposes only", at go-live', state: 'later' },
     { label: 'Reviewed', detail: 'After one month-end', state: 'later' },
   ];
 
@@ -986,7 +1003,7 @@ export const AssignmentCaseView: React.FC<{
       <div className="mt-2.5">
         <CaseMeta
           kind={`Digital employee assignment · ${assignment.id}`}
-          timer={decided ? null : requestTimerText(decider)}
+          timer={decided ? null : (findSetupInboxItem(setup, assignment.id)?.timer ?? requestTimerText(decider))}
           raisedBy={`Proposed by ${setupPersonWithRole(setup, assignment.proposedById)}`}
         />
       </div>
@@ -1069,7 +1086,7 @@ export const AssignmentCaseView: React.FC<{
                 {
                   id: 'approve',
                   label: 'Approve in "proposes only"',
-                  effect: `The ${rec.name} starts at go-live. It prepares and proposes. ${article(rec.roleName)} ${rec.roleName} decides every case.`,
+                  effect: `The ${rec.name} starts ${setup.goLive.firstCycleRan ? 'from the next cycle' : 'at go-live'}. It prepares and proposes. ${article(rec.roleName)} ${rec.roleName} decides every case.`,
                   reasonRequired: false,
                 },
                 {
@@ -1273,7 +1290,7 @@ export const MoveUpCaseView: React.FC<{
       <div className="mt-2.5">
         <CaseMeta
           kind={`Move-up · ${moveUp.id}`}
-          timer={decided || monthEndPassed ? null : requestTimerText(decider)}
+          timer={decided || monthEndPassed ? null : (findSetupInboxItem(setup, moveUp.id)?.timer ?? requestTimerText(decider))}
           raisedBy={`Proposed by ${setupPersonWithRole(setup, moveUp.proposedById)}, owner of the ${roleName(assignment.roleId)} role`}
         />
       </div>

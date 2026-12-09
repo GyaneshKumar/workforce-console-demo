@@ -59,8 +59,9 @@ describe('every case type × outcome maps to one of five states', () => {
         const words = OUTCOME_ON_SCREEN[o.id];
         expect(words, `no on-screen words for ${o.id}`).toBeDefined();
         // Lower case after "Decided: ", unless it starts with a name ("China origin accepted").
-        expect(words.what).toMatch(/^([a-z]|China origin )/);
+        expect(words.what).toMatch(/^([a-z0-9]|China origin )/);
         const record = {
+          ...(def.caseId ? { id: def.caseId } : {}),
           status: o.resultState,
           caseType: def.id,
           decidedOutcomeId: o.id,
@@ -79,9 +80,9 @@ describe('every case type × outcome maps to one of five states', () => {
         }
         // Being carried out only while a later step remains that the decision did not cancel.
         const remains = laterStepRemains(o.id, o.resultState);
-        if (remains) expect(words.by, `${o.id} leaves a step to do: name who carries it out`).toBeDefined();
+        if (remains) expect(words.next ?? words.by, `${o.id} leaves a step to do: name who carries it out or what follows`).toBeDefined();
         expect(s.state).toBe(remains ? 'Being carried out' : 'Resolved');
-        expect(s.text).toBe(remains ? `Decided: ${words.what} · ${words.by} is carrying it out` : `Decided: ${words.what} · closed`);
+        expect(s.text).toBe(remains ? `Decided: ${words.what} · ${words.next ?? `${words.by} is carrying it out`}` : `Decided: ${words.what} · closed`);
       });
     }
   }

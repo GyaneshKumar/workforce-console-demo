@@ -11,6 +11,7 @@ import type { CaseRequest, CaseStatusName, RoleId } from '../types/access';
 import type { CaseActivityLine, CaseActor } from '../types/caseDetail';
 import type { OperationalCase } from '../types/console';
 import { activityLogEvent, activityTime, type LifecycleEvent, type NamedPerson } from './caseLifecycle';
+import { personNameIn } from '../data/workspacePeople';
 
 export type RequestOutcome = 'done' | 'cannot';
 
@@ -66,7 +67,7 @@ export function completeRequest(
 
   const at = activityTime(nowIso);
   const roleId = item.viaRoleId;
-  const who = `${people.find((p) => p.id === person.id)?.name ?? person.id} (${roleName(roleId)})`;
+  const who = `${personNameIn(people, person.id)} (${roleName(roleId)})`;
   const actor: CaseActor = { kind: 'person', personId: person.id, roleId };
   // A cover request done names the cover (`reason` carries the name); left open, it carries the reason.
   const cover = outcome === 'done' && request.coverForRoleId ? { name: reason.trim(), role: roleName(request.coverForRoleId) } : null;

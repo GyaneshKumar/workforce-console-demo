@@ -9,6 +9,7 @@
  * - Screens & Overlays Audited: HomePage, InboxPage, CasesPage, DigitalEmployeesPage, BriefPage, AskPage, SourceToPayFlowPage (By stage + Whole map + StepDetailPanel + WorkflowBuilder + Publish/History), SupervisorPage, GovernancePage, IntegrationsPage (Connectors + MCP servers + Access + Health & logs + Drawers/Modals), LogsPage, DemoDrawer, TourOverlay.
  */
 
+import { findPerson } from './data/workspacePeople';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { usePendingDecision, type PendingDecision } from './components/case/usePendingDecision';
 import { PendingDecisionStrip } from './components/case/PendingDecisionStrip';
@@ -54,6 +55,7 @@ import { ROLES_BY_ID } from './data/access/roles';
 import { DigitalEmployeesPage } from './pages/DigitalEmployeesPage';
 import { PeopleAccessPage } from './pages/PeopleAccessPage';
 import { personNameOf, usePeopleAccess } from './components/people/usePeopleAccess';
+import { applyLiveAccess } from './access/liveAccess';
 import { withPeopleRequestCases } from './access/peopleRequestCases';
 import { releaseClaimsOf } from './access/directorySync';
 import { EmployeeProfilePage } from './pages/EmployeeProfilePage';
@@ -106,6 +108,8 @@ import {
 } from './access/peopleChanges';
 import { DIRECTORY_SOURCE_NAME } from './data/access/directory';
 import { raiseRoleChangeRequest, welcomeAssignments } from './data/setup/welcome';
+import { decideFirstDayForTour, escalateFirstDay, WAITING_RECEIPT_REQUEST_ID, waitingReceiptRequestCase } from './domain/firstDayCases';
+import { lifecycleLogEntries } from './domain/caseLifecycle';
 import { applyFirstReviewOutcome, firstReviewRefusal, joiningChip, joiningRecord, raiseFirstReviews } from './data/setup/joining';
 import { OnboardingDemoContext, type OnboardingDemoControl } from './components/OnboardingDemoControls';
 import {
@@ -114,10 +118,12 @@ import {
   FIRST_DAY_CASE,
   firstDayCaseRecords,
   withFirstDayClaim,
+  claimFirstCaseRefusal,
   type LogChainCheck,
   firstDayCases,
   GO_LIVE_OBSERVER_ROLE_ID,
   setupRoleHolderIds,
+  workspaceAssignments,
   showFirstDay,
   runDirectorySync,
   SETUP_INITIAL,
@@ -350,7 +356,7 @@ function replaceHashWithHome() {
 }
 
 /** The Admin who runs set-up (Morgan Ellis): set-up always starts signed in as this person. */
-const findSetupAdmin = () => PEOPLE.find((p) => p.id === SETUP_BOOTSTRAP.firstAdminId);
+const findSetupAdmin = () => findPerson(SETUP_BOOTSTRAP.firstAdminId);
 
 /**
  * K7: the case lifecycle writes its Logs rows as a state update (newest first); they go to the
@@ -387,7 +393,7 @@ interface LiveSample extends WorkspaceState {
  * K19, OP-01 rule 2: the sample's log chain starts with the June entries of the set-up replayed
  * with default choices; the November story follows in the same chain.
  */
-const SAMPLE_LOG_SEED: readonly LogDraft[] = [...sampleJuneLogDrafts((id) => PEOPLE.find((p) => p.id === id)?.name ?? id), ...LOG_ENTRIES_BASE];
+const SAMPLE_LOG_SEED: readonly LogDraft[] = [...sampleJuneLogDrafts((id) => findPerson(id)?.name ?? id), ...LOG_ENTRIES_BASE];
 
 /** K19: the new organisation's own first entry: its chain starts here, never from a sample entry. */
 const newOrganisationEntry = (): LogDraft => ({
@@ -441,13 +447,23 @@ export default function App() {
   // INT-11: an access request or first review raised during the first day (the welcome page's "Ask
   // the owner", a joiner) is in the owner's Inbox at once, beside the first day's cases.
   const raisedSinceOpening = cases
-    .filter((c) => !OPENING_CASE_IDS.has(c.id) && (c.caseType === 'access-request' || c.caseType === 'agent-assignment'))
+    .filter((c) => !OPENING_CASE_IDS.has(c.id) && (c.caseType === 'access-request' || c.caseType === 'agent-assignment' || (c.requests ?? []).some((r) => r.id === WAITING_RECEIPT_REQUEST_ID)))
     .map((c) => c.id);
   // One mode for every daily page: a new organisation before go-live reads only the set-up state,
   // and after its go-live only what set-up created and what happened since (the first day).
   const orgMode = orgModeOf(setup).mode;
   const dayZero = orgMode === 'new-organisation';
   const firstDayOn = orgMode === 'first-day';
+  // QA PR18 hand-holder views: after go-live the workspace's holdings (mapping, People and the
+  // exceptions) are the assignments can(), route() and rolesOf() read, so every view and every
+  // permission check names the roles a person holds here, never their seeded profile.
+  if (firstDayOn) applyLiveAccess(workspaceAssignments(setup), []);
+  // Rohan 14.1: on the first day the roles a person holds are this workspace's (as on My role), so
+  // the AP lead or a stand-in for the Controller decides the first cycle's cases here.
+  const caseUser = useMemo(
+    () => (firstDayOn ? { ...currentUser, borrowedAssignments: welcomeAssignments(setup, currentUser.id) } : currentUser),
+    [firstDayOn, currentUser, setup],
+  );
   const firstDayCaseIds = firstDayOn ? [...firstDayCases(setup).map((c) => c.id), ...raisedSinceOpening].join(',') : null;
   const viewCases = useMemo(() => casesInView(withoutRehearsal(cases), firstDayCaseIds === null ? null : firstDayCaseIds.split(',').filter(Boolean)), [cases, firstDayCaseIds]);
   // R9: on the first day after go-live the demo clock reads the set-up date (Mon 15 June).
@@ -528,6 +544,7 @@ export default function App() {
     toast: setDemoToast,
     initial: saved?.people ?? null,
   });
+  if (!firstDayOn) applyLiveAccess(peopleAccess.state.assignments, peopleAccess.state.joined);
   // INT-11, IN-01 rows 13 and 14: each People and access request waiting on a role owner is a case in
   // that owner's Inbox, decided on the case page; a request decided on People and access closes it.
   const peopleRequests = peopleAccess.state.requests;
@@ -1009,7 +1026,7 @@ export default function App() {
     if (!track) return;
     handleResetDemo();
     peopleAccess.startJoiner(JOINER_TOUR_PERSON_ID);
-    const admin = PEOPLE.find((p) => p.id === track.personaId);
+    const admin = findPerson(track.personaId);
     if (admin) setCurrentUser(admin);
     setActiveTourId(track.id);
     tourPlanRef.current = null;
@@ -1048,8 +1065,8 @@ export default function App() {
     setTourRestore(RESTORING_TOURS.includes(track.id) && !fromNewOrg ? liveSampleNow() : null);
     if (fromNewOrg && RESTORING_TOURS.includes(track.id) && heldSample === null) restoreSampleState();
     const targetPerson =
-      PEOPLE.find((p) => p.id === track.personaId) ??
-      PEOPLE.find((p) => p.id === 'elena-marsh') ??
+      findPerson(track.personaId) ??
+      findPerson('elena-marsh') ??
       PEOPLE[0];
     if (targetPerson) {
       setCurrentUser(targetPerson);
@@ -1086,7 +1103,7 @@ export default function App() {
     }
     if (activeTourTrack.steps[tourStepIndex]?.demoControlsOpen) setDemoDrawerOpen(false);
     if (activeTourId === 'admin-workflow') {
-      const elena = PEOPLE.find((p) => p.id === 'elena-marsh');
+      const elena = findPerson('elena-marsh');
       if (elena) {
         setCurrentUser(elena);
       }
@@ -1118,6 +1135,12 @@ export default function App() {
         // K15: the sync finds the groups the saved group search names.
         const prefix = connected.next.saved.entra.groupPrefix;
         applyTourSetupStep(runSetupTourAction({ ...setup, directory: { ...setup.directory, groupPrefix: prefix } }, action, goLiveLogCheck));
+        return;
+      }
+      // Lead ruling (14.3 B): the first day's cases are decided before the clock moves to month-end.
+      if (action === 'setup-pass-month-end' && setup.goLive.firstCycleRan && !setup.goLive.monthEndPassed) {
+        const step = runSetupTourAction(setup, action, goLiveLogCheck);
+        if (step.ok) applyTourSetupStep(step, decideFirstDayInTour());
         return;
       }
       applyTourSetupStep(runSetupTourAction(setup, action, goLiveLogCheck));
@@ -1192,10 +1215,10 @@ export default function App() {
   const tourNextSetupRef = useRef<SetupState | null>(null);
   /** The case decision held for its undo, read where it is needed before `caseDecisions` exists in render order. */
   const pendingDecisionRef = useRef<PendingDecision | null>(null);
-  const applyTourSetupStep = (step: SetupStep) => {
+  const applyTourSetupStep = (step: SetupStep, baseCases?: OperationalCase[]) => {
     if (!step.ok) return;
     tourNextSetupRef.current = step.next;
-    applySetupStep(step);
+    applySetupStep(step, baseCases);
   };
   /** The latest state, for the visible presses that run across renders. */
   const tourLatestRef = useRef({ setup, personId: currentUser.id, log: goLiveLogCheck });
@@ -1310,7 +1333,7 @@ export default function App() {
     setDemoDrawerOpen(Boolean(steps[bounded]?.demoControlsOpen));
     if (bounded >= steps.length) return;
     const step = steps[bounded];
-    const stepPerson = PEOPLE.find((p) => p.id === tourStepPersonId(step, track, state, bounded));
+    const stepPerson = findPerson(tourStepPersonId(step, track, state, bounded));
     if (stepPerson && stepPerson.id !== currentUser.id) {
       setCurrentUser(stepPerson);
       setDemoToast(`Now ${stepPerson.name}, ${setupInProgress(state) ? setupPersonLabel(state, stepPerson.id) : stepPerson.role}`);
@@ -1357,7 +1380,7 @@ export default function App() {
     if (!step) return null;
     const id = tourStepPersonId(step);
     if (!id || id === currentUser.id) return null;
-    return PEOPLE.find((p) => p.id === id) ?? null;
+    return findPerson(id) ?? null;
   };
   /** What the tour says it is doing while it carries out a step, under the disabled Next. */
   const tourWorkingLine = (step: TourStepOf): string => {
@@ -1705,7 +1728,7 @@ export default function App() {
     if (change.kind === 'workflow') {
       const latest = s2pWorkflowVersions[s2pWorkflowVersions.length - 1];
       const nextVersionNumber = (latest?.version ?? 1) + 1;
-      const proposer = PEOPLE.find((p) => p.id === target.raisedBy?.id)?.name ?? approver.name;
+      const proposer = findPerson(target.raisedBy?.id)?.name ?? approver.name;
       const newVersion: S2PWorkflowVersion = {
         version: nextVersionNumber,
         savedBy: proposer,
@@ -1723,7 +1746,7 @@ export default function App() {
       what = `Version ${nextVersionNumber} of the Source to Pay stage ${change.stageIndex} workflow`;
     } else if (change.kind === 'connector') {
       const srv = mcpServers.find((x) => x.id === change.serverId);
-      const proposer = PEOPLE.find((p) => p.id === target.raisedBy?.id);
+      const proposer = findPerson(target.raisedBy?.id);
       const at = `Day ${businessDay} · ${clockTime(lifecycle.now)}`;
       setMcpServers((prev) =>
         prev.map((x) =>
@@ -2044,7 +2067,7 @@ export default function App() {
   const setupStatusOf = (stageId: SetupStageId) => setupStageStatus(setup, stageId);
 
   /** Applies a set-up action from a stage screen and writes its log line. */
-  const applySetupStep = (step: SetupStep) => {
+  const applySetupStep = (step: SetupStep, baseCases?: OperationalCase[]) => {
     if (!step.ok) return;
     const logs = [step.log, ...(step.more ?? [])];
     // K19: the dry run's entry and the go-live closing entry are rehearsal entries (Rehearsal filter on Logs).
@@ -2059,6 +2082,12 @@ export default function App() {
       return;
     }
     setSetup(step.next);
+    // Lead ruling (14.3 B): moving past the first month-end runs the first day's time limits (Kiran K6).
+    if (setup.goLive.firstCycleRan && !setup.goLive.monthEndPassed && step.next.goLive.monthEndPassed) {
+      passFirstDayTimeLimits(baseCases ?? cases);
+    } else if (baseCases) {
+      setCases(baseCases);
+    }
     // K19 (Kiran 11.2): the dry run's proposals are the new organisation's rehearsal cases.
     if (!setup.goLive.dryRunById && step.next.goLive.dryRunById) {
       const rehearsal = dryRunRehearsalCases(step.next);
@@ -2090,6 +2119,37 @@ export default function App() {
     }
   };
 
+  /** A person of this workspace as the access rules read them, with the roles set-up gave them. */
+  const workspacePerson = (personId: string) => {
+    const p = findPerson(personId);
+    return p ? { ...p, borrowedAssignments: welcomeAssignments(setup, personId) } : null;
+  };
+  const writeLifecycleEvents = (events: Parameters<typeof lifecycleLogEntries>[0], next: OperationalCase[], kind: string) => {
+    if (events.length === 0) return;
+    const prefix = `log-${kind}-${Date.now()}`;
+    writeLogs((prev) => [...lifecycleLogEntries(events, next, PEOPLE, (id) => getDigitalEmployeeProfile(id)?.name ?? id, prefix), ...prev]);
+  };
+  /**
+   * Lead ruling (14.3 B): the clock moves past the first month-end. A first-day case still open
+   * follows its time limit, as daily cases do: it moves to the role above, with a log line.
+   */
+  const passFirstDayTimeLimits = (base: OperationalCase[]) => {
+    const moved = escalateFirstDay(setup, base, MONTH_END_PASSED_CLOCK, PEOPLE);
+    // Rohan 14.1: two working days on, the invoices still waiting for a receipt go to the Receiving clerk role.
+    const receipts = waitingReceiptRequestCase(setup, moved.cases, MONTH_END_PASSED_CLOCK);
+    setCases(receipts ? [...moved.cases, receipts] : moved.cases);
+    writeLifecycleEvents(moved.events, moved.cases, 'first-day-limit');
+  };
+  /**
+   * Lead ruling (14.3 B): before the tour moves the clock to month-end, the AP lead and the
+   * Controller (whoever holds the roles here) decide the first day's five cases, on 15 and 16 June.
+   */
+  const decideFirstDayInTour = (): OperationalCase[] => {
+    const decided = decideFirstDayForTour(setup, cases, workspacePerson, PEOPLE);
+    writeLifecycleEvents(decided.events, decided.cases, 'first-day-tour');
+    return decided.cases;
+  };
+
   /**
    * EO-04 Demo control "Jump to the first review": 30 days after go-live, each working digital
    * employee's first review is raised as an agent-assignment case in the role owner's Inbox.
@@ -2103,7 +2163,11 @@ export default function App() {
       return;
     }
     setSetup({ ...raised.next, goLive: { ...raised.next.goLive, firstDayShown: false } });
-    setCases((prev) => [...prev, ...raised.records]);
+    // Lead ruling (14.3 B): by hand nothing is decided for anyone; open first-day cases follow their time limits.
+    const base = setup.goLive.firstCycleRan && !setup.goLive.monthEndPassed ? escalateFirstDay(setup, cases, MONTH_END_PASSED_CLOCK, PEOPLE) : { cases, events: [] };
+    writeLifecycleEvents(base.events, base.cases, 'first-day-limit');
+    const receipts = setup.goLive.firstCycleRan ? waitingReceiptRequestCase(setup, [...base.cases, ...raised.records], demoNow()) : null;
+    setCases([...base.cases, ...raised.records, ...(receipts ? [receipts] : [])]);
     for (const log of raised.logs) {
       appendChangeLog({ process: 'source-to-pay', department: 'Oversight', event: log.event, tab: 'Activity', timestamp: log.timestamp, actor: log.actor });
     }
@@ -2256,8 +2320,8 @@ export default function App() {
   const inboxCount = useMemo(() => inboxBadgeFor(currentUser, viewCases, lifecycle.now), [currentUser, viewCases, lifecycle.now]);
   // QA PR17 tessa5 item 1: after a new organisation's go-live, one selector gives the badge, the headline and the list.
   const firstDayInbox = useMemo(
-    () => (firstDayOn ? firstDayInboxFor(setup, currentUser, viewCases, lifecycle.now, goLiveLogCheck) : null),
-    [firstDayOn, setup, currentUser, viewCases, lifecycle.now, goLiveLogCheck],
+    () => (firstDayOn ? firstDayInboxFor(setup, caseUser, viewCases, lifecycle.now, goLiveLogCheck) : null),
+    [firstDayOn, setup, caseUser, viewCases, lifecycle.now, goLiveLogCheck],
   );
   const waitingCount = firstDayInbox ? firstDayInbox.count : inboxWaitingCount(setup, currentUser.id, goLiveLogCheck, inboxCount, dayZero);
   // A tour caption that states a count reads it from the cases on screen (TourStep.liveText).
@@ -2286,7 +2350,7 @@ export default function App() {
         : [];
     const completionBody =
       stillWaiting.length > 0
-        ? `${activeTourTrack.completionBody} Still waiting: ${stillWaiting.map((i) => `${i.id}, "${i.question}", ${i.deciderIds.length > 0 ? `in ${setupItemWith(i)}'s Inbox` : `with ${setupItemWith(i)}`}`).join('; ')}.`
+        ? `${activeTourTrack.completionBody} Still waiting: ${stillWaiting.map((i) => `${i.deciderIds.length > 0 ? `in ${setupItemWith(i)}'s Inbox` : `with ${setupItemWith(i)}`}, ${i.question.replace(/^./, (c) => c.toLowerCase()).replace(/[?.]$/, '')}`).join('; ')}.`
         : activeTourTrack.completionBody;
     return { ...activeTourTrack, steps, completionBody };
   }, [activeTourTrack, viewCases, lifecycle.now, setup, goLiveLogCheck, tourStepIndex, allProgress]);
@@ -2334,7 +2398,7 @@ export default function App() {
       );
     }
     if (firstDayOn && isFirstDayViewPage(currentRoute)) {
-      return <FirstDayPage view={firstDayView(currentRoute, setup, currentUser.id)} onOpenCase={openCasePage} onOpenInbox={() => navigate('inbox')} />;
+      return <FirstDayPage view={firstDayView(currentRoute, setup, currentUser.id, cases)} onOpenCase={openCasePage} onOpenInbox={() => navigate('inbox')} />;
     }
     if (!dayZero || !isDayZeroPage(currentRoute)) return null;
     if (currentRoute === 's2p-cases' && !openCaseId && setupCaseRows.length > 0) {
@@ -2407,20 +2471,26 @@ export default function App() {
           ) : null;
         if (firstDayOn) {
           // Only a confirmed person (an account in set-up) is suggested.
-          const auditor = PEOPLE.find((p) => p.id === setupRoleHolderIds(setup, GO_LIVE_OBSERVER_ROLE_ID).find((id) => (setupSignInIds(setup) ?? []).includes(id)));
+          const auditor = findPerson(setupRoleHolderIds(setup, GO_LIVE_OBSERVER_ROLE_ID).find((id) => (setupSignInIds(setup) ?? []).includes(id)));
           return (
             <>
             <FirstDayInbox
               setup={setup}
               personId={currentUser.id}
               decisionIds={(firstDayInbox?.firstDay ?? []).map((c) => c.id)}
+              records={firstDayInbox?.firstDay ?? []}
+              claimableIds={(firstDayInbox?.firstDay ?? [])
+                .filter((c) => (c.id === FIRST_DAY_CASE.id ? claimFirstCaseRefusal(setup, currentUser.id) === null : can(currentUser, 'case.claim', caseResource(c)).allowed))
+                .map((c) => c.id)}
               waitingCount={waitingCount}
-              decidedIds={cases.filter((c) => c.status === 'Resolved').map((c) => c.id)}
+              decidedIds={cases.filter((c) => c.status !== 'Needs a person').map((c) => c.id)}
+              allRecords={cases}
               otherDecisions={[
                 ...(firstDayInbox?.otherDecisions ?? []).map((c) => ({ id: c.id, opens: c.id, title: c.title, raised: raisedLine(c) })),
                 ...(firstDayInbox?.requests ?? []).flatMap((r) => (r.caseId ? [{ id: r.id, opens: r.caseId, title: r.text, raised: requestSentLine(r) }] : [])),
               ]}
               onTakeCase={(id) => {
+                if (id !== FIRST_DAY_CASE.id) return takeCase(id);
                 takeFirstDayCase();
                 openCasePage(id);
               }}
@@ -2483,27 +2553,28 @@ export default function App() {
           <CasePage
             caseId={openCaseId}
             cases={withHistoryCase(viewCases.some((c) => c.id === openCaseId) ? viewCases : cases, openCaseId)}
-            currentUser={currentUser}
+            currentUser={caseUser}
             now={lifecycle.now}
             pending={caseDecisions.pending}
             onDecide={startCaseDecision}
             onUndo={caseDecisions.undo}
-            onTakeCase={(id) => (id === FIRST_DAY_CASE.id ? takeFirstDayCase() : lifecycle.take(id, currentUser))}
+            onTakeCase={(id) => (id === FIRST_DAY_CASE.id ? takeFirstDayCase() : lifecycle.take(id, caseUser))}
             onReleaseCase={(id) => {
               // QA: one claim state for the first day's case; the set-up claim follows the case page.
-              if (lifecycle.release(id, currentUser) && id === FIRST_DAY_CASE.id) {
+              if (lifecycle.release(id, caseUser) && id === FIRST_DAY_CASE.id) {
                 setSetup((prev) => ({ ...prev, goLive: { ...prev.goLive, firstCaseClaimedById: null } }));
               }
             }}
-            onTakeOverCase={(id, reason) => lifecycle.takeOver(id, currentUser, reason)}
+            onTakeOverCase={(id, reason) => lifecycle.takeOver(id, caseUser, reason)}
             onOpenCase={openCasePage}
             onBackToCases={() => navigate('s2p-cases')}
             decisionPrefill={tourPrefill}
+            holderIdsOf={setup.running ? (roleId) => setupRoleHolderIds(setup, roleId) : undefined}
           />
         ) : (
           <CasesPage
             flowId="source-to-pay"
-            currentUser={currentUser}
+            currentUser={caseUser}
             cases={casesPageCases}
             setupCases={setupCaseRows}
             tourTargetId={activeTourTargetId}
@@ -2634,7 +2705,7 @@ export default function App() {
             rows={peopleChangeRows}
             checks={whatThisLeavesOpen(peopleAccess.state.assignments, stops)}
             lastSyncLabel={peopleChangeRows.length ? dayAndTime(peopleChangeRows[peopleChangeRows.length - 1].at) : null}
-            nameOf={(id) => PEOPLE.find((p) => p.id === id)?.name ?? id}
+            nameOf={(id) => findPerson(id)?.name ?? id}
             isOpen={(id) => cases.some((c) => c.id === id && c.status === 'Needs a person')}
             onOpenCase={openCasePage}
             onOpenPeopleAccess={() => navigate('directory')}
@@ -2672,7 +2743,7 @@ export default function App() {
   const signInIds = setupSignInIds(setup);
   // EO-05: a person who left at a sync is gone from Switch person.
   const switchablePeople = signInIds
-    ? PEOPLE.filter((p) => signInIds.includes(p.id)).sort((a, b) => signInIds.indexOf(a.id) - signInIds.indexOf(b.id))
+    ? signInIds.flatMap((id) => findPerson(id) ?? [])
     : leftPersonIds.length
       ? PEOPLE.filter((p) => !leftPersonIds.includes(p.id))
       : null;
@@ -2798,7 +2869,11 @@ export default function App() {
         switchedOn={isSwitchedOn(cases)}
         onSwitchOn={handleSwitchOn}
         clockLabel={dayAndTime(lifecycle.now)}
-        onMoveTimeForward={() => lifecycle.moveTimeForward(24)}
+        onMoveTimeForward={() => {
+          // The first day's cases run on the first day's clock: the daily story's clock leaves them as they are.
+          const firstDayIds = firstDayOn ? null : new Set(firstDayCaseRecords(setup).map((c) => c.id));
+          lifecycle.moveTimeForward(24, firstDayIds ? (c) => firstDayIds.has(c.id) : undefined);
+        }}
       />
 
       <TourOverlay

@@ -5,6 +5,7 @@ import type { AccessPerson } from '../access/can';
 import type { S2PStage } from '../types/access';
 import type { OperationalCase } from '../types/console';
 import { caseScreenState, decidedOutcome, type ScreenState, type ScreenTone } from './caseView';
+import { personNameIn } from '../data/workspacePeople';
 
 // The Cases list (iris-ui-ux.md UI-05): the cell text of one row, search and the claim.
 // Visibility comes from `casesVisibleTo`; these helpers only word what the person may see.
@@ -14,7 +15,7 @@ export interface NamedPerson {
   name: string;
 }
 
-const nameOf = (id: string, people: readonly NamedPerson[]) => people.find((p) => p.id === id)?.name ?? id;
+const nameOf = (id: string, people: readonly NamedPerson[]) => personNameIn(people, id);
 
 /** True when the case is claimed by the viewer. */
 export function isOwnCase(c: OperationalCase, viewer: AccessPerson): boolean {

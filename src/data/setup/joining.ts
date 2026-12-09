@@ -391,7 +391,8 @@ export function raiseFirstReviews(
       question,
       concernsRoleId: a.roleId,
       raisedBy: { kind: 'digital', id: a.employeeId, runningUnderRoleId: a.roleId },
-      raisedByLabel: name,
+      // QA PR18 item 3: the joining record raises the review, 30 days after go-live; the digital employee is what it is about.
+      raisedByLabel: 'Joining record, 30 days after go-live',
       raisedAt: raisedAtIso,
       stage: 'invoice',
       stageLine: `First review after 30 days · ${roleName(a.roleId)}`,

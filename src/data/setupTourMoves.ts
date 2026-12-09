@@ -55,7 +55,14 @@ import {
   type SetupState,
   type SetupStep,
   type SetupTourAction,
+  connectableSystem,
+  editedPolicyRows,
+  POLICY_KIND_LABELS,
+  suggestedGroupIds,
+  systemsLeftOut,
 } from './setupData';
+import { NORVIK_STORY_GROUPS } from './setup/norvikDirectory';
+import { joinAnd } from '../access/wording';
 
 /** The set-up tour's own moves, each done by the person signed in for the step. */
 export type SetupTourMove =
@@ -278,6 +285,61 @@ export function tourActionDone(state: SetupState, action: SetupTourAction | Setu
  * card's body for this step, or null when nothing was skipped.
  */
 export function setupTourAdaptedBody(state: SetupState, action: string | undefined, body: string): string | null {
+  const adapted = systemsAdaptedBody(state, action, body);
+  const note = byHandNote(state, action);
+  if (!note) return adapted;
+  return `${adapted ?? body} ${note}`;
+}
+
+/**
+ * QA PR18 item 3: the tour never overwrites a choice made by hand silently. At a step that carries
+ * something out, a choice the presenter made ahead of the tour is acknowledged on the card: either
+ * the tour keeps it (and says so), or, where the tour's later cards depend on the recommended run,
+ * the card says Next makes the tour's choice again, so the press is an informed one. Null when no
+ * choice was made by hand.
+ */
+export function byHandNote(state: SetupState, action: string | undefined): string | null {
+  switch (action) {
+    case 'setup-choose-groups': {
+      if (state.roles.readGroupIds !== null) return null;
+      const suggested = new Set(suggestedGroupIds(state));
+      const leftOut = [...suggested].filter((id) => state.groups[id]?.keep === false && id !== NORVIK_STORY_GROUPS.supplierPortal);
+      const parts: string[] = [];
+      if (leftOut.length) parts.push(`You left ${joinAnd(leftOut)} out by hand. The tour keeps ${leftOut.length === 1 ? 'it' : 'them'} out.`);
+      const story: string[] = [];
+      if (state.groups[NORVIK_STORY_GROUPS.supplierPortal]?.keep === true) story.push(`you kept ${NORVIK_STORY_GROUPS.supplierPortal}, and Next leaves it out`);
+      if (state.groups[NORVIK_STORY_GROUPS.foundBySearch]?.keep === false) story.push(`you left ${NORVIK_STORY_GROUPS.foundBySearch} out, and Next keeps it`);
+      if (story.length) parts.push(`The tour's next steps show the recommended run: ${story.join('; ')}. Press Next to do that, or leave the tour to keep your choice.`);
+      return parts.length ? parts.join(' ') : null;
+    }
+    case 'setup-test-erp': {
+      const out = systemsLeftOut(state);
+      if (out.length === 0) return null;
+      const names = out.map((o) => connectableSystem(o.id).system.name);
+      return `You left ${joinAnd(names)} not connected, with a reason. The tour keeps ${out.length === 1 ? 'it' : 'them'} out and connects the rest; what needs ${out.length === 1 ? 'it' : 'them'} waits.`;
+    }
+    case 'setup-load-policy': {
+      if (state.policy.loadedById) return null;
+      const edited = editedPolicyRows(state);
+      if (edited.length === 0) return null;
+      const label = (t: (typeof edited)[number]) => (POLICY_KIND_LABELS[t] ?? t).toLowerCase();
+      const ownClaims = edited.includes('supplier-claim');
+      return `You changed ${joinAnd(edited.map(label))} by hand. The tour keeps your values${ownClaims ? ' and does not set the 48h time limit on supplier claims' : ''}, confirms the rest and sends it.`;
+    }
+    case 'setup-propose-tour-employee': {
+      const aside = [SETUP_TOUR_EMPLOYEE_ID, ...SETUP_TOUR_ALSO_EMPLOYEE_IDS].filter(
+        (id) => state.digital.declined.some((d) => d.employeeId === id) && !state.digital.assignments.some((a) => a.employeeId === id && a.status !== 'withdrawn' && a.status !== 'declined'),
+      );
+      if (aside.length === 0) return null;
+      const names = aside.map((id) => `the ${catalogueEntry(id)?.name ?? id}`);
+      return `You set ${joinAnd(names)} aside. The tour's next steps show the recommended run, so Next proposes ${aside.length === 1 ? 'it' : 'them'} again: press Next to do that, or leave the tour to keep your choice.`;
+    }
+    default:
+      return null;
+  }
+}
+
+function systemsAdaptedBody(state: SetupState, action: string | undefined, body: string): string | null {
   if (action !== 'setup-propose-tour-employee' && action !== 'setup-approve-tour-assignment' && action !== 'setup-complete-digital') return null;
   const ids = [SETUP_TOUR_EMPLOYEE_ID, ...SETUP_TOUR_ALSO_EMPLOYEE_IDS];
   const skipped = ids.filter((id) => !state.digital.assignments.some((a) => a.employeeId === id && a.status !== 'withdrawn') && notReadyLine(state, id));

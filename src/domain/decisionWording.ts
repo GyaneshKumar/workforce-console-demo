@@ -50,6 +50,9 @@ const OWN_WORDS: Record<string, string> = {
   'review-keep': 'kept the digital employee as it is after the first review',
   'review-pause': 'paused the digital employee after the first review',
   'review-move-up': 'proposed moving the digital employee up after the first review',
+  'send-back-matched-batch': 'asked the Exceptions analyst to list the invoices questioned',
+  'pay-for-received': 'chose to pay for the quantity received',
+  'ask-receiving-to-check': 'asked the Receiving clerk to check the count',
 };
 
 /** Imperative first word of a label to its past tense. */
@@ -110,6 +113,10 @@ const LOG_WORDS: Record<string, (s: CaseState) => string> = {
   'review-keep': () => 'The digital employee keeps working in "proposes only", within the same scope.',
   'review-pause': () => 'The digital employee stops preparing work at once. Its open cases stay with the holders of the role.',
   'review-move-up': () => 'A move-up case is raised for the role above to decide. Nothing changes until it is decided.',
+  'send-back-matched-batch': () => 'The Exceptions analyst lists the invoices questioned and returns the rest for confirmation. Nothing is scheduled.',
+  'ask-for-credit-note': () => 'The Exceptions analyst asks the supplier for a credit note. The invoice stays held, and the case comes back when the credit note arrives.',
+  'ask-receiving-to-check': () => 'The Receiving clerk is asked to check the count. The invoice stays held, and the case comes back when the receipt is confirmed.',
+  'ask-for-purchase-order': () => 'The Exceptions analyst asks the requester to raise a purchase order. The invoice stays held, and the case comes back when the order is raised.',
 };
 
 /**

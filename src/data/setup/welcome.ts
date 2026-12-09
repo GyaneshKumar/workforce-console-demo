@@ -31,6 +31,7 @@ import {
   type SetupLogDraft,
   type SetupState,
   workspaceLiveEmployeeIds,
+  workspaceAssignments,
 } from '../setupData';
 import { FIRST_REVIEW_DAY, joiningRecord } from './joining';
 
@@ -49,23 +50,8 @@ function holders(state: SetupState, roleId: RoleId): string[] {
  * role with no request). Outside set-up: the seeded assignments.
  */
 export function welcomeAssignments(state: SetupState, personId: string): RoleAssignment[] {
-  if (!state.running) return ROLE_ASSIGNMENTS.filter((a) => a.personId === personId);
-  const out: RoleAssignment[] = [];
-  for (const role of ROLES) {
-    if (!setupRoleHolderIds(state, role.id).includes(personId)) continue;
-    const confirmed = confirmedMembers(state, role.id).find((h) => h.personId === personId);
-    const seeded = ROLE_ASSIGNMENTS.find((a) => a.personId === personId && a.roleId === role.id);
-    const decidedById = state.people.requests[role.id]?.decidedById ?? null;
-    out.push({
-      personId,
-      roleId: role.id,
-      scope: confirmed?.scope ?? seeded?.scope ?? ALL_SCOPE,
-      ...((confirmed?.cover ?? seeded?.cover) ? { cover: true } : {}),
-      source: confirmed?.origin === 'exception' ? 'exception' : 'directory',
-      ...(confirmed && decidedById ? { approvedBy: decidedById } : {}),
-    });
-  }
-  return out;
+  // QA PR18 hand-holder views: the one selector of a person's roles in this workspace.
+  return workspaceAssignments(state).filter((a) => a.personId === personId);
 }
 
 /** The person as can() sees them on this page. */

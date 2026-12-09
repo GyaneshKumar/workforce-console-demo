@@ -1,4 +1,5 @@
 import React from 'react';
+import { findPerson } from '../data/workspacePeople';
 import { EmployeeMode } from '../components/EmployeeMode';
 import {
   ArrowLeft,
@@ -69,7 +70,7 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
   const isLive = profile.state === 'Live';
   const role = ROLES_BY_ID[profile.runsUnderRoleId];
   const holders = holdersOf(profile.runsUnderRoleId)
-    .map((id) => PEOPLE.find((p) => p.id === id))
+    .map((id) => findPerson(id))
     .filter((p): p is PersonProfile => Boolean(p));
   const limits = describeAgentLimits(profile);
 

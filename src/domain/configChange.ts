@@ -15,6 +15,7 @@ import type { S2PStageWorkflow } from '../data/s2pStageWorkflows';
 import { ALL_S2P_STAGES, type RoleId, type S2PStage } from '../types/access';
 import type { AccessLevel, ConfigChangePayload, LogDraft, McpLifecycleStatus, OperationalCase } from '../types/console';
 import { clockTime, nextFreeCaseId } from '../utils/caseView';
+import { personNameIn } from '../data/workspacePeople';
 
 /**
  * The role a stage's workflow concerns: the role the stage's digital employee runs under, or,
@@ -104,7 +105,7 @@ export type ProposeResult =
   | { ok: false; why: string };
 
 const roleName = (id: RoleId) => ROLES_BY_ID[id].name;
-const personName = (id: string, people: readonly NamedPerson[]) => people.find((p) => p.id === id)?.name ?? id;
+const personName = (id: string, people: readonly NamedPerson[]) => personNameIn(people, id);
 
 /**
  * R11: turn a saved change into a `config-change` case. Refused when the person may not propose
