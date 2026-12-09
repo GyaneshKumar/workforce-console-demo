@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   BaseEdge,
   EdgeLabelRenderer,
@@ -17,19 +17,24 @@ import { useCanvasInsetRight, useFlowEditorContext } from './editorContext';
 import { GHOST_PREFIX, type BoxNode, type ConnectorEdge } from './flowMapping';
 import {
   alignBend,
-  boxAt,
+  clampLabelAt,
   connectorGeometry,
+  LABEL_ARROW_GAP,
+  LABEL_BOX_GAP,
   fractionNearest,
-  midHandleAvoiding,
-  attachSide,
+  labelRect,
+  midHandleClearOf,
   OPPOSITE_SIDE,
   arrivalSideToward,
   pointAtFraction,
   sidePoint,
+  snapTarget,
   type Box,
   type Pt,
+  type ShapedBox,
   type Side,
 } from './connectorPath';
+import { boxShape } from './boxGeometry';
 import {
   connectVerdicts,
   insertBend,
@@ -45,6 +50,7 @@ import {
 import { useConnectorUi, useConnectorUiState } from './connectorUi';
 import { deleteObjects } from './stageOps';
 import { useFlowChecksValue } from './flowChecksContext';
+import { FlowUiContext } from './arrangeActions';
 import './flowConnectors.css';
 
 export const ARROW_MARKER_ID = 'fe-arrow';
@@ -66,6 +72,16 @@ export function internalBox(n: Pick<InternalNode, 'internals' | 'measured' | 'wi
   };
 }
 
+/** A box's rectangle with the outline it is drawn with (pointed Decision, pill Start and End). */
+export function shapedBox(n: InternalNode | undefined): ShapedBox | undefined {
+  if (!n) return undefined;
+  const data = n.data as Partial<BoxNode['data']> | undefined;
+  return { ...internalBox(n), shape: data?.node ? boxShape(data.node) : 'rect' };
+}
+
+/** Within this many screen pixels of a box that can take it, a connector end snaps to that box. */
+export const SNAP_PX = 24;
+
 /** Every box on the canvas with its rectangle, for "finish anywhere on a box". */
 export function canvasBoxes(getInternal: (id: string) => InternalNode | undefined, ids: readonly string[]): { id: string; box: Box }[] {
   const out: { id: string; box: Box }[] = [];
@@ -77,7 +93,25 @@ export function canvasBoxes(getInternal: (id: string) => InternalNode | undefine
   return out;
 }
 
-type EndDrag = { which: 'source' | 'target'; p: Pt; snap: { id: string; box: Box; side: Side } | null };
+/**
+ * The box (and side) a connector end being drawn or re-attached at `p` would attach to: the box
+ * under the pointer, or the nearest box that can take it within 24 px on screen (FE-03 snapping).
+ * The box it is drawn from is left out.
+ */
+export function findEndTarget(
+  getInternal: (id: string) => InternalNode | undefined,
+  ids: readonly string[],
+  p: Pt,
+  opts: { fixedId: string; from: Pt | null; zoom: number; accept: (id: string) => boolean }
+): { id: string; box: ShapedBox; side: Side; inside: boolean } | null {
+  const boxes = canvasBoxes(getInternal, ids)
+    .filter((b) => b.id !== opts.fixedId)
+    .map((b) => ({ id: b.id, box: shapedBox(getInternal(b.id)) ?? b.box }));
+  const hit = snapTarget(boxes, p, opts.from, { pad: 4 / opts.zoom, radius: SNAP_PX / opts.zoom, accept: opts.accept });
+  return hit ? { id: hit.item.id, box: hit.item.box, side: hit.side, inside: hit.inside } : null;
+}
+
+type EndDrag = { which: 'source' | 'target'; p: Pt; snap: { id: string; box: ShapedBox; side: Side } | null };
 interface Live {
   bends?: Pt[];
   end?: EndDrag;
@@ -107,6 +141,7 @@ function FlowConnectorEdgeComponent({
 }: EdgeProps<ConnectorEdge>) {
   const { editor } = useFlowEditorContext();
   const ui = useConnectorUi();
+  const flowUi = useContext(FlowUiContext);
   const rf = useReactFlow<BoxNode, ConnectorEdge>();
   const sourceNode = useInternalNode<BoxNode>(source);
   const targetNode = useInternalNode<BoxNode>(target);
@@ -126,51 +161,136 @@ function FlowConnectorEdgeComponent({
   const routing = data?.routing ?? 'curved';
   const bends = useMemo(() => live?.bends ?? connector?.bends ?? [], [live?.bends, connector?.bends]);
 
-  // Where the two ends are: attached to their sides (several on one side fan out), or following
-  // the pointer while re-attached.
+  // Where the two ends are: on the middle of their sides (several on one side fan out), or
+  // following the pointer while re-attached. Taken from the boxes themselves, so the line ends
+  // exactly on the box edge.
   const slots = useEditorState(editor, (st) => slotKey(st.stage, id));
   const [sourceSlot, sourceCount, targetSlot, targetCount] = slots.split('|').map(Number);
+  const sourceShaped = shapedBox(sourceNode);
+  const targetShaped = shapedBox(targetNode);
   let sSide = sourcePosition as Side;
   let tSide: Side | null = targetPosition as Side;
-  let s: Pt = slotted({ x: sourceX, y: sourceY }, sSide, sourceSlot, sourceCount, sourceNode ? internalBox(sourceNode) : null);
-  let t: Pt = slotted({ x: targetX, y: targetY }, tSide, targetSlot, targetCount, targetNode ? internalBox(targetNode) : null);
+  let s: Pt = slotted(sourceShaped ? sidePoint(sourceShaped, sSide) : { x: sourceX, y: sourceY }, sSide, sourceSlot, sourceCount, sourceShaped ?? null);
+  let t: Pt = slotted(targetShaped ? sidePoint(targetShaped, tSide) : { x: targetX, y: targetY }, tSide, targetSlot, targetCount, targetShaped ?? null);
+  let sBox: ShapedBox | undefined = sourceShaped;
+  let tBox: ShapedBox | undefined = targetShaped;
   const end = live?.end;
   if (end?.which === 'target') {
     if (end.snap) {
       t = sidePoint(end.snap.box, end.snap.side);
       tSide = end.snap.side;
+      tBox = end.snap.box;
     } else {
       t = end.p;
       tSide = null;
+      tBox = undefined;
     }
   } else if (end?.which === 'source') {
     if (end.snap) {
       s = sidePoint(end.snap.box, end.snap.side);
       sSide = end.snap.side;
+      sBox = end.snap.box;
     } else {
       s = end.p;
       sSide = OPPOSITE_SIDE[arrivalSideToward(end.p, t)];
+      sBox = undefined;
     }
   }
   const avoid: Box[] = [];
-  const sourceBox = end?.which === 'source' ? end.snap?.box : sourceNode ? internalBox(sourceNode) : undefined;
-  const targetBox = end?.which === 'target' ? end.snap?.box : targetNode ? internalBox(targetNode) : undefined;
-  if (sourceBox) avoid.push(sourceBox);
-  if (targetBox && source !== target) avoid.push(targetBox);
+  const labelGaps: number[] = [];
+  if (sBox) {
+    avoid.push(sBox);
+    labelGaps.push(LABEL_BOX_GAP);
+  }
+  if (tBox && source !== target) {
+    avoid.push(tBox);
+    labelGaps.push(LABEL_ARROW_GAP);
+  }
+  const boxKey = (b: ShapedBox | undefined) => (b ? `${b.x},${b.y},${b.w},${b.h},${b.shape}` : '');
+
+  // Other boxes near the line: a right-angled line goes round them, a curved one bows away.
+  const corridor = boundsOf([s, t, ...bends]);
+  const obstacleKey = useStore((st) => {
+    const out: string[] = [];
+    const pad = 40;
+    st.nodeLookup.forEach((n) => {
+      if (n.id === source || n.id === target || n.id === end?.snap?.id || n.id.startsWith(GHOST_PREFIX)) return;
+      const b = internalBox(n);
+      if (b.x > corridor.x + corridor.w + pad || b.x + b.w < corridor.x - pad || b.y > corridor.y + corridor.h + pad || b.y + b.h < corridor.y - pad) return;
+      out.push(`${Math.round(b.x)},${Math.round(b.y)},${Math.round(b.w)},${Math.round(b.h)}`);
+    });
+    return out.join('|');
+  });
+  const obstacles = useMemo<Box[]>(
+    () =>
+      obstacleKey
+        ? obstacleKey.split('|').map((r) => {
+            const [x, y, w, h] = r.split(',').map(Number);
+            return { x, y, w, h };
+          })
+        : [],
+    [obstacleKey]
+  );
 
   const geo = useMemo(
-    () => connectorGeometry({ source: s, sourceSide: sSide, target: t, targetSide: tSide, routing, bends, avoid }),
+    () =>
+      connectorGeometry({
+        source: s,
+        sourceSide: sSide,
+        target: t,
+        targetSide: tSide,
+        routing,
+        bends,
+        avoid,
+        obstacles,
+        sourceBox: sBox,
+        targetBox: tSide ? tBox : undefined,
+      }),
     // The points and boxes are rebuilt each render from these numbers.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [s.x, s.y, sSide, t.x, t.y, tSide, routing, bends, avoid.map((b) => `${b.x},${b.y},${b.w},${b.h}`).join('|')]
+    [s.x, s.y, sSide, t.x, t.y, tSide, routing, bends, avoid.map((b) => `${b.x},${b.y},${b.w},${b.h}`).join('|'), obstacles, boxKey(sBox), boxKey(tBox)]
   );
   const geoRef = useRef(geo);
   geoRef.current = geo;
-  const ends = useRef({ s, t });
-  ends.current = { s, t };
+  const ends = useRef({ s: geo.start, t: geo.end });
+  ends.current = { s: geo.start, t: geo.end };
 
-  const labelAt = live?.labelAt ?? connector?.labelAt ?? 0.5;
+  // The label: measured, kept 11 px on screen down to 75% (lead review: legible at 75%), and
+  // never under its own boxes (it stays on the visible part of the line).
+  const inv = 1 / zoom;
+  const hasLabel = Boolean(connector?.label);
+  const labelScale = Math.min(LABEL_MAX_SCALE, Math.max(1, LABEL_MIN_SCREEN_PX / (LABEL_FONT_PX * zoom)));
+  const labelRef = useRef<HTMLDivElement>(null);
+  const [labelSize, setLabelSize] = useState<{ w: number; h: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = labelRef.current;
+    if (!el) return;
+    const measure = () =>
+      setLabelSize((prev) => (prev && prev.w === el.offsetWidth && prev.h === el.offsetHeight ? prev : { w: el.offsetWidth, h: el.offsetHeight }));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [hasLabel, editingLabel]);
+  const labelHalf = hasLabel || editingLabel
+    ? {
+        w: ((labelSize?.w ?? (connector?.label.length ?? 0) * 6.6 + 12) * labelScale) / 2,
+        h: ((labelSize?.h ?? 20) * labelScale) / 2,
+      }
+    : { w: 0, h: 0 };
+  const ownKey = `${avoid.map((b) => `${b.x},${b.y},${b.w},${b.h}`).join('|')}/${labelGaps.join(',')}`;
+  const ownBoxes = useMemo(() => ({ boxes: avoid, gaps: labelGaps }), [ownKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rawLabelAt = live?.labelAt ?? connector?.labelAt ?? 0.5;
+  const labelAt = useMemo(
+    () => (hasLabel ? clampLabelAt(geo.samples, rawLabelAt, labelHalf, ownBoxes.boxes, ownBoxes.gaps) : rawLabelAt),
+    // labelHalf is rebuilt from these numbers.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [geo, rawLabelAt, labelHalf.w, labelHalf.h, ownBoxes, hasLabel]
+  );
+  const labelAtRef = useRef({ half: labelHalf, boxes: ownBoxes });
+  labelAtRef.current = { half: labelHalf, boxes: ownBoxes };
   const labelPoint = pointAtFraction(geo.samples, labelAt);
+  const labelBox = hasLabel ? labelRect(labelPoint, labelHalf) : null;
 
   // "Things to fix" on a connector: the same small badge as a box, beside the line's middle (or its label).
   const checks = useFlowChecksValue();
@@ -188,6 +308,27 @@ function FlowConnectorEdgeComponent({
   ]
     .filter(Boolean)
     .join(' ');
+
+  // Hover shows the bend handles too; leaving the line for a handle does not hide them.
+  const hoverTimer = useRef<number | null>(null);
+  const hoverOn = useCallback(() => {
+    if (hoverTimer.current) window.clearTimeout(hoverTimer.current);
+    hoverTimer.current = null;
+    setHovered(true);
+  }, []);
+  const hoverOff = useCallback(() => {
+    if (hoverTimer.current) window.clearTimeout(hoverTimer.current);
+    hoverTimer.current = window.setTimeout(() => {
+      hoverTimer.current = null;
+      setHovered(false);
+    }, 160);
+  }, []);
+  useEffect(
+    () => () => {
+      if (hoverTimer.current) window.clearTimeout(hoverTimer.current);
+    },
+    []
+  );
 
   const toFlow = useCallback((e: { clientX: number; clientY: number }) => rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }), [rf]);
   const selectThis = useCallback(() => editor.select({ nodeIds: [], connectorIds: [id] }), [editor, id]);
@@ -293,11 +434,15 @@ function FlowConnectorEdgeComponent({
       move: (ev) => {
         if (!latest) ui.startDrag(fixedId, verdicts);
         const p = toFlow(ev);
-        const boxes = canvasBoxes((nid) => rf.getInternalNode(nid), rf.getNodes().map((n) => n.id));
-        const hit = boxAt(boxes, p, 4 / rf.getZoom());
-        ui.setHover(hit?.id ?? null);
         const other = which === 'target' ? ends.current.s : ends.current.t;
-        latest = { which, p, snap: hit ? { id: hit.id, box: hit.box, side: attachSide(hit.box, p, other) } : null };
+        const hit = findEndTarget((nid) => rf.getInternalNode(nid), rf.getNodes().map((n) => n.id), p, {
+          fixedId: '',
+          from: other,
+          zoom: rf.getZoom(),
+          accept: (nid) => nid !== fixedId && Boolean(verdicts.get(nid)?.ok),
+        });
+        ui.setHover(hit?.id ?? null);
+        latest = { which, p, snap: hit ? { id: hit.id, box: hit.box, side: hit.side } : null };
         setLive({ end: latest });
       },
       up: (ev, dragged) => {
@@ -316,11 +461,15 @@ function FlowConnectorEdgeComponent({
           ui.refuse(ev.clientX, ev.clientY, verdict.message);
           return;
         }
-        editor.apply(
+        const changed = editor.apply(
           `re-attach the connector's ${which === 'source' ? 'start' : 'end'}`,
           (st) => reattachConnector(st, id, which, snap.id, snap.side, verdict),
           { select: { nodeIds: [], connectorIds: [id] } }
         );
+        if (changed && verdict.back && !connector.dashed) {
+          flowUi.notify('Made a return arrow', { undo: true });
+          if (!connector.label) ui.editLabel(id);
+        }
       },
       cancel: () => ui.endDrag(),
     });
@@ -332,7 +481,8 @@ function FlowConnectorEdgeComponent({
     let latest: number | null = null;
     gesture(e, {
       move: (ev) => {
-        latest = fractionNearest(geoRef.current.samples, toFlow(ev));
+        const { half, boxes } = labelAtRef.current;
+        latest = clampLabelAt(geoRef.current.samples, fractionNearest(geoRef.current.samples, toFlow(ev)), half, boxes.boxes, boxes.gaps);
         setLive({ labelAt: latest });
       },
       up: (_ev, dragged) => {
@@ -356,16 +506,19 @@ function FlowConnectorEdgeComponent({
 
   const showControls = Boolean(selected && connector && !editingLabel);
   const showBar = showControls && onlyThisSelected && !live;
-  const inv = 1 / zoom;
-  const hasLabel = Boolean(connector?.label);
-  // Labels stay at 11 px on screen down to 75% (lead review: legible at 75%).
-  const labelScale = Math.min(LABEL_MAX_SCALE, Math.max(1, LABEL_MIN_SCREEN_PX / (LABEL_FONT_PX * zoom)));
-  const labelHalfW = hasLabel ? (((connector?.label.length ?? 0) * 6.6 + 12) / 2) * labelScale : 0;
-  const bounds = boundsOf([...geo.samples, ...bends, ...(hasLabel ? [{ x: labelPoint.x - labelHalfW, y: labelPoint.y - 10 }, { x: labelPoint.x + labelHalfW, y: labelPoint.y + 10 }] : [])]);
+  const showMids = Boolean(connector && !editingLabel && !live?.end && (showControls || (hovered && !live)));
+  const bounds = boundsOf([
+    ...geo.samples,
+    ...bends,
+    ...(labelBox ? [{ x: labelBox.x, y: labelBox.y }, { x: labelBox.x + labelBox.w, y: labelBox.y + labelBox.h }] : []),
+  ]);
+
+  const handleR = HANDLE_CLEAR_PX * inv;
+  const dragEndAt = live?.end ? (live.end.snap ? (live.end.which === 'target' ? geo.end : geo.start) : live.end.p) : null;
 
   return (
     <>
-      <g onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
+      <g onMouseEnter={hoverOn} onMouseLeave={hoverOff}>
         <BaseEdge
           id={id}
           path={geo.d}
@@ -377,9 +530,12 @@ function FlowConnectorEdgeComponent({
       {(hasLabel || editingLabel) && (
         <EdgeLabelRenderer>
           <div
+            ref={labelRef}
             className={`fe-edge-label nodrag nopan ${active ? 'is-active' : ''} ${editingLabel ? 'is-editing' : ''} ${live?.labelAt !== undefined ? 'is-dragging' : ''}`}
             style={{ transform: `translate(-50%, -50%) translate(${labelPoint.x}px, ${labelPoint.y}px) scale(${labelScale})` }}
             onPointerDown={startLabelDrag}
+            onPointerEnter={hoverOn}
+            onPointerLeave={hoverOff}
             onDoubleClick={(e) => {
               e.stopPropagation();
               selectThis();
@@ -396,52 +552,58 @@ function FlowConnectorEdgeComponent({
           <ConnectorIssueBadge
             level={issueLevel}
             messages={issueMessages}
-            at={badgePoint(geo.samples, connector?.label ? { point: labelPoint, halfW: labelHalfW } : null)}
+            at={badgePoint(geo.samples, labelBox ? { point: labelPoint, halfW: labelHalf.w } : null)}
             onSelect={selectThis}
           />
         </EdgeLabelRenderer>
       )}
-      {showControls && connector && (
+      {(showMids || (showControls && connector)) && connector && (
         <ViewportPortal>
-          {geo.midHandles.map((h, i) => {
-            const at = midHandleAvoiding(geo.spans[i] ?? [], hasLabel ? labelPoint : null, labelHalfW + 10);
-            return (
-            <div
-              key={`mid-${h.insertAt}`}
-              className="fe-conn-handle fe-conn-mid nodrag nopan"
-              style={{ transform: `translate(${at.x}px, ${at.y}px) scale(${inv}) translate(-50%, -50%)` }}
-              onPointerDown={(e) => startBend(e, { insertAt: h.insertAt })}
-              title="Drag to bend the line"
-              aria-hidden="true"
-            />
-            );
-          })}
-          {bends.map((b, i) => (
-            <div
-              key={`bend-${i}`}
-              className="fe-conn-handle fe-conn-bend nodrag nopan"
-              style={{ transform: `translate(${b.x}px, ${b.y}px) scale(${inv}) translate(-50%, -50%)` }}
-              onPointerDown={(e) => startBend(e, { index: i })}
-              onDoubleClick={(e) => {
-                e.stopPropagation();
-                removeBendAt(i);
-              }}
-              title="Drag to move · double-click to remove"
-              aria-hidden="true"
-            />
-          ))}
-          {!live?.end && (
+          {showMids &&
+            geo.midHandles.map((h, i) => {
+              const at = midHandleClearOf(geo.spans[i] ?? [], labelBox, handleR);
+              return (
+                <div
+                  key={`mid-${h.insertAt}`}
+                  className={`fe-conn-handle fe-conn-mid nodrag nopan ${showControls ? '' : 'is-hover'}`}
+                  style={{ transform: `translate(${at.x}px, ${at.y}px) scale(${inv}) translate(-50%, -50%)` }}
+                  onPointerDown={(e) => startBend(e, { insertAt: h.insertAt })}
+                  onPointerEnter={hoverOn}
+                  onPointerLeave={hoverOff}
+                  title="Drag to bend the line"
+                  aria-hidden="true"
+                />
+              );
+            })}
+          {(showControls || showMids) &&
+            bends.map((b, i) => (
+              <div
+                key={`bend-${i}`}
+                className="fe-conn-handle fe-conn-bend nodrag nopan"
+                style={{ transform: `translate(${b.x}px, ${b.y}px) scale(${inv}) translate(-50%, -50%)` }}
+                onPointerDown={(e) => startBend(e, { index: i })}
+                onPointerEnter={hoverOn}
+                onPointerLeave={hoverOff}
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  removeBendAt(i);
+                }}
+                title="Drag to move · double-click to remove"
+                aria-hidden="true"
+              />
+            ))}
+          {showControls && !live?.end && (
             <>
               <div
                 className="fe-conn-handle fe-conn-end nodrag nopan"
-                style={{ transform: `translate(${s.x}px, ${s.y}px) scale(${inv}) translate(-50%, -50%)` }}
+                style={{ transform: `translate(${geo.start.x}px, ${geo.start.y}px) scale(${inv}) translate(-50%, -50%)` }}
                 onPointerDown={(e) => startReattach(e, 'source')}
                 title="Drag to another box or side to re-attach"
                 aria-hidden="true"
               />
               <div
                 className="fe-conn-handle fe-conn-end nodrag nopan"
-                style={{ transform: `translate(${t.x}px, ${t.y}px) scale(${inv}) translate(-50%, -50%)` }}
+                style={{ transform: `translate(${geo.end.x}px, ${geo.end.y}px) scale(${inv}) translate(-50%, -50%)` }}
                 onPointerDown={(e) => startReattach(e, 'target')}
                 title="Drag to another box or side to re-attach"
                 aria-hidden="true"
@@ -460,13 +622,11 @@ function FlowConnectorEdgeComponent({
           )}
         </ViewportPortal>
       )}
-      {live?.end && (
+      {live?.end && dragEndAt && (
         <ViewportPortal>
           <div
             className={`fe-conn-handle fe-conn-end is-dragging nodrag nopan ${live.end.snap ? 'is-snapped' : ''}`}
-            style={{
-              transform: `translate(${live.end.which === 'target' ? t.x : s.x}px, ${live.end.which === 'target' ? t.y : s.y}px) scale(${inv}) translate(-50%, -50%)`,
-            }}
+            style={{ transform: `translate(${dragEndAt.x}px, ${dragEndAt.y}px) scale(${inv}) translate(-50%, -50%)` }}
             aria-hidden="true"
           />
         </ViewportPortal>
@@ -474,6 +634,9 @@ function FlowConnectorEdgeComponent({
     </>
   );
 }
+
+/** How far (screen pixels) a bend handle's middle keeps from the label. */
+const HANDLE_CLEAR_PX = 7;
 
 /** The ends of a connector that shares its side with others move along the side, 20 px apart at most. */
 function slotKey(stage: Parameters<typeof sideSlot>[0], id: string): string {
@@ -558,11 +721,18 @@ const ConnectorBar: React.FC<{
   onDelete: () => void;
 }> = ({ bounds, zoom, connector, onLabel, onStraighten, onDelete }) => {
   const hasBends = Boolean(connector.bends?.length);
-  // Button widths at 13 px: "Edit label"/"Add label" ~86, "Straighten" ~92, "Delete" ~66, plus padding.
-  const widthPx = 8 + 88 + (hasBends ? 94 : 0) + 68;
+  // Measured once shown; until then, button widths at 13 px: "Edit label" ~86, "Straighten" ~92, "Delete" ~66.
+  const barRef = useRef<HTMLDivElement>(null);
+  const [measured, setMeasured] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const el = barRef.current;
+    if (el && el.offsetWidth !== measured) setMeasured(el.offsetWidth);
+  });
+  const widthPx = measured ?? 8 + 88 + (hasBends ? 94 : 0) + 68;
   const at = useBarPlace(bounds, zoom, widthPx);
   return (
   <div
+    ref={barRef}
     className="fe-floating-bar fe-conn-bar nodrag nopan"
     style={{ transform: `translate(${at.x}px, ${at.y}px) scale(${1 / zoom})` }}
     onPointerDown={(e) => e.stopPropagation()}

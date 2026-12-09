@@ -37,28 +37,37 @@ export const ARROW_MEANINGS: Readonly<Record<ArrowMeaning, ArrowMeaningInfo>> = 
   informs: { id: 'informs', name: 'Informs', line: 'dotted', meaning: 'Leads only to "Inform a role" or "Note". Never carries the item' },
 };
 
-/** Rohan 15.2 refusal messages, word for word. */
+/**
+ * Refusal messages, shown beside the pointer for two seconds and written for someone drawing
+ * their first arrow: each says what is wrong in this case and, where there is one, what to do.
+ * The meaning is Rohan 15.2's; the four of his that name a rule (payment file, ERP write, own
+ * case, not enabled) are his words. Start and End are split into two messages so each says the
+ * case at hand (Iris wins on wording). An arrow that would close a loop from a decision, a
+ * check or a wait is not refused: it becomes a return arrow (connectorOps.connectVerdict).
+ */
 export const CONNECT_MESSAGES = {
-  startEnd: 'Start has no way in and End has no way out.',
+  start: 'Start has no way in.',
+  end: 'An End cannot lead anywhere.',
   paymentFile: 'A payment file can be sent only after a person releases the run.',
   erpWrite: 'This write has no approval and no limit before it.',
   ownCase: 'A digital employee cannot decide a case it raised.',
   notEnabled: (name: string, org: string) => `${name} is not enabled for ${org}.`,
   // The rest are not in Rohan 15.2: same tone, marked [decide] in the hand-off.
+  duplicate: 'These two are already connected.',
   self: 'A step cannot lead to itself.',
   noWayIn: (name: string) => `${name} has no way in.`,
-  noWayOut: (name: string) => `${name} has no way out.`,
-  noteInforms: 'A Note takes only an informs arrow.',
-  informsTarget: 'An informs arrow leads only to Inform a role or a Note.',
-  backSource: 'A back arrow must start at a decision, a check or a wait.',
-  loop: 'This arrow would make a loop. Make it a back arrow.',
+  noWayOut: (name: string) => `${name} cannot lead anywhere.`,
+  noteInforms: 'A note cannot carry the work. Only a dotted informs arrow may lead to it.',
+  informsTarget: 'A dotted informs arrow can lead only to Inform a role or a Note.',
+  backSource: 'Only a decision, a check or a wait can return work to an earlier step.',
+  loop: 'This would make a loop. Only a decision, a check or a wait can return work to an earlier step.',
   notAnOutcome: (outcome: string, step: string) => `'${outcome}' is not an outcome of ${step}.`,
-  outcomeTaken: (step: string, outcome: string) => `${step} already has an arrow for '${outcome}'.`,
-  allOutcomesTaken: (step: string) => `${step} already has an arrow for every outcome.`,
-  outFull: (step: string) => `${step} already has its way out.`,
-  inFull: (step: string) => `${step} already has its way in.`,
-  secondApprovalSource: 'A second approval follows a decision by a person.',
-  digitalSecondOut: "A digital employee step's second arrow goes to a Decision by a person.",
+  outcomeTaken: (step: string, outcome: string) => `${step} already has an arrow for '${outcome}'. Drag that arrow's end to change where it goes.`,
+  allOutcomesTaken: (step: string) => `Every outcome of ${step} already has an arrow. Drag one of their ends to change where it goes.`,
+  outFull: (step: string) => `${step} already leads somewhere. Drag that arrow's end to change where it goes.`,
+  inFull: (step: string) => `${step} already has an arrow coming in.`,
+  secondApprovalSource: 'A second approval can only follow a Decision by a person.',
+  digitalSecondOut: 'A digital employee step can have a second arrow only to a Decision by a person, who decides what it raises.',
 } as const;
 
 export interface ConnectOptions {
@@ -155,8 +164,12 @@ export function canConnect(source: S2PStageNode, target: S2PStageNode, workflow:
   const existing = workflow.connectors.filter((c) => c.id !== opts.ignoreConnectorId);
   const sourceName = stepName(source);
 
-  if (targetKind === 'start' || sourceKind === 'end') return { ok: false, message: CONNECT_MESSAGES.startEnd };
+  if (sourceKind === 'end') return { ok: false, message: CONNECT_MESSAGES.end };
+  if (targetKind === 'start') return { ok: false, message: CONNECT_MESSAGES.start };
   if (source.id === target.id) return { ok: false, message: CONNECT_MESSAGES.self };
+  // The same two boxes, the same way round: one arrow is enough (never refused silently). Checked
+  // after an outcome asked for by name, whose own message says more.
+  const duplicate = existing.some((c) => c.sourceId === source.id && c.targetId === target.id);
 
   // An arrow from a disabled digital employee (Rohan 15.2, Kiran 14.4).
   if (sourceKind === 'digital' && opts.isEnabled) {
@@ -198,13 +211,18 @@ export function canConnect(source: S2PStageNode, target: S2PStageNode, workflow:
     } else {
       outcome = outcomes.find((o) => !taken.has(o));
       if (!outcome) return { ok: false, message: CONNECT_MESSAGES.allOutcomesTaken(sourceName) };
+      if (duplicate) return { ok: false, message: CONNECT_MESSAGES.duplicate };
     }
+  } else if (duplicate) {
+    return { ok: false, message: CONNECT_MESSAGES.duplicate };
   } else if (sourceLimits?.out.max != null) {
     const out = existing.filter((c) => c.sourceId === source.id && !c.informs).length;
     if (out >= sourceLimits.out.max) return { ok: false, message: CONNECT_MESSAGES.outFull(sourceName) };
     // A digital employee's second arrow is the one to the person who decides what it raises.
     if (sourceKind === 'digital' && out === 1 && !isPersonDecision(target)) return { ok: false, message: CONNECT_MESSAGES.digitalSecondOut };
   }
+
+  if (duplicate) return { ok: false, message: CONNECT_MESSAGES.duplicate };
 
   // A digital employee never takes the "approved" side of a case: a person decides it.
   const requested = (opts.outcome ?? outcome ?? '').trim().toLowerCase();

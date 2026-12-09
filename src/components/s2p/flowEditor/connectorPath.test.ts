@@ -2,6 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   alignBend,
   arrivalSideToward,
+  clampLabelAt,
+  exitPoint,
+  labelRect,
+  midHandleClearOf,
+  outlinePolygon,
+  snapTarget,
+  type ShapedBox,
   attachSide,
   boxAt,
   boxOriginForSide,
@@ -266,5 +273,204 @@ describe('bend alignment', () => {
   it('holds a bend in line with a neighbour within the threshold', () => {
     expect(alignBend({ x: 103, y: 57 }, { x: 100, y: 0 }, { x: 300, y: 60 }, 6)).toEqual({ x: 100, y: 60 });
     expect(alignBend({ x: 120, y: 30 }, { x: 100, y: 0 }, { x: 300, y: 60 }, 6)).toEqual({ x: 120, y: 30 });
+  });
+});
+
+/** Distance from a point to a polygon's outline. */
+function distToOutline(poly: Pt[], p: Pt): number {
+  let best = Infinity;
+  for (let i = 0; i < poly.length; i += 1) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    const abx = b.x - a.x;
+    const aby = b.y - a.y;
+    const l2 = abx * abx + aby * aby;
+    const k = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * abx + (p.y - a.y) * aby) / l2));
+    best = Math.min(best, Math.hypot(p.x - (a.x + abx * k), p.y - (a.y + aby * k)));
+  }
+  return best;
+}
+const strictlyInside = (b: Box, p: Pt, by = 1) => p.x > b.x + by && p.x < b.x + b.w - by && p.y > b.y + by && p.y < b.y + b.h - by;
+
+describe('line ends on the box edge, arrowhead outside (polish 1)', () => {
+  const low: Box = { x: 420, y: 260, w: 200, h: 80 };
+
+  it('straight: clipped to both outlines, never ending inside the target', () => {
+    // Attached to sides that do not face each other: the old line ran into the box to reach the side.
+    const g = connectorGeometry({
+      source: sidePoint(A, 'bottom'),
+      sourceSide: 'bottom',
+      target: sidePoint(low, 'left'),
+      targetSide: 'left',
+      routing: 'straight',
+      sourceBox: A,
+      targetBox: low,
+    });
+    expect(distToOutline(outlinePolygon(A), g.start)).toBeLessThan(0.01);
+    expect(distToOutline(outlinePolygon(low), g.end)).toBeLessThan(0.01);
+    // Every point of the line is outside both boxes (on their edge at most).
+    for (let i = 0; i <= 20; i += 1) {
+      const p = { x: g.start.x + ((g.end.x - g.start.x) * i) / 20, y: g.start.y + ((g.end.y - g.start.y) * i) / 20 };
+      expect(strictlyInside(A, p) || strictlyInside(low, p)).toBe(false);
+    }
+  });
+
+  it('straight: clipped to a pointed Decision and to a pill', () => {
+    for (const shape of ['decision', 'pill'] as const) {
+      const target: ShapedBox = { x: 420, y: 140, w: 220, h: 80, shape };
+      const g = connectorGeometry({
+        source: sidePoint(A, 'right'),
+        sourceSide: 'right',
+        target: sidePoint(target, 'top'),
+        targetSide: 'top',
+        routing: 'straight',
+        sourceBox: A,
+        targetBox: target,
+      });
+      const poly = outlinePolygon(target);
+      expect(distToOutline(poly, g.end)).toBeLessThan(0.01);
+      // Short of the rectangle around it: the corner is cut away by the point or the round end.
+      expect(g.end.x).toBeGreaterThan(target.x);
+      expect(g.end.y).toBeGreaterThan(target.y);
+    }
+  });
+
+  it('exitPoint finds the outline from the middle in any direction', () => {
+    const c = { x: 100, y: 40 };
+    expect(exitPoint(A, c, { x: 1000, y: 40 })).toEqual({ x: 200, y: 40 });
+    expect(exitPoint(A, c, { x: 100, y: -500 })).toEqual({ x: 100, y: 0 });
+    const tip = exitPoint({ ...A, shape: 'decision' }, c, { x: 1000, y: 40 });
+    expect(tip.x).toBeCloseTo(200);
+  });
+
+  it('curved and right-angled end exactly on the side point and arrive from outside the box', () => {
+    for (const routing of ['curved', 'right-angled'] as const) {
+      for (const side of ['left', 'top', 'bottom'] as const) {
+        const t = sidePoint(low, side);
+        const g = connectorGeometry({ source: sidePoint(A, 'right'), sourceSide: 'right', target: t, targetSide: side, routing, avoid: [A, low], sourceBox: A, targetBox: low });
+        expect(g.end).toEqual(t);
+        // The last 12 units of the line (where the arrowhead sits) are outside the target box.
+        const tail = g.samples.filter((p) => Math.hypot(p.x - t.x, p.y - t.y) < 12);
+        for (const p of tail) expect(strictlyInside(low, p, 0.5)).toBe(false);
+      }
+    }
+  });
+});
+
+describe('bend handle never on the label (polish 2)', () => {
+  const span = [
+    { x: 0, y: 0 },
+    { x: 300, y: 0 },
+  ];
+  it('stays at the middle when the label is elsewhere', () => {
+    expect(midHandleClearOf(span, labelRect({ x: 40, y: 0 }, { w: 30, h: 10 }), 7)).toEqual({ x: 150, y: 0 });
+  });
+  it('moves along the line, just clear of a label at the middle', () => {
+    const label = labelRect({ x: 150, y: 0 }, { w: 50, h: 10 });
+    const at = midHandleClearOf(span, label, 7);
+    expect(at.y).toBe(0);
+    expect(Math.abs(at.x - 150)).toBeGreaterThanOrEqual(50 + 7);
+    expect(Math.abs(at.x - 150)).toBeLessThan(50 + 7 + 6);
+  });
+  it('on a line shorter than its label, goes as far from the label as the line allows', () => {
+    const short = [
+      { x: 0, y: 0 },
+      { x: 80, y: 0 },
+    ];
+    const at = midHandleClearOf(short, labelRect({ x: 40, y: 0 }, { w: 50, h: 10 }), 7);
+    expect(Math.abs(at.x - 40)).toBeGreaterThan(20);
+  });
+});
+
+describe('labels stay on the visible part of the line (polish 3)', () => {
+  const s = sidePoint(A, 'right');
+  const t = sidePoint(B, 'left');
+  const line = [s, t];
+  const half = { w: 40, h: 10 };
+  it('keeps a label where it is when it is clear of the boxes', () => {
+    expect(clampLabelAt(line, 0.5, half, [A, B], [4, 14])).toBe(0.5);
+  });
+  it('cannot be dragged under its target (room left for the arrowhead) or its source', () => {
+    const end = clampLabelAt(line, 0.99, half, [A, B], [4, 14]);
+    const r1 = labelRect({ x: s.x + (t.x - s.x) * end, y: s.y }, half);
+    expect(r1.x + r1.w).toBeLessThanOrEqual(B.x - 14 + 0.5);
+    expect(r1.x + r1.w).toBeGreaterThan(B.x - 14 - 2);
+    const start = clampLabelAt(line, 0.01, half, [A, B], [4, 14]);
+    const r2 = labelRect({ x: s.x + (t.x - s.x) * start, y: s.y }, half);
+    expect(r2.x).toBeGreaterThanOrEqual(A.x + A.w + 4 - 0.5);
+  });
+});
+
+describe('snapping while drawing (polish 8)', () => {
+  const items = [
+    { id: 'a', box: A },
+    { id: 'b', box: B },
+  ];
+  const all = () => true;
+  it('snaps to the nearest side of a box that can take it, within the radius', () => {
+    const hit = snapTarget(items, { x: 380, y: 40 }, { x: 100, y: 40 }, { pad: 4, radius: 24, accept: all });
+    expect(hit).toMatchObject({ item: { id: 'b' }, side: 'left', inside: false });
+    expect(snapTarget(items, { x: 500, y: 100 }, null, { pad: 4, radius: 24, accept: all })).toMatchObject({ item: { id: 'b' }, side: 'bottom' });
+  });
+  it('does not snap beyond the radius, nor to a box that cannot take it', () => {
+    expect(snapTarget(items, { x: 370, y: 40 }, null, { pad: 4, radius: 24, accept: all })).toBeNull();
+    expect(snapTarget(items, { x: 380, y: 40 }, null, { pad: 4, radius: 24, accept: (id) => id !== 'b' })).toBeNull();
+  });
+  it('over a box that cannot take it, still reports it (so the refusal shows)', () => {
+    expect(snapTarget(items, { x: 450, y: 40 }, null, { pad: 4, radius: 24, accept: () => false })).toMatchObject({ item: { id: 'b' }, inside: true });
+  });
+});
+
+describe('lines avoid other boxes (polish 7)', () => {
+  const far: Box = { x: 800, y: 0, w: 200, h: 80 };
+  const middle: Box = { x: 400, y: 0, w: 200, h: 80 };
+  const ends = { source: sidePoint(A, 'right'), sourceSide: 'right' as const, target: sidePoint(far, 'left'), targetSide: 'left' as const, avoid: [A, far] };
+  /** Does the polyline through these samples run inside the box? (Each stretch checked at 1-unit steps.) */
+  const crosses = (samples: Pt[], b: Box) =>
+    samples.some((p, i) => {
+      if (i === 0) return false;
+      const q = samples[i - 1];
+      const n = Math.max(1, Math.ceil(Math.hypot(p.x - q.x, p.y - q.y)));
+      for (let k = 0; k <= n; k += 1) if (strictlyInside(b, { x: q.x + ((p.x - q.x) * k) / n, y: q.y + ((p.y - q.y) * k) / n }, 2)) return true;
+      return false;
+    });
+
+  it('right-angled goes round a box in the direct path', () => {
+    const plain = connectorGeometry({ ...ends, routing: 'right-angled' });
+    expect(crosses(plain.samples, middle)).toBe(true);
+    const g = connectorGeometry({ ...ends, routing: 'right-angled', obstacles: [middle] });
+    expect(crosses(g.samples, middle)).toBe(false);
+    expect(g.end).toEqual(ends.target);
+  });
+
+  it('curved bows away from a box on the line, ends still square to their sides', () => {
+    const g = connectorGeometry({ ...ends, routing: 'curved', obstacles: [middle] });
+    expect(crosses(g.samples, middle)).toBe(false);
+    const [p0, c1] = firstTwo(g.d);
+    expect(c1.y).toBeCloseTo(p0.y);
+    const [c2, end] = lastTwo(g.d);
+    expect(c2.y).toBeCloseTo(end.y);
+  });
+
+  it('moves smoothly while the box in the way is dragged: no flicker, one switch of side at most', () => {
+    // The box slides down across the line, 2 units a step. The curve may switch from bowing
+    // below to bowing above once (when the box's middle passes the line); every other step
+    // moves it a little.
+    let prev: Pt | null = null;
+    const jumps: number[] = [];
+    for (let dy = -120; dy <= 120; dy += 2) {
+      const g = connectorGeometry({ ...ends, routing: 'curved', obstacles: [{ ...middle, y: middle.y + dy }] });
+      expect(crosses(g.samples, { ...middle, y: middle.y + dy })).toBe(false);
+      const mid = pointAtFraction(g.samples, 0.5);
+      if (prev && Math.hypot(mid.x - prev.x, mid.y - prev.y) > 20) jumps.push(dy);
+      prev = mid;
+    }
+    expect(jumps.length).toBeLessThanOrEqual(1);
+  });
+
+  it('a box away from the line changes nothing', () => {
+    const plain = connectorGeometry({ ...ends, routing: 'curved' });
+    const g = connectorGeometry({ ...ends, routing: 'curved', obstacles: [{ x: 400, y: 400, w: 200, h: 80 }] });
+    expect(g.d).toBe(plain.d);
   });
 });

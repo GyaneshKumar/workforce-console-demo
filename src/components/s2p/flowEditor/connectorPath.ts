@@ -24,6 +24,13 @@ export interface Box {
 
 export type Side = S2PBoxSide;
 
+/** The outline a box is drawn with: rounded rectangle, a Decision's pointed ends, a pill. */
+export type Shape = 'rect' | 'decision' | 'pill';
+
+export interface ShapedBox extends Box {
+  shape?: Shape;
+}
+
 export const SIDE_LIST: readonly Side[] = ['top', 'right', 'bottom', 'left'];
 
 /** The outward direction of each side. */
@@ -40,8 +47,11 @@ export const OPPOSITE_SIDE: Readonly<Record<Side, Side>> = { top: 'bottom', righ
 export const STUB = 20;
 /** Corner radius of a right-angled connector. */
 export const CORNER_RADIUS = 10;
-/** Corner radius used when a curved connector has to go round its boxes. */
-const CURVED_DETOUR_RADIUS = 36;
+/**
+ * Corner radius used when a curved connector has to go round its boxes: as large as each corner's
+ * two sides allow, so the way round is one smooth curve.
+ */
+const CURVED_DETOUR_RADIUS = 400;
 
 const add = (a: Pt, b: Pt): Pt => ({ x: a.x + b.x, y: a.y + b.y });
 const sub = (a: Pt, b: Pt): Pt => ({ x: a.x - b.x, y: a.y - b.y });
@@ -303,13 +313,28 @@ function axisOf(a: Pt, b: Pt): 'h' | 'v' | null {
   return null;
 }
 
+/** The segment a to b without its first `by` units (null when nothing is left). */
+function trimStart(a: Pt | null, b: Pt | null, by: number): Pt | null {
+  if (!a || !b) return null;
+  const l = dist(a, b);
+  if (l <= by) return null;
+  return add(a, mul(sub(b, a), by / l));
+}
+
 /** Cost of an orthogonal route: length, corners, boxes passed through and turns back on itself. */
 function routeCost(pts: readonly Pt[], boxes: readonly Box[]): number {
   let cost = polylineLength(pts);
   for (let i = 1; i < pts.length - 1; i += 1) cost += 18;
-  // The first and last segments are the stubs out of and into the boxes: they may touch them.
-  for (let i = 2; i < pts.length - 1; i += 1) {
-    for (const b of boxes) if (segmentCrossesBox(pts[i - 1], pts[i], b)) cost += 4000;
+  // The first and last STUB of the line run out of and into the boxes: they may touch them. The
+  // rest of those segments (a stub merged with a long straight run) may not.
+  const n = pts.length;
+  for (let i = 1; i < n; i += 1) {
+    let a: Pt | null = pts[i - 1];
+    let b: Pt | null = pts[i];
+    if (i === 1) a = trimStart(a, b, STUB);
+    if (i === n - 1) b = trimStart(b, a, STUB);
+    if (!a || !b) continue;
+    for (const box of boxes) if (segmentCrossesBox(a, b, box)) cost += 4000;
   }
   for (let i = 1; i < pts.length - 1; i += 1) {
     const d1 = sub(pts[i], pts[i - 1]);
@@ -431,6 +456,17 @@ export interface ConnectorPathInput {
   bends?: readonly Pt[];
   /** The boxes the connector should not run under (its own source and target). */
   avoid?: readonly Box[];
+  /**
+   * Other boxes near the line. A right-angled connector goes round those in its direct path; a
+   * curved one bows away from one that sits on the line between its ends.
+   */
+  obstacles?: readonly Box[];
+  /**
+   * The source and target boxes with their outlines. A straight connector runs between their
+   * middles and is cut where it crosses each outline, so it ends exactly on the box edge.
+   */
+  sourceBox?: ShapedBox;
+  targetBox?: ShapedBox;
 }
 
 export interface ConnectorGeometry {
@@ -445,13 +481,16 @@ export interface ConnectorGeometry {
   midHandles: { at: Pt; insertAt: number }[];
   /** The sampled points of each stretch, in the same order as `midHandles`. */
   spans: Pt[][];
+  /** Where the drawn line starts and ends (on the box outlines when attached). */
+  start: Pt;
+  end: Pt;
 }
 
 function curvedOffset(a: Pt, b: Pt): number {
   return Math.max(28, Math.min(150, dist(a, b) * 0.45));
 }
 
-function curvedNoBends(input: ConnectorPathInput): { d: string; samples: Pt[] } {
+function curvedControls(input: ConnectorPathInput): { c1: Pt; c2: Pt } {
   const { source: s, target: t, sourceSide, targetSide } = input;
   const ns = SIDE_NORMAL[sourceSide];
   let off = curvedOffset(s, t);
@@ -460,14 +499,20 @@ function curvedNoBends(input: ConnectorPathInput): { d: string; samples: Pt[] } 
   if (along < 0) off = Math.max(off, 60 + Math.min(120, -along * 0.3));
   const c1 = add(s, mul(ns, off));
   const c2 = targetSide ? add(t, mul(SIDE_NORMAL[targetSide], off)) : add(t, mul(unit(sub(c1, t)), Math.min(off, dist(c1, t) / 2)));
+  return { c1, c2 };
+}
+
+function curvedNoBends(input: ConnectorPathInput): { d: string; samples: Pt[] } {
+  const { source: s, target: t } = input;
+  const { c1, c2 } = curvedControls(input);
   const samples: Pt[] = [];
   for (let k = 0; k <= 32; k += 1) samples.push(cubic(s, c1, c2, t, k / 32));
   return { d: `M ${fmt(s)} C ${fmt(c1)} ${fmt(c2)} ${fmt(t)}`, samples };
 }
 
 /** True when the inner part of a sampled path runs through one of the boxes. */
-function samplesCrossBoxes(samples: readonly Pt[], boxes: readonly Box[]): boolean {
-  const inner = samples.slice(3, samples.length - 3);
+function samplesCrossBoxes(samples: readonly Pt[], boxes: readonly Box[], skip = 3): boolean {
+  const inner = samples.slice(skip, samples.length - skip);
   return boxes.some((b) => inner.some((p) => containsPoint(inflate(b, -2), p)));
 }
 
@@ -508,19 +553,28 @@ function joinSpans(spans: readonly Pt[][]): Pt[] {
 
 /** The drawn path of a connector, its sample points and its midpoint handles. */
 export function connectorGeometry(input: ConnectorPathInput): ConnectorGeometry {
+  const g = connectorGeometryCore(input);
+  const start = g.samples[0] ?? input.source;
+  const end = g.samples[g.samples.length - 1] ?? input.target;
+  return { ...g, start, end };
+}
+
+function connectorGeometryCore(input: ConnectorPathInput): Omit<ConnectorGeometry, 'start' | 'end'> {
   const bends = input.bends ?? [];
   const avoid = input.avoid ?? [];
-  const { source: s, target: t, sourceSide, targetSide, routing } = input;
+  const obstacles = input.obstacles ?? [];
+  const { sourceSide, targetSide, routing } = input;
+  const { source: s, target: t } = input;
 
   if (routing === 'straight') {
-    const pts = [s, ...bends, t];
+    const pts = straightPoints(input);
     const spans = pts.slice(1).map((p, i) => [pts[i], p]);
     return { d: `M ${pts.map(fmt).join(' L ')}`, samples: pts, midHandles: midHandlesOf(spans), spans };
   }
 
   if (routing === 'right-angled') {
     if (!bends.length) {
-      const route = orthogonalRoute(s, sourceSide, t, targetSide, avoid);
+      const route = orthogonalRoute(s, sourceSide, t, targetSide, [...avoid, ...obstacles]);
       const samples = roundedPolylineSamples(route, CORNER_RADIUS);
       return { d: roundedPolylinePath(route, CORNER_RADIUS), samples, midHandles: [{ at: pointAtFraction(samples, 0.5), insertAt: 0 }], spans: [samples] };
     }
@@ -538,16 +592,101 @@ export function connectorGeometry(input: ConnectorPathInput): ConnectorGeometry 
   if (!bends.length) {
     const plain = curvedNoBends(input);
     if (!avoid.length || !samplesCrossBoxes(plain.samples, avoid)) {
-      return { ...plain, midHandles: [{ at: pointAtFraction(plain.samples, 0.5), insertAt: 0 }], spans: [plain.samples] };
+      const bowed = obstacles.length ? bowAway(input, plain, avoid, obstacles) : plain;
+      return { ...bowed, midHandles: [{ at: pointAtFraction(bowed.samples, 0.5), insertAt: 0 }], spans: [bowed.samples] };
     }
-    // A plain curve would cut through its own boxes: follow the way round, with soft corners.
-    const route = orthogonalRoute(s, sourceSide, t, targetSide, avoid);
+    // A plain curve would cut through its own boxes: find the way round, then draw one smooth
+    // curve through the middles of its runs (ends square to their sides), so a curved connector
+    // still reads as a curve and never as a right-angled line (QA: after undo a curved connector
+    // "came back right-angled"). Only when that curve would still clip a box are the way's corners
+    // rounded instead.
+    const route = orthogonalRoute(s, sourceSide, t, targetSide, [...avoid, ...obstacles]);
+    const smooth = curveAlong(route, sourceSide, targetSide);
+    if (smooth && !samplesCrossBoxes(smooth.samples, avoid) && !samplesCrossBoxes(smooth.samples, obstacles, 0)) {
+      return { ...smooth, midHandles: [{ at: pointAtFraction(smooth.samples, 0.5), insertAt: 0 }], spans: [smooth.samples] };
+    }
     const samples = roundedPolylineSamples(route, CURVED_DETOUR_RADIUS);
     return { d: roundedPolylinePath(route, CURVED_DETOUR_RADIUS), samples, midHandles: [{ at: pointAtFraction(samples, 0.5), insertAt: 0 }], spans: [samples] };
   }
   const { d, spans } = curvedThrough([s, ...bends, t], sourceSide, targetSide);
   return { d, samples: joinSpans(spans), midHandles: midHandlesOf(spans), spans };
 }
+
+/**
+ * A smooth curve that follows a right-angled way round: through the middle of each run between
+ * two corners (not the first and last runs, which leave and enter the boxes), with its ends square
+ * to their sides. Null when the way has no inner run.
+ */
+function curveAlong(route: readonly Pt[], sourceSide: Side, targetSide: Side | null): { d: string; samples: Pt[] } | null {
+  if (route.length < 4) return null;
+  const ways: Pt[] = [];
+  for (let i = 2; i < route.length - 1; i += 1) ways.push(add(route[i - 1], mul(sub(route[i], route[i - 1]), 0.5)));
+  const { d, spans } = curvedThrough([route[0], ...ways, route[route.length - 1]], sourceSide, targetSide);
+  return { d, samples: joinSpans(spans) };
+}
+
+/**
+ * The points of a straight connector: from the middle of its source box, through its bends, to
+ * the middle of its target box, cut where it leaves and enters each box's outline. Without boxes
+ * (or when the boxes overlap) it runs between the given points.
+ */
+function straightPoints(input: ConnectorPathInput): Pt[] {
+  const bends = input.bends ?? [];
+  const { sourceBox, targetBox } = input;
+  let s = input.source;
+  let t = input.target;
+  const sc = sourceBox ? boxCenter(sourceBox) : null;
+  const tc = targetBox && input.targetSide ? boxCenter(targetBox) : null;
+  const firstToward = bends[0] ?? tc ?? t;
+  const lastFrom = bends[bends.length - 1] ?? sc ?? s;
+  if (sourceBox && sc && !containsPoint(sourceBox, firstToward)) s = exitPoint(sourceBox, sc, firstToward);
+  if (targetBox && tc && !containsPoint(targetBox, lastFrom)) t = exitPoint(targetBox, tc, lastFrom);
+  return [s, ...bends, t];
+}
+
+/**
+ * A curved connector whose line would run through another box bows away from it: the curve is
+ * drawn through one extra point beside the middle of the line, moved sideways (away from the
+ * boxes in the way) as far as it takes to clear them. Its ends stay square to their sides. The
+ * amount is worked out from the boxes, not searched, so the curve moves smoothly while a box is
+ * dragged instead of jumping.
+ */
+function bowAway(
+  input: ConnectorPathInput,
+  plain: { d: string; samples: Pt[] },
+  own: readonly Box[],
+  obstacles: readonly Box[]
+): { d: string; samples: Pt[] } {
+  const hit = obstacles.filter((b) => samplesCrossBoxes(plain.samples, [b], 0));
+  if (!hit.length) return plain;
+  const { source: s, target: t } = input;
+  const chord = sub(t, s);
+  if (Math.hypot(chord.x, chord.y) < 1) return plain;
+  const n = unit({ x: -chord.y, y: chord.x });
+  // Which side to bow to: away from the middle of the boxes in the way.
+  let sideSum = 0;
+  for (const b of hit) sideSum += (boxCenter(b).x - s.x) * n.x + (boxCenter(b).y - s.y) * n.y;
+  const dir = sideSum > 0 ? -1 : 1;
+  // How far the boxes reach across the line on the side the curve goes to, plus a margin.
+  let need = 0;
+  for (const b of hit) {
+    for (const c of corners(inflate(b, BOW_MARGIN))) need = Math.max(need, dir * ((c.x - s.x) * n.x + (c.y - s.y) * n.y));
+  }
+  const mid = add(s, mul(chord, 0.5));
+  let best = plain;
+  let k = Math.max(need, 0);
+  for (let i = 0; i < 4; i += 1) {
+    const m = add(mid, mul(n, dir * k));
+    const { d, spans } = curvedThrough([s, m, t], input.sourceSide, input.targetSide);
+    const samples = joinSpans(spans);
+    best = { d, samples };
+    if (!samplesCrossBoxes(samples, hit, 0) && !samplesCrossBoxes(samples, own)) break;
+    k = k * 1.35 + 12;
+  }
+  return best;
+}
+
+const BOW_MARGIN = 14;
 
 /**
  * Holds a dragged bend in line with its neighbours: within `threshold` of the previous or next
@@ -573,22 +712,217 @@ export function segmentAxes(pts: readonly Pt[]): ('h' | 'v' | null)[] {
   return pts.slice(1).map((p, i) => axisOf(pts[i], p));
 }
 
+// ---------------------------------------------------------------------------------------------
+// Outlines, snapping, labels and handles
+// ---------------------------------------------------------------------------------------------
+
+export const boxCenter = (b: Box): Pt => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
+
+function corners(b: Box): Pt[] {
+  return [
+    { x: b.x, y: b.y },
+    { x: b.x + b.w, y: b.y },
+    { x: b.x + b.w, y: b.y + b.h },
+    { x: b.x, y: b.y + b.h },
+  ];
+}
+
 /**
- * Where a stretch's "add a bend" handle goes: its middle, or a quarter along when the label sits
- * there, so the handle never covers the label.
+ * A box's outline as a polygon (clockwise): a rectangle; a Decision with pointed ends (the
+ * polygon FlowBoxVisual draws: 9% in from each end); a pill with half-round ends.
  */
-export function midHandleAvoiding(span: readonly Pt[], label: Pt | null, clearance: number): Pt {
-  const mid = pointAtFraction(span, 0.5);
-  if (!label || Math.abs(mid.x - label.x) > clearance || Math.abs(mid.y - label.y) > 14) return mid;
-  const options = [0.25, 0.75, 0.15, 0.85].map((f) => pointAtFraction(span, f));
-  let best = options[0];
-  let bestD = -1;
-  for (const p of options) {
-    const d = Math.max(Math.abs(p.x - label.x) - clearance, Math.abs(p.y - label.y) - 14);
-    if (d > bestD) {
+export function outlinePolygon(box: ShapedBox): Pt[] {
+  const { x, y, w, h } = box;
+  if (box.shape === 'decision') {
+    const k = w * 0.09;
+    return [
+      { x: x + k, y },
+      { x: x + w - k, y },
+      { x: x + w, y: y + h / 2 },
+      { x: x + w - k, y: y + h },
+      { x: x + k, y: y + h },
+      { x, y: y + h / 2 },
+    ];
+  }
+  if (box.shape === 'pill') {
+    const r = Math.min(h, w) / 2;
+    const out: Pt[] = [];
+    const steps = 12;
+    // Right end, top to bottom; then left end, bottom to top.
+    for (let i = 0; i <= steps; i += 1) {
+      const a = -Math.PI / 2 + (Math.PI * i) / steps;
+      out.push({ x: x + w - r + r * Math.cos(a), y: y + h / 2 + r * Math.sin(a) });
+    }
+    for (let i = 0; i <= steps; i += 1) {
+      const a = Math.PI / 2 + (Math.PI * i) / steps;
+      out.push({ x: x + r + r * Math.cos(a), y: y + h / 2 + r * Math.sin(a) });
+    }
+    return out;
+  }
+  return corners(box);
+}
+
+/**
+ * Where a ray from `inside` toward `toward` crosses the box's outline (the farthest crossing,
+ * so a point inside the box always finds its way out). `inside` should be within the box.
+ */
+export function exitPoint(box: ShapedBox, inside: Pt, toward: Pt): Pt {
+  const poly = outlinePolygon(box);
+  const d = sub(toward, inside);
+  let best = -1;
+  for (let i = 0; i < poly.length; i += 1) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    const e = sub(b, a);
+    const den = d.x * e.y - d.y * e.x;
+    if (Math.abs(den) < 1e-12) continue;
+    const w = sub(a, inside);
+    const tRay = (w.x * e.y - w.y * e.x) / den;
+    const uSeg = (w.x * d.y - w.y * d.x) / den;
+    if (tRay >= 0 && uSeg >= -1e-9 && uSeg <= 1 + 1e-9 && tRay > best) best = tRay;
+  }
+  if (best < 0) return inside;
+  return add(inside, mul(d, best));
+}
+
+/** Distance from a point to a box (0 inside it). */
+export function distToBox(box: Box, p: Pt): number {
+  const dx = Math.max(box.x - p.x, 0, p.x - (box.x + box.w));
+  const dy = Math.max(box.y - p.y, 0, p.y - (box.y + box.h));
+  return Math.hypot(dx, dy);
+}
+
+export interface SnapHit<T> {
+  item: T;
+  side: Side;
+  /** The pointer is over the box itself (not only near it). */
+  inside: boolean;
+}
+
+/**
+ * The box a connector being drawn or re-attached would attach to, and the side. Over a box: that
+ * box (top-most), whether or not it may take the connector (so a refusal can be shown). Otherwise
+ * the nearest box that may take it within `radius` (24 px on screen), on its side nearest the
+ * pointer: the line snaps to it before the pointer reaches it.
+ */
+export function snapTarget<T extends { id: string; box: Box }>(
+  items: readonly T[],
+  p: Pt,
+  from: Pt | null,
+  opts: { pad: number; radius: number; accept: (id: string) => boolean }
+): SnapHit<T> | null {
+  const over = boxAt(items, p, opts.pad);
+  if (over) return { item: over, side: attachSide(over.box, p, from), inside: true };
+  let best: T | null = null;
+  let bestD = Infinity;
+  for (const item of items) {
+    if (!opts.accept(item.id)) continue;
+    const d = distToBox(item.box, p);
+    if (d <= opts.radius && d < bestD - 1e-9) {
+      best = item;
       bestD = d;
-      best = p;
     }
   }
-  return best;
+  return best ? { item: best, side: nearestSide(best.box, p), inside: false } : null;
+}
+
+function overlapArea(a: Box, b: Box): number {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return w > 0 && h > 0 ? w * h : 0;
+}
+
+/** The label's rectangle when its middle sits at `p`. */
+export function labelRect(p: Pt, half: { w: number; h: number }): Box {
+  return { x: p.x - half.w, y: p.y - half.h, w: half.w * 2, h: half.h * 2 };
+}
+
+/**
+ * Where a label may sit along its line (0 to 1): the nearest place to `at` where the label keeps
+ * `gaps[i]` clear of each of `boxes` (its own source and target; the target's gap leaves room
+ * for the arrowhead), so it cannot be dragged under them. When the line is too short for that,
+ * the place where it covers the boxes themselves least (the gaps count far less than the boxes).
+ */
+export function clampLabelAt(
+  samples: readonly Pt[],
+  at: number,
+  half: { w: number; h: number },
+  boxes: readonly Box[],
+  gaps: readonly number[] = []
+): number {
+  if (samples.length < 2 || !boxes.length) return at;
+  const covered = (f: number) => {
+    const r = labelRect(pointAtFraction(samples, f), half);
+    let cost = 0;
+    boxes.forEach((b, i) => {
+      cost += overlapArea(r, b) * 100 + overlapArea(r, inflate(b, gaps[i] ?? LABEL_BOX_GAP));
+    });
+    return cost;
+  };
+  if (covered(at) === 0) return at;
+  let best = at;
+  let bestCover = Infinity;
+  let bestD = Infinity;
+  for (let i = 0; i <= LABEL_STEPS; i += 1) {
+    const f = i / LABEL_STEPS;
+    const c = covered(f);
+    const d = Math.abs(f - at);
+    if (c < bestCover - 1e-6 || (Math.abs(c - bestCover) <= 1e-6 && d < bestD)) {
+      best = f;
+      bestCover = c;
+      bestD = d;
+    }
+  }
+  if (bestCover > 0) return best;
+  // Refine to the edge of the free stretch, nearest to where the label was asked to go.
+  let lo = best;
+  let hi = at;
+  for (let i = 0; i < 12; i += 1) {
+    const mid = (lo + hi) / 2;
+    if (covered(mid) === 0) lo = mid;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** Kept clear round a label's boxes by default. */
+export const LABEL_BOX_GAP = 4;
+/** Kept clear in front of the target box: the arrowhead (10) and a little air. */
+export const LABEL_ARROW_GAP = 14;
+const LABEL_STEPS = 100;
+
+/**
+ * Where a stretch's "add a bend" handle goes: its middle, or, when the label sits there, the
+ * nearest place along the stretch where the handle (radius `r`) is clear of the label; when the
+ * stretch has no such place, the place farthest from the label.
+ */
+export function midHandleClearOf(span: readonly Pt[], label: Box | null, r: number): Pt {
+  const mid = pointAtFraction(span, 0.5);
+  if (!label || span.length < 2) return mid;
+  const clear = (p: Pt) => !containsPoint(label, p, r + 2);
+  if (clear(mid)) return mid;
+  const total = polylineLength(span);
+  // Keep the handle off the very ends (the end dots sit there).
+  const margin = total > 0 ? Math.min(0.45, (r * 2.5) / total) : 0;
+  let best: Pt | null = null;
+  let bestD = Infinity;
+  let far = mid;
+  let farD = -1;
+  for (let i = 0; i <= 80; i += 1) {
+    const f = margin + ((1 - 2 * margin) * i) / 80;
+    const p = pointAtFraction(span, f);
+    if (clear(p)) {
+      const d = Math.abs(f - 0.5);
+      if (d < bestD) {
+        bestD = d;
+        best = p;
+      }
+    }
+    const away = distToBox(label, p);
+    if (away > farD) {
+      farD = away;
+      far = p;
+    }
+  }
+  return best ?? far;
 }
