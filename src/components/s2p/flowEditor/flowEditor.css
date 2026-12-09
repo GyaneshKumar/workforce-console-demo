@@ -98,8 +98,8 @@
   gap: 2px;
 }
 .fe-zoom-pct {
-  min-width: 38px;
-  text-align: right;
+  min-width: 34px;
+  text-align: center;
 }
 .fe-save-status {
   font-size: 13px;
@@ -821,4 +821,392 @@ body.fe-dragging-object,
 body.fe-dragging-object * {
   cursor: grabbing !important;
   user-select: none;
+}
+
+/* ---------- FE-04 / FE-05: arrange, minimap, keyboard, states ---------- */
+
+/* Narrower than 1600 px, Undo, Redo, Select and Pan show their icons only; the tooltip names them. */
+@media (max-width: 1599px) {
+  .fe-tb-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
+@media (max-width: 1599px) {
+  .fe-tb-glyph {
+    display: none;
+  }
+  .fe-toolbar {
+    gap: 8px;
+  }
+  .fe-toolbar-right {
+    gap: 6px;
+  }
+  .fe-tb-sep {
+    margin: 0 3px;
+  }
+  .fe-tb-btn {
+    padding: 0 8px;
+  }
+  .fe-save-status {
+    font-size: 12.5px;
+  }
+  .fe-tb-btn:has(> .fe-tb-label):not(.fe-menu .fe-tb-btn) {
+    width: 32px;
+    padding: 0;
+    justify-content: center;
+  }
+}
+.fe-tb-glyph {
+  flex-shrink: 0;
+  color: var(--wc-muted);
+}
+.fe-tb-btn.is-on .fe-tb-glyph {
+  color: var(--wc-primary);
+}
+.fe-tb-btn:disabled .fe-tb-glyph {
+  color: inherit;
+}
+.fe-menu-list.is-right {
+  left: auto;
+  right: 0;
+}
+.fe-menu-divider {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--wc-line);
+}
+.fe-menu-item.is-disabled {
+  color: var(--wc-muted);
+  opacity: 0.6;
+  cursor: default;
+}
+.fe-menu-item.is-disabled:hover {
+  background: transparent;
+}
+.fe-menu-item:focus-visible {
+  background: var(--wc-primary-soft);
+}
+
+/* The floating bar's "Align" menu: a dark button, a light list. */
+.fe-floating-bar .fe-menu {
+  display: inline-flex;
+}
+.fe-floating-bar .fe-bar-menu-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.fe-floating-bar .fe-menu-list {
+  top: calc(100% + 8px);
+}
+.fe-floating-bar .fe-menu-list button {
+  color: var(--wc-ink);
+  font-weight: 400;
+  border-radius: 7px;
+}
+.fe-floating-bar .fe-menu-list button:hover {
+  background: var(--wc-primary-soft);
+}
+.fe-floating-bar .fe-menu-list .is-disabled,
+.fe-floating-bar .fe-menu-list .is-disabled:hover {
+  color: var(--wc-muted);
+  background: transparent;
+}
+
+/* Minimap: 180 by 120, our tokens, the view as a cobalt frame. */
+.fe-canvas .fe-minimap {
+  --fe-mm-mask: rgba(246, 247, 249, 0.72);
+  margin: 12px 12px 24px;
+  border: 1px solid var(--wc-line);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 4px 14px var(--wc-shadow-color);
+  background: var(--wc-card);
+}
+.fe-canvas .fe-minimap svg {
+  display: block;
+  cursor: grab;
+}
+.fe-canvas .fe-minimap svg:active {
+  cursor: grabbing;
+}
+.fe-minimap .react-flow__minimap-mask {
+  rx: 4px;
+}
+.fe-minimap .fe-mm-step {
+  fill: var(--wc-line-strong);
+}
+.fe-minimap .fe-mm-approval {
+  fill: var(--wc-line-strong);
+}
+.fe-minimap .fe-mm-decision {
+  fill: var(--wc-muted);
+  fill-opacity: 0.55;
+}
+.fe-minimap .fe-mm-digital {
+  fill: var(--wc-ink);
+  fill-opacity: 0.4;
+}
+.fe-minimap .fe-mm-pill {
+  fill: var(--wc-ink);
+}
+.fe-minimap .fe-mm-ghost {
+  fill: var(--wc-line);
+}
+.fe-minimap .is-selected {
+  fill: var(--wc-primary);
+  fill-opacity: 1;
+}
+.fe-minimap .has-errors {
+  fill: var(--wc-bad);
+  fill-opacity: 1;
+}
+
+/* Empty stage and load failure: centred on the canvas, the canvas stays droppable around the card. */
+.fe-empty {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.fe-empty-card {
+  pointer-events: auto;
+  max-width: 420px;
+  padding: 24px 28px;
+  text-align: center;
+  background: var(--wc-card);
+  border: 1px dashed var(--wc-line-strong);
+  border-radius: var(--wc-radius-card);
+  box-shadow: 0 6px 24px var(--wc-shadow-color);
+}
+.fe-empty-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--wc-ink);
+}
+.fe-empty-line {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--wc-muted);
+}
+.fe-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+.fe-empty-btn {
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.fe-empty-btn:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.fe-load-failed {
+  background: rgba(246, 247, 249, 0.86);
+  pointer-events: auto;
+}
+.fe-load-failed .fe-empty-card {
+  border-style: solid;
+  border-color: var(--wc-bad);
+}
+.fe-load-failed-icon {
+  margin: 0 auto 8px;
+  color: var(--wc-bad);
+}
+
+/* Toast: "Arranged left to right · Undo", at the foot of the canvas. */
+.fe-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  z-index: 8;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 14px;
+  font-size: 13px;
+  color: var(--wc-card);
+  background: var(--wc-ink);
+  border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(20, 26, 42, 0.22);
+  white-space: nowrap;
+  animation: fe-toast-in 180ms ease-out;
+}
+@keyframes fe-toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 6px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+.fe-toast-dot {
+  opacity: 0.6;
+}
+.fe-toast-undo {
+  font-weight: 600;
+  color: var(--wc-card);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.fe-toast-close {
+  display: inline-flex;
+  padding: 4px;
+  border-radius: 6px;
+  color: var(--wc-card);
+  opacity: 0.7;
+  cursor: pointer;
+}
+.fe-toast-close:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.14);
+}
+.fe-toast-undo:focus-visible,
+.fe-toast-close:focus-visible {
+  outline: 2px solid var(--wc-primary-soft);
+  outline-offset: 2px;
+}
+
+/* Connectors reached with Tab show their focus. */
+.fe-canvas .react-flow__edge:focus-visible {
+  outline: none;
+}
+.fe-canvas .react-flow__edge:focus-visible .react-flow__edge-path {
+  stroke: var(--wc-primary);
+  stroke-width: 2.5px;
+}
+
+/* Shortcut list */
+.fe-dialog-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--wc-overlay-scrim);
+}
+.fe-dialog {
+  width: min(760px, 100%);
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  background: var(--wc-card);
+  border-radius: var(--wc-radius-card);
+  box-shadow: 0 24px 60px rgba(20, 26, 42, 0.24);
+}
+.fe-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px 8px;
+}
+.fe-dialog-title {
+  font-size: 17px;
+  font-weight: 600;
+}
+.fe-shortcuts-body {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 28px;
+  padding: 4px 20px 20px;
+}
+@media (max-width: 720px) {
+  .fe-shortcuts-body {
+    grid-template-columns: 1fr;
+  }
+}
+.fe-shortcuts-group {
+  margin: 8px 0 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--wc-muted);
+}
+.fe-shortcut-row {
+  display: grid;
+  grid-template-columns: minmax(118px, auto) 1fr;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--wc-line);
+  font-size: 13px;
+}
+.fe-shortcut-row dt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.fe-shortcut-row dd {
+  color: var(--wc-muted);
+}
+.fe-kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  font: 500 12px/18px var(--wc-font-body);
+  color: var(--wc-ink);
+  background: var(--wc-ground);
+  border: 1px solid var(--wc-line-strong);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+}
+.fe-kbd-or {
+  font-size: 12px;
+  color: var(--wc-muted);
+}
+
+/* Too small */
+.fe-narrow-note {
+  padding: 12px 16px;
+  font-size: 13.5px;
+  color: var(--wc-ink);
+  background: var(--wc-accent-soft);
+  border: 1px solid var(--wc-accent);
+  border-radius: var(--wc-radius-control);
+}
+.fe-load-failed-zone {
+  position: relative;
+  height: var(--fe-canvas-h);
+  border: 1px solid var(--wc-line);
+  border-radius: var(--wc-radius-card);
+  background: var(--wc-ground);
+  overflow: hidden;
+}
+/* The floating bar and its "Align" menu sit above the minimap. */
+.fe-canvas .react-flow__node-toolbar {
+  z-index: 20 !important;
+}
+/*
+ * Smooth drags (FE-01: twenty boxes at 60 frames a second). Selected boxes get their own layer
+ * before the drag starts, so a drag moves layers instead of repainting them; the lifted shadow
+ * is a cheap one when several boxes move together.
+ */
+.fe-canvas .react-flow__node.selected {
+  will-change: transform;
+}
+.fe-canvas .react-flow__node.dragging.selected ~ .react-flow__node.dragging .fe-box,
+.fe-canvas .react-flow__node.dragging:has(~ .react-flow__node.dragging) .fe-box {
+  box-shadow: 0 6px 14px rgba(20, 26, 42, 0.12);
+}
+.fe-menu-item > span {
+  white-space: nowrap;
 }

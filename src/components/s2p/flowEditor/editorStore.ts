@@ -61,6 +61,8 @@ export interface EditorState {
   /** Bumps on every stage change; `transition` says whether the canvas should glide to it. */
   revision: number;
   transition: { revision: number; ms: number } | null;
+  /** The last step made, undone or redone, for the screen reader's live region. */
+  lastAction: { kind: 'apply' | 'undo' | 'redo'; label: string; revision: number } | null;
 }
 
 interface HistoryStep {
@@ -74,6 +76,8 @@ interface HistoryStep {
 
 export const HISTORY_LIMIT = 200;
 const AUTOSAVE_DELAY_MS = 350;
+/** Undo and redo glide boxes back, so an undone auto arrange is seen to unwind. */
+const UNDO_GLIDE_MS = 200;
 
 export interface EditorStore {
   getState(): EditorState;
@@ -142,6 +146,7 @@ export function createEditorStore(options: CreateEditorStoreOptions): EditorStor
     editingTitleId: null,
     revision: 0,
     transition: null,
+    lastAction: null,
   };
 
   const emit = () => listeners.forEach((l) => l());
@@ -167,7 +172,13 @@ export function createEditorStore(options: CreateEditorStoreOptions): EditorStor
     if (state.save.state !== 'saving') set({ save: { ...state.save, state: 'saving' } });
   };
 
-  const commitStage = (stage: S2PStageWorkflow, selection: FlowSelection, animateMs?: number, editTitle?: string) => {
+  const commitStage = (
+    stage: S2PStageWorkflow,
+    selection: FlowSelection,
+    action: { kind: 'apply' | 'undo' | 'redo'; label: string },
+    animateMs?: number,
+    editTitle?: string
+  ) => {
     const revision = state.revision + 1;
     const editing = editTitle ?? state.editingTitleId;
     state = {
@@ -176,6 +187,7 @@ export function createEditorStore(options: CreateEditorStoreOptions): EditorStor
       selection: pruneSelection(stage, selection),
       revision,
       transition: animateMs ? { revision, ms: animateMs } : null,
+      lastAction: { ...action, revision },
       editingTitleId: editing && stage.nodes.some((n) => n.id === editing) ? editing : null,
       ...labels(),
     };
@@ -207,7 +219,7 @@ export function createEditorStore(options: CreateEditorStoreOptions): EditorStor
       }
       coalescing = true;
       future.length = 0;
-      commitStage(after, selectionAfter, opts.animateMs, opts.editTitle);
+      commitStage(after, selectionAfter, { kind: 'apply', label }, opts.animateMs, opts.editTitle);
       return true;
     },
     undo() {
@@ -215,14 +227,14 @@ export function createEditorStore(options: CreateEditorStoreOptions): EditorStor
       if (!step) return;
       future.push(step);
       coalescing = false;
-      commitStage(step.before, step.selectionBefore);
+      commitStage(step.before, step.selectionBefore, { kind: 'undo', label: step.label }, UNDO_GLIDE_MS);
     },
     redo() {
       const step = future.pop();
       if (!step) return;
       past.push(step);
       coalescing = false;
-      commitStage(step.after, step.selectionAfter);
+      commitStage(step.after, step.selectionAfter, { kind: 'redo', label: step.label }, UNDO_GLIDE_MS);
     },
     select(selection) {
       const next = pruneSelection(state.stage, selection);

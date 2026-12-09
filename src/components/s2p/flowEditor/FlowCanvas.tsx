@@ -37,6 +37,7 @@ import { BOX_ESTIMATED_H, snapToGrid } from './boxGeometry';
 import { connect, copyFragment, moveNodes, pasteFragment, patchNode } from './stageOps';
 import { FIT_PADDING, useCanvasKeyboard } from './useCanvasKeyboard';
 import { deleteSelection, duplicateSelection } from './selectionActions';
+import { SelectionArrangeButtons } from './FlowArrangeMenus';
 
 const nodeTypes = { box: FlowBoxNode };
 const edgeTypes = { connector: FlowConnectorEdge };
@@ -55,6 +56,8 @@ interface FlowCanvasProps {
   canvasRef: React.RefObject<HTMLDivElement | null>;
   /** The last pointer position over the canvas, in canvas units (Ctrl+V pastes there). */
   pointerRef: React.MutableRefObject<{ x: number; y: number } | null>;
+  /** Drawn inside the canvas (the minimap, the empty stage, the toast): FlowEditor's. */
+  children?: React.ReactNode;
 }
 
 const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
@@ -84,6 +87,7 @@ export const FlowCanvas: React.FC<FlowCanvasProps> = ({
   externalGuides,
   canvasRef,
   pointerRef,
+  children,
 }) => {
   const rf = useReactFlow<BoxNode, ConnectorEdge>();
   const stage = useEditorState(editor, (s) => s.stage);
@@ -367,6 +371,9 @@ export const FlowCanvas: React.FC<FlowCanvasProps> = ({
 
   const onPointerMove = useCallback(
     (e: React.PointerEvent) => {
+      // Not while a button is held (a drag, a marquee, a pan): reading the canvas's place on
+      // screen on every move forces a layout per frame. Paste only needs the hover position.
+      if (e.buttons !== 0) return;
       pointerRef.current = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
     },
     [pointerRef, rf]
@@ -440,9 +447,9 @@ export const FlowCanvas: React.FC<FlowCanvasProps> = ({
             <button type="button" onClick={() => deleteSelection(editor)}>
               Delete
             </button>
-            {/* EXTENSION POINT (FE-04): "Align" and "Tidy" join this bar for two or more boxes. */}
+            <SelectionArrangeButtons editor={editor} />
           </NodeToolbar>
-          {/* EXTENSION POINT (FE-04, minimap): <MiniMap> goes here, bottom right, 180 by 120. */}
+          {children}
           {/* EXTENSION POINT (FE-05, things to fix): red outlines come in through nodeErrors already. */}
         </ReactFlow>
       </div>
