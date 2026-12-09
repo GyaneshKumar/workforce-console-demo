@@ -218,7 +218,9 @@ export function arrangeStage(
   const forward = conns
     .filter((c) => !back.has(c.id))
     .sort((a, b) => order.indexOf(a.sourceId) - order.indexOf(b.sourceId) || branchRank(a, all.get(a.sourceId)) - branchRank(b, all.get(b.sourceId)));
-  for (const c of forward) g.setEdge(c.sourceId, c.targetId, { minlen: 1, weight: 1 }, c.id);
+  // Left to right, a labelled connector gets two gaps, so its label is not hidden under the boxes.
+  const minlenOf = (c: S2PStageConnector) => (dir === 'LR' && c.label?.trim() ? 2 : 1);
+  for (const c of forward) g.setEdge(c.sourceId, c.targetId, { minlen: minlenOf(c), weight: 1 }, c.id);
 
   // "Yes" above "No" (left of it, top to bottom): an ordering constraint per pair of branches.
   const constraints: { left: string; right: string }[] = [];

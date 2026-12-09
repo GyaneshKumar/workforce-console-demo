@@ -86,9 +86,19 @@ function unchangedTarget(issue: FlowIssue, draft: S2PStageWorkflow, published: S
   return true;
 }
 
+/**
+ * The rule list says some things twice: a decision with no arrow for "approved" also "leads
+ * nowhere". The "leads nowhere" (V2) of a box that already has a missing-outcome error (V7) is
+ * left out, so the chip counts each thing to do once (lead review, 9 December).
+ */
+export function withoutRepeats(issues: FlowIssue[]): FlowIssue[] {
+  const missingOutcome = new Set(issues.filter((i) => i.ruleId === 'V7' && i.level === 'error' && i.nodeId).map((i) => i.nodeId));
+  return issues.filter((i) => !(i.ruleId === 'V2' && i.nodeId && missingOutcome.has(i.nodeId)));
+}
+
 /** The issues of one stage with the enablement problems folded in. */
 function stageIssues(workflow: S2PStageWorkflow, ctx: FlowChecksContext): { issues: FlowIssue[]; notEnabled: Map<string, { employeeId: string; name: string }> } {
-  const issues = checkFlow(workflow, ctx);
+  const issues = withoutRepeats(checkFlow(workflow, ctx));
   const notEnabled = new Map<string, { employeeId: string; name: string }>();
   const problems = ctx.enablementProblems?.(workflow) ?? [];
   for (const p of problems) {

@@ -4,7 +4,7 @@ import { boxShape } from './boxGeometry';
 import { GHOST_PREFIX, type BoxNode } from './flowMapping';
 
 /**
- * FE-04 minimap: bottom right, 180 by 120. Boxes are filled shapes in their kind's colour (CSS
+ * FE-04 minimap: bottom right, 160 by 104, 16 px in (it moves left with "Properties"). Boxes are filled shapes in their kind's colour (CSS
  * classes `fe-mm-*`, so the colours come from our tokens); the view is a cobalt frame that can be
  * dragged to move the view, and a click on the map moves the view there.
  */
@@ -29,7 +29,7 @@ const FlowMinimapComponent: React.FC = () => (
   <MiniMap<BoxNode>
     className="fe-minimap"
     position="bottom-right"
-    style={{ width: 180, height: 120 }}
+    style={{ width: 160, height: 104 }}
     pannable
     zoomable={false}
     nodeClassName={nodeClass}

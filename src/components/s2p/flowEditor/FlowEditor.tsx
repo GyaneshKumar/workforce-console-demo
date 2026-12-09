@@ -1,13 +1,13 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ReactFlowProvider, useReactFlow } from '@xyflow/react';
 import '@xyflow/react/dist/base.css';
 import './flowEditor.css';
-import { ChevronsLeft, ChevronsRight } from 'lucide-react';
+import { Pin, PinOff, X } from 'lucide-react';
 import type { S2PStageWorkflow } from '../../../data/s2pStageWorkflows';
 import { useEditorState, type EditorStore } from './editorStore';
 import { FlowCanvas, type CanvasTool } from './FlowCanvas';
 import { FlowObjectsPanel } from './FlowObjectsPanel';
-import { FlowToolbar } from './FlowToolbar';
+import { DraftSaveState, FlowToolbar } from './FlowToolbar';
 import { DEFAULT_OBJECT_GROUPS, type FlowObjectGroup, type FlowObjectItem } from './objectTypes';
 import { useObjectDrag } from './useObjectDrag';
 import { addObjectByClick, dropObject } from './objectPlacement';
@@ -20,6 +20,7 @@ import { useEditorShellKeys } from './useCanvasKeyboard';
 import { FlowEmptyStage, FlowLoadFailed, FlowToast, announcementFor, type ToastState } from './FlowEditorStates';
 import { addNextItemsFor, moreItemsFor } from './AddNextMenu';
 import { useFlowChecksValue } from './flowChecksContext';
+import { CanvasInsetContext } from './editorContext';
 
 interface FlowEditorProps {
   editor: EditorStore;
@@ -29,8 +30,14 @@ interface FlowEditorProps {
   objectGroups?: FlowObjectGroup[];
   /** The Properties panel's content (the page's S2PEditorProperties). */
   properties: React.ReactNode;
-  /** Toolbar right side: "Discard draft", version history, "Publish". */
+  /** Toolbar right side: "Discard draft", "Publish". */
   actions: React.ReactNode;
+  /** The top bar's left: "Edit the Invoice stage" and its version line (the save state follows it). */
+  heading?: { title: string; kicker?: string; line: string; tip?: string };
+  /** More toolbar tools after "Undo" and "Redo" (the page's "Reset to default"). */
+  extraTools?: React.ReactNode;
+  /** "Close": back to the Flow page; the draft is kept. Stays usable when the draft could not be read. */
+  onClose?: () => void;
   /** The guided tour points at both panels: they open while it runs. */
   forcePanelsOpen?: boolean;
   /** FE-05 empty stage: "Copy the published version" copies this stage's boxes and connectors. */
@@ -47,19 +54,35 @@ interface EditorPrefs {
   tool: CanvasTool;
   snap: boolean;
   minimap: boolean;
-  objectsCollapsed: boolean;
-  propertiesCollapsed: boolean;
+  /** "Properties" stays open with nothing selected. */
+  propertiesPinned: boolean;
 }
 
-const PREFS_KEY = 'wc_flow_editor_prefs_v1';
+const PREFS_KEY = 'wc_flow_editor_prefs_v2';
 const DEFAULT_PREFS: EditorPrefs = {
   tool: 'select',
   snap: false,
   minimap: true,
-  objectsCollapsed: false,
-  propertiesCollapsed: false,
+  propertiesPinned: false,
 };
 const NARROW_QUERY = '(max-width: 899px)';
+/** Under this window width "Objects" opens as its 48 px icon rail. */
+const OBJECTS_RAIL_BELOW_PX = 1200;
+/** The docked "Properties" panel's width (set as --fe-properties-w): narrower on a small window. */
+export const PROPERTIES_PANEL_W = 340;
+const PROPERTIES_PANEL_W_SMALL = 312;
+const SMALL_QUERY = '(max-width: 1279px)';
+
+function useMedia(query: string): boolean {
+  const [on, setOn] = useState(() => typeof window !== 'undefined' && window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const change = () => setOn(mq.matches);
+    mq.addEventListener('change', change);
+    return () => mq.removeEventListener('change', change);
+  }, [query]);
+  return on;
+}
 
 function loadPrefs(): EditorPrefs {
   try {
@@ -70,8 +93,7 @@ function loadPrefs(): EditorPrefs {
       tool: p.tool === 'pan' ? 'pan' : 'select',
       snap: p.snap === true,
       minimap: p.minimap !== false,
-      objectsCollapsed: p.objectsCollapsed === true,
-      propertiesCollapsed: p.propertiesCollapsed === true,
+      propertiesPinned: p.propertiesPinned === true,
     };
   } catch {
     return DEFAULT_PREFS;
@@ -79,31 +101,32 @@ function loadPrefs(): EditorPrefs {
 }
 
 function useNarrow(): boolean {
-  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.matchMedia(NARROW_QUERY).matches);
-  useEffect(() => {
-    const mq = window.matchMedia(NARROW_QUERY);
-    const on = () => setNarrow(mq.matches);
-    mq.addEventListener('change', on);
-    return () => mq.removeEventListener('change', on);
-  }, []);
-  return narrow;
+  return useMedia(NARROW_QUERY);
 }
 
 /**
- * The flow editor (iris-ui-ux.md "Flow editor, 9 December 2026"): toolbar above; "Objects" on the
- * left, the open canvas in the centre, "Properties" on the right. Edits go through `editor`
- * (editorStore.ts); this component holds only view preferences, the toast, the shortcut list and
- * the screen reader's live region.
+ * The flow editor (iris-ui-ux.md "Flow editor, 9 December 2026"; lead review of the room, 9
+ * December): a full-window workspace. A slim top bar (stage name and version, toolbar, status,
+ * "Discard draft", "Publish", "Close"); "Objects" docked left (264 px, or a 48 px icon rail); the
+ * canvas takes everything else; "Properties" slides in from the right over the canvas while
+ * something is selected, or stays when pinned. Edits go through `editor` (editorStore.ts); this
+ * component holds only view preferences, the toast, the shortcut list and the live region.
  */
 export const FlowEditor: React.FC<FlowEditorProps> = (props) => {
   const narrow = useNarrow();
   if (narrow) {
     return (
-      <div className="fe-root fe-narrow">
-        <div className="fe-narrow-note" role="status">
-          The flow editor needs a wider window. You can still view the flow.
+      <div className="fe-root fe-workspace fe-narrow">
+        <header className="fe-topbar">
+          {props.heading && <TopbarHeading heading={props.heading} />}
+          {props.onClose && <CloseButton onClose={props.onClose} />}
+        </header>
+        <div className="fe-narrow-body">
+          <div className="fe-narrow-note" role="status">
+            The flow editor needs a wider window. You can still view the flow.
+          </div>
+          {props.narrowView}
         </div>
-        {props.narrowView}
       </div>
     );
   }
@@ -113,6 +136,29 @@ export const FlowEditor: React.FC<FlowEditorProps> = (props) => {
     </ReactFlowProvider>
   );
 };
+
+const TopbarHeading: React.FC<{ heading: NonNullable<FlowEditorProps['heading']>; editor?: EditorStore }> = ({ heading, editor }) => (
+  <div className="fe-topbar-heading">
+    <h2 className="fe-topbar-title">{heading.title}</h2>
+    <p className="fe-topbar-sub" title={heading.tip}>
+      {heading.kicker && <span className="fe-topbar-kicker">{heading.kicker} ·</span>}
+      <span className="fe-topbar-line">{heading.line}</span>
+      {editor && (
+        <>
+          <span aria-hidden="true"> · </span>
+          <DraftSaveState editor={editor} />
+        </>
+      )}
+    </p>
+  </div>
+);
+
+const CloseButton: React.FC<{ onClose: () => void }> = ({ onClose }) => (
+  <button type="button" className="fe-close-btn" onClick={onClose} title="Close the editor. The draft is kept.">
+    <X size={16} aria-hidden="true" />
+    <span className="fe-close-label">Close</span>
+  </button>
+);
 
 const FlowEditorInner: React.FC<FlowEditorProps> = ({
   editor,
@@ -124,9 +170,13 @@ const FlowEditorInner: React.FC<FlowEditorProps> = ({
   publishedStage,
   loadFailed,
   onAskToEnable,
+  heading,
+  extraTools,
+  onClose,
 }) => {
   const rf = useReactFlow<BoxNode, ConnectorEdge>();
   const [prefs, setPrefs] = useState<EditorPrefs>(loadPrefs);
+  const [objectsRail, setObjectsRail] = useState<boolean>(() => window.innerWidth < OBJECTS_RAIL_BELOW_PX);
   const updatePrefs = useCallback((patch: Partial<EditorPrefs>) => {
     setPrefs((prev) => {
       const next = { ...prev, ...patch };
@@ -187,7 +237,7 @@ const FlowEditorInner: React.FC<FlowEditorProps> = ({
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const closeShortcuts = useCallback(() => setShortcutsOpen(false), []);
   const toggleShortcuts = useCallback(() => setShortcutsOpen((v) => !v), []);
-  const objectsCollapsed = prefs.objectsCollapsed && !forcePanelsOpen;
+  const objectsCollapsed = objectsRail && !forcePanelsOpen;
   const focusSearch = useCallback(() => {
     const find = () => canvasRef.current?.closest('.fe-root')?.querySelector<HTMLInputElement>('.fe-search input');
     const input = find();
@@ -195,9 +245,9 @@ const FlowEditorInner: React.FC<FlowEditorProps> = ({
       input.focus();
       return;
     }
-    updatePrefs({ objectsCollapsed: false });
+    setObjectsRail(false);
     window.requestAnimationFrame(() => find()?.focus());
-  }, [updatePrefs]);
+  }, []);
   useEditorShellKeys({
     editor,
     canvasRef,
@@ -206,7 +256,15 @@ const FlowEditorInner: React.FC<FlowEditorProps> = ({
   });
 
   const externalGuides: Guide[] = dragView?.guides ?? [];
-  const propertiesCollapsed = prefs.propertiesCollapsed && !forcePanelsOpen;
+  const hasSelection = useEditorState(editor, (s) => s.selection.nodeIds.length + s.selection.connectorIds.length > 0);
+  const propertiesOpen = !loadFailed && (hasSelection || prefs.propertiesPinned || Boolean(forcePanelsOpen));
+  const panelW = useMedia(SMALL_QUERY) ? PROPERTIES_PANEL_W_SMALL : PROPERTIES_PANEL_W;
+  // Over the canvas, except while the tour holds it open beside the canvas.
+  const insetRight = propertiesOpen && !forcePanelsOpen ? panelW : 0;
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    rootRef.current?.style.setProperty('--fe-properties-w', `${panelW}px`);
+  }, [panelW]);
   const empty = useEditorState(editor, (s) => s.stage.nodes.length === 0);
 
   // FE-03 "Add next": the workspace's own lists (enabled digital employees, connected systems),
@@ -227,31 +285,37 @@ const FlowEditorInner: React.FC<FlowEditorProps> = ({
 
   return (
     <FlowUiContext.Provider value={ui}>
-      <div className="fe-root">
-        <div className="fe-toolbar-wrap" inert={Boolean(loadFailed)}>
-          <FlowToolbar
-            editor={editor}
-            tool={prefs.tool}
-            onTool={(tool) => updatePrefs({ tool })}
-            snap={prefs.snap}
-            onSnap={(snap) => updatePrefs({ snap })}
-            minimap={prefs.minimap}
-            onMinimap={(minimap) => updatePrefs({ minimap })}
-            actions={actions}
-          />
-        </div>
+      <CanvasInsetContext.Provider value={insetRight}>
+      <div ref={rootRef} className={`fe-root fe-workspace ${insetRight ? 'has-properties' : ''}`}>
+        <header className="fe-topbar">
+          {heading && <TopbarHeading heading={heading} editor={editor} />}
+          <div className="fe-toolbar-wrap" inert={Boolean(loadFailed)}>
+            <FlowToolbar
+              editor={editor}
+              tool={prefs.tool}
+              onTool={(tool) => updatePrefs({ tool })}
+              snap={prefs.snap}
+              onSnap={(snap) => updatePrefs({ snap })}
+              minimap={prefs.minimap}
+              onMinimap={(minimap) => updatePrefs({ minimap })}
+              actions={actions}
+              extraTools={extraTools}
+            />
+          </div>
+          {onClose && <CloseButton onClose={onClose} />}
+        </header>
         {loadFailed ? (
           <div className="fe-load-failed-zone">
             <FlowLoadFailed {...loadFailed} />
           </div>
         ) : (
-          <div className="fe-zones">
+          <div className="fe-body">
             {/* Admin tour step 3 highlights "Objects" and the canvas together, not "Properties". */}
-            <div data-tour="tour-s2p-decision-props" className="fe-work">
+            <div data-tour="tour-s2p-decision-props" className={`fe-work ${forcePanelsOpen ? 'is-beside-properties' : ''}`}>
               <FlowObjectsPanel
                 groups={objectGroups ?? DEFAULT_OBJECT_GROUPS}
                 collapsed={objectsCollapsed}
-                onToggleCollapsed={() => updatePrefs({ objectsCollapsed: !objectsCollapsed })}
+                onToggleCollapsed={() => setObjectsRail(!objectsCollapsed)}
                 onItemPointerDown={onItemPointerDown}
                 onActivateItem={onActivateItem}
                 suppressClick={suppressClick}
@@ -274,21 +338,26 @@ const FlowEditorInner: React.FC<FlowEditorProps> = ({
                 {toast && <FlowToast toast={toast} editor={editor} onClose={() => setToast(null)} />}
               </FlowCanvas>
             </div>
-            <aside aria-label="Properties" className={`fe-properties ${propertiesCollapsed ? 'is-collapsed' : ''}`}>
+            <aside
+              aria-label="Properties"
+              className={`fe-properties ${propertiesOpen ? 'is-open' : ''}`}
+              inert={!propertiesOpen}
+              aria-hidden={!propertiesOpen || undefined}
+            >
               <div className="fe-panel-head">
-                {!propertiesCollapsed && <h3 className="fe-panel-title">Properties</h3>}
+                <h3 className="fe-panel-title">Properties</h3>
                 <button
                   type="button"
-                  className="fe-icon-btn"
-                  onClick={() => updatePrefs({ propertiesCollapsed: !propertiesCollapsed })}
-                  title={propertiesCollapsed ? 'Show properties' : 'Hide properties'}
-                  aria-label={propertiesCollapsed ? 'Show properties' : 'Hide properties'}
-                  aria-expanded={!propertiesCollapsed}
+                  className={`fe-icon-btn ${prefs.propertiesPinned ? 'is-on' : ''}`}
+                  onClick={() => updatePrefs({ propertiesPinned: !prefs.propertiesPinned })}
+                  title={prefs.propertiesPinned ? 'Unpin: close when nothing is selected' : 'Pin open'}
+                  aria-label={prefs.propertiesPinned ? 'Unpin properties' : 'Pin properties open'}
+                  aria-pressed={prefs.propertiesPinned}
                 >
-                  {propertiesCollapsed ? <ChevronsLeft size={16} /> : <ChevronsRight size={16} />}
+                  {prefs.propertiesPinned ? <PinOff size={15} /> : <Pin size={15} />}
                 </button>
               </div>
-              {!propertiesCollapsed && <div className="fe-properties-body">{properties}</div>}
+              <div className="fe-properties-body">{properties}</div>
             </aside>
           </div>
         )}
@@ -298,6 +367,7 @@ const FlowEditorInner: React.FC<FlowEditorProps> = ({
         {preview}
         {shortcutsOpen && <ShortcutList onClose={closeShortcuts} />}
       </div>
+      </CanvasInsetContext.Provider>
     </FlowUiContext.Provider>
   );
 };

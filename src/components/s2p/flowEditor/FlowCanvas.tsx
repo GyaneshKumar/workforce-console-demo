@@ -5,11 +5,10 @@ import {
   Background,
   BackgroundVariant,
   ConnectionMode,
-  NodeToolbar,
-  Position,
   ReactFlow,
   SelectionMode,
   ViewportPortal,
+  useNodesInitialized,
   useReactFlow,
   useStore,
   type EdgeChange,
@@ -37,11 +36,13 @@ import { addConnector, connectVerdicts, outcomeForSide, sourceRefusal, type Verd
 import { attachSide, boxAt, sidePoint, SIDE_LIST, type Pt, type Side } from './connectorPath';
 import { ConnectorUiContext, createConnectorUi } from './connectorUi';
 import { CONNECT_MESSAGES } from '../../../data/flowConnectionRules';
-import { FlowEditorContext, type FlowEditorContextValue } from './editorContext';
+import { FlowEditorContext, useCanvasInsetRight, type FlowEditorContextValue } from './editorContext';
+import { openingViewport } from './openingView';
+import { placeFloatingBar } from './floatingBarPlace';
 import { alignToNeighbours, GUIDE_THRESHOLD_PX, type Guide, type Rect } from './alignmentGuides';
 import { BOX_ESTIMATED_H, snapToGrid } from './boxGeometry';
 import { copyFragment, moveNodes, pasteFragment, patchNode } from './stageOps';
-import { FIT_PADDING, useCanvasKeyboard } from './useCanvasKeyboard';
+import { useCanvasKeyboard } from './useCanvasKeyboard';
 import { deleteSelection, duplicateSelection } from './selectionActions';
 import { SelectionArrangeButtons } from './FlowArrangeMenus';
 
@@ -549,6 +550,64 @@ export const FlowCanvas: React.FC<FlowCanvasProps> = ({
 
   useCanvasKeyboard({ editor, canvasRef, pointerRef });
 
+  // Opening view (lead review): fit the stage, never below 75%; else 75% on the Start.
+  const insetRight = useCanvasInsetRight();
+  const nodesReady = useNodesInitialized();
+  const openedRef = useRef(false);
+  useEffect(() => {
+    if (openedRef.current || !nodesReady) return;
+    const el = canvasRef.current;
+    const list = rf.getNodes().filter((n) => !n.id.startsWith(GHOST_PREFIX));
+    if (!el || !list.length) return;
+    openedRef.current = true;
+    const b = rf.getNodesBounds(list);
+    const startNode = list.find((n) => n.data.node.isStageStart) ?? list.find((n) => n.data.node.objectKind === 'start') ?? null;
+    const start = startNode ? nodeRect(startNode) : null;
+    void rf.setViewport(
+      openingViewport({ x: b.x, y: b.y, w: b.width, h: b.height }, start, el.clientWidth - insetRight, el.clientHeight)
+    );
+  }, [nodesReady, rf, canvasRef, insetRight]);
+
+  // A box selected under the "Properties" panel (or past the right edge) slides into view once the pointer is up.
+  const pointerDownRef = useRef(false);
+  useEffect(() => {
+    const up = () => {
+      pointerDownRef.current = false;
+    };
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', up, true);
+    return () => {
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('pointercancel', up, true);
+    };
+  }, []);
+  const selectedKey = selection.nodeIds.join('|');
+  useEffect(() => {
+    if (!selectedKey || !openedRef.current) return;
+    const reveal = () => {
+      const el = canvasRef.current;
+      if (!el) return;
+      const list = selectedKey
+        .split('|')
+        .map((id) => rf.getInternalNode(id))
+        .filter((n): n is NonNullable<typeof n> => Boolean(n));
+      if (!list.length) return;
+      const vp = rf.getViewport();
+      const left = Math.min(...list.map((n) => internalBox(n).x)) * vp.zoom + vp.x;
+      const right = Math.max(...list.map((n) => internalBox(n).x + internalBox(n).w)) * vp.zoom + vp.x;
+      const limit = el.clientWidth - insetRight - 24;
+      if (right <= limit) return;
+      const dx = Math.min(right - limit, Math.max(0, left - 24));
+      if (dx > 0) void rf.setViewport({ ...vp, x: vp.x - dx }, { duration: 160 });
+    };
+    if (pointerDownRef.current) {
+      window.addEventListener('pointerup', reveal, { once: true });
+      return () => window.removeEventListener('pointerup', reveal);
+    }
+    const t = window.setTimeout(reveal, 0);
+    return () => window.clearTimeout(t);
+  }, [selectedKey, insetRight, rf, canvasRef]);
+
   const onPointerMove = useCallback(
     (e: React.PointerEvent) => {
       // Not while a button is held (a drag, a marquee, a pan): reading the canvas's place on
@@ -577,6 +636,9 @@ export const FlowCanvas: React.FC<FlowCanvasProps> = ({
         ref={canvasRef}
         className={`fe-canvas ${tool === 'pan' ? 'is-pan-tool' : ''}`}
         onPointerMove={onPointerMove}
+        onPointerDownCapture={() => {
+          pointerDownRef.current = true;
+        }}
         onPointerLeave={() => {
           pointerRef.current = null;
         }}
@@ -616,11 +678,10 @@ export const FlowCanvas: React.FC<FlowCanvasProps> = ({
           nodeDragThreshold={0}
           elevateNodesOnSelect
           zoomOnDoubleClick={false}
-          fitView
-          fitViewOptions={{ padding: FIT_PADDING, minZoom: 0.5, maxZoom: 1 }}
+          defaultViewport={{ x: 0, y: 0, zoom: 1 }}
           proOptions={{ hideAttribution: false }}
         >
-          <Background variant={BackgroundVariant.Dots} gap={16} size={1.4} color="var(--wc-line-strong)" bgColor="var(--wc-ground)" />
+          <Background variant={BackgroundVariant.Dots} gap={16} size={1} color="var(--wc-line-strong)" bgColor="var(--wc-ground)" />
           <ViewportPortal>
             <GuideLines guides={guides} zoom={zoom} />
           </ViewportPortal>
@@ -633,15 +694,6 @@ export const FlowCanvas: React.FC<FlowCanvasProps> = ({
               avoid={pendingAvoid}
             />
           )}
-          <NodeToolbar nodeId={toolbarIds} isVisible={showBar} position={Position.Top} offset={14} className="fe-floating-bar">
-            <button type="button" onClick={() => duplicateSelection(editor)}>
-              Duplicate
-            </button>
-            <button type="button" onClick={() => deleteSelection(editor)}>
-              Delete
-            </button>
-            <SelectionArrangeButtons editor={editor} />
-          </NodeToolbar>
           {children}
           {/* EXTENSION POINT (FE-05, things to fix): red outlines come in through nodeErrors already. */}
         </ReactFlow>
@@ -657,6 +709,7 @@ export const FlowCanvas: React.FC<FlowCanvasProps> = ({
             onClose={closeAddNext}
           />
         )}
+        {showBar && <SelectionBar editor={editor} nodeIds={toolbarIds} insetRight={insetRight} />}
         <ConnectorRefusalTip />
       </div>
       </ConnectorUiContext.Provider>
@@ -681,5 +734,68 @@ const GuideLines: React.FC<{ guides: Guide[]; zoom: number }> = ({ guides, zoom 
         />
       ))}
     </>
+  );
+};
+
+/**
+ * The floating bar over a box selection: "Duplicate", "Delete", "Align", "Tidy". Above the
+ * selection's bounding box with an 8 px gap, below it when there is no room, never over it
+ * (floatingBarPlace.ts). Screen pixels, so it stays the same size at any zoom.
+ */
+const SelectionBar: React.FC<{ editor: EditorStore; nodeIds: string[]; insetRight: number }> = ({ editor, nodeIds, insetRight }) => {
+  const key = nodeIds.join('|');
+  const rect = useStore(
+    useCallback(
+      (st) => {
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        for (const id of key.split('|')) {
+          const n = st.nodeLookup.get(id);
+          if (!n) continue;
+          const { x, y } = n.internals.positionAbsolute;
+          minX = Math.min(minX, x);
+          minY = Math.min(minY, y);
+          maxX = Math.max(maxX, x + (n.measured?.width ?? 0));
+          maxY = Math.max(maxY, y + (n.measured?.height ?? 0));
+        }
+        if (!Number.isFinite(minX)) return '';
+        const [tx, ty, z] = st.transform;
+        return [minX * z + tx, minY * z + ty, (maxX - minX) * z, (maxY - minY) * z, st.width, st.height].map(Math.round).join(',');
+      },
+      [key]
+    )
+  );
+  const barRef = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = barRef.current;
+    if (!el) return;
+    const measure = () => setSize((prev) => (prev && prev.w === el.offsetWidth && prev.h === el.offsetHeight ? prev : { w: el.offsetWidth, h: el.offsetHeight }));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  if (!rect) return null;
+  const [x, y, w, h, vw, vh] = rect.split(',').map(Number);
+  const place = size ? placeFloatingBar({ x, y, w, h }, size, vw - insetRight, vh) : null;
+  return (
+    <div
+      ref={barRef}
+      className={`fe-floating-bar fe-selection-bar nodrag nopan ${place ? `is-${place.side}` : ''}`}
+      style={place ? { transform: `translate(${place.x}px, ${place.y}px)` } : { visibility: 'hidden' }}
+      onPointerDown={(e) => e.stopPropagation()}
+      data-side={place?.side}
+    >
+      <button type="button" onClick={() => duplicateSelection(editor)}>
+        Duplicate
+      </button>
+      <button type="button" onClick={() => deleteSelection(editor)}>
+        Delete
+      </button>
+      <SelectionArrangeButtons editor={editor} />
+    </div>
   );
 };

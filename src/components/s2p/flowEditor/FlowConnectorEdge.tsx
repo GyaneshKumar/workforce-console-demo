@@ -13,7 +13,7 @@ import { outcomeOfConnector } from '../../../data/flowObjects';
 import { CONNECT_MESSAGES } from '../../../data/flowConnectionRules';
 import type { S2PStageConnector } from '../../../data/s2pStageWorkflows';
 import { EMPTY_SELECTION, useEditorState } from './editorStore';
-import { useFlowEditorContext } from './editorContext';
+import { useCanvasInsetRight, useFlowEditorContext } from './editorContext';
 import { GHOST_PREFIX, type BoxNode, type ConnectorEdge } from './flowMapping';
 import {
   alignBend,
@@ -358,7 +358,9 @@ function FlowConnectorEdgeComponent({
   const showBar = showControls && onlyThisSelected && !live;
   const inv = 1 / zoom;
   const hasLabel = Boolean(connector?.label);
-  const labelHalfW = hasLabel ? ((connector?.label.length ?? 0) * 6.6 + 12) / 2 : 0;
+  // Labels stay at 11 px on screen down to 75% (lead review: legible at 75%).
+  const labelScale = Math.min(LABEL_MAX_SCALE, Math.max(1, LABEL_MIN_SCREEN_PX / (LABEL_FONT_PX * zoom)));
+  const labelHalfW = hasLabel ? (((connector?.label.length ?? 0) * 6.6 + 12) / 2) * labelScale : 0;
   const bounds = boundsOf([...geo.samples, ...bends, ...(hasLabel ? [{ x: labelPoint.x - labelHalfW, y: labelPoint.y - 10 }, { x: labelPoint.x + labelHalfW, y: labelPoint.y + 10 }] : [])]);
 
   return (
@@ -376,7 +378,7 @@ function FlowConnectorEdgeComponent({
         <EdgeLabelRenderer>
           <div
             className={`fe-edge-label nodrag nopan ${active ? 'is-active' : ''} ${editingLabel ? 'is-editing' : ''} ${live?.labelAt !== undefined ? 'is-dragging' : ''}`}
-            style={{ transform: `translate(-50%, -50%) translate(${labelPoint.x}px, ${labelPoint.y}px)` }}
+            style={{ transform: `translate(-50%, -50%) translate(${labelPoint.x}px, ${labelPoint.y}px) scale(${labelScale})` }}
             onPointerDown={startLabelDrag}
             onDoubleClick={(e) => {
               e.stopPropagation();
@@ -394,7 +396,7 @@ function FlowConnectorEdgeComponent({
           <ConnectorIssueBadge
             level={issueLevel}
             messages={issueMessages}
-            at={badgePoint(geo.samples, connector?.label ? { point: labelPoint, halfW: ((connector.label.length ?? 0) * 6.6 + 12) / 2 } : null)}
+            at={badgePoint(geo.samples, connector?.label ? { point: labelPoint, halfW: labelHalfW } : null)}
             onSelect={selectThis}
           />
         </EdgeLabelRenderer>
@@ -502,12 +504,17 @@ function boundsOf(pts: readonly Pt[]): Box {
   return pts.length ? { x: minX, y: minY, w: maxX - minX, h: maxY - minY } : { x: 0, y: 0, w: 0, h: 0 };
 }
 
-const BAR_GAP_PX = 12;
+const BAR_GAP_PX = 8;
+const LABEL_FONT_PX = 12;
+const LABEL_MIN_SCREEN_PX = 11;
+/** Up to 11 px at 75%; further out the label shrinks with the view, so it still fits between the boxes. */
+const LABEL_MAX_SCALE = 11 / (12 * 0.75);
 const BAR_H_PX = 38;
 
 /**
  * Where the connector's bar goes: clear of the connector itself (so it never covers the line, its
- * label or its handles), and of every box where it can be, inside the view. Tries above, below,
+ * label or its handles), and of every box where it can be, inside the view (the open "Properties"
+ * panel excluded), 8 px from it. Tries above, below,
  * right and left of the connector, in that order.
  */
 function useBarPlace(bounds: Box, zoom: number, widthPx: number): Pt {
@@ -516,7 +523,8 @@ function useBarPlace(bounds: Box, zoom: number, widthPx: number): Pt {
     st.nodeLookup.forEach((n) => out.push(`${n.internals.positionAbsolute.x},${n.internals.positionAbsolute.y},${n.measured?.width ?? 0},${n.measured?.height ?? 0}`));
     return out.join('|');
   });
-  const view = useStore((st) => `${st.transform[0]},${st.transform[1]},${st.width},${st.height}`);
+  const insetRight = useCanvasInsetRight();
+  const view = useStore((st) => `${st.transform[0]},${st.transform[1]},${st.width - insetRight},${st.height}`);
   return useMemo(() => {
     const rects: Box[] = boxes
       ? boxes.split('|').map((r) => {

@@ -3,21 +3,134 @@
  * (src/styles/tokens.css); only @xyflow/react/dist/base.css (layout essentials) is loaded.
  */
 
+/* ---------- The workspace: the editor fills the window (lead review, 9 December) ---------- */
+.fe-workspace-layer {
+  position: fixed;
+  inset: 0;
+  /* Over the console (its drawers use 40), under the guided tour (50). */
+  z-index: 45;
+  background: var(--wc-ground);
+}
 .fe-root {
-  --fe-objects-w: 248px;
-  --fe-properties-w: 316px;
-  --fe-canvas-h: clamp(520px, calc(100vh - 230px), 920px);
+  --fe-objects-w: 264px;
+  --fe-rail-w: 48px;
+  /* Keep in step with PROPERTIES_PANEL_W in FlowEditor.tsx. */
+  --fe-properties-w: 340px;
+  --fe-topbar-h: 56px;
+  --fe-slide-ms: 160ms;
+  position: relative;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  color: var(--wc-ink);
+}
+.fe-topbar {
+  flex: none;
+  height: var(--fe-topbar-h);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 12px 0 16px;
+  background: var(--wc-card);
+  border-bottom: 1px solid var(--wc-line);
+  position: relative;
+  z-index: 35;
+}
+.fe-topbar-heading {
+  /* A fixed width, so the toolbar does not move when the save state changes. */
+  flex: 0 1 300px;
+  min-width: 0;
+}
+.fe-topbar-title {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fe-topbar-kicker,
+.fe-topbar-line {
+  flex: none;
+}
+.fe-topbar-sub {
+  margin-top: 1px;
+  display: flex;
+  align-items: center;
+  gap: 0 4px;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--wc-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fe-toolbar-wrap {
+  flex: 1;
+  min-width: 0;
+}
+.fe-close-btn {
+  flex: none;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px 0 8px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--wc-ink);
+  cursor: pointer;
+  border-left: 0;
+}
+@media (max-width: 1279px) {
+  .fe-close-btn {
+    width: 32px;
+    padding: 0;
+    justify-content: center;
+  }
+  .fe-close-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .fe-topbar {
+    gap: 12px;
+  }
+  .fe-topbar-heading {
+    flex-basis: 208px;
+  }
+  .fe-topbar-kicker {
+    display: none;
+  }
+}
+.fe-close-btn:hover {
+  background: var(--wc-hover);
+}
+.fe-close-btn:focus-visible {
+  outline: 2px solid var(--wc-primary);
+  outline-offset: 1px;
+}
+.fe-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+.fe-narrow-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
   display: flex;
   flex-direction: column;
   gap: 12px;
-  color: var(--wc-ink);
-}
-
-@media (min-width: 1600px) {
-  .fe-root {
-    --fe-objects-w: 264px;
-    --fe-properties-w: 340px;
-  }
 }
 
 /* ---------- Toolbar ---------- */
@@ -34,12 +147,7 @@
   flex-wrap: nowrap;
   flex-shrink: 0;
   align-items: center;
-  gap: 2px;
-  padding: 4px;
-  background: var(--wc-card);
-  border: 1px solid var(--wc-line);
-  border-radius: 12px;
-  box-shadow: var(--wc-shadow-card);
+  gap: 4px;
 }
 .fe-toolbar-right {
   display: flex;
@@ -50,7 +158,7 @@
   flex-shrink: 0;
 }
 .fe-toolbar[data-density='tight'] .fe-toolbar-right {
-  gap: 6px;
+  gap: 8px;
 }
 .fe-tb-btn {
   position: relative;
@@ -96,39 +204,29 @@
 .fe-tb-sep {
   width: 1px;
   height: 20px;
-  margin: 0 6px;
+  margin: 0 4px;
   background: var(--wc-line);
 }
 .fe-segment {
   display: inline-flex;
-  gap: 2px;
+  gap: 4px;
 }
 .fe-zoom-pct {
   min-width: 34px;
   text-align: center;
 }
 .fe-save-status {
-  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
   color: var(--wc-muted);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+  vertical-align: bottom;
 }
-.fe-save-status.is-icon {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 999px;
-  outline: none;
-}
-.fe-save-status.is-icon.is-saved,
-.fe-save-status.is-icon.is-clean {
+.fe-save-status.is-saved svg {
   color: var(--wc-ok);
-}
-.fe-save-status.is-icon:focus-visible {
-  outline: 2px solid var(--wc-primary);
 }
 .fe-spin {
   animation: fe-spin 900ms linear infinite;
@@ -200,22 +298,17 @@
   color: var(--wc-muted);
 }
 
-/* ---------- Zones ---------- */
-.fe-zones {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
+/* ---------- Zones: "Objects" docked left, the canvas takes the rest ---------- */
 .fe-work {
   flex: 1;
   display: flex;
-  gap: 12px;
   min-width: 0;
+  min-height: 0;
 }
-@media (min-width: 1280px) {
-  .fe-zones {
-    flex-direction: row;
-  }
+/* While the guided tour holds "Properties" open, the canvas stops at it, so step 3's highlight
+   ("Objects" and the canvas) does not take in "Properties". */
+.fe-work.is-beside-properties {
+  margin-right: var(--fe-properties-w);
 }
 
 .fe-panel-head {
@@ -248,18 +341,79 @@
 .fe-objects {
   width: var(--fe-objects-w);
   flex-shrink: 0;
-  height: var(--fe-canvas-h);
+  height: 100%;
   display: flex;
   flex-direction: column;
   background: var(--wc-card);
-  border: 1px solid var(--wc-line);
-  border-radius: var(--wc-radius-card);
+  border-right: 1px solid var(--wc-line);
   overflow: hidden;
+  position: relative;
+  z-index: 10;
 }
 .fe-objects.is-collapsed {
-  width: 44px;
+  width: var(--fe-rail-w);
   align-items: center;
-  padding-top: 10px;
+  padding-top: 8px;
+}
+.fe-rail-expand {
+  flex: none;
+  width: 32px;
+  height: 32px;
+}
+.fe-rail-list {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: 0 0 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.fe-rail-list::-webkit-scrollbar {
+  display: none;
+}
+.fe-rail-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 0;
+  width: 100%;
+}
+.fe-rail-group + .fe-rail-group {
+  border-top: 1px solid var(--wc-line);
+}
+.fe-rail-item.fe-obj-icon {
+  width: 32px;
+  height: 32px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  transition: border-color 120ms ease, box-shadow 120ms ease, transform 120ms ease;
+}
+.fe-rail-item.fe-obj-icon:hover {
+  border-color: var(--wc-primary);
+  box-shadow: 0 0 0 3px var(--wc-primary-soft);
+}
+.fe-rail-item:focus-visible {
+  outline: 2px solid var(--wc-primary);
+  outline-offset: 2px;
+}
+.fe-rail-tip {
+  position: fixed;
+  z-index: 60;
+  transform: translateY(-50%);
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: var(--wc-ink);
+  color: var(--wc-card);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 4px 14px var(--wc-shadow-color);
 }
 .fe-search {
   margin: 0 14px 8px;
@@ -373,31 +527,41 @@
   color: var(--wc-muted);
 }
 
-/* ---------- Properties ---------- */
+/* ---------- Properties: docked right, slides in over the canvas while something is selected ---------- */
 .fe-properties {
-  background: var(--wc-card);
-  border: 1px solid var(--wc-line);
-  border-radius: var(--wc-radius-card);
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  width: var(--fe-properties-w);
   display: flex;
   flex-direction: column;
   min-width: 0;
+  background: var(--wc-card);
+  border-left: 1px solid var(--wc-line);
+  box-shadow: -10px 0 24px -12px rgba(20, 26, 42, 0.12);
+  transform: translateX(100%);
+  visibility: hidden;
+  transition: transform var(--fe-slide-ms) ease, visibility 0s linear var(--fe-slide-ms);
+}
+.fe-properties.is-open {
+  transform: none;
+  visibility: visible;
+  transition: transform var(--fe-slide-ms) ease, visibility 0s;
 }
 .fe-properties-body {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
 }
-@media (min-width: 1280px) {
-  .fe-properties {
-    width: var(--fe-properties-w);
-    flex-shrink: 0;
-    height: var(--fe-canvas-h);
-  }
-  .fe-properties.is-collapsed {
-    width: 44px;
-  }
-  .fe-properties.is-collapsed .fe-panel-head {
-    padding: 10px 8px;
-    justify-content: center;
+.fe-properties .fe-icon-btn.is-on {
+  color: var(--wc-primary);
+  background: var(--wc-primary-soft);
+}
+@media (prefers-reduced-motion: reduce) {
+  .fe-root {
+    --fe-slide-ms: 0ms;
   }
 }
 
@@ -406,9 +570,7 @@
   position: relative;
   flex: 1;
   min-width: 0;
-  height: var(--fe-canvas-h);
-  border: 1px solid var(--wc-line);
-  border-radius: var(--wc-radius-card);
+  height: 100%;
   overflow: hidden;
   background: var(--wc-ground);
 }
@@ -438,10 +600,20 @@
 .fe-canvas .react-flow__nodesselection-rect {
   display: none;
 }
-.fe-canvas .react-flow__attribution {
+/* The attribution the licence asks for: small, under the minimap. */
+.fe-canvas .react-flow__panel.react-flow__attribution {
+  margin: 0;
+  right: 16px;
+  bottom: 1px;
+  padding: 0 2px;
   background: transparent;
   font-size: 9px;
-  opacity: 0.55;
+  line-height: 14px;
+  opacity: 0.5;
+  transition: right var(--fe-slide-ms) ease;
+}
+.fe-root.has-properties .fe-canvas .react-flow__panel.react-flow__attribution {
+  right: calc(var(--fe-properties-w) + 16px);
 }
 .fe-canvas .react-flow__attribution a {
   color: var(--wc-muted);
@@ -515,7 +687,7 @@
   min-width: 0;
 }
 .fe-box-kicker {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -932,10 +1104,16 @@ body.fe-dragging-object * {
   background: transparent;
 }
 
-/* Minimap: 180 by 120, our tokens, the view as a cobalt frame. */
-.fe-canvas .fe-minimap {
+/* Minimap: 160 by 104, 16 px from the bottom right; it moves left with "Properties". */
+.fe-root.has-properties .fe-canvas .react-flow__panel.fe-minimap {
+  right: calc(var(--fe-properties-w) + 16px);
+}
+.fe-canvas .react-flow__panel.fe-minimap {
   --fe-mm-mask: rgba(246, 247, 249, 0.72);
-  margin: 12px 12px 24px;
+  margin: 0;
+  right: 16px;
+  bottom: 16px;
+  transition: right var(--fe-slide-ms) ease;
   border: 1px solid var(--wc-line);
   border-radius: 10px;
   overflow: hidden;
@@ -1041,13 +1219,12 @@ body.fe-dragging-object * {
   color: var(--wc-bad);
 }
 
-/* Toast: "Arranged left to right · Undo", at the foot of the canvas. */
+/* Toast: "Arranged left to right · Undo", bottom left of the canvas, clear of the minimap. */
 .fe-toast {
   position: absolute;
-  left: 50%;
+  left: 16px;
   bottom: 16px;
   z-index: 8;
-  transform: translateX(-50%);
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -1063,11 +1240,11 @@ body.fe-dragging-object * {
 @keyframes fe-toast-in {
   from {
     opacity: 0;
-    transform: translate(-50%, 6px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
-    transform: translate(-50%, 0);
+    transform: translateY(0);
   }
 }
 .fe-toast-dot {
@@ -1199,22 +1376,24 @@ body.fe-dragging-object * {
 }
 .fe-load-failed-zone {
   position: relative;
-  height: var(--fe-canvas-h);
-  border: 1px solid var(--wc-line);
-  border-radius: var(--wc-radius-card);
+  flex: 1;
+  min-height: 0;
   background: var(--wc-ground);
   overflow: hidden;
 }
-/* The floating bar and its "Align" menu sit above the minimap. */
-.fe-canvas .react-flow__node-toolbar {
-  z-index: 20 !important;
+/* The floating bar over a box selection (screen pixels; FlowCanvas SelectionBar), above the minimap. */
+.fe-selection-bar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 20;
 }
 /*
  * Smooth drags (FE-01: twenty boxes at 60 frames a second). Selected boxes get their own layer
  * before the drag starts, so a drag moves layers instead of repainting them; the lifted shadow
  * is a cheap one when several boxes move together.
  */
-.fe-canvas .react-flow__node.selected {
+.fe-canvas .react-flow__node.dragging {
   will-change: transform;
 }
 .fe-canvas .react-flow__node.dragging.selected ~ .react-flow__node.dragging .fe-box,

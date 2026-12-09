@@ -1,5 +1,7 @@
 import { createContext, useContext } from 'react';
-import type { ReactFlowInstance } from '@xyflow/react';
+import type { FitViewOptions, ReactFlowInstance } from '@xyflow/react';
+
+type Padding = NonNullable<FitViewOptions['padding']>;
 import { objectsPhrase, type EditorStore } from './editorStore';
 import { nodeRect, GHOST_PREFIX, type BoxNode, type ConnectorEdge } from './flowMapping';
 import {
@@ -25,7 +27,7 @@ type Flow = ReactFlowInstance<BoxNode, ConnectorEdge>;
 
 export const ARRANGE_GLIDE_MS = 300;
 export const FIT_DURATION_MS = 300;
-export const FIT_PADDING = '48px';
+export const FIT_PADDING: Padding = '48px';
 
 /** What the toolbar and the floating bar tell the editor shell (a toast, the live region). */
 export interface FlowUi {
@@ -109,9 +111,21 @@ export function spaceSelection(editor: EditorStore, rf: Flow, axis: SpaceAxis): 
   });
 }
 
+/** Pixels at the right of the canvas covered by the open "Properties" panel (it slides over the canvas). */
+function coveredRight(): number {
+  if (document.querySelector('.fe-work.is-beside-properties')) return 0;
+  return document.querySelector<HTMLElement>('.fe-properties.is-open')?.offsetWidth ?? 0;
+}
+
+/** 48 px all round, and the open "Properties" panel's width more at the right. */
+function fitPadding(): Padding {
+  const right = coveredRight();
+  return right ? { top: '48px', bottom: '48px', left: '48px', right: `${right + 48}px` } : FIT_PADDING;
+}
+
 /** "Fit everything" (Shift+1) and "Fit the selection" (Shift+2), 48 px padding, animated. */
 export function fitEverything(rf: Flow): void {
-  rf.fitView({ padding: FIT_PADDING, duration: FIT_DURATION_MS, maxZoom: 1 });
+  rf.fitView({ padding: fitPadding(), duration: FIT_DURATION_MS, maxZoom: 1 });
 }
 
 export function fitSelection(editor: EditorStore, rf: Flow): void {
@@ -120,5 +134,5 @@ export function fitSelection(editor: EditorStore, rf: Flow): void {
     fitEverything(rf);
     return;
   }
-  rf.fitView({ padding: FIT_PADDING, duration: FIT_DURATION_MS, maxZoom: 1.5, nodes: ids.map((id) => ({ id })) });
+  rf.fitView({ padding: fitPadding(), duration: FIT_DURATION_MS, maxZoom: 1.5, nodes: ids.map((id) => ({ id })) });
 }

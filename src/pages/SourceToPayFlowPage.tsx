@@ -1,5 +1,6 @@
 import { heldForBankChange } from '../data/cfoData';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { switchedOnNames, withSwitchedOnStep } from '../domain/switchOn';
 import {
   History,
@@ -7,7 +8,6 @@ import {
   Pencil,
   RotateCcw,
   Save,
-  X,
 } from 'lucide-react';
 import { PartTimeline } from '../components/s2p/PartTimeline';
 import { StepDetailPanel } from '../components/s2p/StepDetailPanel';
@@ -237,6 +237,19 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
 
   useEffect(() => () => editorRef.current?.dispose(), []);
 
+  // The editor fills the window: the page under it does not scroll, and comes back where it was.
+  useEffect(() => {
+    if (!isEditing) return;
+    const scrollY = window.scrollY;
+    const html = document.documentElement;
+    const before = html.style.overflow;
+    html.style.overflow = 'hidden';
+    return () => {
+      html.style.overflow = before;
+      window.scrollTo(0, scrollY);
+    };
+  }, [isEditing]);
+
   // Automatically exit edit mode if user loses admin role
   useEffect(() => {
     if (!canEditFlow && isEditing) closeEditor(false);
@@ -429,10 +442,118 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
     [draftStage, editSelection]
   );
 
+  /**
+   * The editor as a full-window workspace (lead review, 9 December): drawn over the console, so the
+   * app sidebar, the stage chips and the intro text are out of sight while editing. "Close" returns
+   * to the Flow page and keeps the draft. The tour's cards (z-index 50) sit above it.
+   */
+  const editorWorkspace = (store: EditorStore, draft: S2PStageWorkflow) => (
+    <div className="fe-workspace-layer" role="region" aria-label={`Edit the ${draft.name} stage`}>
+      <FlowChecks.Provider value={flowChecks}>
+      <FlowEditor
+        editor={store}
+        nodeErrors={flowChecks.result.nodeErrors}
+        objectGroups={objectGroups}
+        onAskToEnable={onAskToEnable}
+        forcePanelsOpen={Boolean(tourTargetId)}
+        publishedStage={activeStageWorkflow}
+        loadFailed={
+          draftLoadFailed
+            ? {
+                onRetry: () => openEditor(activeStageWorkflow, true),
+                onOpenPublished: () => {
+                  persistenceRef.current?.clear();
+                  setDraftLoadFailed(false);
+                },
+              }
+            : null
+        }
+        narrowView={
+          <S2PStageCanvas
+            stage={draft}
+            isEditing={false}
+            showWorkings={showWorkings}
+            stepPhases={stepPhases}
+            selectedViewNodeId={null}
+            selectedEditNodeId={null}
+            selectedEditConnectorId={null}
+            nodeErrors={{}}
+            connectMode={false}
+            onSelectViewNode={() => {}}
+            onSelectEditNode={() => {}}
+            onSelectEditConnector={() => {}}
+            onMoveNode={() => {}}
+            onDeleteNode={() => {}}
+            onCreateConnector={() => {}}
+            onDropPaletteNode={() => {}}
+          />
+        }
+        heading={{
+          title: `Edit the ${draft.name} stage`,
+          kicker: `Stage ${draft.stageIndex} of 6`,
+          line: `Version ${latestVersion.version} in use`,
+          tip: 'Nothing changes for anyone until you publish.',
+        }}
+        onClose={() => closeEditor(false)}
+        extraTools={
+          <button
+            type="button"
+            onClick={handleResetStageToDefault}
+            className="fe-tb-btn"
+            aria-label="Reset to default"
+            data-tip="Reset to default: the stage as first set up. Undo brings the draft back."
+          >
+            <RotateCcw size={15} aria-hidden="true" />
+          </button>
+        }
+        actions={
+          <>
+            <DiscardDraftControl onDiscard={() => closeEditor(true)} />
+            <span
+              data-tour="tour-s2p-save-version"
+              className="inline-flex items-center"
+            >
+              <button
+                type="button"
+                onClick={blockingCount > 0 ? undefined : handleSaveEdit}
+                aria-disabled={blockingCount > 0 || undefined}
+                title={blockingCount > 0 ? fixFirstLabel(blockingCount) : undefined}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-medium whitespace-nowrap ${
+                  blockingCount > 0 ? 'wc-btn-unavailable cursor-not-allowed' : 'wc-btn-primary cursor-pointer'
+                }`}
+              >
+                <Save size={15} />
+                <span>Publish</span>
+              </button>
+            </span>
+          </>
+        }
+        properties={
+          <S2PEditorProperties
+            stage={draft}
+            selectedNode={selectedEditNode}
+            selectedConnector={selectedEditConnector}
+            selectedCount={editSelection.nodeIds.length + editSelection.connectorIds.length}
+            multiSelection={<SelectionProperties editor={store} />}
+            selectedNodeErrors={
+              selectedEditNode ? flowChecks.result.nodeErrors[selectedEditNode.id] ?? [] : []
+            }
+            tourTargetId={tourTargetId}
+            onUpdateNode={handleUpdateNode}
+            onDeleteNode={handleDeleteNode}
+            onUpdateConnector={handleUpdateConnector}
+            onDeleteConnector={handleDeleteConnector}
+          />
+        }
+      />
+      </FlowChecks.Provider>
+    </div>
+  );
+
   return (
     <div id="flow-diagram-region" className="space-y-5">
       {/* Thin progress strip directly under the top bar */}
-      {showProgressStrip && (
+      {showProgressStrip && !isEditing && (
         <div
           className="wc-card px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3"
           aria-live="polite"
@@ -490,7 +611,9 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
         </div>
       )}
 
-      {/* Mission, Show workings switch, Run today's cycle, Edit workflow & By stage | Whole map */}
+      {/* Mission, Show workings switch, Run today's cycle, Edit workflow & By stage | Whole map.
+          Hidden while the editor fills the window (lead review, 9 December). */}
+      {!isEditing && (
       <section className="wc-card p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-start sm:justify-between gap-4">
           <div className="space-y-1 max-w-3xl min-w-0 w-full sm:w-auto sm:flex-1">
@@ -678,10 +801,12 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
           </div>
         </div>
       </section>
+      )}
 
       {/* Row of SIX stage cards — neutral white; selected shown by 2px navy outline & bold title */}
       {/* While the part timeline is open the strip stays in view from lg up, so a row lower in the
           timeline still shows which stage it lights up (UI-15, 768px-high screens). */}
+      {!isEditing && (
       <section
         ref={stagesRef}
         aria-label="Six stages"
@@ -778,8 +903,9 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
           {S2P_STAGE_STRIP_NOTE}
         </p>
       </section>
+      )}
 
-      {partOpen && (
+      {partOpen && !isEditing && (
         <PartTimeline
           rows={partRows}
           onHighlightStage={setPartStageIndex}
@@ -789,136 +915,10 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
       )}
 
       {/* Main Diagram Area: Inline Editor / View-Only Stage Canvas OR Whole map */}
-      {viewMode === 'By stage' && displayedStageWorkflow ? (
-        <section className={isEditing ? '' : 'wc-card overflow-hidden'}>
-          {isEditing && editor && draftStage ? (
-            <div className="space-y-4">
-              {/* Editor header: what is being edited, and that nothing changes until it is published */}
-              <div className="flex flex-wrap items-end justify-between gap-3">
-                <div className="space-y-1 min-w-0">
-                  <h2 className="text-[24px] font-semibold leading-tight" style={{ letterSpacing: '-0.01em' }}>
-                    Edit the {draftStage.name} stage
-                  </h2>
-                  <p className="text-[13px]" style={{ color: 'var(--wc-navy-muted)' }}>
-                    Stage {draftStage.stageIndex} of 6 · Version {latestVersion.version} in use · Nothing changes for anyone until you publish.
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleResetStageToDefault}
-                    className="inline-flex items-center gap-1.5 px-2 py-2 text-[13px] font-medium cursor-pointer whitespace-nowrap"
-                    style={{ color: 'var(--wc-navy-muted)' }}
-                    title="Replace the draft with the stage as first set up. Undo brings it back."
-                  >
-                    <RotateCcw size={14} />
-                    <span>Reset to default</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setHistoryOpen((prev) => !prev)}
-                    aria-expanded={historyOpen}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 text-[13px] font-medium wc-btn-outline cursor-pointer whitespace-nowrap"
-                  >
-                    <History size={15} />
-                    <span>Version history ({workflowVersions.length})</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      closeEditor(false);
-                    }}
-                    title="Close the editor. The draft stays saved."
-                    className="inline-flex items-center gap-1.5 px-3 py-2 text-[13px] font-medium wc-btn-outline cursor-pointer whitespace-nowrap"
-                  >
-                    <X size={15} />
-                    <span>Close</span>
-                  </button>
-                </div>
-              </div>
-
-              <FlowChecks.Provider value={flowChecks}>
-              <FlowEditor
-                editor={editor}
-                nodeErrors={flowChecks.result.nodeErrors}
-                objectGroups={objectGroups}
-                onAskToEnable={onAskToEnable}
-                forcePanelsOpen={Boolean(tourTargetId)}
-                publishedStage={activeStageWorkflow}
-                loadFailed={
-                  draftLoadFailed
-                    ? {
-                        onRetry: () => openEditor(activeStageWorkflow, true),
-                        onOpenPublished: () => {
-                          persistenceRef.current?.clear();
-                          setDraftLoadFailed(false);
-                        },
-                      }
-                    : null
-                }
-                narrowView={
-                  <S2PStageCanvas
-                    stage={draftStage}
-                    isEditing={false}
-                    showWorkings={showWorkings}
-                    stepPhases={stepPhases}
-                    selectedViewNodeId={null}
-                    selectedEditNodeId={null}
-                    selectedEditConnectorId={null}
-                    nodeErrors={{}}
-                    connectMode={false}
-                    onSelectViewNode={() => {}}
-                    onSelectEditNode={() => {}}
-                    onSelectEditConnector={() => {}}
-                    onMoveNode={() => {}}
-                    onDeleteNode={() => {}}
-                    onCreateConnector={() => {}}
-                    onDropPaletteNode={() => {}}
-                  />
-                }
-                actions={
-                  <>
-                    <DiscardDraftControl onDiscard={() => closeEditor(true)} />
-                    <span
-                      data-tour="tour-s2p-save-version"
-                      className="inline-flex items-center"
-                    >
-                      <button
-                        type="button"
-                        onClick={blockingCount > 0 ? undefined : handleSaveEdit}
-                        aria-disabled={blockingCount > 0 || undefined}
-                        title={blockingCount > 0 ? fixFirstLabel(blockingCount) : undefined}
-                        className={`inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-medium whitespace-nowrap ${
-                          blockingCount > 0 ? 'wc-btn-unavailable cursor-not-allowed' : 'wc-btn-primary cursor-pointer'
-                        }`}
-                      >
-                        <Save size={15} />
-                        <span>Publish</span>
-                      </button>
-                    </span>
-                  </>
-                }
-                properties={
-                  <S2PEditorProperties
-                    stage={draftStage}
-                    selectedNode={selectedEditNode}
-                    selectedConnector={selectedEditConnector}
-                    selectedCount={editSelection.nodeIds.length + editSelection.connectorIds.length}
-                    multiSelection={<SelectionProperties editor={editor} />}
-                    selectedNodeErrors={
-                      selectedEditNode ? flowChecks.result.nodeErrors[selectedEditNode.id] ?? [] : []
-                    }
-                    tourTargetId={tourTargetId}
-                    onUpdateNode={handleUpdateNode}
-                    onDeleteNode={handleDeleteNode}
-                    onUpdateConnector={handleUpdateConnector}
-                    onDeleteConnector={handleDeleteConnector}
-                  />
-                }
-              />
-              </FlowChecks.Provider>
-            </div>
-          ) : (
+      {isEditing && editor && draftStage ? (
+        createPortal(editorWorkspace(editor, draftStage), document.body)
+      ) : viewMode === 'By stage' && displayedStageWorkflow ? (
+        <section className="wc-card overflow-hidden">
             <div className="p-6 space-y-5">
               {/* View Mode Stage Header */}
               <div className="flex flex-wrap items-start justify-between gap-4">
@@ -1015,7 +1015,6 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
                 </span>
               </div>
             </div>
-          )}
         </section>
       ) : (
         <WholeMapCanvas
