@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useStore } from '@xyflow/react';
 import type { S2PStageNode } from '../../../data/s2pStageWorkflows';
 import { objectKindName } from '../../../data/flowObjects';
 import { CASE_TYPE_LABELS } from '../../../data/access/caseTypeLabels';
 import { money } from '../../../data/s2pStory';
 import { boxMinHeight, boxShape } from './boxGeometry';
 import { useFlowChecksValue } from './flowChecksContext';
+import './flowObjectsUi.css';
 
 /**
  * How a box looks, on the canvas and under the pointer while it is dragged from "Objects".
@@ -18,6 +20,23 @@ const PERFORMED_BY_WORD: Record<string, string> = {
   'System job': 'System',
   External: 'External',
 };
+
+/**
+ * QA polish: below 100% a box's text grows a little in canvas units, up to 15%, so its kind
+ * label, title and meta stay legible at the 75 to 82% the editor opens at (kind label about 9.5 px
+ * on screen at 75%). Under 60% it tapers back to none: an overview is read by its shapes.
+ */
+export const TEXT_BOOST_MAX = 1.15;
+export function textBoost(zoom: number): number {
+  if (!(zoom > 0) || zoom >= 1) return 1;
+  const wanted = Math.min(TEXT_BOOST_MAX, 0.95 / zoom);
+  const full = Math.max(1, wanted);
+  if (zoom >= 0.6) return Math.round(full * 1000) / 1000;
+  const t = Math.max(0, Math.min(1, (zoom - 0.5) / 0.1));
+  return Math.round((1 + (full - 1) * t) * 1000) / 1000;
+}
+
+const zoomOf = (s: { transform: [number, number, number] }) => s.transform[2];
 
 const numbered = (code: string) => /^\d+\.\d+$/.test(code);
 
@@ -152,6 +171,9 @@ export const FlowBoxVisual: React.FC<FlowBoxVisualProps> = ({
   const outcomes = !node.compact && !isPill && node.objectKind && node.outcomes && node.outcomes.length > 0 ? node.outcomes : [];
   // FE-02: a box dropped from "Objects" settles with a short ease (it mounts with its title in edit mode).
   const [entering] = useState(Boolean(editingTitle));
+  const boost = textBoost(useStore(zoomOf));
+  const badged = Boolean(errors && errors.length) || warnings.length > 0;
+  const style: React.CSSProperties & { '--fe-tb': number } = { minHeight: minH ?? boxMinHeight(node), '--fe-tb': boost };
 
   const className = [
     'fe-box',
@@ -166,6 +188,7 @@ export const FlowBoxVisual: React.FC<FlowBoxVisualProps> = ({
     preview ? 'is-preview' : '',
     entering ? 'is-entering' : '',
     node.compact ? 'is-compact' : '',
+    badged ? 'has-badge' : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -173,7 +196,7 @@ export const FlowBoxVisual: React.FC<FlowBoxVisualProps> = ({
   return (
     <div
       className={className}
-      style={{ minHeight: minH ?? boxMinHeight(node) }}
+      style={style}
       data-tour={preview ? undefined : node.tourAnchorId}
     >
       {shape === 'decision' && (

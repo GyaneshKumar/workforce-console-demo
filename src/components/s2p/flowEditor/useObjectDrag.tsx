@@ -8,12 +8,14 @@ import { FlowBoxVisual } from './FlowBoxVisual';
 import { nodeRect, type BoxNode, type ConnectorEdge } from './flowMapping';
 import type { FlowObjectItem } from './objectTypes';
 import { createBlankNode } from './stageOps';
+import { pickInsertTarget, readInsertTargets, type InsertTarget, type ScreenRect } from './insertHit';
 
 /**
  * FE-02: drag an object from "Objects" with pointer events (not the browser's drag and drop).
  * The real box, at the canvas's zoom, sits under the pointer from the first pixel; over the
- * canvas it shows alignment guides, over a connector the connector highlights with "Insert here",
- * anywhere else it fades and dropping does nothing. Escape cancels.
+ * canvas it shows alignment guides; with the box's centre in a 16 px corridor along a connector
+ * (its label and arrowhead included) the connector highlights with "Insert here"; anywhere else
+ * it fades and dropping does nothing. Escape cancels.
  */
 
 export interface ObjectDragView {
@@ -42,6 +44,8 @@ export function useObjectDrag({ canvasRef, getStage, onDrop }: Options) {
   const cleanupRef = useRef<(() => void) | null>(null);
   /** True right after a drag, so the click that follows pointerup does not add a second box. */
   const suppressClick = useRef(false);
+  /** The connectors' drawn paths in screen pixels, read again when the view or the edges change. */
+  const insertCache = useRef<{ key: string; targets: InsertTarget[]; labels: ScreenRect[] } | null>(null);
 
   const publish = (next: ObjectDragView | null) => {
     const prev = viewRef.current;
@@ -79,8 +83,16 @@ export function useObjectDrag({ canvasRef, getStage, onDrop }: Options) {
     const hit = document.elementFromPoint(x, y);
     const canvas = canvasRef.current;
     const overCanvas = Boolean(canvas && hit && canvas.contains(hit) && !hit.closest('.react-flow__node-toolbar'));
-    const edgeEl = overCanvas ? hit?.closest('.react-flow__edge') : null;
-    const edgeId = edgeEl?.getAttribute('data-id') ?? null;
+    // The preview is centred on the pointer, so the pointer is the dragged box's centre.
+    // Over a box itself (not one of its side dots, which sit where a connector arrives) nothing is inserted.
+    const overBox = Boolean(
+      canvas &&
+        Array.from(canvas.querySelectorAll<HTMLElement>('.react-flow__node')).some((el) => {
+          const r = el.getBoundingClientRect();
+          return x > r.left && x < r.right && y > r.top && y < r.bottom;
+        })
+    );
+    const edgeId = overCanvas && canvas && !overBox ? insertTargetAt(canvas, { x, y }) : null;
     let guides: Guide[] = [];
     held.current = { dx: 0, dy: 0 };
     if (overCanvas && !edgeId && !altKey) {
@@ -94,7 +106,16 @@ export function useObjectDrag({ canvasRef, getStage, onDrop }: Options) {
     publish({ item, overCanvas, edgeId, guides });
   };
 
+  const insertTargetAt = (canvas: HTMLElement, centre: { x: number; y: number }): string | null => {
+    const vp = rf.getViewport();
+    const r = canvas.getBoundingClientRect();
+    const key = `${vp.x}|${vp.y}|${vp.zoom}|${r.left}|${r.top}|${rf.getEdges().map((e) => e.id).join(',')}`;
+    if (insertCache.current?.key !== key) insertCache.current = { key, ...readInsertTargets(canvas) };
+    return pickInsertTarget(centre, insertCache.current.targets, insertCache.current.labels);
+  };
+
   const end = () => {
+    insertCache.current = null;
     cleanupRef.current?.();
     cleanupRef.current = null;
     document.body.classList.remove('fe-dragging-object');

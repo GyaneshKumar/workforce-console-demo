@@ -1,5 +1,6 @@
 import { checkFlow, type FlowCheckContext, type FlowIssue } from '../../../data/flowRules';
-import { employeeOfNode, objectKindOf } from '../../../data/flowObjects';
+import { allFlowObjects, employeeOfNode, objectKindOf } from '../../../data/flowObjects';
+import { missingFieldsMessage, missingNeededFields } from './requiredFields';
 import type { S2PStageWorkflow } from '../../../data/s2pStageWorkflows';
 import { connectorContent, nodeContent } from '../../../domain/flowLayoutChange';
 
@@ -15,7 +16,13 @@ import { connectorContent, nodeContent } from '../../../domain/flowLayoutChange'
  *   "Already in the published version" as a warning and does not block publishing. Anything new or
  *   changed blocks. A step whose digital employee is not enabled always blocks: that comes from
  *   the organisation's switch, not from the flow, and FE-06 says it blocks publish. [decide]
+ * - QA polish: a box made from "Objects" whose role, system, limit or time limit is still empty is
+ *   an error in plain words ("5.5 Check the bank letter needs a role. Set it in Properties."),
+ *   rule id `F1`.
  */
+
+/** A box made from "Objects" that still needs fields (requiredFields.ts). */
+export const MISSING_FIELDS_RULE = 'F1';
 
 /** Sofia's `flowStepEnablementProblems` shape, read for one stage. */
 export interface StepEnablementProblem {
@@ -99,6 +106,13 @@ export function withoutRepeats(issues: FlowIssue[]): FlowIssue[] {
 /** The issues of one stage with the enablement problems folded in. */
 function stageIssues(workflow: S2PStageWorkflow, ctx: FlowChecksContext): { issues: FlowIssue[]; notEnabled: Map<string, { employeeId: string; name: string }> } {
   const issues = withoutRepeats(checkFlow(workflow, ctx));
+  if (workflow.nodes.some((n) => n.objectId)) {
+    const objects = new Map(allFlowObjects({ ...ctx, workflow }).map((o) => [o.id, o]));
+    for (const node of workflow.nodes) {
+      const missing = node.objectId ? missingNeededFields(node, objects.get(node.objectId)) : [];
+      if (missing.length) issues.push({ ruleId: MISSING_FIELDS_RULE, level: 'error', message: missingFieldsMessage(node, missing), nodeId: node.id });
+    }
+  }
   const notEnabled = new Map<string, { employeeId: string; name: string }>();
   const problems = ctx.enablementProblems?.(workflow) ?? [];
   for (const p of problems) {

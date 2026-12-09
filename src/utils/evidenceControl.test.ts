@@ -166,7 +166,8 @@ describe('CFO tour (section 5)', () => {
 
   it('keeps the admin workflow tour', () => {
     const admin = TOUR_TRACKS.find((t) => t.id === 'admin-workflow')!;
-    expect(admin.steps).toHaveLength(5);
+    // QA polish: five cards rewritten for the flow editor and two added (drag an object in, Auto arrange).
+    expect(admin.steps).toHaveLength(7);
     expect(admin.steps[0].title).toBe('Only admins can edit');
   });
 });

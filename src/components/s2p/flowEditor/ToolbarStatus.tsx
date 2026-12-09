@@ -8,6 +8,12 @@ import type { BoxNode, ConnectorEdge } from './flowMapping';
 import { ThingsToFix } from './ThingsToFix';
 import './flowObjectsUi.css';
 
+/** Opens the "things to fix" list (a press on "Publish" while it is unavailable). */
+export const OPEN_THINGS_TO_FIX_EVENT = 'fe-open-things-to-fix';
+export function openThingsToFix(): void {
+  window.dispatchEvent(new CustomEvent(OPEN_THINGS_TO_FIX_EVENT));
+}
+
 /**
  * The toolbar chip (FE-05): "2 things to fix" or "Ready to publish". It opens the list; choosing a
  * row centres the canvas on that box or connector and selects it. It also outlines connectors
@@ -20,6 +26,19 @@ export const ToolbarStatus: React.FC<{ editor: EditorStore }> = ({ editor }) => 
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const chipRef = useRef<HTMLButtonElement>(null);
+
+  // "Publish" pressed while there are things to fix: the list opens, its first row focused.
+  useEffect(() => {
+    const onOpen = () => {
+      setOpen(true);
+      window.requestAnimationFrame(() => {
+        const root = wrapRef.current;
+        (root?.querySelector<HTMLElement>('.fe-ttf-pick') ?? root?.querySelector<HTMLElement>('.fe-ttf-head button'))?.focus();
+      });
+    };
+    window.addEventListener(OPEN_THINGS_TO_FIX_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_THINGS_TO_FIX_EVENT, onOpen);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
