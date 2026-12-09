@@ -86,6 +86,7 @@ import { GO_LIVE_DAY_ISO } from '../data/firstDayCase';
 import { timeLeftLine } from '../data/s2pCases';
 import type { OperationalCase } from '../types/console';
 import { setupApprovalCase, type SetupApprovalKind } from './setupApproval';
+import { PAUSED_WAS_DISABLED, resumedBySetupProposal } from '../data/setup/enablement';
 
 /** What an Inbox row of set-up is: one of IN-01's approvals, a request (sent back, a go-live task), or information. */
 export type SetupInboxItemKind =
@@ -309,12 +310,14 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
   for (const a of state.digital.assignments) {
     const name = catalogueEntry(a.employeeId)?.name ?? a.employeeId;
     if (a.status === 'waiting') {
-      const question = `Let the ${name} work under ${roleName(a.roleId)}?`;
+      // Access spec 14.2, item 3: enabled again during set-up, a paused assignment comes back to its owner to resume.
+      const resuming = resumedBySetupProposal(state, a.id) !== undefined;
+      const question = resuming ? `Resume the ${name} under ${roleName(a.roleId)} in "proposes only"?` : `Let the ${name} work under ${roleName(a.roleId)}?`;
       const record = setupApprovalCase({
         ...held,
         id: a.id, kind: 'agent-assignment', question, concernsRoleId: a.roleId, raisedBy: { kind: 'person', id: a.proposedById },
         raisedByLabel: setupPersonWithLabel(state, a.proposedById), raiserRoleIds: ['admin'], raisedAt: isoAt(assignmentProposedDay(a), a.proposedAt),
-        stage: 'invoice', stageLine: 'Set-up stage 7 · Digital employees',
+        stage: 'invoice', stageLine: resuming ? `Set-up stage 7 · Digital employees · ${PAUSED_WAS_DISABLED}` : 'Set-up stage 7 · Digital employees',
       });
       const decider = setupRequestDecider(state, a.roleId).roleId;
       items.push({ id: a.id, kind: 'agent-assignment', inboxKind: 'decision', stageId: 'digital-employees', question, sentLine: `${setupPersonWithLabel(state, a.proposedById)} · ${assignmentProposedDay(a)}, ${a.proposedAt}`, timer: requestTimerText(decider, { state }), record, roleId: a.roleId, assignmentId: a.id, deciderIds: whoMay(state, (p) => decideAssignmentRefusal(state, p, a.id) === null), waitsOnRoleId: decider });

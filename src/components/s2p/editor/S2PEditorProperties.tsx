@@ -10,6 +10,14 @@ import {
   S2PStageNode,
   S2PStageWorkflow,
 } from '../../../data/s2pStageWorkflows';
+import { objectKindName } from '../../../data/flowObjects';
+import { NotEnabledBand, ObjectFields } from '../flowEditor/ObjectFields';
+
+const CONNECTOR_ROUTINGS: { id: 'curved' | 'right-angled' | 'straight'; label: string }[] = [
+  { id: 'curved', label: 'Curved' },
+  { id: 'right-angled', label: 'Right-angled' },
+  { id: 'straight', label: 'Straight' },
+];
 
 interface S2PEditorPropertiesProps {
   stage: S2PStageWorkflow;
@@ -18,6 +26,8 @@ interface S2PEditorPropertiesProps {
   selectedNodeErrors: string[];
   /** Boxes and connectors selected on the canvas; several show "4 objects selected". */
   selectedCount?: number;
+  /** Shown for a multiple selection: the editor's align and arrange actions (SelectionProperties). */
+  multiSelection?: React.ReactNode;
   tourTargetId?: string;
   onUpdateNode: (nodeId: string, patch: Partial<S2PStageNode>) => void;
   onDeleteNode: (nodeId: string) => void;
@@ -65,6 +75,7 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
   selectedConnector,
   selectedNodeErrors,
   selectedCount = 0,
+  multiSelection,
   tourTargetId,
   onUpdateNode,
   onDeleteNode,
@@ -112,14 +123,16 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
           >
             <div className="min-w-0">
               <div className="text-[12px] font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
-                {selectedNode.nodeKind === 'process'
+                {selectedNode.objectKind
+                  ? objectKindName(selectedNode.objectKind)
+                  : selectedNode.nodeKind === 'process'
                   ? 'Process step'
                   : selectedNode.nodeKind === 'decision'
                     ? 'Decision'
                     : selectedNode.nodeKind === 'approval'
                       ? 'Approval'
-                      : 'Invoke digital employee'}{' '}
-                · {selectedNode.code}
+                      : 'Invoke digital employee'}
+                {selectedNode.code ? ` · ${selectedNode.code}` : ''}
               </div>
               <h3 className="font-display text-[17px] font-medium leading-snug wc-wrap-anywhere">
                 {selectedNode.title || 'Untitled step'}
@@ -154,6 +167,8 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
               ))}
             </div>
           )}
+
+          <NotEnabledBand node={selectedNode} stage={stage} onUpdateNode={onUpdateNode} />
 
           {/* Common fields for ALL nodes: name, short description, owner, SLA */}
           <label className="block space-y-1 text-[12.5px]">
@@ -203,6 +218,10 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
             </span>
           </button>
 
+          {/* A box made from the "Objects" list asks for its own fields (Rohan 15.1); older boxes keep theirs. */}
+          {selectedNode.objectKind && <ObjectFields node={selectedNode} stage={stage} onUpdateNode={onUpdateNode} />}
+
+          {!selectedNode.objectKind && (
           <div className="grid grid-cols-3 gap-2">
             <label className="col-span-2 block space-y-1 text-[12.5px]">
               <span className="font-medium block" style={{ color: 'var(--wc-navy-muted)' }}>
@@ -243,9 +262,10 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
               />
             </label>
           </div>
+          )}
 
           {/* PROCESS STEP SPECIFIC */}
-          {selectedNode.nodeKind === 'process' && (
+          {!selectedNode.objectKind && selectedNode.nodeKind === 'process' && (
             <div
               className="pt-2.5 space-y-3"
               style={{ borderTop: '1px solid var(--wc-border)' }}
@@ -374,7 +394,7 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
           )}
 
           {/* INVOKE DIGITAL EMPLOYEE SPECIFIC */}
-          {selectedNode.nodeKind === 'invoke-digital' && (
+          {!selectedNode.objectKind && selectedNode.nodeKind === 'invoke-digital' && (
             <div
               className="pt-2.5 space-y-3"
               style={{ borderTop: '1px solid var(--wc-border)' }}
@@ -445,7 +465,7 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
           )}
 
           {/* DECISION SPECIFIC */}
-          {selectedNode.nodeKind === 'decision' && (
+          {!selectedNode.objectKind && selectedNode.nodeKind === 'decision' && (
             <div
               className="pt-2.5 space-y-3"
               style={{ borderTop: '1px solid var(--wc-border)' }}
@@ -585,7 +605,7 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
           )}
 
           {/* APPROVAL SPECIFIC */}
-          {selectedNode.nodeKind === 'approval' && (
+          {!selectedNode.objectKind && selectedNode.nodeKind === 'approval' && (
             <div
               ref={approvalSectionRef}
               data-tour="tour-s2p-approval-props"
@@ -780,6 +800,39 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
             />
           </label>
 
+          {/* FE-03: this connector's routing, and "Straighten" to remove its bend points. */}
+          <div className="space-y-1 text-[12.5px]">
+            <span className="font-medium block" style={{ color: 'var(--wc-navy-muted)' }}>
+              Line
+            </span>
+            <div className="flex gap-1" role="radiogroup" aria-label="Line">
+              {CONNECTOR_ROUTINGS.map((r) => {
+                const on = (selectedConnector.routing ?? 'curved') === r.id;
+                return (
+                  <button
+                    key={r.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    onClick={() => onUpdateConnector(selectedConnector.id, { routing: r.id === 'curved' ? undefined : r.id })}
+                    className={`flex-1 px-2 py-1.5 text-[12.5px] font-medium cursor-pointer wc-control ${on ? 'wc-btn-primary' : 'wc-btn-outline'}`}
+                  >
+                    {r.label}
+                  </button>
+                );
+              })}
+            </div>
+            {Boolean(selectedConnector.bends?.length) && (
+              <button
+                type="button"
+                onClick={() => onUpdateConnector(selectedConnector.id, { bends: undefined })}
+                className="w-full mt-1.5 px-2.5 py-1.5 text-[12.5px] font-medium wc-btn-outline cursor-pointer"
+              >
+                Straighten
+              </button>
+            )}
+          </div>
+
           <label className="block space-y-1 text-[12.5px]">
             <span className="font-medium block" style={{ color: 'var(--wc-navy-muted)' }}>
               Condition (optional)
@@ -845,15 +898,15 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
       )}
 
       {/* SEVERAL SELECTED */}
-      {!selectedNode && !selectedConnector && selectedCount > 1 && (
-        <div className="space-y-2">
-          <h3 className="font-display text-[17px] font-medium">{selectedCount} objects selected</h3>
-          <p className="text-[13px] leading-relaxed" style={{ color: 'var(--wc-navy-muted)' }}>
-            Drag any of them to move them together. Duplicate or delete them from the bar above the selection, or press Delete.
-          </p>
-          {/* EXTENSION POINT (FE-04): the align and arrange actions for a multiple selection go here. */}
-        </div>
-      )}
+      {!selectedNode && !selectedConnector && selectedCount > 1 &&
+        (multiSelection ?? (
+          <div className="space-y-2">
+            <h3 className="font-display text-[17px] font-medium">{selectedCount} objects selected</h3>
+            <p className="text-[13px] leading-relaxed" style={{ color: 'var(--wc-navy-muted)' }}>
+              Drag any of them to move them together. Duplicate or delete them from the bar above the selection, or press Delete.
+            </p>
+          </div>
+        ))}
 
       {/* NOTHING SELECTED */}
       {!selectedNode && !selectedConnector && selectedCount <= 1 && (

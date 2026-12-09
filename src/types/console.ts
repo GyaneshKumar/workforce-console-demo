@@ -225,9 +225,10 @@ export interface OperationalCase {
   /**
    * Access spec section 14.3: a case about enabling a digital employee for the organisation: the
    * information item sent when it was disabled, or the `agent-assignment` case that resumes one of
-   * its former assignments (in "proposes only") after it was enabled again.
+   * its former assignments (in "proposes only") after it was enabled again, or "Ask to enable": a
+   * request to the Admin from the flow editor, closed when the Admin enables it or declines.
    */
-  enablement?: { employeeId: string; kind: 'disabled-notice' | 'resume'; assignmentId?: string; roleId?: RoleId };
+  enablement?: { employeeId: string; kind: 'disabled-notice' | 'resume' | 'ask'; assignmentId?: string; roleId?: RoleId };
 }
 
 /** K9: the proposed change a `config-change` case holds. Nothing takes effect until approval. */
@@ -454,7 +455,7 @@ export interface TourInboxStep {
 export type JoinerTourAction = 'joiner-sync' | 'joiner-try-conflict' | 'joiner-approve';
 
 /** 'switch-on' (D3): Demo controls' "Switch on three more digital employees", when the presenter has not. */
-export type TourStepAction = 'wait-for-evidence' | 'evidence-received' | 'file-refund-claim' | 'switch-on' | SetupTourAction | SetupTourMove | JoinerTourAction;
+export type TourStepAction = 'wait-for-evidence' | 'evidence-received' | 'file-refund-claim' | 'switch-on' | 'disable-tour-employee' | SetupTourAction | SetupTourMove | JoinerTourAction;
 
 export type TourTrackId = 'source-to-pay' | 'admin-workflow' | 'new-organisation' | 'new-person-joins' | 'more-digital-employees';
 

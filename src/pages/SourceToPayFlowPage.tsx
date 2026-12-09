@@ -2,7 +2,6 @@ import { heldForBankChange } from '../data/cfoData';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { switchedOnNames, withSwitchedOnStep } from '../domain/switchOn';
 import {
-  AlertCircle,
   History,
   Lock,
   Pencil,
@@ -24,6 +23,13 @@ import {
 } from '../components/s2p/flowEditor/editorStore';
 import { draftPersistence, type DraftPersistence } from '../components/s2p/flowEditor/draftStorage';
 import { deleteObjects, patchConnector, patchNode } from '../components/s2p/flowEditor/stageOps';
+import { FlowChecks } from '../components/s2p/flowEditor/flowChecksContext';
+import { SelectionProperties } from '../components/s2p/flowEditor/FlowArrangeMenus';
+import { DiscardDraftControl } from '../components/s2p/flowEditor/DiscardDraftControl';
+import { fixFirstLabel, runFlowChecks } from '../components/s2p/flowEditor/flowChecks';
+import { useEditorChecks } from '../components/s2p/flowEditor/useEditorChecks';
+import type { FlowConnectedSystem } from '../data/flowObjects';
+import type { SetupState } from '../data/setupData';
 import type { WorkspaceId } from '../workspace/workspace';
 import {
   S2P_MISSION,
@@ -41,8 +47,6 @@ import {
   S2PStageWorkflow,
   S2PWorkflowVersion,
   WorkflowProposal,
-  StageValidationErrors,
-  validateStageWorkflow,
   workflowsToS2PStages,
 } from '../data/s2pStageWorkflows';
 import { hashOpensPartTimeline, partStageRows } from '../data/s2pPartTimeline';
@@ -70,6 +74,11 @@ interface SourceToPayFlowPageProps {
   onOpenCase: (caseId: string) => void;
   /** K19: the flow editor's draft is kept per workspace. */
   workspaceId?: WorkspaceId;
+  /** Kiran 14.4: the workspace's enabled digital employees (in its set-up state) and connected systems. */
+  setup?: SetupState;
+  connectedSystems?: readonly FlowConnectedSystem[];
+  /** Iris FE-06 "Ask to enable" in "Objects"; given only to a person who may edit the flow and not enable. */
+  onAskToEnable?: (employeeId: string) => void;
 }
 
 function cloneSingleStage(stage: S2PStageWorkflow): S2PStageWorkflow {
@@ -88,6 +97,9 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
   cases,
   onOpenCase,
   workspaceId = 'sample',
+  setup,
+  connectedSystems,
+  onAskToEnable,
 }) => {
   // "Follow the part end to end" (R10): opened from Home by the address, closed here.
   const [partOpen, setPartOpen] = useState<boolean>(() => hashOpensPartTimeline(window.location.hash));
@@ -147,16 +159,14 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
   const [editor, setEditor] = useState<EditorStore | null>(null);
   const editorRef = useRef<EditorStore | null>(null);
   const persistenceRef = useRef<DraftPersistence | null>(null);
-  const [discardAsk, setDiscardAsk] = useState<boolean>(false);
   /** FE-05: the kept draft was there but could not be read; the editor shows the published version under a notice. */
   const [draftLoadFailed, setDraftLoadFailed] = useState<boolean>(false);
   const isEditing = editor !== null;
   const draftStage = useOptionalEditorState(editor, (s) => s.stage, null);
   const editSelection = useOptionalEditorState(editor, (s) => s.selection, EMPTY_SELECTION);
-  const [validationErrors, setValidationErrors] = useState<StageValidationErrors>({
-    stageErrors: [],
-    nodeErrors: {},
-  });
+  // FE-05 "Things to fix" and FE-06: checks of the draft on every change, and the "Objects" list.
+  const { value: flowChecks, objectGroups } = useEditorChecks({ editor, workflows, setup, connectedSystems, workspaceId });
+  const blockingCount = flowChecks.result.blocking.length;
 
   const [isAnimating, setIsAnimating] = useState<boolean>(false);
   const [hasAnimatedRun, setHasAnimatedRun] = useState<boolean>(cycleRan);
@@ -206,7 +216,6 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
       editorRef.current = store;
       persistenceRef.current = persistence;
       setEditor(store);
-      setDiscardAsk(false);
       return store;
     },
     [workspaceId, latestVersion.version]
@@ -223,7 +232,6 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
     editorRef.current = null;
     persistenceRef.current = null;
     setEditor(null);
-    setDiscardAsk(false);
     setDraftLoadFailed(false);
   }, []);
 
@@ -248,7 +256,6 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
 
     const exitDraftWithoutSaving = () => {
       if (editorRef.current) closeEditor(false);
-      setValidationErrors({ stageErrors: [], nodeErrors: {} });
     };
 
     const openStage6DraftAndSelect = (nodeId: string) => {
@@ -258,7 +265,6 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
       setViewMode('By stage');
       setSelectedStep(null);
       setSavedBanner(null);
-      setValidationErrors({ stageErrors: [], nodeErrors: {} });
       const current = editorRef.current;
       const store = current && current.getState().stage.stageIndex === 6 ? current : openEditor(stage6, false);
       store.select({ nodeIds: [nodeId], connectorIds: [] });
@@ -317,14 +323,6 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
   const displayedStageWorkflow =
     isEditing && draftStage ? draftStage : activeStageWorkflow;
 
-  const hasValidationErrors =
-    validationErrors.stageErrors.length > 0 ||
-    Object.keys(validationErrors.nodeErrors).length > 0;
-
-  // Validation runs again on every change once a publish has shown problems.
-  useEffect(() => {
-    if (draftStage && hasValidationErrors) setValidationErrors(validateStageWorkflow(draftStage));
-  }, [draftStage]);
 
   const startCycleAnimation = undefined;
   void startCycleAnimation;
@@ -363,7 +361,6 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
     if (!canEditFlow || !activeStageWorkflow) return;
     setViewMode('By stage');
     setSelectedStep(null);
-    setValidationErrors({ stageErrors: [], nodeErrors: {} });
     setSavedBanner(null);
     openEditor(activeStageWorkflow, true);
   };
@@ -377,14 +374,11 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
 
   const handleSaveEdit = () => {
     if (!draftStage || !editor) return;
-    const errors = validateStageWorkflow(draftStage);
-    if (
-      errors.stageErrors.length > 0 ||
-      Object.keys(errors.nodeErrors).length > 0
-    ) {
-      setValidationErrors(errors);
-      const firstOffendingId = Object.keys(errors.nodeErrors)[0];
-      if (firstOffendingId) editor.select({ nodeIds: [firstOffendingId], connectorIds: [] });
+    // The checks run again now, so an edit made a moment ago is never published unchecked.
+    const checked = runFlowChecks(draftStage, flowChecks.published, flowChecks.input);
+    if (checked.blocking.length > 0) {
+      const first = checked.blocking[0];
+      if (first.nodeId) editor.select({ nodeIds: [first.nodeId], connectorIds: [] });
       return;
     }
 
@@ -393,7 +387,6 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
     // Published (proposed): the draft and its history end here.
     editor.clearHistory();
     closeEditor(true);
-    setValidationErrors({ stageErrors: [], nodeErrors: {} });
     setSavedBanner(saved.banner);
   };
 
@@ -422,7 +415,7 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
 
   const selectedEditNode = useMemo(
     () =>
-      editSelection.nodeIds.length === 1
+      editSelection.nodeIds.length === 1 && editSelection.connectorIds.length === 0
         ? draftStage?.nodes.find((n) => n.id === editSelection.nodeIds[0]) ?? null
         : null,
     [draftStage, editSelection]
@@ -834,7 +827,6 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
                     type="button"
                     onClick={() => {
                       closeEditor(false);
-                      setValidationErrors({ stageErrors: [], nodeErrors: {} });
                     }}
                     title="Close the editor. The draft stays saved."
                     className="inline-flex items-center gap-1.5 px-3 py-2 text-[13px] font-medium wc-btn-outline cursor-pointer whitespace-nowrap"
@@ -845,44 +837,12 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
                 </div>
               </div>
 
-              {/* Validation Error Summary */}
-              {hasValidationErrors && (
-                <div
-                  role="alert"
-                  className="px-4 py-3 flex flex-col gap-1.5 wc-control"
-                  style={{
-                    backgroundColor: 'var(--wc-bad-soft)',
-                    border: '1px solid var(--wc-brick)',
-                    color: 'var(--wc-navy)',
-                  }}
-                >
-                  <div className="flex items-center gap-2 text-[13px] font-semibold">
-                    <AlertCircle size={15} style={{ color: 'var(--wc-brick)' }} />
-                    <span>Cannot publish yet. Fix the following:</span>
-                  </div>
-                  <ul className="pl-6 list-disc text-[12px] space-y-0.5">
-                    {Object.entries(validationErrors.nodeErrors).map(([nodeId, errs]) => {
-                      const n = draftStage.nodes.find((item) => item.id === nodeId);
-                      return (
-                        <li key={nodeId}>
-                          <button
-                            type="button"
-                            onClick={() => editor.select({ nodeIds: [nodeId], connectorIds: [] })}
-                            className="font-medium underline underline-offset-2 cursor-pointer text-left"
-                          >
-                            {n ? `${n.code} ${n.title}` : nodeId}
-                          </button>
-                          : {errs.join(', ')}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              )}
-
+              <FlowChecks.Provider value={flowChecks}>
               <FlowEditor
                 editor={editor}
-                nodeErrors={validationErrors.nodeErrors}
+                nodeErrors={flowChecks.result.nodeErrors}
+                objectGroups={objectGroups}
+                onAskToEnable={onAskToEnable}
                 forcePanelsOpen={Boolean(tourTargetId)}
                 publishedStage={activeStageWorkflow}
                 loadFailed={
@@ -918,53 +878,19 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
                 }
                 actions={
                   <>
-                    {discardAsk ? (
-                      <span
-                        role="group"
-                        aria-label="Discard this draft?"
-                        className="inline-flex flex-wrap items-center gap-2 px-3 py-1.5 wc-control"
-                        style={{ border: '1px solid var(--wc-border-strong)', backgroundColor: 'var(--wc-card)' }}
-                      >
-                        <span className="text-[13px]">Discard this draft? The published version stays as it is.</span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            closeEditor(true);
-                            setValidationErrors({ stageErrors: [], nodeErrors: {} });
-                          }}
-                          className="px-3 py-1 text-[13px] font-medium wc-btn-primary cursor-pointer"
-                        >
-                          Discard
-                        </button>
-                        <button
-                          type="button"
-                          autoFocus
-                          onClick={() => setDiscardAsk(false)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Escape') setDiscardAsk(false);
-                          }}
-                          className="px-3 py-1 text-[13px] font-medium wc-btn-outline cursor-pointer"
-                        >
-                          Keep editing
-                        </button>
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setDiscardAsk(true)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-medium wc-btn-outline cursor-pointer whitespace-nowrap"
-                      >
-                        <span>Discard draft</span>
-                      </button>
-                    )}
+                    <DiscardDraftControl onDiscard={() => closeEditor(true)} />
                     <span
                       data-tour="tour-s2p-save-version"
-                      className="inline-flex flex-wrap items-center gap-2"
+                      className="inline-flex items-center"
                     >
                       <button
                         type="button"
-                        onClick={handleSaveEdit}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-medium wc-btn-primary cursor-pointer whitespace-nowrap"
+                        onClick={blockingCount > 0 ? undefined : handleSaveEdit}
+                        aria-disabled={blockingCount > 0 || undefined}
+                        title={blockingCount > 0 ? fixFirstLabel(blockingCount) : undefined}
+                        className={`inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-medium whitespace-nowrap ${
+                          blockingCount > 0 ? 'wc-btn-unavailable cursor-not-allowed' : 'wc-btn-primary cursor-pointer'
+                        }`}
                       >
                         <Save size={15} />
                         <span>Publish</span>
@@ -977,9 +903,10 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
                     stage={draftStage}
                     selectedNode={selectedEditNode}
                     selectedConnector={selectedEditConnector}
-                    selectedCount={editSelection.nodeIds.length || editSelection.connectorIds.length}
+                    selectedCount={editSelection.nodeIds.length + editSelection.connectorIds.length}
+                    multiSelection={<SelectionProperties editor={editor} />}
                     selectedNodeErrors={
-                      selectedEditNode ? validationErrors.nodeErrors[selectedEditNode.id] ?? [] : []
+                      selectedEditNode ? flowChecks.result.nodeErrors[selectedEditNode.id] ?? [] : []
                     }
                     tourTargetId={tourTargetId}
                     onUpdateNode={handleUpdateNode}
@@ -989,6 +916,7 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
                   />
                 }
               />
+              </FlowChecks.Provider>
             </div>
           ) : (
             <div className="p-6 space-y-5">

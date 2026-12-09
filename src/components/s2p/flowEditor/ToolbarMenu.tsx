@@ -8,6 +8,8 @@ export interface MenuItem {
   /** Shown greyed; `disabledReason` is its tooltip. */
   disabled?: boolean;
   disabledReason?: string;
+  /** An on/off item (Snap to grid): a check box, not one of a set. */
+  toggle?: boolean;
   /** A thin line above this item. */
   divider?: boolean;
   onSelect: () => void;
@@ -106,7 +108,7 @@ export const ToolbarMenu: React.FC<ToolbarMenuProps> = ({
               {item.divider && <div className="fe-menu-divider" role="separator" />}
               <button
                 type="button"
-                role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
+                role={item.checked === undefined ? 'menuitem' : item.toggle ? 'menuitemcheckbox' : 'menuitemradio'}
                 aria-checked={item.checked}
                 aria-disabled={item.disabled || undefined}
                 title={item.disabled ? item.disabledReason : undefined}

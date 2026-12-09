@@ -211,7 +211,96 @@ const DisableDialog: React.FC<{
   );
 };
 
-export const EnableSwitch: React.FC<{ control: EnablementControl; employeeId: string; className?: string }> = ({ control, employeeId, className = '' }) => {
+/** "Ask to enable" requests waiting for an Admin: each closes when it is enabled, or declined with a reason. */
+const AskRequests: React.FC<{ view: ReturnType<typeof enableSwitchView>; onDecline: (caseId: string, reason: string) => string | null }> = ({ view, onDecline }) => {
+  const [declining, setDeclining] = useState<string | null>(null);
+  const [reason, setReason] = useState('');
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const id = useId();
+  if (view.asks.length === 0) return null;
+  return (
+    <div className="mt-2 rounded-[9px] px-3 py-2" style={{ border: '1px solid var(--wc-line)', backgroundColor: 'var(--wc-card)' }} data-enable-asks>
+      <p className="text-[12.5px] font-semibold">Asked to enable</p>
+      <ul className="mt-1 space-y-1.5">
+        {view.asks.map((a) => (
+          <li key={a.caseId} className="text-[12.5px] wc-wrap-anywhere">
+            <span>{a.line}</span>
+            {view.mayDeclineAsks && declining !== a.caseId && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDeclining(a.caseId);
+                  setReason('');
+                  setRefusal(null);
+                }}
+                className="ml-2 underline underline-offset-2 cursor-pointer"
+              >
+                Decline
+              </button>
+            )}
+            {declining === a.caseId && (
+              <div
+                className="mt-1.5"
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.stopPropagation();
+                    setDeclining(null);
+                  }
+                }}
+              >
+                <label htmlFor={id} className="block text-[12.5px] font-semibold">
+                  Reason <span className="font-normal" style={MUTED}>· the person who asked sees it</span>
+                </label>
+                <textarea
+                  id={id}
+                  autoFocus
+                  rows={2}
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  className="mt-1 w-full rounded-[9px] px-3 py-2 text-[13px] resize-y"
+                  style={FIELD_STYLE}
+                />
+                <div className="mt-1.5 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={!reason.trim()}
+                    onClick={() => {
+                      const why = onDecline(a.caseId, reason);
+                      setRefusal(why);
+                      if (!why) setDeclining(null);
+                    }}
+                    className={`px-3 py-1 text-[13px] font-semibold ${reason.trim() ? 'wc-btn-primary cursor-pointer' : 'wc-btn-unavailable'}`}
+                  >
+                    {reason.trim() ? 'Decline the request' : 'Give a reason to decline'}
+                  </button>
+                  <button type="button" onClick={() => setDeclining(null)} className="wc-btn-secondary px-3 py-1 text-[13px] font-semibold cursor-pointer">
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-1 text-[12px]" style={MUTED}>
+        {view.mayDeclineAsks ? 'Turning the switch on closes it as enabled.' : 'An Admin enables it or declines with a reason.'}
+      </p>
+      {refusal && (
+        <p role="alert" className="mt-1 text-[12.5px]">
+          {refusal}
+        </p>
+      )}
+    </div>
+  );
+};
+
+export const EnableSwitch: React.FC<{
+  control: EnablementControl;
+  employeeId: string;
+  className?: string;
+  /** A roster card's footer: the switch and its words on one line, the details beside them. */
+  layout?: 'stacked' | 'bar';
+}> = ({ control, employeeId, className = '', layout = 'stacked' }) => {
   const view = enableSwitchView(control.state, control.personId, employeeId);
   const [mode, setMode] = useState<'idle' | 'enabling' | 'disabling'>('idle');
   const labelId = useId();
@@ -219,7 +308,8 @@ export const EnableSwitch: React.FC<{ control: EnablementControl; employeeId: st
   const readOnly = !view.mayChange;
   return (
     <div className={`min-w-0 ${className}`} data-enable-for-org={employeeId}>
-      <div className="flex items-center gap-2.5">
+      <div className={layout === 'bar' ? 'flex flex-wrap items-start gap-x-4 gap-y-1.5' : ''}>
+      <div className="flex items-center gap-2.5 shrink-0">
         <SwitchButton
           on={view.on}
           disabled={readOnly || mode !== 'idle'}
@@ -230,12 +320,18 @@ export const EnableSwitch: React.FC<{ control: EnablementControl; employeeId: st
         <span id={labelId} className="text-[13.5px] font-semibold">
           {view.label}
         </span>
+        {!view.designed && (
+          <span className={`wc-chip ${view.on ? 'wc-chip-ok' : 'wc-chip-neutral'}`} aria-hidden="true">
+            {view.on ? 'On' : 'Off'}
+          </span>
+        )}
         {readOnly && !view.designed && <Lock size={13} aria-hidden="true" style={MUTED} />}
       </div>
-      <p id={lineId} className="mt-1 text-[12.5px] wc-wrap-anywhere" style={MUTED} data-enable-line>
+      <p id={lineId} className={`${layout === 'bar' ? 'pt-0.5 flex-1 min-w-[220px]' : 'mt-1'} text-[12.5px] wc-wrap-anywhere`} style={MUTED} data-enable-line>
         {view.line}
         {view.readOnlyLine ? ` ${view.readOnlyLine}` : ''}
       </p>
+      </div>
       {view.stateLine && (
         <p className="mt-1">
           <span className="wc-chip wc-chip-amber" style={{ whiteSpace: 'normal', height: 'auto' }} data-enable-state>
@@ -248,6 +344,7 @@ export const EnableSwitch: React.FC<{ control: EnablementControl; employeeId: st
           {view.lastChange}
         </p>
       )}
+      <AskRequests view={view} onDecline={control.onDeclineAsk} />
       {mode === 'enabling' && (
         <EnableForm
           label={view.label}

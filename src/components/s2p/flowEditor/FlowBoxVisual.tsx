@@ -1,6 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { S2PStageNode } from '../../../data/s2pStageWorkflows';
+import { objectKindName } from '../../../data/flowObjects';
+import { CASE_TYPE_LABELS } from '../../../data/access/caseTypeLabels';
+import { money } from '../../../data/s2pStory';
 import { boxMinHeight, boxShape } from './boxGeometry';
+import { useFlowChecksValue } from './flowChecksContext';
 
 /**
  * How a box looks, on the canvas and under the pointer while it is dragged from "Objects".
@@ -15,7 +19,73 @@ const PERFORMED_BY_WORD: Record<string, string> = {
   External: 'External',
 };
 
+const numbered = (code: string) => /^\d+\.\d+$/.test(code);
+
+/** Kicker of a box made from the "Objects" list: its object's name and step code. */
+function objectKicker(node: S2PStageNode): string | null {
+  const kind = node.objectKind;
+  if (!kind || kind === 'start' || kind === 'end') return null;
+  if (kind === 'subflow' && node.objectId?.startsWith('ready-')) return 'Ready-made group';
+  const name =
+    kind === 'digital'
+      ? 'Digital employee'
+      : kind === 'system'
+        ? 'System'
+        : kind === 'approval-gate'
+          ? node.approver
+            ? `Decision · ${node.approver}`
+            : 'Decision by a person'
+          : objectKindName(kind);
+  return numbered(node.code) ? `${name} · ${node.code}` : name;
+}
+
+/** The line under the title of a box made from the "Objects" list. */
+function objectSubline(node: S2PStageNode): string | null {
+  const kind = node.objectKind;
+  if (!kind) return null;
+  const f = node.fields ?? {};
+  const str = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '');
+  switch (kind) {
+    case 'digital':
+      return [node.digitalEmployee, node.mode === 'acts-within-limits' ? 'acts within limits' : 'proposes only'].filter(Boolean).join(' · ');
+    case 'approval-gate':
+    case 'second-approval': {
+      const ct = node.caseType ? CASE_TYPE_LABELS[node.caseType] : '';
+      return [ct, node.slaHours > 0 ? `${node.slaHours} h to decide` : ''].filter(Boolean).join(' · ');
+    }
+    case 'amount-limit':
+      return typeof node.limitAmount === 'number' ? `${money(node.limitAmount)}${str(f.limitName) ? ` · ${str(f.limitName)}` : ''}` : str(f.limitName);
+    case 'system':
+      return [node.systemName, node.action ?? node.systemAction].filter(Boolean).join(' · ');
+    case 'person':
+    case 'callback-check':
+    case 'inform':
+    case 'request':
+    case 'notify-external':
+    case 'external':
+      return node.performerName ?? '';
+    case 'wait-event':
+      return str(f.event);
+    case 'time-limit':
+      return node.slaHours > 0 ? `After ${node.slaHours} h${str(f.goesTo) ? `, to ${str(f.goesTo)}` : ''}` : '';
+    case 'schedule':
+      return [str(f.every) && `Every ${str(f.every)}`, str(f.day), str(f.time)].filter(Boolean).join(' · ');
+    case 'start':
+      return '';
+    case 'note':
+      return node.description;
+    case 'subflow':
+      return node.objectId?.startsWith('ready-') ? 'Drops as connected objects' : str(f.flow);
+    case 'control':
+      return str(f.controlName);
+    default:
+      return null;
+  }
+}
+
 export function boxKicker(node: S2PStageNode): string {
+  const fromObject = objectKicker(node);
+  if (fromObject !== null) return fromObject;
   switch (node.nodeKind) {
     case 'decision':
       return `Decision ${node.code}`;
@@ -31,6 +101,8 @@ export function boxKicker(node: S2PStageNode): string {
 }
 
 export function boxSubline(node: S2PStageNode): string {
+  const fromObject = objectSubline(node);
+  if (fromObject !== null) return fromObject;
   switch (node.nodeKind) {
     case 'decision':
       return node.condition ? `${node.condition.field} ${node.condition.operator} ${node.condition.value}` : '';
@@ -70,8 +142,14 @@ export const FlowBoxVisual: React.FC<FlowBoxVisualProps> = ({
   const shape = boxShape(node);
   const kicker = boxKicker(node);
   const subline = boxSubline(node);
+  const checks = useFlowChecksValue();
+  const live = !preview && !ghost && checks;
+  const warnings = live ? checks.result.nodeWarnings[node.id] ?? [] : [];
+  const notEnabled = Boolean(live && checks.result.notEnabledNodeIds.includes(node.id));
   const hasErrors = Boolean(errors && errors.length);
+  const hasWarnings = !hasErrors && warnings.length > 0;
   const isPill = shape === 'pill';
+  const outcomes = !node.compact && !isPill && node.objectKind && node.outcomes && node.outcomes.length > 0 ? node.outcomes : [];
   // FE-02: a box dropped from "Objects" settles with a short ease (it mounts with its title in edit mode).
   const [entering] = useState(Boolean(editingTitle));
 
@@ -81,6 +159,9 @@ export const FlowBoxVisual: React.FC<FlowBoxVisualProps> = ({
     node.nodeKind === 'invoke-digital' ? 'fe-box-digital' : '',
     selected ? 'is-selected' : '',
     hasErrors ? 'has-errors' : '',
+    hasWarnings ? 'has-warnings' : '',
+    notEnabled ? 'is-not-enabled' : '',
+    node.objectKind ? `fe-obj-kind-${node.objectKind}` : '',
     ghost ? 'is-ghost' : '',
     preview ? 'is-preview' : '',
     entering ? 'is-entering' : '',
@@ -100,6 +181,11 @@ export const FlowBoxVisual: React.FC<FlowBoxVisualProps> = ({
           <polygon points="9,0 91,0 100,50 91,100 9,100 0,50" vectorEffect="non-scaling-stroke" />
         </svg>
       )}
+      {notEnabled && (
+        <div className="fe-box-band" role="note">
+          Not enabled · this step will not run
+        </div>
+      )}
       <div className="fe-box-body">
         {!node.compact && !isPill && kicker && <div className="fe-box-kicker">{kicker}</div>}
         {editingTitle && onCommitTitle ? (
@@ -108,9 +194,23 @@ export const FlowBoxVisual: React.FC<FlowBoxVisualProps> = ({
           <div className="fe-box-title">{node.title || 'Untitled step'}</div>
         )}
         {!node.compact && !isPill && subline && <div className="fe-box-subline">{subline}</div>}
+        {outcomes.length > 0 && (
+          <div className="fe-box-outcomes" aria-label={`Outcomes: ${outcomes.join(', ')}`}>
+            {outcomes.map((o) => (
+              <span key={o} className="fe-box-outcome">
+                {o}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
       {hasErrors && (
-        <span className="fe-box-badge" title={errors!.join('. ')} aria-label={`${errors!.length} to fix: ${errors!.join('. ')}`}>
+        <span className="fe-box-badge" title={errors!.join(' ')} aria-label={`${errors!.length} to fix: ${errors!.join(' ')}`}>
+          {errors!.length > 1 ? errors!.length : '!'}
+        </span>
+      )}
+      {hasWarnings && (
+        <span className="fe-box-badge is-warning" title={warnings.join(' ')} aria-label={`${warnings.length} to read: ${warnings.join(' ')}`}>
           !
         </span>
       )}

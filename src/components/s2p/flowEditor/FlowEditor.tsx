@@ -18,6 +18,8 @@ import { FlowMinimap } from './FlowMinimap';
 import { ShortcutList } from './ShortcutList';
 import { useEditorShellKeys } from './useCanvasKeyboard';
 import { FlowEmptyStage, FlowLoadFailed, FlowToast, announcementFor, type ToastState } from './FlowEditorStates';
+import { addNextItemsFor, moreItemsFor } from './AddNextMenu';
+import { useFlowChecksValue } from './flowChecksContext';
 
 interface FlowEditorProps {
   editor: EditorStore;
@@ -37,6 +39,8 @@ interface FlowEditorProps {
   narrowView?: React.ReactNode;
   /** FE-05 load failure: the kept draft could not be read. The canvas is covered until one is chosen. */
   loadFailed?: { onRetry: () => void; onOpenPublished: () => void } | null;
+  /** Iris FE-06: "Ask to enable" on a "Not enabled for Norvik" item; left out when the person may not ask. */
+  onAskToEnable?: (employeeId: string) => void;
 }
 
 interface EditorPrefs {
@@ -119,6 +123,7 @@ const FlowEditorInner: React.FC<FlowEditorProps> = ({
   forcePanelsOpen,
   publishedStage,
   loadFailed,
+  onAskToEnable,
 }) => {
   const rf = useReactFlow<BoxNode, ConnectorEdge>();
   const [prefs, setPrefs] = useState<EditorPrefs>(loadPrefs);
@@ -204,6 +209,22 @@ const FlowEditorInner: React.FC<FlowEditorProps> = ({
   const propertiesCollapsed = prefs.propertiesCollapsed && !forcePanelsOpen;
   const empty = useEditorState(editor, (s) => s.stage.nodes.length === 0);
 
+  // FE-03 "Add next": the workspace's own lists (enabled digital employees, connected systems),
+  // from src/data/flowObjects.ts with the same context as "Objects" and "things to fix".
+  const checksInput = useFlowChecksValue()?.input;
+  const stageIndex = useEditorState(editor, (s) => s.stage.stageIndex);
+  const addNext = useMemo(() => {
+    if (!checksInput) return { items: undefined, more: undefined };
+    const ctx = {
+      isEnabled: checksInput.isEnabled,
+      connectedSystems: checksInput.connectedSystems,
+      organisationName: checksInput.organisationName,
+    };
+    const stageNow = editor.getState().stage;
+    return { items: addNextItemsFor(stageNow, ctx), more: moreItemsFor(stageNow, ctx) };
+    // The lists depend on the stage only through its index (stageIndex); a box is made from the live stage.
+  }, [checksInput, stageIndex, editor]);
+
   return (
     <FlowUiContext.Provider value={ui}>
       <div className="fe-root">
@@ -216,7 +237,6 @@ const FlowEditorInner: React.FC<FlowEditorProps> = ({
             onSnap={(snap) => updatePrefs({ snap })}
             minimap={prefs.minimap}
             onMinimap={(minimap) => updatePrefs({ minimap })}
-            nodeErrors={nodeErrors}
             actions={actions}
           />
         </div>
@@ -235,6 +255,7 @@ const FlowEditorInner: React.FC<FlowEditorProps> = ({
                 onItemPointerDown={onItemPointerDown}
                 onActivateItem={onActivateItem}
                 suppressClick={suppressClick}
+                onAskToEnable={onAskToEnable}
               />
               <FlowCanvas
                 editor={editor}
@@ -245,6 +266,8 @@ const FlowEditorInner: React.FC<FlowEditorProps> = ({
                 externalGuides={externalGuides}
                 canvasRef={canvasRef}
                 pointerRef={pointerRef}
+                addNextItems={addNext.items}
+                addNextMore={addNext.more}
               >
                 {prefs.minimap && !empty && <FlowMinimap />}
                 {empty && <FlowEmptyStage editor={editor} publishedStage={publishedStage ?? null} canvasRef={canvasRef} />}

@@ -146,6 +146,8 @@ export interface CaseRequest {
   actionLabel?: string;
   /** IN-01 row 15: a request to name a cover for this role; its choices are a holder to name, or leave it open with a reason. */
   coverForRoleId?: RoleId;
+  /** Access spec section 14.3 point 4: "Carry this out by hand", for this disabled digital employee (its id). */
+  carryOutFor?: string;
 }
 
 export interface ConflictPair { a: RoleId | 'any-deciding-role' | 'any-other-role'; b: RoleId; reason: string; }

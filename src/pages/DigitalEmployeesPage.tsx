@@ -9,6 +9,7 @@ import { getDigitalEmployeeProfile, getDigitalEmployeeProfileByTitle, sendsToPeo
 import { S2P_STORY } from '../data/s2pStory';
 import { FlowId, OperationalCase } from '../types/console';
 import { EnableSwitch, type EnablementControl } from '../components/governance/EnableSwitch';
+import { TOUR_DISABLE, TOUR_ENABLE_SWITCH_TARGET } from '../workspace/enabledEmployees';
 import { isEnabledIn, notEnabledForLabel, PAUSED_WAS_DISABLED } from '../data/setup/enablement';
 import { pausedAssignments } from '../workspace/enabledEmployees';
 
@@ -196,11 +197,24 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
                     </span>
                   </span>
                   <EmployeeMode employeeId={emp.id} mode={emp.mode} />
-                  {enablement && <EnableSwitch control={enablement} employeeId={emp.id} className="lg:max-w-[260px]" />}
+                </div>
+
+                {/* The owner's "enable/disable button": its own strip across the card, never squeezed in a column. */}
+                <div
+                  className="lg:col-span-12 pt-3 flex flex-wrap items-start justify-between gap-3 min-w-0"
+                  style={{ borderTop: '1px solid var(--wc-border)' }}
+                >
+                  {enablement ? (
+                    <div className="flex-1 min-w-0" data-tour={emp.id === TOUR_DISABLE.employeeId ? TOUR_ENABLE_SWITCH_TARGET : undefined}>
+                      <EnableSwitch control={enablement} employeeId={emp.id} layout="bar" />
+                    </div>
+                  ) : (
+                    <span />
+                  )}
                   <button
                     type="button"
                     onClick={() => onOpenEmployeeProfile(profileTarget)}
-                    className="inline-flex items-center gap-1 text-[13px] font-medium underline underline-offset-4 cursor-pointer"
+                    className="inline-flex items-center gap-1 text-[13px] font-medium underline underline-offset-4 cursor-pointer shrink-0"
                     style={{ color: 'var(--wc-navy)' }}
                   >
                     <span>View profile</span>

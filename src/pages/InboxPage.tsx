@@ -48,6 +48,8 @@ interface InboxPageProps {
   setupCount?: number;
   /** During set-up, what the signed-in person holds by the set-up state ("Sponsor · ..."), which replaces the directory's roles. */
   setupAccessLine?: string | null;
+  /** Access spec 14.4 "Ask to enable": the request's row opens the digital employee, where the switch is. */
+  onOpenEmployeeProfile?: (employeeId: string) => void;
 }
 
 const DUTY_TOUR_TARGET = 'tour-inbox-duty-decision';
@@ -72,6 +74,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
   onCompleteRequest,
   setupSection = null,
   setupCount = 0,
+  onOpenEmployeeProfile,
   setupAccessLine = null,
 }) => {
   const decisions = getDecisionsForUser({ currentUser, cycleRan, cases });
@@ -193,6 +196,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
       if (onCompleteRequest(caseId, r.id, outcome, outcome === 'cannot' ? cannotReason : '')) close();
     };
     const sourceCase = caseId ? cases.find((c) => c.id === caseId) : undefined;
+    const askEmployeeId = sourceCase?.enablement?.kind === 'ask' ? sourceCase.enablement.employeeId : null;
     return (
       <li
         key={r.id}
@@ -312,6 +316,19 @@ export const InboxPage: React.FC<InboxPageProps> = ({
               </div>
             </div>
           )
+        ) : askEmployeeId && onOpenEmployeeProfile ? (
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => onOpenEmployeeProfile(askEmployeeId)}
+              className="px-4 py-2 text-[14px] font-semibold wc-btn-secondary cursor-pointer"
+            >
+              Open the digital employee
+            </button>
+            <span className="text-[13.5px]" style={{ color: 'var(--wc-muted)' }}>
+              Closes when an Admin enables it, or declines with a reason.
+            </span>
+          </div>
         ) : r.gapRoleId ? (
           <div className="flex flex-wrap items-center gap-2.5">
             {canOpenRoute(currentUser, 'directory').allowed && (
