@@ -6,9 +6,9 @@
 
 import type { TourStep } from '../types/console';
 import { ROLES_BY_ID } from './access/roles';
-import { isSetupTourAction, personName, setupPersonLabel, type LogChainCheck, type SetupState, type SetupStep } from './setupData';
-import { decideTourCase, isSetupTourMove, runTourStepAction } from './setupTourMoves';
-import { openSetupInboxItems, type SetupInboxItem } from '../domain/setupInbox';
+import { isSetupTourAction, personName, setupInProgress, setupPersonLabel, type LogChainCheck, type SetupState, type SetupStep } from './setupData';
+import { decideTourCase, isSetupTourMove, runTourStepAction, setupTourAdaptedBody, tourActionDone } from './setupTourMoves';
+import { openSetupInboxItems, setupInboxFor, type SetupInboxItem } from '../domain/setupInbox';
 
 export interface SetupTourStepPlan {
   /** Who is signed in for the step and carries it out. */
@@ -120,4 +120,58 @@ export function carryOutSetupTourStep(state: SetupState, step: TourStep, plan: S
     next = { ...r, log: next.log, more: [...(next.more ?? []), r.log, ...(r.more ?? [])] };
   }
   return next;
+}
+
+/*
+ * QA 4, item 1 (default tour regressed): the plan above is resolved ONCE, when the step opens and
+ * before its move, and kept for the step. Read again after the move, the case has moved on to the
+ * next decider, so the step would look as if it expected someone else and its control was missing.
+ * The two functions below take that frozen plan: whether the step is done is read from state (the
+ * decision exists) as the actor resolved before the move, and the card's text is built from the
+ * same actor, so the card and the footer never disagree.
+ */
+
+/** Whether a set-up tour step is done, from state, as `actorId` (the plan's actor); null when the step has nothing to do. */
+export function setupTourStepDoneFromState(state: SetupState, step: TourStep, actorId: string, log: LogChainCheck = null): boolean | null {
+  const action = step.action && (isSetupTourAction(step.action) || isSetupTourMove(step.action)) ? step.action : undefined;
+  const inbox = step.inbox;
+  if (inbox) {
+    const usesFallback = Boolean(inbox.fallback) && !openSetupInboxItems(state, log).some((i) => i.kind === inbox.kind);
+    if (usesFallback) return action ? tourActionDone(state, action, actorId, log) : null;
+    if (inbox.at === 'row' || inbox.at === 'inbox') return null;
+    return !setupInboxFor(state, actorId, log).some((i) => i.kind === inbox.kind && (inbox.roleId === undefined || i.roleId === inbox.roleId));
+  }
+  return action ? tourActionDone(state, action, actorId, log) : null;
+}
+
+/** "Switch person to Claire Bennett, Controller." at the start of a card. */
+const SWITCH_SENTENCE = /^Switch person to ([^.,]+)(?:, ([^.]+))?\.\s*/;
+
+/**
+ * The body a set-up tour card shows for its frozen plan: the step's own text (adapted to choices
+ * made by hand), with the plan's one sentence in place of the "Switch person to ..." sentence when
+ * someone else carries it out, and the actor's label as the footer says it when the label written
+ * in the step is a role the actor does not hold here.
+ */
+export function setupTourCardBody(state: SetupState, step: TourStep, plan: SetupTourStepPlan | null): string {
+  const body = setupTourAdaptedBody(state, step.action, step.body) ?? step.body;
+  if (!plan) return body;
+  const m = SWITCH_SENTENCE.exec(body);
+  const rest = m ? body.slice(m[0].length) : body;
+  if (plan.note) return `${plan.note} ${rest}`.trim();
+  if (!m || !m[2] || m[1] !== personName(plan.actorId) || !setupInProgress(state)) return body;
+  const written = m[2].trim();
+  const roleNames = Object.values(ROLES_BY_ID).map((r) => r.name.toLowerCase());
+  if (!roleNames.includes(written.toLowerCase())) return body;
+  const label = setupPersonLabel(state, plan.actorId);
+  const held = label.split(/, | and /).map((x) => x.trim().toLowerCase());
+  if (held.includes(written.toLowerCase())) return body;
+  return `Switch person to ${m[1]}, ${label}. ${rest}`.trim();
+}
+
+/** What a card says when Next could not finish a step: plain words, never the tour's internal reason. */
+export function setupTourFailureLine(where: 'case' | 'page' | 'time'): string {
+  if (where === 'case') return 'The tour could not make this decision on the case page. Make it yourself on the page, or press Next to move on.';
+  if (where === 'page') return 'The tour could not do this step on the page. Do it yourself, or press Next to move on.';
+  return 'The tour could not finish this step in time. Do it yourself, or press Next to move on.';
 }

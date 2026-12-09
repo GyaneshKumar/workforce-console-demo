@@ -87,6 +87,13 @@ describe('the set-up tour from go-live onward reads from state (QA no-holder 3, 
     const live = statesAlongTheTour(null).at(-1)!;
     expect(live.goLive.carriedOutById).toBeTruthy();
     expect(setupTourTrackFromState(track, live).completionTitle).toBe(track.completionTitle);
+    // QA 4, item 2: the last card itself says the organisation is live.
+    const last = setupTourTrackFromState(track, live).steps.at(-1)!;
+    expect(last.body).toMatch(/Norvik Technologies is live for Invoice/);
+    const notLive = statesAlongTheTour('SG-AP-Leads').at(-1)!;
+    const blockedLast = setupTourTrackFromState(track, notLive).steps.at(-1)!;
+    expect(blockedLast.title).toBe('Not live yet');
+    expect(blockedLast.body).not.toMatch(/is live for/);
   });
 });
 
