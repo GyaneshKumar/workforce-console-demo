@@ -1,4 +1,7 @@
-import { canAtAll, holdsRole } from '../access/can';
+import { can, canAtAll, holdsRole, type AccessPerson } from '../access/can';
+import { moveUpRefusal } from '../access/peopleOnly';
+import { DIGITAL_EMPLOYEE_STEPS, movableStepIds, stepLabels, stepsOf } from './digitalEmployeeSteps';
+import { isoFromDateLabel } from '../audit/ledger';
 import {
   choiceOf,
   type ConflictDecision,
@@ -217,6 +220,11 @@ export interface SetupState {
     sentAt?: string | null;
     /** SC-34: minutes after 11:30 on the systems day of the last action (the set-up clock). */
     clock?: number;
+    /**
+     * QA connectors-fix2 item 2: systems connected after stage 3 was sent ("Connect another
+     * system"), each its own case for the system's approver. Left out until the first one.
+     */
+    late?: LateSystemConnection[];
   };
   /** Data in step (stage 4). */
   data: {
@@ -538,8 +546,8 @@ export interface GoLiveState {
   firstDayShown: boolean;
   firstCaseClaimedById: string | null;
   /**
-   * After go-live: the first month-end in "proposes only" has passed (the demo date is moved
-   * forward to Wed 1 Jul), so a move-up can be approved.
+   * After go-live: the first month-end in "proposes only" has passed and the demo date is moved
+   * forward to Mon 27 Jul, six weeks in "proposes only", so a move-up can be approved.
    */
   monthEndPassed: boolean;
 }
@@ -942,11 +950,10 @@ export function setupStanding(state: SetupState) {
     rolesWithOwner: rolesApproved ? SETUP_ROLES_NEEDING_OWNER.filter((r) => setupHolderCount(state, r.id) > 0).length : 0,
     systemsConnected: systemsApproved ? connectedSystemIds(state).length : 0,
     rulesApproved: state.stage >= SETUP_STAGES.findIndex((s) => s.id === 'process-and-policy') + 1 ? 'Policy version 1' : SETUP_STANDING_START.rulesApproved,
-    // After the first cycle: the approved digital employees run, in "proposes only".
+    // QA connectors-fix2 item 1: from go-live, the digital employees live in this workspace
+    // (assigned, approved, not paused, every system it needs connected): the same count as the role map.
     digitalEmployeesRunning:
-      state.goLive?.firstCycleRan && state.digital
-        ? state.digital.assignments.filter((a) => a.status === 'approved').length
-        : SETUP_STANDING_START.digitalEmployeesRunning,
+      state.goLive?.carriedOutById && state.digital ? workspaceLiveEmployeeIds(state).length : SETUP_STANDING_START.digitalEmployeesRunning,
   };
 }
 
@@ -1416,7 +1423,7 @@ export function decideConflict(state: SetupState, personId: string, key: string,
       },
     },
     log: {
-      event: `Conflict for ${conflict.name} settled: ${outcome.label}${trimmed ? `. Reason: ${trimmed}` : ''}`,
+      event: `${personWithRole(personId)} settled the conflict for ${conflict.name}, choosing "${outcome.label}"${trimmed ? `. Reason: ${trimmed}` : ''}`,
       timestamp: `${ROLES_LOG_DAY} · 11:05`,
     },
   };
@@ -1504,7 +1511,7 @@ export function approveMapping(state: SetupState, personId: string): SetupStep {
       roles: { ...approved.next.roles, mapping: 'approved', mappingApprovedById: personId },
     },
     log: {
-      event: `Mapping approved: ${mappingSummary(state)}. Role owners who can sign in: ${owners.length ? joinAnd(owners) : 'none'}. Roles and scope stage approved`,
+      event: `${personWithRole(personId)} approved the role mapping: ${mappingSummary(state)}. Role owners who can sign in: ${owners.length ? joinAnd(owners) : 'none'}. Roles and scope stage approved`,
       timestamp: `${ROLES_LOG_DAY} · 15:30`,
     },
   };
@@ -1972,7 +1979,166 @@ export function sentSystemNames(state: Pick<SetupState, 'systems'>): string[] {
  */
 export function connectedSystemIds(state: Pick<SetupState, 'systems'>): ConnectableSystemId[] {
   if (state.systems.sentIds === undefined) return state.systems.erpTest ? [...CONNECTABLE_SYSTEM_IDS] : [];
-  return state.systems.erpApprovedById ? [...(state.systems.sentIds ?? [])] : [];
+  const inStage = state.systems.erpApprovedById ? [...(state.systems.sentIds ?? [])] : [];
+  const late = (state.systems.late ?? []).filter((l) => l.status === 'approved').map((l) => l.systemId);
+  return CONNECTABLE_SYSTEM_IDS.filter((id) => inStage.includes(id) || late.includes(id));
+}
+
+/* ---------- QA connectors-fix2 item 2: connect another system after stage 3 ---------- */
+
+/**
+ * A system connected after the Systems stage was sent: the Admin enters the same configuration and
+ * access as in stage 3 and sends it, as its own case, to the system's approver (Kiran 8 K3: a
+ * connector change is decided by the owner of the role whose digital employee uses it; the same
+ * approver the Systems stage names for that system). Once approved it is connected in this workspace.
+ */
+export interface LateSystemConnection {
+  /** "SYS-0101": numbered apart from SYS-0001 and SYS-0002. */
+  id: string;
+  systemId: ConnectableSystemId;
+  form: SystemConnectionForm;
+  access: SystemAccessLevel;
+  approverRoleId: RoleId;
+  raisedById: string;
+  /** ISO local time on the set-up clock, and its log label: "Mon 15 Jun · 10:05". */
+  raisedIso: string;
+  raisedLabel: string;
+  status: 'waiting' | 'approved' | 'declined';
+  decidedById?: string;
+  decidedLabel?: string;
+  reason?: string;
+}
+
+/** The ISO day the set-up clock reads now (the stage's day, the signing day, go-live, month-end). */
+export function setupClockIso(state: Pick<SetupState, 'running' | 'stage' | 'goLive'>): string {
+  if (state.goLive.carriedOutById) return state.goLive.monthEndPassed ? MONTH_END_PASSED_CLOCK.slice(0, 10) : GO_LIVE_DAY_ISO;
+  if (state.stage >= 7 && state.goLive.controllerSignedById) return '2026-06-11';
+  return ['2026-06-01', '2026-06-02', '2026-06-03', '2026-06-04', '2026-06-05', '2026-06-08', '2026-06-09', '2026-06-10'][Math.min(state.stage, 7)];
+}
+
+/** The role that approves connecting this system: the one the Systems stage names for it. */
+export function lateSystemApproverRoleId(id: ConnectableSystemId): RoleId {
+  return connectableSystem(id).system.approverRoleId ?? ERP_APPROVER_ROLE_ID;
+}
+
+/** The open late connection case of a system, if any. */
+export function lateConnectionFor(state: Pick<SetupState, 'systems'>, id: ConnectableSystemId): LateSystemConnection | undefined {
+  return (state.systems.late ?? []).find((l) => l.systemId === id && l.status === 'waiting');
+}
+
+/** Catalogue systems this workspace has not connected and has no open case for: what "Connect another system" offers. */
+export function systemsToConnectLater(state: Pick<SetupState, 'systems'>): ConnectableSystemId[] {
+  const connected = connectedSystemIds(state);
+  return CONNECTABLE_SYSTEM_IDS.filter((id) => !connected.includes(id));
+}
+
+/** Why `personId` may not connect `id` after stage 3 now, or null. */
+export function lateConnectionRefusal(state: SetupState, personId: string, id: ConnectableSystemId): string | null {
+  if (!state.running) return 'Only a new organisation connects systems here.';
+  if (!state.systems.sentIds) return 'Connect it in the Systems stage, before it is sent.';
+  if (!canAtAll({ id: personId }, 'integrations.manage').allowed || !setupHolds(state, personId, 'admin')) return 'Only the Admin connects a system.';
+  if (connectedSystemIds(state).includes(id)) return `${connectableSystem(id).system.name} is connected.`;
+  const open = lateConnectionFor(state, id);
+  if (open) return `${open.id} is waiting for the ${roleName(open.approverRoleId)} to approve it.`;
+  return null;
+}
+
+/** The simulated test of stage 3: '' when the system answers, else the plain reason. */
+function simulatedTestReason(spec: ConnectableSystemSpec, form: SystemConnectionForm): string {
+  const host = form.address.trim().replace(/^https:\/\//, '').split('/')[0];
+  return form.address.trim() !== spec.example.address
+    ? `Nothing answered at ${host}. Check the address with the team that runs ${spec.system.name}.`
+    : form.account.trim() !== spec.example.account
+      ? `${spec.system.name} answered, but does not know the ${spec.labels.account.toLowerCase()} "${form.account.trim()}".`
+      : form.keyRef.trim() !== spec.example.keyRef
+        ? `No key is held at ${form.keyRef.trim()} in the vault.`
+        : '';
+}
+
+/** "Connect another system": tests the form as stage 3 does, then sends it to the system's approver. */
+export function proposeLateConnection(
+  state: SetupState,
+  personId: string,
+  id: ConnectableSystemId,
+  form: SystemConnectionForm,
+  access: SystemAccessLevel,
+): SetupStep {
+  const refusal = lateConnectionRefusal(state, personId, id);
+  if (refusal) return refuse(refusal);
+  const spec = connectableSystem(id);
+  const firstError = Object.values(systemFormErrors(form))[0];
+  if (firstError) return refuse(firstError);
+  const reason = simulatedTestReason(spec, form);
+  if (reason) return refuse(`Test failed: ${reason}`);
+  const late = state.systems.late ?? [];
+  const n = late.length;
+  const iso = setupClockIso(state);
+  const time = addMinutes('10:00', n * 5);
+  const label = `${dayShort(iso)} · ${time}`;
+  const approverRoleId = lateSystemApproverRoleId(id);
+  const record: LateSystemConnection = {
+    id: `SYS-${String(101 + n).padStart(4, '0')}`,
+    systemId: id,
+    form: { address: form.address.trim(), account: form.account.trim(), keyRef: form.keyRef.trim() },
+    access,
+    approverRoleId,
+    raisedById: personId,
+    raisedIso: `${iso}T${time}`,
+    raisedLabel: label,
+    status: 'waiting',
+  };
+  const accessLabel = (SYSTEM_ACCESS_LEVELS.find((a) => a.id === access)?.label ?? '').toLowerCase();
+  return {
+    ok: true,
+    next: { ...state, systems: { ...state.systems, late: [...late, record] } },
+    log: {
+      event: `${spec.system.name} test passed. ${personWithRole(personId)} sent the ${spec.system.name} connection, ${accessLabel}, to the ${roleName(approverRoleId)} for approval (${record.id})`,
+      timestamp: label,
+    },
+  };
+}
+
+/** Why `personId` may not decide late connection `caseId` now, or null. */
+export function decideLateConnectionRefusal(state: SetupState, personId: string, caseId: string): string | null {
+  const c = (state.systems.late ?? []).find((l) => l.id === caseId);
+  if (!c) return 'No such connection request.';
+  if (c.status !== 'waiting') return 'Decided.';
+  if (!setupHolds(state, personId, c.approverRoleId)) {
+    const holder = setupRoleHolderIds(state, c.approverRoleId)[0];
+    return `Only the ${roleName(c.approverRoleId)}${holder ? `, ${personName(holder)},` : ''} approves the ${connectableSystem(c.systemId).system.name} connection.`;
+  }
+  return null;
+}
+
+/** The approver approves (the system is connected in this workspace) or declines with a reason. */
+export function decideLateConnection(state: SetupState, personId: string, caseId: string, outcome: 'approved' | 'declined', reason = ''): SetupStep {
+  const refusal = decideLateConnectionRefusal(state, personId, caseId);
+  if (refusal) return refuse(refusal);
+  if (outcome === 'declined' && !reason.trim()) return refuse('Give a reason for declining.');
+  const late = state.systems.late ?? [];
+  const c = late.find((l) => l.id === caseId)!;
+  const time = addMinutes(c.raisedIso.slice(11, 16), 20);
+  const label = `${dayShort(c.raisedIso)} · ${time}`;
+  const decided: LateSystemConnection = { ...c, status: outcome, decidedById: personId, decidedLabel: label, reason: reason.trim() || undefined };
+  let systems: SetupState['systems'] = { ...state.systems, late: late.map((l) => (l.id === caseId ? decided : l)) };
+  if (outcome === 'approved') {
+    systems = {
+      ...systems,
+      connections: { ...state.systems.connections, [c.systemId]: { form: { ...c.form }, test: { ok: true, reason: 'Answered, read only.', at: time }, access: c.access, leftOutReason: null } },
+    };
+  }
+  const name = connectableSystem(c.systemId).system.name;
+  return {
+    ok: true,
+    next: { ...state, systems },
+    log: {
+      event:
+        outcome === 'approved'
+          ? `${name} connection approved by ${personWithRole(personId)} (${c.id}). ${name} is connected; nothing is written to it`
+          : `${name} connection declined by ${personWithRole(personId)} (${c.id}). Reason: ${reason.trim()}`,
+      timestamp: label,
+    },
+  };
 }
 
 /** "Odoo ERP, read only" for each system sent for approval. */
@@ -2248,7 +2414,7 @@ export function agreeOpeningSnapshot(state: SetupState, personId: string): Setup
     ok: true,
     next: { ...approved.next, data: { ...approved.next.data, snapshotAgreedById: personId } },
     log: {
-      event: `Opening snapshot agreed: ${figures}. Data in step stage approved`,
+      event: `${personWithRole(personId)} agreed the opening snapshot: ${figures}. Data in step stage approved`,
       timestamp: `${DATA_LOG_DAY} · ${addMinutes(dataTime(state), 20)}`,
     },
   };
@@ -2711,7 +2877,8 @@ export function approvePolicy(state: SetupState, personId: string): SetupStep {
     ok: true,
     next: { ...approved.next, policy: { ...approved.next.policy, approvedById: personId } },
     log: {
-      event: `Approval policy version 1 approved, in force from go-live. Process and policy stage approved`,
+      // QA: the set-up decision reads like every decision: choice, person, role, case and what follows.
+      event: `${personWithRole(personId)} approved approval policy version 1 on ${SETUP_POLICY_REQUEST.id}. Outcome: Version 1 is in force from go-live. Process and policy stage approved.`,
       timestamp: `${POLICY_LOG_DAY} · 17:05`,
     },
   };
@@ -2779,7 +2946,8 @@ export interface RoleMapStep {
   decisions: RoleMapDecision[];
   /** Upkeep of active suppliers, not on the path of a purchase (shown under "Ongoing"). */
   ongoing: boolean;
-  digitalEmployee: { name: string; roleId: RoleId | null; state: 'Live' | 'Designed' | null } | null;
+  /** The digital employee the flow names at this step and the role it runs under. Its state is the workspace's: `workspaceEmployeeState()`. */
+  digitalEmployee: { name: string; roleId: RoleId | null } | null;
 }
 
 /** "Duplicate invoice" to "duplicate invoice"; an acronym ("AP clerk") keeps its capitals. */
@@ -2818,7 +2986,7 @@ export function roleMapStep(step: S2PStep): RoleMapStep {
     workLabel: workRoleId ? null : step.jobTitle,
     decisions: stepDecisions(step, workRoleId),
     ongoing: isS2POngoingStep(step.id),
-    digitalEmployee: deName ? { name: deName, roleId: deRoleId, state: rosterEntry(deName)?.state ?? null } : null,
+    digitalEmployee: deName ? { name: deName, roleId: deRoleId } : null,
   };
 }
 
@@ -2832,7 +3000,7 @@ export interface RoleMapStage {
   deciders: { roleId: RoleId; what: string[] }[];
   /** Every role in the stage, work then decide, each once: the roles whose holders are listed. */
   roleIds: RoleId[];
-  digitalEmployees: { name: string; roleId: RoleId | null; state: 'Live' | 'Designed' | null }[];
+  digitalEmployees: { name: string; roleId: RoleId | null }[];
   steps: RoleMapStep[];
 }
 
@@ -4051,7 +4219,7 @@ export function decideAccessRequest(
       ok: true,
       next: bumped(state, { requests: { ...state.people.requests, [roleId]: next } }),
       log: {
-        event: `${request.id}: ${personWithRole(personId)} sent the ${roleName(roleId)} request back to ${personName(request.sentById)}. Reason: ${trimmed}`,
+        event: `${personWithRole(personId)} sent the ${roleName(roleId)} request back to ${personName(request.sentById)} on ${request.id}. Reason: ${trimmed.replace(/[.\s]+$/, '')}. Outcome: Nobody gets the ${roleName(roleId)} role yet. ${personName(request.sentById)} proposes it again or withdraws it.`,
         timestamp: peopleTime(state),
       },
     };
@@ -4073,7 +4241,7 @@ export function decideAccessRequest(
     ok: true,
     next: { ...bumped(state, { requests: { ...state.people.requests, [roleId]: approved } }), accounts },
     log: {
-      event: `${request.id}: ${personWithRole(personId)} ${iam ? 'acknowledged' : 'approved'} ${joinAnd(holders.map((h) => h.name))} as ${roleName(roleId)}, ${changes.length === 0 ? 'as proposed' : `${changes.length} ${changes.length === 1 ? 'difference' : 'differences'} from the proposal`}. They can sign in now`,
+      event: `${personWithRole(personId)} ${iam ? 'acknowledged' : 'approved'} ${joinAnd(holders.map((h) => h.name))} as ${roleName(roleId)} on ${request.id}, ${changes.length === 0 ? 'as proposed' : `${changes.length} ${changes.length === 1 ? 'difference' : 'differences'} from the proposal`}. Outcome: They hold the role and can sign in now.`,
       timestamp: peopleTime(state),
     },
     more: changes.map((c) => ({ event: `${request.id}: difference from the proposal: ${c}`, timestamp: peopleTime(state) })),
@@ -4506,8 +4674,15 @@ export interface AssignmentCase {
   shortfalls: string[];
   decidedById: string | null;
   reason: string;
-  /** The role owner's proposal to move it up from "proposes only"; decided by a second person. */
+  /** The proposal to move it up from "proposes only"; decided by a second person. */
   moveUp: MoveUpCase | null;
+  /**
+   * Access spec section 12: the steps it acts on within limits (`DIGITAL_EMPLOYEE_STEPS` ids), set
+   * when a move-up is approved. Every other step it proposes; a people-only step never appears here.
+   */
+  actsWithinLimitsFor?: string[];
+  /** QA PR16 2b: the ISO day it was approved, when that was after go-live (the late path). */
+  approvedAfterGoLiveIso?: string;
 }
 
 /** What the Admin proposes: a digital employee, the role it runs under and its scope (default: the role's full scope). */
@@ -4523,9 +4698,71 @@ export function assignmentDeciderRoleId(roleId: RoleId): RoleId {
   return accessRequestDeciderRoleId(roleId);
 }
 
-/** Who decides a move-up the role owner proposes: the owner's role above (K8, resolveOwnerDecider). */
-export function moveUpDeciderRoleId(roleId: RoleId): RoleId {
-  return resolveOwnerDecider(roleId, [ROLES_BY_ID[roleId].ownerRoleId]).decidingRoleId;
+/**
+ * Who decides a move-up (access spec section 12): the owner of the role it runs under; when the
+ * proposer holds the owner role, the owner's role above. Left out, the proposer is the owner.
+ */
+export function moveUpDeciderRoleId(roleId: RoleId, proposerRoleIds: readonly RoleId[] = [ROLES_BY_ID[roleId].ownerRoleId]): RoleId {
+  return resolveOwnerDecider(roleId, proposerRoleIds).decidingRoleId;
+}
+
+/** The roles a person holds as set-up holds them (the seed outside set-up). */
+export function setupHeldRoleIds(state: SetupState, personId: string): RoleId[] {
+  return ROLES.filter((r) => setupHolds(state, personId, r.id)).map((r) => r.id);
+}
+
+/** The person as `can()` reads them: outside set-up the seed; during set-up the roles set-up gives them, in full scope. */
+export function setupAccessPerson(state: SetupState, personId: string): AccessPerson {
+  if (!state.running) return { id: personId };
+  return {
+    id: personId,
+    borrowedAssignments: setupHeldRoleIds(state, personId).map((roleId) => ({
+      personId,
+      roleId,
+      scope: { stages: 'all', categories: 'all', entities: 'all' },
+      source: 'directory' as const,
+    })),
+  };
+}
+
+/**
+ * QA connectors-fix2 item 1: a digital employee's state in this workspace, read from its
+ * assignments and readiness, never from the seeded roster. Live only when assigned, approved, not
+ * paused, every system it needs connected here, and the organisation has gone live.
+ */
+export function workspaceEmployeeState(state: SetupState, employeeId: string): { live: boolean; label: string } {
+  const working = workingAssignments(state).find((a) => a.employeeId === employeeId);
+  if (working) {
+    const notReady = notReadyLine(state, employeeId, working.roleId);
+    if (notReady) return { live: false, label: notReady };
+    return state.goLive.carriedOutById ? { live: true, label: 'Live' } : { live: false, label: 'Assigned, works from go-live' };
+  }
+  const entry = catalogueEntry(employeeId);
+  if (!entry || entry.status === 'designed') return { live: false, label: 'Designed, not assigned' };
+  return { live: false, label: notReadyLine(state, employeeId) ?? 'Not assigned' };
+}
+
+/** The catalogue id of a digital employee the flow names. */
+export function catalogueIdNamed(name: string): string | null {
+  return rosterEntry(name)?.id ?? setupCatalogue().find((c) => c.name === name)?.employeeId ?? null;
+}
+
+/**
+ * QA PR16 2b: the ISO day a live digital employee went live in this workspace: go-live, or later
+ * when it was approved after go-live or a system it needs was connected after go-live.
+ */
+export function liveSinceIso(state: SetupState, employeeId: string): string {
+  const days = [GO_LIVE_DAY_ISO];
+  const approved = state.digital.assignments.find((a) => a.employeeId === employeeId && a.status === 'approved');
+  if (approved?.approvedAfterGoLiveIso) days.push(approved.approvedAfterGoLiveIso);
+  const needs: readonly string[] = catalogueEntry(employeeId)?.needsSystemIds ?? [];
+  for (const l of state.systems.late ?? []) if (l.status === 'approved' && needs.includes(l.systemId)) days.push(l.raisedIso.slice(0, 10));
+  return days.sort().at(-1) ?? GO_LIVE_DAY_ISO;
+}
+
+/** The digital employees live in this workspace: what "Digital employees running" and every "· live" chip count. */
+export function workspaceLiveEmployeeIds(state: SetupState): string[] {
+  return workingAssignments(state).map((a) => a.employeeId).filter((id) => workspaceEmployeeState(state, id).live);
 }
 
 /** The open or approved case for a digital employee, if one exists. */
@@ -4536,6 +4773,48 @@ export function assignmentFor(state: Pick<SetupState, 'digital'>, employeeId: st
 /** The latest case for a digital employee, whatever its state. */
 export function latestAssignment(state: Pick<SetupState, 'digital'>, employeeId: string): AssignmentCase | undefined {
   return [...state.digital.assignments].reverse().find((a) => a.employeeId === employeeId);
+}
+
+/**
+ * QA (connectors per workspace, item 2): the systems a digital employee needs that this set-up has
+ * not connected, by name. Under `roleId` when given, else under the role the catalogue names.
+ */
+export function missingSystemNames(state: SetupState, employeeId: string, roleId?: RoleId): string[] {
+  const entry = catalogueEntry(employeeId);
+  if (!entry) return [];
+  const rec = evaluateUnderRole(state, employeeId, roleId ?? entry.runsUnderRoleId);
+  return rec?.missingSystems.map((s) => s.name) ?? [];
+}
+
+/** "Not ready: Customs broker feed is not connected", or null when every system it needs is connected. */
+export function notReadyLine(state: SetupState, employeeId: string, roleId?: RoleId): string | null {
+  const names = missingSystemNames(state, employeeId, roleId);
+  return names.length ? `Not ready: ${joinAnd(names)} ${names.length === 1 ? 'is' : 'are'} not connected` : null;
+}
+
+/** The hint's last sentence once stage 3 is sent: the page links it to "Connect another system". */
+export const NOT_READY_CONNECT_LATER = 'Connect it in Systems, with "Connect another system".';
+
+/** What to do about it: where the missing system is connected, and why it was left out when it was. */
+export function notReadyHelp(state: SetupState, employeeId: string, roleId?: RoleId): string | null {
+  const line = notReadyLine(state, employeeId, roleId);
+  if (!line) return null;
+  const names = missingSystemNames(state, employeeId, roleId);
+  const leftOut = CONNECTABLE_SYSTEMS.filter((c) => names.includes(c.system.name) && systemConnection(state, c.id)?.leftOutReason).map(
+    (c) => `${c.system.name} was left out in Systems. Reason: ${systemConnection(state, c.id)?.leftOutReason ?? ''}`,
+  );
+  const waiting = CONNECTABLE_SYSTEMS.flatMap((c) => {
+    const open = names.includes(c.system.name) ? lateConnectionFor(state, c.id) : undefined;
+    return open ? [`${c.system.name} is sent for approval as ${open.id}, waiting for the ${roleName(open.approverRoleId)}.`] : [];
+  });
+  const where = names.includes(SETUP_SYSTEMS[2].name)
+    ? `Connect ${SETUP_SYSTEMS[2].name} on this page first.`
+    : waiting.length
+      ? waiting.join(' ')
+      : state.systems.sentIds
+        ? NOT_READY_CONNECT_LATER
+        : 'Connect it in Systems (stage 3).';
+  return `${line}. ${leftOut.length ? `${leftOut.join('. ')}. ` : ''}${where}`;
 }
 
 /** Why `personId` may not propose this, or null. Designed digital employees are never proposed. */
@@ -4722,9 +5001,16 @@ export function decideAssignment(
   if (outcome === 'decline' && !trimmed) return refuse('Give a reason to decline.');
   if (outcome === 'send-back' && !trimmed) return refuse('Give a reason to send it back.');
   const c = state.digital.assignments.find((a) => a.id === caseId)!;
+  if (outcome === 'approve') {
+    const notReady = notReadyLine(state, c.employeeId, c.roleId);
+    if (notReady) return refuse(`${notReady}. Send it back or decline it.`);
+  }
   const name = catalogueEntry(c.employeeId)?.name ?? c.employeeId;
   const status: AssignmentStatus = outcome === 'approve' ? 'approved' : outcome === 'decline' ? 'declined' : 'sent-back';
-  const assignments = state.digital.assignments.map((a) => (a.id === caseId ? { ...a, status, decidedById: personId, reason: trimmed } : a));
+  const lateIso = outcome === 'approve' && state.goLive.carriedOutById ? setupClockIso(state) : undefined;
+  const assignments = state.digital.assignments.map((a) =>
+    a.id === caseId ? { ...a, status, decidedById: personId, reason: trimmed, ...(lateIso ? { approvedAfterGoLiveIso: lateIso } : {}) } : a,
+  );
   const declined =
     outcome === 'decline'
       ? [...state.digital.declined, { employeeId: c.employeeId, inputsKey: c.inputsKey, reason: trimmed, byId: personId }]
@@ -4850,60 +5136,105 @@ export function roleCandidates(state: SetupState, roleId: RoleId): RoleCandidate
 
 /* ----- Move-up ----- */
 
-/**
- * Why `personId` may not propose moving the digital employee up from "proposes only", or null.
- * Lead interim ruling: on the set-up screen the role owner may raise the move-up case.
- */
-export function proposeMoveUpRefusal(state: SetupState, personId: string, caseId: string): string | null {
-  const c = state.digital.assignments.find((a) => a.id === caseId);
-  if (!c || c.status !== 'approved') return 'A digital employee is moved up only after it is approved.';
-  if (c.moveUp) return 'The move-up is proposed.';
-  if (catalogueEntry(c.employeeId)?.maxMode === 'proposes-only') return PEOPLE_ONLY_REASON;
-  const owner = ROLES_BY_ID[c.roleId].ownerRoleId;
-  if (!setupHolds(state, personId, owner)) return `Only the owner of the ${roleName(c.roleId)} role proposes a move-up.`;
-  return null;
+/** What a move-up names besides the digital employee: the steps it covers, its limit, a note, and when. */
+export interface MoveUpProposal {
+  /** `DIGITAL_EMPLOYEE_STEPS` ids. Left out: every step it may act on alone. */
+  coversSteps?: string[];
+  /** "Duty differences up to $1,000". */
+  limit?: string;
+  /** "The Trade compliance lead asked for it": who asked, as a note on the case. */
+  note?: string;
+  /** The log time, "Mon 27 Jul · 09:10". Left out: the set-up clock. */
+  at?: string;
 }
 
-/** The role owner proposes the move-up: an agent-move-up case for the owner's role above, decided after one month-end. */
-export function proposeMoveUp(state: SetupState, personId: string, caseId: string): SetupStep {
-  const refusal = proposeMoveUpRefusal(state, personId, caseId);
+/** ". Supplier activation and bank detail changes stay with people", when the move-up leaves people-only steps out. */
+function stillWithPeople(employeeId: string, coversSteps: readonly string[]): string {
+  const left = stepsOf(employeeId).filter((st) => st.peopleOnlyAction && !coversSteps.includes(st.id));
+  return left.length ? `. ${joinAnd(left.map((st, i) => (i === 0 ? st.label : lowerFirst(st.label))))} stay with people` : '';
+}
+
+/** The steps a move-up covers, as a log line names them: " for its checks only: supplier documents, ...". Empty when it covers every step. */
+export function moveUpCoverage(employeeId: string, coversSteps: readonly string[]): string {
+  const steps = stepsOf(employeeId);
+  if (steps.every((st) => coversSteps.includes(st.id))) return '';
+  const label = DIGITAL_EMPLOYEE_STEPS[employeeId]?.movableLabel ?? 'these steps';
+  return ` for ${label} only: ${joinAnd(stepLabels(employeeId, coversSteps).map(lowerFirst))}`;
+}
+
+/**
+ * Why `personId` may not propose moving the digital employee up from "proposes only", or null.
+ * Access spec section 12: any holder of the role it runs under, or of that role's owner role
+ * (`agent.moveup.propose` in `can()`); refused when a covered step performs a people-only action.
+ */
+export function proposeMoveUpRefusal(state: SetupState, personId: string, caseId: string, coversSteps?: readonly string[]): string | null {
+  const c = state.digital.assignments.find((a) => a.id === caseId);
+  if (!c || c.status !== 'approved') return 'A digital employee is moved up only after it is approved.';
+  if (c.moveUp && c.moveUp.status !== 'declined') return 'The move-up is proposed.';
+  const peopleOnly = moveUpRefusal(c.employeeId, coversSteps);
+  if (peopleOnly) return peopleOnly;
+  const allowed = can(setupAccessPerson(state, personId), 'agent.moveup.propose', { runsUnderRoleId: c.roleId });
+  return allowed.allowed ? null : allowed.reason;
+}
+
+/** The person who decides a case of `roleId` now, as "Elena Marsh (CFO)", or the role's name. */
+function deciderWords(state: SetupState, roleId: RoleId): string {
+  const holder = setupRoleHolderIds(state, roleId)[0];
+  return holder ? personWithRole(holder) : `the ${roleName(roleId)}`;
+}
+
+/**
+ * A holder of the role, or of its owner role, proposes the move-up: an agent-move-up case for the
+ * owner, or for the owner's role above when the proposer holds the owner role (section 12).
+ */
+export function proposeMoveUp(state: SetupState, personId: string, caseId: string, proposal: MoveUpProposal = {}): SetupStep {
+  const refusal = proposeMoveUpRefusal(state, personId, caseId, proposal.coversSteps);
   if (refusal) return refuse(refusal);
   const c = state.digital.assignments.find((a) => a.id === caseId)!;
-  // QA: the raiser is the owner of the role (as set-up holds it), so the decider is the one
-  // `moveUpDeciderRoleId` shows everywhere (resolveOwnerDecider), never the seeded assignments.
-  const raiserRoles = [ROLES_BY_ID[c.roleId].ownerRoleId];
-  // Who decides comes from route(), like every case: the owner rule for an agent-move-up row.
+  const coversSteps = proposal.coversSteps ?? movableStepIds(c.employeeId);
+  const at =
+    proposal.at ?? (state.goLive.monthEndPassed ? `${MONTH_END_PASSED_DAY} · 09:05` : `${DIGITAL_LOG_DAY} · ${addMinutes(c.proposedAt, 45)}`);
+  // Who decides comes from route(), like every case: the owner rule for an agent-move-up row,
+  // with the roles the proposer holds as set-up holds them.
   const routed = route({
     caseType: 'agent-move-up',
     stage: 'invoice',
     entity: NORVIK_US,
-    raisedAt: `${DIGITAL_DAY_DATE}T${c.proposedAt}`,
+    raisedAt: isoFromDateLabel(at, `${DIGITAL_DAY_DATE}T00:00`) ?? `${DIGITAL_DAY_DATE}T${c.proposedAt}`,
     raisedBy: { kind: 'person', id: personId },
     concernsRoleId: c.roleId,
-    raiserRoleIds: raiserRoles,
+    raiserRoleIds: setupHeldRoleIds(state, personId),
+    employeeId: c.employeeId,
+    coversSteps,
   });
   if (!routed.decidingRoleId) throw new Error('A move-up is decided by a person');
   const decidingRoleId = routed.decidingRoleId;
-  if (decidingRoleId !== moveUpDeciderRoleId(c.roleId)) throw new Error('A move-up has one decider');
+  if (decidingRoleId !== moveUpDeciderRoleId(c.roleId, setupHeldRoleIds(state, personId))) throw new Error('A move-up has one decider');
   const moveUpId = `MUP-${String(state.digital.assignments.filter((a) => a.moveUp).length + 1).padStart(4, '0')}`;
-  const holder = setupRoleHolderIds(state, decidingRoleId)[0];
   const name = catalogueEntry(c.employeeId)?.name ?? c.employeeId;
+  const moveUp: MoveUpCase = {
+    id: moveUpId,
+    proposedById: personId,
+    decidingRoleId,
+    status: 'waiting',
+    decidedById: null,
+    reason: '',
+    coversSteps,
+    ...(proposal.limit ? { limit: proposal.limit } : {}),
+    ...(proposal.note ? { note: proposal.note } : {}),
+  };
+  const limit = proposal.limit ? `. Limit: ${proposal.limit}` : '';
+  const note = proposal.note ? `. ${proposal.note}` : '';
+  const when = state.goLive.monthEndPassed ? '' : ' after one month-end';
   return {
     ok: true,
     next: {
       ...state,
-      digital: {
-        ...state.digital,
-        assignments: state.digital.assignments.map((a) =>
-          a.id === caseId
-            ? { ...a, moveUp: { id: moveUpId, proposedById: personId, decidingRoleId, status: 'waiting' as const, decidedById: null, reason: '' } }
-            : a,
-        ),
-      },
+      digital: { ...state.digital, assignments: state.digital.assignments.map((a) => (a.id === caseId ? { ...a, moveUp } : a)) },
     },
     log: {
-      event: `${moveUpId}: ${personWithRole(personId)} proposed moving the ${name} up from "proposes only". Decided by ${holder ? personWithRole(holder) : roleName(decidingRoleId)} after one month-end`,
-      timestamp: `${DIGITAL_LOG_DAY} · ${addMinutes(c.proposedAt, 45)}`,
+      event: `${moveUpId}: ${personWithRole(personId)} proposed moving the ${name} up from "proposes only"${moveUpCoverage(c.employeeId, coversSteps)}${limit}${note}. Goes to ${deciderWords(state, decidingRoleId)} to decide${when}`,
+      timestamp: at,
     },
   };
 }
@@ -5015,13 +5346,19 @@ export interface MoveUpCase {
   status: 'waiting' | 'declined' | 'approved';
   decidedById: string | null;
   reason: string;
+  /** Access spec section 12: the steps it covers (`DIGITAL_EMPLOYEE_STEPS` ids). None performs a people-only action. */
+  coversSteps: string[];
+  /** The limit it acts within once approved ("Duty differences up to $1,000"). */
+  limit?: string;
+  /** Who asked for it, when that is not the proposer: a note on the case, not the raiser. */
+  note?: string;
 }
 
 /** The first month-end after go-live: before it nothing has run in "proposes only", so a move-up cannot be approved. */
 export const FIRST_MONTH_END = 'Tue 30 Jun';
 
 /** Why approving the move-up is not open yet. It always is, during set-up: no month-end has passed. */
-export const MOVE_UP_APPROVE_OPENS = `Opens after the first month-end in "proposes only", ${FIRST_MONTH_END}.`;
+export const MOVE_UP_APPROVE_OPENS = `Opens after a full month-end close (${FIRST_MONTH_END}) and four to eight weeks in "proposes only".`;
 
 /** The assignment that holds a move-up case, by the move-up id. */
 export function moveUpCase(state: Pick<SetupState, 'digital'>, moveUpId: string): AssignmentCase | undefined {
@@ -5071,7 +5408,7 @@ export function declineMoveUp(state: SetupState, personId: string, moveUpId: str
 
 /** The day the demo date moves to once the first month-end has passed. */
 /** The set-up clock once the first month-end has passed, ISO local: the move-up's log time. */
-export const MONTH_END_PASSED_CLOCK = '2026-07-01T09:05';
+export const MONTH_END_PASSED_CLOCK = '2026-07-27T09:05';
 export const MONTH_END_PASSED_DAY = dayShort(MONTH_END_PASSED_CLOCK);
 /** "Wednesday 1 July", for headings. */
 export const MONTH_END_PASSED_LABEL = dayLong(MONTH_END_PASSED_CLOCK);
@@ -5143,8 +5480,11 @@ export function keepAfterFirstReview(state: SetupState, personId: string, caseId
   };
 }
 
-/** The decider approves the move-up: the digital employee acts within its role's limits and raises a case above them. */
-export function approveMoveUp(state: SetupState, personId: string, moveUpId: string): SetupStep {
+/**
+ * The decider approves the move-up: the digital employee acts within its role's limits on the steps
+ * the case covers (`actsWithinLimitsFor`) and raises a case above them. `at` dates it ("Mon 27 Jul · 11:00").
+ */
+export function approveMoveUp(state: SetupState, personId: string, moveUpId: string, at?: string): SetupStep {
   const refusal = approveMoveUpRefusal(state, personId, moveUpId);
   if (refusal) return refuse(refusal);
   const c = moveUpCase(state, moveUpId)!;
@@ -5156,13 +5496,15 @@ export function approveMoveUp(state: SetupState, personId: string, moveUpId: str
       digital: {
         ...state.digital,
         assignments: state.digital.assignments.map((a) =>
-          a.id === c.id && a.moveUp ? { ...a, moveUp: { ...a.moveUp, status: 'approved' as const, decidedById: personId, reason: '' } } : a,
+          a.id === c.id && a.moveUp
+            ? { ...a, moveUp: { ...a.moveUp, status: 'approved' as const, decidedById: personId, reason: '' }, actsWithinLimitsFor: [...a.moveUp.coversSteps] }
+            : a,
         ),
       },
     },
     log: {
-      event: `${moveUpId}: ${personWithRole(personId)} approved moving the ${name} up. It acts within the limits of the ${roleName(c.roleId)} role and raises a case above them`,
-      timestamp: `${MONTH_END_PASSED_DAY} · 09:10`,
+      event: `${moveUpId}: ${personWithRole(personId)} approved moving the ${name} up${moveUpCoverage(c.employeeId, c.moveUp!.coversSteps)}, raised by ${personWithRole(c.moveUp!.proposedById)}. It acts within the limits of the ${roleName(c.roleId)} role${c.moveUp!.limit ? `. Limit: ${c.moveUp!.limit}` : ''}, and raises a case above them${stillWithPeople(c.employeeId, c.moveUp!.coversSteps)}`,
+      timestamp: at ?? `${MONTH_END_PASSED_DAY} · 09:10`,
     },
   };
 }
@@ -5211,6 +5553,8 @@ export const GO_LIVE_SIGNERS: { first: RoleId; second: RoleId } = {
 };
 /** Carries out go-live and cannot sign. */
 export const GO_LIVE_CARRIER_ROLE_ID: RoleId = 'admin';
+/** The go-live signature's Inbox decision, named in its Logs line. */
+export const GO_LIVE_CASE_ID = 'GOL-0001';
 /** Observes go-live. */
 export const GO_LIVE_OBSERVER_ROLE_ID: RoleId = 'auditor';
 
@@ -5282,6 +5626,10 @@ export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck
   });
   const approved = approvedAssignments(state);
   const roleWord = (ids: RoleId[]) => joinAnd(ids.map(roleName));
+  // QA item 2: a live digital employee the catalogue recommends here that cannot start because a system it needs is not connected.
+  const notReadyNotAssigned = setupRecommendations(state)
+    .filter((r) => r.status === 'live' && r.group === 'ready-when' && !approved.some((a) => a.employeeId === r.employeeId))
+    .map((r) => `${r.name} not assigned. ${notReadyLine(state, r.employeeId, r.roleId) ?? ''}`);
 
   const rolesCheck: GoLiveCheck = {
     id: 'roles',
@@ -5375,10 +5723,15 @@ export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck
       title: 'Digital employees in "proposes only"',
       detail: approved.length
         ? approved
-            .map((a) => `${catalogueEntry(a.employeeId)?.name ?? a.employeeId}, under ${roleName(a.roleId)}${a.scope.id === 'all' ? '' : `, ${a.scope.label}`}`)
+            .map((a) => {
+              const notReady = notReadyLine(state, a.employeeId, a.roleId);
+              return `${catalogueEntry(a.employeeId)?.name ?? a.employeeId}, under ${roleName(a.roleId)}${a.scope.id === 'all' ? '' : `, ${a.scope.label}`}${notReady ? `. ${notReady}` : ''}`;
+            })
             .join(' · ')
+            .concat(notReadyNotAssigned.length ? ` · ${notReadyNotAssigned.join(' · ')}` : '')
         : 'Nothing assigned yet. A role owner approves each digital employee',
-      status: approved.length ? 'passed' : 'open',
+      // QA item 2: one assigned while a system it needs is not connected keeps this check open.
+      status: approved.length && approved.every((a) => !notReadyLine(state, a.employeeId, a.roleId)) ? 'passed' : 'open',
       proof: approved.map(
         (a) =>
           `${a.id}: proposed by ${personWithRole(a.proposedById)} ${a.changes.length ? `with changes (${a.changes.join('; ')})` : 'as recommended'}, approved by ${personWithRole(a.decidedById ?? '')}, in "proposes only"`,
@@ -5573,8 +5926,8 @@ export function signGoLive(state: SetupState, personId: string, log: LogChainChe
     next: { ...state, goLive: g },
     log: {
       event: asFirst
-        ? `${personWithRole(personId)} signed go-live for ${GO_LIVE_STAGE_NAME}, first of two signatures`
-        : `${personWithRole(personId)} signed go-live for ${GO_LIVE_STAGE_NAME}. Also signed by ${personWithRole(other ?? '')}`,
+        ? `${personWithRole(personId)} signed go-live for ${GO_LIVE_STAGE_NAME} on ${GO_LIVE_CASE_ID}. Outcome: First of two signatures. The ${roleName(GO_LIVE_SIGNERS.second)} signs next.`
+        : `${personWithRole(personId)} signed go-live for ${GO_LIVE_STAGE_NAME} on ${GO_LIVE_CASE_ID}. Outcome: Go-live is signed by both, with ${personWithRole(other ?? '')}. The ${roleName(GO_LIVE_CARRIER_ROLE_ID)} carries it out.`,
       timestamp: `${GO_LIVE_SIGN_DAY} · ${asFirst ? GO_LIVE_TIMES.controllerSigned : GO_LIVE_TIMES.cfoSigned}`,
     },
   };
@@ -6201,6 +6554,9 @@ export function runSetupTourAction(state: SetupState, action: SetupTourAction, l
       case 'setup-propose-tour-employee':
         return [SETUP_TOUR_EMPLOYEE_ID, ...SETUP_TOUR_ALSO_EMPLOYEE_IDS].map((employeeId) => (s: SetupState) => {
           const rec = setupRecommendations(s).find((r) => r.employeeId === employeeId);
+          // QA item 2: the tour keeps a choice made by hand in Systems; it never proposes one that is not ready.
+          const notReady = notReadyLine(s, employeeId);
+          if (notReady) return refuse(notReady);
           return rec ? proposeAssignment(s, who, rec) : refuse('No recommendation.');
         });
       case 'setup-approve-tour-assignment':

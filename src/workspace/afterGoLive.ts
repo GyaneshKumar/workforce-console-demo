@@ -1,15 +1,21 @@
 import { AUTHORITY_ROWS } from '../data/access/authority';
 import { ROLES_BY_ID } from '../data/access/roles';
+import { movableStepIds } from '../data/digitalEmployeeSteps';
 import {
+  FIRST_DAY_LOG_DAY,
   GO_LIVE_CARRIER_ROLE_ID,
   GO_LIVE_SIGNERS,
+  SETUP_TOUR_EMPLOYEE_ID,
   approveMoveUp,
+  catalogueEntry,
   decideAssignment,
   personWithRole,
   proposeAssignment,
   proposeMoveUp,
   setupHolds,
   setupRoleHolderIds,
+  setupTourActorId,
+  type MoveUpProposal,
   type SetupLogDraft,
   type SetupState,
   type SetupStep,
@@ -18,22 +24,39 @@ import type { RoleId } from '../types/access';
 
 /**
  * The sample organisation is shown on 17 November; set-up made Invoice live on 15 June. What
- * happened between, in date order, runs through the same functions and approvals as set-up, so
+ * happened between, in date order, runs through the same functions and approvals as the app, so
  * the sample's Organisation pages and log agree with the seed.
  *
- * [decide] The dates are being confirmed by the analyst: correct them here only.
+ * The one table of dates: the analyst's history of the sample organisation, corrected against the
+ * set-up tour (rohan-digital-employees.md section 10, which replaces section 9's table). Correct a
+ * date here only.
  */
-export const AFTER_GO_LIVE_DATES = {
-  /** The Onboarding specialist's assignment case, approved by the Controller as owner of Supplier master lead. */
-  onboardingAssignmentApproved: 'Fri 11 Sep',
+export const SAMPLE_HISTORY_DATES = {
+  /** Exceptions analyst and Trade compliance analyst assigned, proposes only. Set-up writes these (stage 7). */
+  exceptionsAssigned: 'Tue 9 Jun',
+  /** Invoice goes live, including the landed cost check (5.4). Set-up writes this one (stage 8): its first day. */
+  invoiceGoLive: 'Mon 15 Jun',
+  /** Exceptions analyst moved up: raised by the Controller, decided by the CFO. Set-up writes this one (its first review). */
+  exceptionsMovedUp: 'Mon 27 Jul',
+  /** Onboarding specialist assigned under Supplier master lead, approved by the Controller. */
+  onboardingAssigned: 'Fri 11 Sep',
   /** The Source stage goes live. */
   sourceGoLive: 'Mon 14 Sep',
+  /** Trade compliance analyst moved up, limit $1,000: raised by the Controller, decided by the CFO. */
+  tradeComplianceMovedUp: 'Mon 5 Oct',
+  /** Onboarding specialist moved up for its checks only: raised by the Controller, decided by the CFO. */
+  onboardingMovedUp: 'Mon 26 Oct',
 } as const;
+
+/** Rohan section 10: the Trade compliance analyst's limit once moved up. */
+export const TRADE_COMPLIANCE_MOVE_UP_LIMIT = 'duty differences up to $1,000, logged and sampled weekly';
 
 /** The Source stage name as the go-live record writes it. */
 export const SOURCE_STAGE_NAME = 'Source';
 
-const ONBOARDING = { employeeId: 'emp-onboarding-assistant', roleId: 'supplier-master-lead' as RoleId };
+const EXCEPTIONS = SETUP_TOUR_EMPLOYEE_ID;
+const TRADE = 'emp-trade-compliance-analyst';
+const ONBOARDING = 'emp-onboarding-assistant';
 
 /** A later stage's go-live, as the Organisation page's go-live record shows it. */
 export interface StageGoLiveRecord {
@@ -64,6 +87,27 @@ function dated(r: SetupStep, timestamp: string): { next: SetupState; log: SetupL
   return { next: r.next, log: { ...r.log, timestamp } };
 }
 
+/** "The AP lead asked for it": the role lead asking is a note on the case, not the raiser (Rohan 10, point 3). */
+function askedBy(roleId: RoleId): string {
+  return `The ${ROLES_BY_ID[roleId].name} asked for it`;
+}
+
+/**
+ * The sample replay runs the set-up tour with Next. Rohan section 10 and the tour agree on every
+ * date, so only one step differs: the Exceptions analyst's move-up carries the note that the AP
+ * lead asked for it, as the two later move-ups do. Same function, same people, same date.
+ *
+ * Returns `null` to run the tour's step as it is, or the step the sample takes instead.
+ */
+export function sampleTourStep(state: SetupState, action: string): SetupStep | null {
+  if (action !== 'setup-first-review-move-up') return null;
+  const a = state.digital.assignments.find((x) => x.employeeId === EXCEPTIONS && x.status === 'approved');
+  if (!a) throw new Error('The tour digital employee is not approved');
+  return proposeMoveUp(state, setupTourActorId(state, 'controller'), a.id, { note: askedBy(a.roleId) });
+}
+
+/** The digital employees the sample's set-up leaves to a dated event. */
+export const SAMPLE_ASSIGNED_AFTER_SET_UP: readonly string[] = [ONBOARDING];
 /**
  * The go-live of a later stage, with the go-live approvals of the authority table: the
  * Controller signs, the CFO signs second, the Admin carries it out. Each refuses anyone else.
@@ -100,32 +144,63 @@ function stageGoLive(state: SetupState, stage: string, day: string): { steps: Af
 }
 
 /**
- * The Onboarding specialist's assignment case: the Admin proposes it under Supplier master lead,
- * the role's owner (the Controller) approves it, then moves it up to the mode the roster has today
- * ("acts within limits") through the move-up case, decided by the owner's role above. [decide]
+ * The assignment case after go-live: the Admin proposes the digital employee under the role the
+ * catalogue names, in "proposes only", and the role's owner approves it.
  */
-function onboardingAssignment(state: SetupState, day: string): AfterGoLiveStep[] {
+function assignment(state: SetupState, employeeId: string, day: string): { state: SetupState; steps: AfterGoLiveStep[] } {
+  const entry = catalogueEntry(employeeId);
+  if (!entry) throw new Error(`${employeeId} is not in the catalogue`);
   const admin = firstHolder(state, 'admin');
-  const steps: AfterGoLiveStep[] = [];
-  const proposed = dated(proposeAssignment(state, admin, ONBOARDING), at(day, '09:10'));
-  steps.push({ state: proposed.next, log: proposed.log, actorId: admin });
+  const proposed = dated(proposeAssignment(state, admin, { employeeId, roleId: entry.runsUnderRoleId }), at(day, '09:10'));
   const c = proposed.next.digital.assignments.at(-1)!;
-  const owner = firstHolder(proposed.next, 'controller');
+  const owner = firstHolder(proposed.next, ROLES_BY_ID[c.roleId].ownerRoleId);
   const approved = dated(decideAssignment(proposed.next, owner, c.id, 'approve', ''), at(day, '10:05'));
-  steps.push({ state: approved.next, log: approved.log, actorId: owner });
-  const up = dated(proposeMoveUp(approved.next, owner, c.id), at(day, '10:10'));
-  steps.push({ state: up.next, log: up.log, actorId: owner });
-  const mup = up.next.digital.assignments.find((a) => a.id === c.id)!.moveUp!;
-  const decider = firstHolder(up.next, mup.decidingRoleId);
-  const moved = dated(approveMoveUp(up.next, decider, mup.id), at(day, '11:00'));
-  steps.push({ state: moved.next, log: moved.log, actorId: decider });
-  return steps;
+  return {
+    state: approved.next,
+    steps: [
+      { state: proposed.next, log: proposed.log, actorId: admin },
+      { state: approved.next, log: approved.log, actorId: owner },
+    ],
+  };
+}
+
+/**
+ * A move-up after go-live, through the app's own `proposeMoveUp` and `approveMoveUp`: the
+ * Controller raises it as owner of the role, so the role above, the CFO, decides (Rohan 10).
+ */
+function raiseAndApproveMoveUp(state: SetupState, employeeId: string, day: string, proposal: Omit<MoveUpProposal, 'at' | 'note'> = {}): { state: SetupState; steps: AfterGoLiveStep[] } {
+  const c = state.digital.assignments.find((a) => a.employeeId === employeeId && a.status === 'approved');
+  if (!c) throw new Error(`${employeeId} is moved up only after it is approved`);
+  const raiser = firstHolder(state, ROLES_BY_ID[c.roleId].ownerRoleId);
+  const raised = proposeMoveUp(state, raiser, c.id, { ...proposal, note: askedBy(c.roleId), at: at(day, '09:10') });
+  if (!raised.ok) throw new Error(`After go-live replay refused: ${raised.reason}`);
+  const mu = raised.next.digital.assignments.find((a) => a.id === c.id)!.moveUp!;
+  const decider = firstHolder(raised.next, mu.decidingRoleId);
+  const approved = dated(approveMoveUp(raised.next, decider, mu.id, at(day, '11:00')), at(day, '11:00'));
+  return {
+    state: approved.next,
+    steps: [
+      { state: raised.next, log: raised.log, actorId: raiser },
+      { state: approved.next, log: approved.log, actorId: decider },
+    ],
+  };
 }
 
 /** The events after go-live, in date order, from the state set-up ended in. */
 export function replayAfterGoLive(state: SetupState): { state: SetupState; steps: AfterGoLiveStep[]; goLives: StageGoLiveRecord[] } {
-  const assignment = onboardingAssignment(state, AFTER_GO_LIVE_DATES.onboardingAssignmentApproved);
-  const afterAssignment = assignment.at(-1)!.state;
-  const goLive = stageGoLive(afterAssignment, SOURCE_STAGE_NAME, AFTER_GO_LIVE_DATES.sourceGoLive);
-  return { state: afterAssignment, steps: [...assignment, ...goLive.steps], goLives: [goLive.record] };
+  if (!FIRST_DAY_LOG_DAY.startsWith(SAMPLE_HISTORY_DATES.invoiceGoLive)) throw new Error('Set-up and the history disagree on the Invoice go-live');
+  const D = SAMPLE_HISTORY_DATES;
+  const steps: AfterGoLiveStep[] = [];
+  let s = state;
+  const run = (r: { state: SetupState; steps: AfterGoLiveStep[] }) => {
+    s = r.state;
+    steps.push(...r.steps);
+  };
+  run(assignment(s, ONBOARDING, D.onboardingAssigned));
+  const goLive = stageGoLive(s, SOURCE_STAGE_NAME, D.sourceGoLive);
+  steps.push(...goLive.steps);
+  run(raiseAndApproveMoveUp(s, TRADE, D.tradeComplianceMovedUp, { limit: TRADE_COMPLIANCE_MOVE_UP_LIMIT }));
+  // Section 12: its checks only; activation and bank changes stay with people.
+  run(raiseAndApproveMoveUp(s, ONBOARDING, D.onboardingMovedUp, { coversSteps: movableStepIds(ONBOARDING) }));
+  return { state: s, steps, goLives: [goLive.record] };
 }

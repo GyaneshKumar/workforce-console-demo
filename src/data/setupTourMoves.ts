@@ -25,6 +25,9 @@ import {
   proposeMoveUp,
   runFirstCycle,
   SETUP_TOUR_EMPLOYEE_ID,
+  SETUP_TOUR_ALSO_EMPLOYEE_IDS,
+  catalogueEntry,
+  notReadyLine,
   changeRoleScopeSource,
   completePeopleStage,
   completeSystemsStage,
@@ -260,3 +263,29 @@ export function tourActionDone(state: SetupState, action: SetupTourAction | Setu
       return !runTourStepAction(state, action, personId, log).ok;
   }
 }
+
+/**
+ * QA (connectors per workspace, item 2): the set-up tour respects the choices made by hand before
+ * it. Where a digital employee the tour would propose needs a system that was left out (or not yet
+ * connected), the tour skips it and its card says so, instead of forcing the default. Returns the
+ * card's body for this step, or null when nothing was skipped.
+ */
+export function setupTourAdaptedBody(state: SetupState, action: string | undefined, body: string): string | null {
+  if (action !== 'setup-propose-tour-employee' && action !== 'setup-approve-tour-assignment' && action !== 'setup-complete-digital') return null;
+  const ids = [SETUP_TOUR_EMPLOYEE_ID, ...SETUP_TOUR_ALSO_EMPLOYEE_IDS];
+  const skipped = ids.filter((id) => !state.digital.assignments.some((a) => a.employeeId === id && a.status !== 'withdrawn') && notReadyLine(state, id));
+  if (skipped.length === 0) return null;
+  const kept = ids.filter((id) => !skipped.includes(id));
+  const name = (id: string) => catalogueEntry(id)?.name ?? id;
+  const why = skipped.map((id) => `the ${name(id)} (${lowerFirstWord(notReadyLine(state, id) ?? '')})`).join(' and ');
+  const note = `The tour keeps your earlier choice in Systems and skips ${why}.`;
+  if (action === 'setup-propose-tour-employee') {
+    const proposes = kept.length ? `the tour proposes the ${kept.map(name).join(' and the ')} as recommended.` : 'the tour proposes nothing.';
+    return `Back to Morgan Ellis. He can choose a different digital employee, another role that owns its steps, a narrower scope, or Not now. Propose, or press Next: ${proposes} ${note} Morgan proposes. Claire Bennett decides.`;
+  }
+  if (action === 'setup-approve-tour-assignment') return `${body.replace('approves both proposals', kept.length === 1 ? 'approves the proposal' : 'approves the proposals')} ${note}`;
+  const approved = state.digital.assignments.filter((a) => a.status === 'approved').length;
+  return `${body.replace(/^Back to Morgan Ellis\. Two digital employees approved, both in "proposes only"/, `Back to Morgan Ellis. ${approved === 1 ? 'One digital employee approved, in' : `${approved} digital employees approved, all in`} "proposes only"`)} ${note}`;
+}
+
+const lowerFirstWord = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);

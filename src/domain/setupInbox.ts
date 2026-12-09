@@ -17,6 +17,9 @@ import {
   agreeSnapshotRefusal,
   approveScreeningRefusal,
   carryOutRefusal,
+  connectableSystem,
+  decideLateConnectionRefusal,
+  SYSTEM_ACCESS_LEVELS,
   catalogueEntry,
   decideAssignmentRefusal,
   decideMoveUpRefusal,
@@ -27,6 +30,7 @@ import {
   GO_LIVE_TIMES,
   observeRefusal,
   SCREENING_APPROVER_ROLE_ID,
+  setupEscalation,
   setupRoleHolderIds,
   setupRequestDecider,
   stopTestRefusal,
@@ -68,12 +72,14 @@ export type SetupInboxItemKind =
   | SetupApprovalKind
   | 'sent-back'
   | 'screening' // stage 7: the Controller approves the sanctions screening connection
+  | 'late-system' // after stage 3 was sent: the system's approver decides "Connect another system"
   | 'dry-run' // stage 8: the Admin runs the dry run
   | 'dry-run-result' // stage 8: the dry run finished, for the holders of the roles it ran under (information)
   | 'stop-test' // stage 8: a signer stops all, the other resumes
   | 'carry-out' // stage 8: the Admin carries out the signed go-live
   | 'observe' // after go-live: the Auditor records the observation
-  | 'move-up'; // the owner's role above decides a move-up
+  | 'move-up' // the owner's role above decides a move-up
+  | 'role-gap'; // Kiran 10.3 c: a role an open item would go to has no holder; a request to the Admin
 
 export interface SetupInboxItem {
   /** The case id: "MAP-0001", "ACC-0003". Opens at #/setup/case/<id>. */
@@ -115,6 +121,7 @@ const ISO_DAY: Readonly<Record<string, string>> = {
   'Wed 10 Jun': '2026-06-10',
   'Thu 11 Jun': '2026-06-11',
   'Wed 1 Jul': '2026-07-01',
+  'Mon 27 Jul': '2026-07-27',
 };
 
 /** "Tue 2 Jun" and "11:20" as the ISO local time route() reads. */
@@ -123,6 +130,9 @@ function isoAt(day: string, time: string): string {
 }
 
 const roleName = (roleId: RoleId) => ROLES_BY_ID[roleId].name;
+const lateAccessLabel = (access: string) => (SYSTEM_ACCESS_LEVELS.find((a) => a.id === access)?.label ?? 'Read only').toLowerCase();
+/** A late connection is a Systems change: during set-up it says so; after go-live it is Integrations. */
+const lateStageLine = (state: SetupState) => (state.goLive.carriedOutById ? 'Integrations · connect another system' : 'Set-up stage 3 · Systems, connect another system');
 const ADMIN = SETUP_BOOTSTRAP.firstAdminId;
 const adminRaiser = { kind: 'person' as const, id: ADMIN };
 
@@ -253,6 +263,19 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
     });
     items.push({ id, kind: 'screening', inboxKind: 'decision', stageId: 'digital-employees', question, sentLine: `${adminLabel} · Tue 9 Jun, ${sentAt}`, timer: requestTimerText(SCREENING_APPROVER_ROLE_ID, { state }), record, deciderIds: whoMay(state, (p) => approveScreeningRefusal(state, p) === null), waitsOnRoleId: SCREENING_APPROVER_ROLE_ID });
   }
+  // QA connectors-fix2 item 2: a system connected after stage 3, one case each, for the system's approver.
+  for (const l of state.systems.late ?? []) {
+    if (l.status !== 'waiting') continue;
+    const sys = connectableSystem(l.systemId).system;
+    const question = `Approve the ${sys.name} connection, ${lateAccessLabel(l.access)}?`;
+    const raiser = setupPersonWithLabel(state, l.raisedById);
+    const record = setupApprovalCase({
+      id: l.id, kind: 'system-access', question, concernsRoleId: sys.approvedForRoleId ?? 'ap-lead', raisedBy: { kind: 'person', id: l.raisedById }, raisedByLabel: raiser, raiserRoleIds: ['admin'],
+      raisedAt: l.raisedIso, stage: 'invoice', stageLine: lateStageLine(state),
+      summary: `${sys.name} reads ${sys.reads.toLowerCase()}. ${lateAccessLabel(l.access).replace(/^./, (c) => c.toUpperCase())}, at ${l.form.address}, key held at ${l.form.keyRef}. Once approved, every digital employee that needs it is worked out again; none is assigned by this.`,
+    });
+    items.push({ id: l.id, kind: 'late-system', inboxKind: 'decision', stageId: 'systems', question, sentLine: `${raiser} · ${l.raisedLabel.replace(' · ', ', ')}`, timer: requestTimerText(l.approverRoleId, { state }), record, key: l.id, deciderIds: whoMay(state, (p) => decideLateConnectionRefusal(state, p, l.id) === null), waitsOnRoleId: l.approverRoleId });
+  }
   for (const a of state.digital.assignments) {
     const name = catalogueEntry(a.employeeId)?.name ?? a.employeeId;
     if (a.status === 'waiting') {
@@ -347,12 +370,43 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
       items.push({ id: 'GOL-0002', kind: 'carry-out', inboxKind: 'request', stageId: 'go-live', question: 'Carry out the signed go-live?', sentLine: `${setupPersonWithLabel(state, state.goLive.cfoSignedById)} signed · Thu 11 Jun, ${GO_LIVE_TIMES.cfoSigned}`, timer: null, record: null, deciderIds: carriers, waitsOnRoleId: GO_LIVE_CARRIER_ROLE_ID });
     }
   }
+  items.push(...roleGapItems(state, items));
   // After go-live: the Auditor records the observation.
   const observers = whoMay(state, (p) => observeRefusal(state, p) === null);
   if (observers.length > 0 && state.goLive.carriedOutById) {
     items.push({ id: 'OBS-0001', kind: 'observe', inboxKind: 'request', stageId: 'go-live', question: 'Record your observation of go-live?', sentLine: `${setupPersonWithLabel(state, state.goLive.carriedOutById)} carried it out · Thu 11 Jun, ${GO_LIVE_TIMES.carriedOut}`, timer: null, record: null, deciderIds: observers, waitsOnRoleId: GO_LIVE_OBSERVER_ROLE_ID });
   }
   return items;
+}
+
+/**
+ * Kiran section 10.3 c: when an open item's time limit would pass a role nobody holds yet, that
+ * role raises one request to the Admin, "Budget owner has no holder", so the gap itself is in an
+ * Inbox. Derived: it goes once someone holds the role or nothing waits past it.
+ */
+function roleGapItems(state: SetupState, open: readonly SetupInboxItem[]): SetupInboxItem[] {
+  const gaps = new Map<RoleId, SetupInboxItem>();
+  for (const item of open) {
+    if (!item.timer || !item.waitsOnRoleId) continue;
+    const { skipped } = setupEscalation(item.waitsOnRoleId, { state, concernedRoleId: item.roleId ?? null });
+    for (const r of skipped) if (r !== item.roleId && !gaps.has(r)) gaps.set(r, item);
+  }
+  const admins = whoMay(state, (p) => p === ADMIN || setupRoleHolderIds(state, 'admin').includes(p));
+  if (admins.length === 0) return [];
+  return [...gaps].map(([roleId, from]) => ({
+    id: `REQ-GAP-${roleId}`,
+    kind: 'role-gap' as const,
+    inboxKind: 'request' as const,
+    stageId: from.stageId,
+    question: `${roleName(roleId)} has no holder`,
+    sentLine: `Raised by ${from.id}, whose time limit would pass ${roleName(roleId)}`,
+    timer: null,
+    record: null,
+    roleId,
+    deciderIds: admins,
+    waitsOnRoleId: 'admin',
+    why: `You hold Admin. ${from.id} would go past ${roleName(roleId)} because nobody holds it: propose a holder in People (stage 6), or the gap is listed for the sponsor at go-live.`,
+  }));
 }
 
 /** IN-01: the set-up items in `personId`'s Inbox that count: the decisions and requests they may act on now. */
@@ -430,6 +484,8 @@ export function setupWhyLine(item: SetupInboxItem): string {
       return `You hold ${roleName(item.waitsOnRoleId ?? 'controller')}, which signs go-live.`;
     case 'screening':
       return `You hold ${roleName(SCREENING_APPROVER_ROLE_ID)}, which approves read access to ${SETUP_SYSTEMS[2].name}.`;
+    case 'late-system':
+      return `You hold ${roleName(item.waitsOnRoleId ?? 'controller')}, which approves connecting this system.`;
     case 'agent-assignment':
       return `You own the ${item.roleId ? roleName(item.roleId) : ''} role it would work under.`;
     case 'first-review':
@@ -494,6 +550,9 @@ function decidedSetupCases(state: SetupState): DecidedSetupCase[] {
   for (const roleId of accessRequestRoleIds(state)) {
     const r = state.people.requests[roleId];
     if (r?.status === 'approved') add(r.id, `Who holds the ${roleName(roleId)} role?`, 'Set-up stage 6 · People', r.sentById, [r.decidedById]);
+  }
+  for (const l of state.systems.late ?? []) {
+    if (l.status !== 'waiting') add(l.id, `Approve the ${connectableSystem(l.systemId).system.name} connection, ${lateAccessLabel(l.access)}?`, lateStageLine(state), l.raisedById, [l.decidedById]);
   }
   if (state.digital.screeningApprovedById) add('SYS-0002', `Approve read access to ${SETUP_SYSTEMS[2].name}?`, 'Set-up stage 7 · Digital employees', ADMIN, [state.digital.screeningApprovedById]);
   for (const a of state.digital.assignments) {

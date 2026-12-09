@@ -9,6 +9,7 @@ import { money } from '../data/s2pStory';
 import type { RoleId } from '../types/access';
 import type { CaseActor, CaseChipTone, CaseRelatedRecord, RichText } from '../types/caseDetail';
 import type { OperationalCase, PersonProfile } from '../types/console';
+import type { CaseDetail } from '../types/caseDetail';
 import {
   caseContext,
   caseDocuments,
@@ -24,7 +25,7 @@ import {
   timeLeftText,
 } from '../utils/caseView';
 import { casesVisibleTo } from '../utils/visibleCases';
-import { sentBackSubLine, statusWords } from '../utils/casesList';
+import { decidedOutcome, sentBackSubLine, statusWords } from '../utils/casesList';
 import { caseTypeDef } from '../domain/decide';
 import { ActivityList, type ActivityRow } from '../components/case/ActivityList';
 import { DecisionCard, type DecisionCardMode } from '../components/case/DecisionCard';
@@ -230,6 +231,7 @@ export const CasePage: React.FC<CasePageProps> = ({
     decidingRoleId: currentRoleId,
     laterSteps: detail?.laterSteps,
     viewerDecides: can(currentUser, 'case.decide', resource).allowed,
+    decidedOutcomeId: decidedOutcome(record)?.id,
     ...(record.firstApproval ? { firstApprovalRoleId: record.firstApproval.roleId } : {}),
     ...(record.needsDecision === false ? { noDecisionLabel: detail?.panel?.title ?? 'No decision needed' } : {}),
   });
@@ -452,7 +454,7 @@ export const CasePage: React.FC<CasePageProps> = ({
               <span className="wc-chip wc-chip-primary">Waiting on {roleName(currentRoleId)}</span>
             )}
             {!waitingOnPerson && <span className="wc-chip wc-chip-neutral">{statusWords(record)}</span>}
-            {detail?.businessDates?.map((d) => (
+            {businessDatesShown(detail, record).map((d) => (
               <span key={d} className="wc-chip wc-chip-neutral">
                 {d}
               </span>
@@ -779,3 +781,9 @@ export const CasePage: React.FC<CasePageProps> = ({
     </div>
   );
 };
+
+/** QA PR16 2f: the business date chips, true for the outcome a person chose, or as raised. */
+function businessDatesShown(detail: CaseDetail | undefined, record: OperationalCase): string[] {
+  const outcome = decidedOutcome(record);
+  return (outcome && detail?.businessDatesAfter?.[outcome.id]) ?? detail?.businessDates ?? [];
+}

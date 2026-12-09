@@ -5,6 +5,7 @@ import {
   FlowId,
 } from '../types/console';
 import { ROLES_BY_ID } from './access/roles';
+import { modePhrase } from './digitalEmployeeSteps';
 import { money, S2P_STORY } from './s2pStory';
 
 const BUYER_LIMIT = money(S2P_STORY.buyerLimit);
@@ -376,6 +377,8 @@ export const DIGITAL_EMPLOYEES_ROSTER: DigitalEmployeeProfile[] = [
     steps: ['Source to Pay 6.1', 'Source to Pay 6.4'],
     runsUnderRoleId: 'controller',
     mode: 'proposes-only',
+    // Access spec section 12: the one digital employee held in "proposes only" for every step.
+    maxMode: 'proposes-only',
     raisesCaseTypes: ['payment-run-release'],
     state: 'Designed',
     brief: 'Prepares the weekly payment proposal from invoices that are matched and due, flags anything unusual, and matches payments to the bank statement afterwards. The Controller releases every run.',
@@ -740,6 +743,7 @@ export function getRosterActiveEmployeesForFlow(flowId: FlowId, switchedOnIds: r
       ...catalogueFacts(p),
       status: 'Active',
       autonomy: p.mode === 'acts-within-limits' ? 'Acts within its limits' : 'Reports only',
+      ...(p.mode === 'acts-within-limits' ? { modeText: modePhrase(p.id, p.mode) } : {}),
       healthNote: p.healthNote ?? p.brief,
       dailyLimit: meta.dailyLimit ?? p.decisionTiers.actsWithinPolicy[0] ?? '',
       escalationThreshold: meta.escalationThreshold ?? p.decisionTiers.peopleDecide[0] ?? '',

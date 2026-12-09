@@ -15,7 +15,8 @@ import {
   keptGroups,
   setupRoleHolderIds,
 } from '../../data/setupData';
-import { sampleSetupReplay } from '../../workspace/replay';
+import { caseDecision, sampleSetupReplay } from '../../workspace/replay';
+import { modePhrase } from '../../data/digitalEmployeeSteps';
 
 interface LiveOrganisationPageProps {
   organisationName: string;
@@ -34,7 +35,8 @@ const roleName = (roleId: string) => ROLES_BY_ID[roleId as keyof typeof ROLES_BY
  * assignments and the go-live record. `can()` reads the seed; a test holds the two equal.
  */
 export const LiveOrganisationPage: React.FC<LiveOrganisationPageProps> = ({ organisationName, otherWorkspaceLabel, onGoToOtherWorkspace }) => {
-  const { state, laterGoLives } = sampleSetupReplay();
+  const replay = sampleSetupReplay();
+  const { state, laterGoLives } = replay;
   const view = useMemo(() => {
     const groups = setupMatchedGroups(state);
     const mapping = setupMapping(state);
@@ -44,10 +46,13 @@ export const LiveOrganisationPage: React.FC<LiveOrganisationPageProps> = ({ orga
       .filter((k) => !groups.some((row) => row.groupId === k.id))
       .map((k) => ({ groupId: k.id, people: mapping.people.filter((p) => p.groupIds.includes(k.id)).length }));
     const holders = ROLES.map((r) => ({ roleId: r.id, ids: setupRoleHolderIds(state, r.id) }));
-    const assignments = state.digital.assignments.filter((a) => a.status === 'approved');
+    // The day and decider of each case, from the sample's history (afterGoLive.ts).
+    const assignments = state.digital.assignments
+      .filter((a) => a.status === 'approved')
+      .map((a) => ({ ...a, approved: caseDecision(replay, a.id, a.decidedById), movedUp: a.moveUp ? caseDecision(replay, a.moveUp.id, a.moveUp.decidedById) : null }));
     const kept = keptGroups(state).length;
     return { groups, peopleOnly, kept, leftOut: foundGroups(state).length - kept, peopleRead: mapping.people.length, holders, assignments };
-  }, [state]);
+  }, [state, replay]);
   const g = state.goLive;
   const signDay = GO_LIVE_SIGN_DAY.replace(/^\w+ /, '');
 
@@ -129,8 +134,17 @@ export const LiveOrganisationPage: React.FC<LiveOrganisationPageProps> = ({ orga
             <li key={a.id}>
               <span className="font-medium">{catalogueEntry(a.employeeId)?.name ?? a.employeeId}</span>{' '}
               <span style={muted}>
-                · runs under {roleName(a.roleId)} · {a.moveUp?.status === 'approved' ? <>moved up to &quot;acts within limits&quot;</> : <>in &quot;proposes only&quot;</>} · proposed by{' '}
-                {personName(a.proposedById)}, approved by {a.decidedById ? personName(a.decidedById) : 'nobody'}
+                · runs under {roleName(a.roleId)} · {a.moveUp?.status === 'approved' ? modePhrase(a.employeeId, 'acts-within-limits', a.actsWithinLimitsFor) : <>in &quot;proposes only&quot;</>}
+              </span>
+              <span className="block" style={muted}>
+                Assigned {a.approved ? a.approved.day.replace(/^\w+ /, '') : ''}: proposed by {personName(a.proposedById)}, approved by{' '}
+                {a.decidedById ? personWithRole(a.decidedById) : 'nobody'}
+                {a.moveUp && a.movedUp && (
+                  <>
+                    . Moved up {a.movedUp.day.replace(/^\w+ /, '')}: raised by {personWithRole(a.moveUp.proposedById)}, approved by {personWithRole(a.movedUp.decidedById)}
+                    {a.moveUp.limit ? `. Limit: ${a.moveUp.limit}` : ''}
+                  </>
+                )}
               </span>
             </li>
           ))}

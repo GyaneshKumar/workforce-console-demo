@@ -1,3 +1,4 @@
+import { focusConnectAnotherSystem } from '../../components/setup/ConnectAnotherSystem';
 import React, { useContext, useEffect, useId, useState } from 'react';
 import { SetupCaseChip, SetupCaseOpener } from '../../components/setup/SetupCaseLink';
 import { findSetupInboxItem, setupInboxFor, setupItemFor } from '../../domain/setupInbox';
@@ -42,6 +43,7 @@ import {
   proposeAssignment,
   proposeMoveUpRefusal,
   proposeRefusal,
+  notReadyHelp,
   RECOMMENDED_AT,
   RECOMMENDED_ON,
   recommendSystems,
@@ -73,6 +75,7 @@ import {
   withdrawAssignmentRefusal,
 } from '../../data/setupData';
 import type { RoleId } from '../../types/access';
+import { modePhrase } from '../../data/digitalEmployeeSteps';
 import type { Recommendation } from '../../utils/recommendDigitalEmployees';
 
 interface SetupDigitalEmployeesPageProps {
@@ -190,7 +193,8 @@ const RowState: React.FC<{
   onStep: (step: SetupStep) => void;
   onChoose: (roleId: RoleId, employeeId: string) => void;
   onOpenCase: (id: string) => void;
-}> = ({ rec, row, setup, personId, onStep, onChoose, onOpenCase }) => {
+  onOpenSystems: () => void;
+}> = ({ rec, row, setup, personId, onStep, onChoose, onOpenCase, onOpenSystems }) => {
   const review = (label: string, primary: boolean) => (
     <button
       type="button"
@@ -321,9 +325,25 @@ const RowState: React.FC<{
             >
               {reminded ? 'Reminder on · turn off' : 'Remind me when ready'}
             </button>
+            {/* QA item 2: the way to connect what is missing. The owner cannot approve it until then. */}
+            {rec.missingSystems.some((s) => s.id !== 'sanctions-screening') && (
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenSystems();
+                  if (setup.systems.sentIds) focusConnectAnotherSystem();
+                }}
+                className={LINK}
+                style={LINK_STYLE}
+              >
+                {setup.systems.sentIds ? 'Connect it in Systems' : 'Open Systems'}
+              </button>
+            )}
             {review('Propose anyway', false)}
           </span>
-          <span style={muted}>{upperFirst(deciderName(setup, rec.roleId))} would see what is not connected</span>
+          <span style={muted}>
+            {notReadyHelp(setup, rec.employeeId, rec.roleId)} {upperFirst(deciderName(setup, rec.roleId))} cannot approve it until then.
+          </span>
         </>
       );
     }
@@ -354,7 +374,8 @@ const RecommendationRow: React.FC<{
   onStep: (step: SetupStep) => void;
   onChoose: (roleId: RoleId, employeeId: string) => void;
   onOpenCase: (id: string) => void;
-}> = ({ rec, setup, personId, onStep, onChoose, onOpenCase }) => {
+  onOpenSystems: () => void;
+}> = ({ rec, setup, personId, onStep, onChoose, onOpenCase, onOpenSystems }) => {
   const row = digitalRowState(setup, rec);
   const highlighted = row.kind === 'proposed';
   return (
@@ -378,7 +399,7 @@ const RecommendationRow: React.FC<{
         )}
       </div>
       <div className="flex flex-col items-start md:items-end gap-2 text-[13px] md:text-right">
-        <RowState rec={rec} row={row} setup={setup} personId={personId} onStep={onStep} onChoose={onChoose} onOpenCase={onOpenCase} />
+        <RowState rec={rec} row={row} setup={setup} personId={personId} onStep={onStep} onChoose={onChoose} onOpenCase={onOpenCase} onOpenSystems={onOpenSystems} />
       </div>
     </li>
   );
@@ -930,7 +951,7 @@ export const AssignmentCaseView: React.FC<{
     activity.push({
       time: addMinutes(assignment.proposedAt, 45),
       who: personWithRole(assignment.moveUp.proposedById),
-      what: `proposed moving it up (${assignment.moveUp.id}), for the ${roleName(assignment.moveUp.decidingRoleId)} to decide after one month-end.`,
+      what: `proposed moving it up (${assignment.moveUp.id}). It goes to the ${roleName(assignment.moveUp.decidingRoleId)} to decide.`,
     });
   }
 
@@ -1118,11 +1139,19 @@ export const AssignmentCaseView: React.FC<{
                 ['Runs under', <b className="font-semibold">{rec.roleName}</b>],
                 ['Scope', `${joinAnd(stageNames)} ${stageNames.length === 1 ? 'stage' : 'stages'} · ${assignment.scope.label}`],
                 ['Cases go to', informed.length ? `The holders of ${rec.roleName}: ${joinAnd(informed)}` : `The holders of ${rec.roleName}`],
-                ['Mode', rec.maxMode === 'proposes-only' ? `Proposes only. ${PEOPLE_ONLY_REASON}` : 'Proposes only'],
+                [
+                  'Mode',
+                  rec.maxMode === 'proposes-only'
+                    ? `Proposes only. ${PEOPLE_ONLY_REASON}`
+                    : assignment.moveUp?.status === 'approved'
+                      ? modePhrase(assignment.employeeId, 'acts-within-limits', assignment.actsWithinLimitsFor)
+                      : 'Proposes only',
+                ],
                 ['Never', joinAnd(['Approve a case', ...roleAbilities(setup, assignment.roleId).wont.map(lowerFirst)])],
                 [
                   'To move it up',
-                  `${youOwn ? 'You propose' : `The ${roleName(owner)} proposes`}, the ${roleName(moveUpDecider)} approves, after one month-end`,
+                  // Access spec section 12: a holder of the role or of its owner role proposes.
+                  `${youOwn ? 'You propose, or' : `The ${roleName(owner)} or`} a holder of ${rec.roleName} proposes. The ${roleName(owner)} decides, or the ${roleName(moveUpDecider)} when the ${roleName(owner)} proposed. After a full month-end close and four to eight weeks in "proposes only"`,
                 ],
               ]}
             />
@@ -1469,6 +1498,7 @@ export const SetupDigitalEmployeesPage: React.FC<SetupDigitalEmployeesPageProps>
                           onStep={onStep}
                           onChoose={choose}
                           onOpenCase={openFromCase}
+                          onOpenSystems={() => onOpenStage('systems')}
                         />
                       ))}
                     </ul>

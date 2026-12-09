@@ -34,9 +34,12 @@ export interface CaseFacts {
   holdsFirstPaymentToChangedBankAccount?: boolean;
   /**
    * Section 10.2: the digital employee an `agent-move-up` (or `agent-incident`) concerns. A
-   * move-up for one whose work ends in a people-only action is refused before a case is raised.
+   * move-up is refused before a case is raised when the digital employee is held in "proposes
+   * only" or a step it covers performs a people-only action (section 12).
    */
   employeeId?: string;
+  /** Section 12: the steps an `agent-move-up` covers (`DIGITAL_EMPLOYEE_STEPS` ids). Left out: every step it may act on alone. */
+  coversSteps?: readonly string[];
   /**
    * iris-ui-ux.md IN-01 and section 10, R14: during set-up stages 1 to 2 no role has holders,
    * so a set-up approval goes to the sponsor (`SPONSOR_ROLE_ID`) and no holder check applies.
@@ -148,8 +151,9 @@ function informedFor(row: RoutingRow, facts: CaseFacts, exclude: readonly (RoleI
  */
 export function route(facts: CaseFacts): Routed {
   const row = routingRowFor(facts.caseType);
-  if (facts.caseType === 'agent-move-up' && facts.employeeId && moveUpRefusal(facts.employeeId)) {
-    throw new PeopleOnlyMoveUpError(facts.employeeId);
+  const peopleOnlyWhy = facts.caseType === 'agent-move-up' && facts.employeeId ? moveUpRefusal(facts.employeeId, facts.coversSteps) : null;
+  if (facts.employeeId && peopleOnlyWhy) {
+    throw new PeopleOnlyMoveUpError(facts.employeeId, peopleOnlyWhy);
   }
   if (facts.needsDecision === false) {
     const ranUnder = facts.raisedBy.kind === 'digital' ? facts.raisedBy.runningUnderRoleId : undefined;

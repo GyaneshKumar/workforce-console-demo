@@ -54,11 +54,12 @@ export const SupervisorPage: React.FC<SupervisorPageProps> = ({
   const matchesProcess = (p: string) => p === 'source-to-pay';
   const matchesDept = (d: string) => departmentFilter === 'All' || d === departmentFilter;
 
+  // Kiran 12: an incident is an agent-incident case of the open workspace; one without its case there is not shown.
   const activeIncidents = useMemo(() => {
     return SUPERVISOR_INCIDENTS.filter(
-      (inc) => matchesProcess(inc.process) && matchesDept(inc.department)
+      (inc) => matchesProcess(inc.process) && matchesDept(inc.department) && cases.some((c) => c.id === inc.caseId)
     );
-  }, [departmentFilter]);
+  }, [departmentFilter, cases]);
 
   const s2pEmployees = useMemo(
     () => FLOWS['source-to-pay'].activeEmployees.filter((e) => matchesDept(e.department)),

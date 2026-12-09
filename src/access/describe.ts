@@ -64,6 +64,7 @@ const PERMISSION_LABELS: Record<Permission, string> = {
   'people.approve': 'Approve access changes for owned roles',
   'agent.assign.propose': 'Propose digital employee assignments',
   'agent.assign.approve': 'Approve digital employee assignments for owned roles',
+  'agent.moveup.propose': 'Propose a digital employee move-up for a held or owned role',
   'stop.all': 'Stop all digital employees',
   'stop.process': 'Stop a process',
   'stop.agent': 'Stop a digital employee',

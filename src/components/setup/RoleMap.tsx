@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { createContext, useContext, useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { describeAccess } from '../../access/describe';
 import { joinAnd } from '../../access/wording';
@@ -19,7 +19,17 @@ import {
   RoleMapStep,
   SETUP_FIRST_LIVE_STAGE_NAME,
   SetupState,
+  catalogueIdNamed,
+  workspaceEmployeeState,
+  catalogueEntry,
+  lateConnectionRefusal,
+  setupRoleHolderIds,
+  systemsToConnectLater,
+  connectableSystem,
 } from '../../data/setupData';
+import { ROUTE_PATHS } from '../../data/mockData';
+import { focusConnectAnotherSystem } from './ConnectAnotherSystem';
+import { sampleSetupReplay } from '../../workspace/replay';
 import type { RoleId } from '../../types/access';
 import { ChipDot } from './SetupStageHeader';
 
@@ -101,19 +111,56 @@ const RoleHolders: React.FC<{ setup: SetupState; roleId: RoleId; peopleShown: bo
   );
 };
 
-const DigitalEmployeeChip: React.FC<{ de: NonNullable<RoleMapStep['digitalEmployee']> }> = ({ de }) => (
-  <span className={`wc-chip ${de.state === 'Live' ? 'wc-chip-primary' : 'wc-chip-neutral'}`}>
-    {de.name}, under {de.roleId ? roleName(de.roleId) : 'no role'}
-    {de.state ? ` · ${de.state.toLowerCase()}` : ''}
-  </span>
-);
+/** QA connectors-fix2 item 1: the chip reads the active workspace's assignments and readiness, never the seeded roster. */
+const DigitalEmployeeChip: React.FC<{ de: NonNullable<RoleMapStep['digitalEmployee']>; setup: SetupState }> = ({ de, setup }) => {
+  const viewerId = useContext(RoleMapViewer);
+  const id = catalogueIdNamed(de.name);
+  // The sample is the default set-up replayed (Kiran 11.3); a new organisation reads its own set-up.
+  const ws = setup.running ? setup : sampleSetupReplay().state;
+  const state = id ? workspaceEmployeeState(ws, id) : { live: false, label: 'Designed, not assigned' };
+  const chip = (
+    <span className={`wc-chip ${state.live ? 'wc-chip-primary' : 'wc-chip-neutral'}`}>
+      {de.name}, under {de.roleId ? roleName(de.roleId) : 'no role'} · {state.live ? 'live' : lowerFirst(state.label)}
+    </span>
+  );
+  // QA PR16 2d: not ready for a system this organisation can still connect: a link to "Connect
+  // another system" for a person who may use it, and who can for everyone else.
+  const later = setup.running && setup.systems.sentIds && id ? systemsToConnectLater(setup) : [];
+  const needed = id ? later.filter((sys) => (catalogueEntry(id)?.needsSystemIds ?? []).some((n) => n === sys)) : [];
+  if (state.live || needed.length === 0) return chip;
+  const mayConnect = viewerId !== null && needed.every((sys) => lateConnectionRefusal(setup, viewerId, sys) === null);
+  const names = joinAnd(needed.map((sys) => connectableSystem(sys).system.name));
+  if (mayConnect) {
+    return (
+      <span className="inline-flex flex-wrap items-center gap-1.5">
+        {chip}
+        <a href={ROUTE_PATHS.integrations} onClick={() => focusConnectAnotherSystem()} className="text-[13px] font-semibold underline" style={{ color: 'var(--wc-primary)' }}>
+          Connect {names} in Integrations
+        </a>
+      </span>
+    );
+  }
+  const admins = setupRoleHolderIds(setup, 'admin').map(personName);
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      {chip}
+      <span className="text-[13px]" style={{ color: 'var(--wc-muted)' }}>
+        {admins.length ? `${joinAnd(admins)} (Admin) can connect ${names}` : `The Admin can connect ${names}`} in Integrations, under "Connect another system".
+      </span>
+    </span>
+  );
+};
+
+/** The person looking at the role map, for links only they may use. */
+const RoleMapViewer = createContext<string | null>(null);
 
 const cell = 'px-3 xl:px-4 py-3 align-top text-[13px]';
 
-const StepRows: React.FC<{ stage: RoleMapStage; processShown: boolean; desShown: boolean }> = ({
+const StepRows: React.FC<{ stage: RoleMapStage; processShown: boolean; desShown: boolean; setup: SetupState }> = ({
   stage,
   processShown,
   desShown,
+  setup,
 }) => {
   let ongoingHeadingShown = false;
   return (
@@ -146,7 +193,7 @@ const StepRows: React.FC<{ stage: RoleMapStage; processShown: boolean; desShown:
                   ))}
               </td>
               <td className={cell} />
-              <td className={cell}>{desShown && step.digitalEmployee && <DigitalEmployeeChip de={step.digitalEmployee} />}</td>
+              <td className={cell}>{desShown && step.digitalEmployee && <DigitalEmployeeChip de={step.digitalEmployee} setup={setup} />}</td>
             </tr>
           </React.Fragment>
         );
@@ -160,7 +207,7 @@ const StepRows: React.FC<{ stage: RoleMapStage; processShown: boolean; desShown:
  * Every column is read from data: stages and steps from the flow data, roles and authority from
  * the access data, holders from the role assignments. Rows name roles, never people.
  */
-export const RoleMap: React.FC<{ setup: SetupState }> = ({ setup }) => {
+export const RoleMap: React.FC<{ setup: SetupState; personId?: string }> = ({ setup, personId }) => {
   const [open, setOpen] = useState<number[]>([]);
   const stages = roleMapStages();
   const columns = roleMapColumns(setup);
@@ -174,6 +221,7 @@ export const RoleMap: React.FC<{ setup: SetupState }> = ({ setup }) => {
     setOpen((prev) => (prev.includes(index) ? prev.filter((i) => i !== index) : [...prev, index]));
 
   return (
+    <RoleMapViewer.Provider value={personId ?? null}>
     <section aria-labelledby="role-map-title">
       {/* The onboarding tour returns here after stages 2, 5, 6 and 7: the chips say which columns are filled. */}
       <div data-tour="tour-setup-role-map" className="flex flex-wrap items-center justify-between gap-3">
@@ -291,13 +339,13 @@ export const RoleMap: React.FC<{ setup: SetupState }> = ({ setup }) => {
                         ) : (
                           <div className="flex flex-wrap gap-1.5">
                             {stage.digitalEmployees.map((de) => (
-                              <DigitalEmployeeChip key={de.name} de={de} />
+                              <DigitalEmployeeChip key={de.name} de={de} setup={setup} />
                             ))}
                           </div>
                         )}
                       </td>
                     </tr>
-                    {expanded && <StepRows stage={stage} processShown={processShown} desShown={desShown} />}
+                    {expanded && <StepRows stage={stage} processShown={processShown} desShown={desShown} setup={setup} />}
                   </React.Fragment>
                 );
               })}
@@ -312,5 +360,6 @@ export const RoleMap: React.FC<{ setup: SetupState }> = ({ setup }) => {
         </p>
       </div>
     </section>
+    </RoleMapViewer.Provider>
   );
 };

@@ -76,6 +76,8 @@ export interface CaseDetail {
   stageCheck?: string;
   /** Business date chips, e.g. "Duty paid Fri 20 Nov as declared". */
   businessDates?: string[];
+  /** The chips once a person has chosen an outcome (by outcome id); an outcome not listed keeps `businessDates`. */
+  businessDatesAfter?: Partial<Record<string, string[]>>;
   /** Steps 4 and 5 of the step line, named by the case type. */
   laterSteps?: readonly [CaseStepLabel, CaseStepLabel];
   compared?: { note?: string; documents: CaseDocumentCard[] };

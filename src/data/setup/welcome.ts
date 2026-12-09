@@ -30,6 +30,7 @@ import {
   setupRoleHolderIds,
   type SetupLogDraft,
   type SetupState,
+  workspaceLiveEmployeeIds,
 } from '../setupData';
 import { FIRST_REVIEW_DAY, joiningRecord } from './joining';
 
@@ -170,7 +171,9 @@ export function welcomeView(state: SetupState, personId: string): WelcomeView {
   const firstScope = access.assignments[0]?.scopeSentence.split('. Also ')[0].replace(/\.$/, '');
   if (firstScope) canList.push(imperative(firstScope.replace(/^Sees\b/, 'sees')));
   for (const d of access.decides.slice(0, 2)) canList.push(imperative(d.predicate));
-  const underRoles = DIGITAL_EMPLOYEES_ROSTER.filter((e) => e.state === 'Live' && roleIds.includes(e.runsUnderRoleId));
+  // QA connectors-fix2 item 1: in a new organisation, only the digital employees live in it.
+  const liveHere = state.running ? new Set(workspaceLiveEmployeeIds(state)) : null;
+  const underRoles = DIGITAL_EMPLOYEES_ROSTER.filter((e) => (liveHere ? liveHere.has(e.id) : e.state === 'Live') && roleIds.includes(e.runsUnderRoleId));
   if (underRoles.some((e) => can(person, 'stop.agent', { runsUnderRoleId: e.runsUnderRoleId }).allowed)) {
     canList.push('Stop a digital employee that works under your role');
   }

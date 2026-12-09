@@ -17,6 +17,9 @@ export type Permission =
   | 'config.propose' | 'config.approve'
   | 'people.propose' | 'people.approve'
   | 'agent.assign.propose' | 'agent.assign.approve'
+  // Access spec section 12: propose moving a digital employee up from "proposes only". Held through
+  // the role it runs under or that role's owner role, never through a role's permission list.
+  | 'agent.moveup.propose'
   | 'stop.all' | 'stop.process' | 'stop.agent'
   | 'log.view' | 'log.verify' | 'ask.use'
   // Access spec section 8, K3: who sees the Integrations page, and who may propose a change there.
@@ -324,7 +327,7 @@ export interface AccessResource {
   roleId?: RoleId;
   /** Roles held by whoever raised that change, for the A2 rule "the raiser holds the owner role". K9 and K10 pass it. Ignored when `decidingRoleId` is given. */
   raisedByRoleIds?: readonly RoleId[];
-  /** `stop.agent`: the role the digital employee runs under (K3's `runsUnderRoleId`). Required by `stop.agent`. K8 passes it. */
+  /** `stop.agent` and `agent.moveup.propose`: the role the digital employee runs under (K3's `runsUnderRoleId`). Required by both. K8 passes it. */
   runsUnderRoleId?: RoleId;
   /**
    * `log.view`: true on a log entry about a connector or integration that is not about a case.

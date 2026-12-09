@@ -11,6 +11,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { usePendingDecision, type PendingDecision } from './components/case/usePendingDecision';
+import { PendingDecisionStrip } from './components/case/PendingDecisionStrip';
 import { useCaseLifecycle } from './components/case/useCaseLifecycle';
 import { dayAndTime } from './domain/caseLifecycle';
 import { DemoDrawer } from './components/DemoDrawer';
@@ -23,19 +24,15 @@ import {
   SOURCE_TO_PAY_ROSTER,
 } from './data/employeeRoster';
 import {
-  ACCESS_MATRIX_INITIAL,
-  CONNECTORS_INITIAL,
   FLOWS,
   INBOX_DECISIONS_INITIAL,
   LOG_ENTRIES_BASE,
   LOG_ENTRIES_CYCLE,
-  MCP_SERVERS_INITIAL,
   PEOPLE,
   POST_CYCLE_CASES,
   PROPOSAL_DECISIONS_POST_CYCLE,
   ROUTE_PATHS,
   SUPERVISOR_INCIDENTS,
-  TOOL_CALLS_INITIAL,
   TOUR_TRACKS,
   JOINER_TOUR_BLOCKED_ROLE_ID,
   JOINER_TOUR_PERSON_ID,
@@ -87,7 +84,7 @@ import { SetupCaseOpener } from './components/setup/SetupCaseLink';
 import { SetupCasePage } from './pages/setup/SetupCasePage';
 import { isSetupCaseId, openSetupInboxItems, setupCasesFor, inboxWaitingCount, setupInboxCount, setupInboxFor, setupInformationFor, setupItemWith } from './domain/setupInbox';
 import { tourAllProgressText } from './data/setupTourProgress';
-import { isSetupTourMove, runSetupTourMove, tourActionDone, TOUR_DECISION_ACTIONS } from './data/setupTourMoves';
+import { isSetupTourMove, runSetupTourMove, tourActionDone, TOUR_DECISION_ACTIONS, setupTourAdaptedBody } from './data/setupTourMoves';
 import { createTourWork, openCaseFromRow, runTourUiOps, saveUnsavedRows, setupInboxRow, unsavedRowSaves, waitFor, type TourWork } from './components/tourDriver';
 import { DigitalEmployeeJoiningPage } from './pages/setup/DigitalEmployeeJoiningPage';
 import { WelcomePage } from './pages/WelcomePage';
@@ -163,7 +160,6 @@ import {
   RouteId,
   SystemConnector,
   FlowId,
-  ToolCallLogEntry,
   TourStepAction,
   TourTrackConfig,
   TourTrackId,
@@ -195,8 +191,11 @@ import {
 } from './workspace/workspace';
 import { dryRunRehearsalCases } from './workspace/rehearsal';
 import { loadWorkspaces, saveWorkspaces, type WorkspaceState } from './workspace/workspaceState';
+import { setupLogTab } from './workspace/changeHistory';
+import { emptyConnectors, initialConnectors, sampleConnectors, setupAccessMatrix, setupAssignedEmployeeIds, withSetupConnectors, type WorkspaceConnectors } from './workspace/connectors';
 import { sampleJuneLogDrafts } from './workspace/replay';
 import { LiveOrganisationPage } from './pages/organisation/LiveOrganisationPage';
+import { ConnectAnotherSystem } from './components/setup/ConnectAnotherSystem';
 import { EmptyOrganisationPrompt, LeaveSetupTourPrompt, ResetWorkspacePrompt } from './components/setup/OrgStatePrompts';
 import { isoFromDateLabel, logDayLabel } from './audit/ledger';
 import { isEmployeeStopped, isProcessStopped, NO_STOPS, requestStop, withoutStoppedWork, type Stops, type StopTarget } from './access/stops';
@@ -468,12 +467,16 @@ export default function App() {
   const [setupCaseId, setSetupCaseId] = useState<string | null>(initialLocation.setupCaseId ?? null);
   const [joiningEmployeeId, setJoiningEmployeeId] = useState<string | null>(initialLocation.joiningEmployeeId ?? null);
   const [demoToast, setDemoToast] = useState<string | null>(null);
-  const [connectors, setConnectors] = useState<SystemConnector[]>(CONNECTORS_INITIAL);
-  const [mcpServers, setMcpServers] = useState<McpServerRecord[]>(MCP_SERVERS_INITIAL);
-  const [accessMatrix, setAccessMatrix] = useState<Record<string, Record<string, AccessLevel>>>(
-    ACCESS_MATRIX_INITIAL
-  );
-  const [toolCalls, setToolCalls] = useState<ToolCallLogEntry[]>(TOOL_CALLS_INITIAL);
+  // K19: connected systems and native connectors belong to the open workspace (held with its state).
+  const [wsConnectors, setWsConnectors] = useState<WorkspaceConnectors>(() => saved?.connectors ?? initialConnectors(boot.store.activeWorkspaceId));
+  const connectors = wsConnectors.systems;
+  const mcpServers = wsConnectors.mcpServers;
+  const accessMatrix = wsConnectors.accessMatrix;
+  const toolCalls = wsConnectors.toolCalls;
+  const setConnectors = (change: (prev: SystemConnector[]) => SystemConnector[]) => setWsConnectors((w) => ({ ...w, systems: change(w.systems) }));
+  const setMcpServers = (change: (prev: McpServerRecord[]) => McpServerRecord[]) => setWsConnectors((w) => ({ ...w, mcpServers: change(w.mcpServers) }));
+  const setAccessMatrix = (change: (prev: Record<string, Record<string, AccessLevel>>) => Record<string, Record<string, AccessLevel>>) =>
+    setWsConnectors((w) => ({ ...w, accessMatrix: change(w.accessMatrix) }));
   // K7: the chained log in browser storage (src/audit/ledgerStore.ts).
   const ledger = useLedger();
   useEffect(() => {
@@ -804,6 +807,13 @@ export default function App() {
     }
   };
 
+  // K19: the new organisation gains connectors only through its own Systems stage, with the access chosen there.
+  const setupSystems = setup.systems;
+  useEffect(() => {
+    if (activeWorkspaceId !== 'new-org') return;
+    setWsConnectors((prev) => withSetupConnectors(prev, { systems: setupSystems }));
+  }, [activeWorkspaceId, setupSystems]);
+
   /** K19: the active workspace's own state, read from the active workspace only. */
   const workspaceNow = (): WorkspaceState => ({
     cases,
@@ -819,6 +829,7 @@ export default function App() {
     peopleChangeRows,
     leftPersonIds,
     policy: { versions: s2pWorkflowVersions, limitsChangedCount },
+    connectors: wsConnectors,
   });
 
   // K19: every change to the open workspace, and every switch, is kept in the browser.
@@ -831,7 +842,7 @@ export default function App() {
     } catch {
       // Storage full or blocked: the workspaces stay in memory for this visit.
     }
-  }, [wsStore, cases, inboxDecisions, proposalDecisions, businessDay, cycleRan, stops, currentUser, setup, peopleState, peopleChangeRows, leftPersonIds, s2pWorkflowVersions, limitsChangedCount]);
+  }, [wsStore, cases, inboxDecisions, proposalDecisions, businessDay, cycleRan, stops, currentUser, setup, peopleState, peopleChangeRows, leftPersonIds, s2pWorkflowVersions, limitsChangedCount, wsConnectors]);
 
   /** OP-01 rule 7: the sample as a restoring tour found it. */
   const liveSampleNow = (): LiveSample => ({ ...workspaceNow(), ledger: [...ledger] });
@@ -851,6 +862,7 @@ export default function App() {
     setLeftPersonIds(held.leftPersonIds);
     setS2pWorkflowVersions(held.policy.versions);
     setLimitsChangedCount(held.policy.limitsChangedCount);
+    setWsConnectors(held.connectors);
     caseDecisions.reset();
     resetDemoClock();
     setDemoNow(held.now);
@@ -881,6 +893,8 @@ export default function App() {
     setLeftPersonIds([]);
     setS2pWorkflowVersions(createBaselineS2PVersions());
     setLimitsChangedCount(2);
+    // K19: nothing connected until its own Systems stage connects it.
+    setWsConnectors(emptyConnectors());
     directoryConnection.reset();
     const admin = findSetupAdmin();
     if (admin) setCurrentUser(admin);
@@ -938,9 +952,9 @@ export default function App() {
       if (then === 'tour') setSetupTourPromptOpen(true);
       return;
     }
-    // The set-up tour creates the new organisation and says so on its first card.
-    if (then === 'tour') startOnboardingTour();
-    else setEmptyPromptFor(then);
+    // QA: the tour asks first too, so the workspace changes only once the person confirms;
+    // Cancel leaves them in the sample.
+    setEmptyPromptFor(then);
   };
 
   /** UI-14: the onboarding tour, from an empty console, as the Admin, on the stage list. */
@@ -1050,6 +1064,16 @@ export default function App() {
       navigate(track.steps[0].route);
     }
   };
+
+  // QA [decide]: the CFO tour puts the sample back as its completion card appears, so nothing
+  // behind the card still shows the tour's changes ("Four decisions" instead of five).
+  useEffect(() => {
+    if (!tourOpen || activeTourId !== 'source-to-pay' || !tourRestore) return;
+    if (tourStepIndex < activeTourTrack.steps.length) return;
+    restoreLiveSample(tourRestore);
+    setTourRestore(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tourOpen, activeTourId, tourStepIndex, tourRestore, activeTourTrack]);
 
   const handleCloseTour = () => {
     tourWork.cancel();
@@ -1533,10 +1557,7 @@ export default function App() {
     setProposalDecisions(PROPOSAL_DECISIONS_POST_CYCLE);
     caseDecisions.reset();
     lifecycle.reset();
-    setConnectors(CONNECTORS_INITIAL);
-    setMcpServers(MCP_SERVERS_INITIAL);
-    setAccessMatrix(ACCESS_MATRIX_INITIAL);
-    setToolCalls(TOOL_CALLS_INITIAL);
+    setWsConnectors(sampleConnectors());
     peopleAccess.reset();
     setPeopleChangeRows([]);
     setLeftPersonIds([]);
@@ -1713,13 +1734,13 @@ export default function App() {
     if (raised) setDemoToast(`${raised.id} raised for the ${raised.decidesText ?? raised.assignedTo}`);
 
     // The demo clock, in the style of the seeded rows.
-    const timeShort = clockTime(lifecycle.now);
+    const timeShort = clockTime(demoNow());
     const { kind, reason } = pending;
     const approved = kind === 'carry-out';
     const sentBack = kind === 'send-back';
     const outcomeWord = approved ? 'Approved' : sentBack ? 'Sent back' : 'Rejected';
     // The Logs sentence names the real person and the role they decided in (R8).
-    const outcomeText = result.events[0]?.logEvent ?? outcomeWord;
+    const outcomeText = (result.events.find((e) => e.outcome !== 'Completed') ?? result.events[0])?.logEvent ?? outcomeWord;
     const proposalText = `${outcomeWord} ${target.id} as ${pending.roleName}: ${target.title}`;
 
     setInboxDecisions((prev) => [
@@ -2005,7 +2026,8 @@ export default function App() {
       setCases((prev) => prev.map((c) => (c.id === FIRST_DAY_CASE.id ? withFirstDayClaim(c, claimer) : c)));
     }
     for (const log of logs) {
-      appendChangeLog({ process: 'source-to-pay', department: 'Oversight', event: log.event, tab: 'Activity', timestamp: log.timestamp, actor: log.actor, rehearsal: rehearsalLogs.has(log) });
+      // A set-up approval is a configuration change: it goes to Change history ([decide], K7 and Iris on Logs).
+      appendChangeLog({ process: 'source-to-pay', department: 'Oversight', event: log.event, tab: rehearsalLogs.has(log) ? 'Activity' : setupLogTab(log.event), timestamp: log.timestamp, actor: log.actor, rehearsal: rehearsalLogs.has(log) });
       // R9: on the first day the clock follows the set-up date (the first month-end moves it to Tue 30 Jun).
       const at = log.timestamp ? isoFromDateLabel(log.timestamp, demoNow()) : undefined;
       if (at) setDemoNow(at);
@@ -2186,7 +2208,13 @@ export default function App() {
   if (allStart.key !== allKey || allOpen.length > allStart.total) setAllStart({ key: allKey, total: allOpen.length });
   const allProgress = allStep?.inbox?.all ? tourAllProgressText(setup, currentUser.id, allStep.inbox.kind, allOpen, allStart.total) : null;
   const tourTrackShown = useMemo(() => {
-    const steps = activeTourTrack.steps.map((st, i) => (st.liveText ? { ...st, ...st.liveText(viewCases) } : i === tourStepIndex && allProgress ? { ...st, body: `${st.body} ${allProgress}${allProgress.endsWith("?") ? "" : "."}` } : st));
+    const steps = activeTourTrack.steps
+      .map((st) => {
+        // QA item 2: a step whose default the presenter's earlier choice rules out says what the tour does instead.
+        const adapted = activeTourTrack.id === 'new-organisation' ? setupTourAdaptedBody(setup, st.action, st.body) : null;
+        return adapted ? { ...st, body: adapted } : st;
+      })
+      .map((st, i) => (st.liveText ? { ...st, ...st.liveText(viewCases) } : i === tourStepIndex && allProgress ? { ...st, body: `${st.body} ${allProgress}${allProgress.endsWith("?") ? "" : "."}` } : st));
     const stillWaiting =
       activeTourTrack.id === 'new-organisation'
         ? openSetupInboxItems(setup, goLiveLogCheck).filter((i) => i.inboxKind !== 'information')
@@ -2214,8 +2242,9 @@ export default function App() {
     [viewCases, currentUser]
   );
 
+  // Kiran 12: incidents belong to a workspace: counted from its own agent-incident cases.
   const supervisorIncidentCount = SUPERVISOR_INCIDENTS.filter(
-    (incident) => incident.process === 'source-to-pay'
+    (incident) => incident.process === 'source-to-pay' && viewCases.some((c) => c.id === incident.caseId)
   ).length;
 
   const activeTourTargetId = tourOpen
@@ -2494,8 +2523,14 @@ export default function App() {
             dataSource={dataSource}
             tourTargetId={activeTourTargetId}
             connectors={connectors}
+            seededSystemsConnected={activeWorkspaceId === 'sample'}
+            assignedEmployeeIds={activeWorkspaceId === 'sample' ? undefined : setupAssignedEmployeeIds(setup)}
+            connectAnother={activeWorkspaceId !== 'sample' && setup.running && setup.systems.sentIds ? <ConnectAnotherSystem setup={setup} personId={currentUser.id} onStep={applySetupStep} /> : undefined}
+            key={activeWorkspaceId}
+            savedTestResults={wsConnectors.tests}
+            onSaveTestResult={(id, result) => setWsConnectors((w) => ({ ...w, tests: { ...w.tests, [id]: result } }))}
             mcpServers={mcpServers}
-            accessMatrix={accessMatrix}
+            accessMatrix={activeWorkspaceId === 'sample' ? accessMatrix : { ...setupAccessMatrix(setup), ...accessMatrix }}
             toolCalls={toolCalls}
             onDisableConnector={handleDisableConnector}
             onRegisterMcpServer={handleRegisterMcpServer}
@@ -2597,6 +2632,18 @@ export default function App() {
     })),
   ];
 
+  const toastView = (text: string, place: string) => (
+    <div
+      role="status"
+      aria-live="polite"
+      className={`${place} px-4 py-2.5 text-[13px] font-medium wc-card flex items-center gap-2`}
+      style={{ backgroundColor: 'var(--wc-navy)', color: 'var(--wc-card)', boxShadow: 'var(--wc-shadow-drawer)' }}
+    >
+      <span className="wc-dot wc-dot-sage" />
+      <span>{text}</span>
+    </div>
+  );
+
   return (
     <OnboardingDemoContext.Provider value={onboardingDemoControls}>
       <Shell
@@ -2632,7 +2679,14 @@ export default function App() {
         }
         dataPill={activeWorkspaceId === 'sample' ? 'Sample data' : null}
         topStrip={
-          firstOpenStrip && activeWorkspaceId === 'sample' ? (
+          <>
+          {/* QA: the toast takes its own line under the top bar, so it covers no content or control. */}
+          {/* QA PR16 2e: with Demo controls open too, the toast keeps its own line, so it covers no content. */}
+          {demoToast && !tourOpen ? toastView(demoToast, 'mb-3 w-fit max-w-full') : null}
+          {caseDecisions.pending && !tourOpen && !(currentRoute === 's2p-cases' && openCaseId === caseDecisions.pending.caseId) ? (
+            <PendingDecisionStrip pending={caseDecisions.pending} onUndo={caseDecisions.undo} />
+          ) : null}
+          {firstOpenStrip && activeWorkspaceId === 'sample' ? (
             <FirstOpenStrip
               onTakeTour={() => {
                 dismissFirstOpenStrip();
@@ -2648,7 +2702,8 @@ export default function App() {
               }}
               onDismiss={dismissFirstOpenStrip}
             />
-          ) : null
+          ) : null}
+          </>
         }
         switchablePeople={switchablePeople}
         setupPersonLine={(person) => setupPersonLine(setup, person.id)}
@@ -2683,7 +2738,8 @@ export default function App() {
         stepIndex={tourStepIndex}
         onStepChange={handleTourStepChange}
         working={tourOpen ? tourWorking : null}
-        notice={tourAwayNotice}
+        // QA: during a tour the toast is a line on the tour card, so it covers nothing and never moves the highlight.
+        notice={tourAwayNotice ?? (demoToast && !demoDrawerOpen ? demoToast : null)}
         resolveTarget={resolveTourTarget}
         onPickAnotherTour={handlePickAnotherTour}
         onClose={handleCloseTour}
@@ -2715,22 +2771,6 @@ export default function App() {
         <LeaveSetupTourPrompt onKeep={() => setLeaveSetupTourOpen(false)} onReturn={handleReturnToLive} />
       )}
 
-      {demoToast && (
-        <div
-          role="status"
-          aria-live="polite"
-          // QA: while a tour card is open the toast sits at the top, so it never covers the card's Next button.
-          className={`fixed ${tourOpen ? 'top-16' : 'bottom-5'} right-5 z-50 px-4 py-2.5 text-[13px] font-medium wc-card flex items-center gap-2`}
-          style={{
-            backgroundColor: 'var(--wc-navy)',
-            color: 'var(--wc-card)',
-            boxShadow: 'var(--wc-shadow-drawer)',
-          }}
-        >
-          <span className="wc-dot wc-dot-sage" />
-          <span>{demoToast}</span>
-        </div>
-      )}
     </OnboardingDemoContext.Provider>
   );
 }

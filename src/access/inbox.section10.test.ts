@@ -19,6 +19,7 @@ import type { OperationalCase } from '../types/console';
 import { inboxBadgeFor, inboxHeadline, requestsForUser } from '../utils/inboxDecisions';
 import { can } from './can';
 import { PEOPLE_ONLY_REASON, PeopleOnlyMoveUpError, maxModeOf, moveUpRefusal } from './peopleOnly';
+import { modePhrase, movableStepIds, stepsOf } from '../data/digitalEmployeeSteps';
 import { badgeCount, queueFor } from './queue';
 import { requestResource, roleGapRequests } from './requests';
 import { addHoursIso, route } from './route';
@@ -113,7 +114,7 @@ describe('10.3 b: the dock receipt for PO-4478 is a request to the Receiving cle
     expect(after.requests?.[0].done).toMatchObject({ personId: 'tom-gallagher', outcome: 'done' });
     expect(r.events.map((e) => e.logEvent)).toEqual([
       'Tom Gallagher (Receiving clerk) completed a request on S2P-6106: Record the receipt for PO-4478 at Plant South dock.',
-      'S2P-6106 · Exceptions analyst matched the 2 invoices for PO-4478, $3,420 together, against the receipt and scheduled them for payment on their due dates.',
+      'Exceptions analyst (running under AP lead) matched the 2 invoices for PO-4478, $3,420 together, against the receipt and scheduled them for payment on their due dates. Case S2P-6106.',
     ]);
     expect(inboxBadgeFor(person('tom-gallagher'), r.cases, NOW)).toBe(0);
     // Once done, the grant ends.
@@ -192,28 +193,53 @@ function draftFacts() {
   };
 }
 
-describe('10.2: actions that always stay with people', () => {
-  it('no move-up path for the Payments and close analyst or the Onboarding specialist', () => {
-    for (const id of ['emp-payment-assistant', 'emp-onboarding-assistant']) {
-      expect(maxModeOf({ id }), id).toBe('proposes-only');
-      expect(moveUpRefusal(id), id).toBe(PEOPLE_ONLY_REASON);
-      expect(
-        () =>
-          route({
-            caseType: 'agent-move-up', stage: 'source', entity: US, raisedAt: NOW,
-            raisedBy: { kind: 'person', id: 'claire-bennett' }, concernsRoleId: 'supplier-master-lead', employeeId: id,
-          }),
-        id,
-      ).toThrow(PeopleOnlyMoveUpError);
+describe('10.2 corrected by section 12: people-only actions apply per step', () => {
+  const moveUp = (id: string, coversSteps?: string[]) =>
+    route({
+      caseType: 'agent-move-up', stage: 'source', entity: US, raisedAt: NOW,
+      raisedBy: { kind: 'person', id: 'claire-bennett' }, concernsRoleId: 'supplier-master-lead', employeeId: id,
+      ...(coversSteps ? { coversSteps } : {}),
+    });
+
+  it('the Payments and close analyst is refused for every step', () => {
+    expect(maxModeOf({ id: 'emp-payment-assistant' })).toBe('proposes-only');
+    for (const step of stepsOf('emp-payment-assistant')) {
+      expect(moveUpRefusal('emp-payment-assistant', [step.id]), step.id).toBe(PEOPLE_ONLY_REASON);
+      expect(() => moveUp('emp-payment-assistant', [step.id]), step.id).toThrow(PeopleOnlyMoveUpError);
+    }
+    expect(moveUpRefusal('emp-payment-assistant')).toBe(PEOPLE_ONLY_REASON);
+  });
+
+  it('the Onboarding specialist: its checks are allowed', () => {
+    expect(maxModeOf({ id: 'emp-onboarding-assistant' })).toBe('acts-within-limits');
+    const checks = ['supplier-documents', 'tax-id-check', 'sanctions-screening', 'weekly-rescreening'];
+    expect(movableStepIds('emp-onboarding-assistant')).toEqual(checks);
+    for (const step of checks) expect(moveUpRefusal('emp-onboarding-assistant', [step]), step).toBeNull();
+    expect(moveUpRefusal('emp-onboarding-assistant', checks)).toBeNull();
+    expect(moveUpRefusal('emp-onboarding-assistant')).toBeNull();
+    expect(() => moveUp('emp-onboarding-assistant', checks)).not.toThrow();
+  });
+
+  it('the Onboarding specialist: activation and bank detail changes are refused, alone or with its checks', () => {
+    for (const step of ['supplier-activation', 'bank-detail-change']) {
+      expect(moveUpRefusal('emp-onboarding-assistant', [step]), step).toMatch(/^Releasing payments, activating suppliers and changing bank details always stay with people\. A move-up cannot cover /);
+      expect(moveUpRefusal('emp-onboarding-assistant', ['tax-id-check', step]), step).not.toBeNull();
+      expect(() => moveUp('emp-onboarding-assistant', ['sanctions-screening', step]), step).toThrow(PeopleOnlyMoveUpError);
     }
     expect(PEOPLE_ONLY_REASON).toBe('Releasing payments, activating suppliers and changing bank details always stay with people.');
   });
 
-  it('a digital employee whose work ends elsewhere may be moved up', () => {
+  it('screens read the mode per step', () => {
+    expect(modePhrase('emp-onboarding-assistant', 'acts-within-limits')).toBe('Acts within limits for its checks; activation and bank changes go to a person');
+    expect(modePhrase('emp-match-assistant', 'acts-within-limits')).toBe('Acts within limits');
+    expect(modePhrase('emp-payment-assistant', 'proposes-only')).toBe('Proposes only');
+  });
+
+  it('a digital employee whose steps end elsewhere may be moved up; a stricter maxMode on the record wins', () => {
     expect(maxModeOf({ id: 'emp-match-assistant' })).toBe('acts-within-limits');
     expect(moveUpRefusal('emp-match-assistant')).toBeNull();
-    // A stricter maxMode on the record wins.
     expect(maxModeOf({ id: 'emp-match-assistant', maxMode: 'proposes-only' })).toBe('proposes-only');
+    expect(moveUpRefusal('emp-match-assistant', ['no-such-step'])).toMatch(/does not have/);
   });
 });
 
@@ -258,7 +284,7 @@ describe('10.3 a: a Supervisor incident is a case for the owner of the role conc
     expect(sam.map((x) => [x.caseId, x.mayComplete])).toEqual([[incident.id, false]]);
     expect(inboxBadgeFor(person('sam-okafor'), r.cases, NOW)).toBe(1);
     expect(r.events.map((e) => e.logEvent)).toContain(
-      'S2P-6103 · Claire Bennett (Controller) sent a request to the Platform engineer: Fix the digital employee named in this Supervisor incident: Use the supplier form link.',
+      'Claire Bennett (Controller) sent a request to the Platform engineer on S2P-6103: Fix the digital employee named in this Supervisor incident: Use the supplier form link.',
     );
   });
 });

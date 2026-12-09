@@ -10,6 +10,9 @@ import {
   setupPersonLabel,
   setupRecommendations,
   workingAssignments,
+  notReadyLine,
+  workspaceEmployeeState,
+  liveSinceIso,
   SETUP_ORGANISATION_NAME,
   SETUP_STAGES,
   setupInProgress,
@@ -19,6 +22,8 @@ import {
   type SetupState,
 } from '../data/setupData';
 import { PEOPLE } from '../data/mockData';
+import { GO_LIVE_DAY_ISO } from '../data/firstDayCase';
+import { dayShort } from '../utils/dayLabel';
 import { queueFor } from '../access/queue';
 import type { AccessPerson } from '../access/can';
 import type { OperationalCase } from '../types/console';
@@ -211,7 +216,7 @@ export interface FirstDayView {
   empty: string | null;
   people: { id: string; name: string; line: string }[];
   /** Every digital employee of set-up, with its state: live only when assigned in stage 7. */
-  employees: { id: string; name: string; state: string; live: boolean }[];
+  employees: { id: string; name: string; state: string; live: boolean; lateAssigned?: boolean }[];
   /** Cases raised since go-live. */
   cases: { id: string; title: string; line: string }[];
   /** Figures since go-live: zero until the first cycle runs. */
@@ -246,12 +251,21 @@ export function firstDayView(page: DayZeroPageId, setup: SetupState, viewerId: s
     const p = PEOPLE.find((x) => x.id === a.personId);
     return p ? [{ id: p.id, name: p.name, line: setupPersonLabel(setup, p.id) }] : [];
   });
-  const working = new Set(workingAssignments(setup).map((a) => a.employeeId));
-  const employees = setupRecommendations(setup).map((rec) => {
+  const working = new Map(workingAssignments(setup).map((a) => [a.employeeId, a.roleId]));
+  // QA item 1: a daily page lists only the digital employees assigned in this workspace.
+  const employees = setupRecommendations(setup).filter((rec) => working.has(rec.employeeId)).map((rec) => {
     const name = catalogueEntry(rec.employeeId)?.name ?? rec.employeeId;
-    const live = working.has(rec.employeeId);
-    const state = live ? 'Live since go-live, proposes only' : digitalRowState(setup, rec).kind === 'designed' ? 'Designed, not assigned' : 'Not assigned';
-    return { id: rec.employeeId, name, state, live };
+    const roleId = working.get(rec.employeeId);
+    // QA item 2: never live while a system it needs is not connected in this workspace.
+    const notReady = roleId ? notReadyLine(setup, rec.employeeId, roleId) : null;
+    // QA connectors-fix2 item 1: the one workspace selector decides "live".
+    const live = roleId !== undefined && !notReady && workspaceEmployeeState(setup, rec.employeeId).live;
+    // QA PR16 2b: the day it actually went live, which is after go-live on the late path.
+    const since = live ? liveSinceIso(setup, rec.employeeId) : null;
+    const afterGoLive = since !== null && since > GO_LIVE_DAY_ISO;
+    const state = live ? (afterGoLive ? `Live since ${dayShort(since)}, proposes only` : 'Live since go-live, proposes only') : notReady ? notReady : digitalRowState(setup, rec).kind === 'designed' ? 'Designed, not assigned' : 'Not assigned';
+    const lateAssigned = live && Boolean(setup.digital.assignments.find((a) => a.employeeId === rec.employeeId && a.status === 'approved')?.approvedAfterGoLiveIso);
+    return { id: rec.employeeId, name, state, live, lateAssigned };
   });
   const cases = firstDayCases(setup).map((c) => ({ id: c.id, title: c.question, line: `${c.kind} · raised ${goLiveDay}, ${c.raisedAt}` }));
   const figures = firstCycleFigures(setup);
@@ -264,12 +278,14 @@ export function firstDayView(page: DayZeroPageId, setup: SetupState, viewerId: s
   // Zero figures before the first cycle are not content: the page still says nothing has happened yet.
   const hasContent = shown.people.length + shown.employees.length + shown.cases.length + (setup.goLive.firstCycleRan ? shown.figures.length : 0) > 0;
   const viewer = people.find((p) => p.id === viewerId);
-  const liveCount = employees.filter((e) => e.live).length;
+  const liveCount = employees.filter((e) => e.live && !e.lateAssigned).length;
+  const lateCount = employees.filter((e) => e.lateAssigned).length;
+  const late = lateCount ? `, ${lateCount} assigned after go-live` : '';
   return {
     page,
     dateLabel: date,
     title: page === 'home' ? (viewer ? `Good morning, ${viewer.name.split(' ')[0]}` : SETUP_ORGANISATION_NAME) : PAGE_COPY[page].title,
-    status: `${SETUP_ORGANISATION_NAME} went live on ${goLiveDay}: ${liveCount} digital employee${liveCount === 1 ? '' : 's'} assigned in set-up, ${cases.length} case${cases.length === 1 ? '' : 's'} raised since go-live.`,
+    status: `${SETUP_ORGANISATION_NAME} went live on ${goLiveDay}: ${liveCount} digital employee${liveCount === 1 ? '' : 's'} assigned in set-up${late}, ${cases.length} case${cases.length === 1 ? '' : 's'} raised since go-live.`,
     empty: hasContent ? null : `Nothing yet since go-live on ${goLiveDay}.`,
     ...shown,
   };

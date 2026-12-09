@@ -108,6 +108,8 @@ export interface DigitalEmployeeRecord {
   neverDoes: string[];
   status: 'Active' | 'Paused' | 'Attention';
   autonomy: 'Acts within its limits' | 'Reports only';
+  /** The mode as screens show it, per step (`modePhrase`): "Acts within limits for its checks; ...". */
+  modeText?: string;
   healthNote: string;
   dailyLimit: string;
   escalationThreshold: string;
@@ -146,6 +148,8 @@ export interface OperationalCase {
   summary: string;
   proposedAction: string;
   updatedAt: string;
+  /** The outcome a person chose (decide.ts id), so a decided case reads as what was chosen. */
+  decidedOutcomeId?: string;
   // R5 (rohan-s2p-process.md section 3.4). Optional so older rows still type-check; names
   // follow the architect's CaseAccessFields (src/types/access.ts) where they overlap.
   caseType?: CaseType;
@@ -499,7 +503,9 @@ export type ConnectorKind =
   | 'supplier portal'
   | 'bank'
   | 'ticketing'
-  | 'data warehouse';
+  | 'data warehouse'
+  | 'invoice intake'
+  | 'customs broker feed';
 
 export type ConnectorEnvironment = 'Production' | 'Sandbox';
 
@@ -595,6 +601,8 @@ export interface DigitalEmployeeProfile {
   /** K3 (R9): the one role it runs under; it sees what that role sees and never decides. */
   runsUnderRoleId: RoleId;
   mode: DigitalEmployeeMode;
+  /** Access spec section 12: set only where every step stays in "proposes only" (the Payments and close analyst). */
+  maxMode?: DigitalEmployeeMode;
   /** The case types it may raise for a person, when live. */
   raisesCaseTypes: CaseType[];
   state: 'Live' | 'Designed';
