@@ -268,3 +268,89 @@ describe('a set-aside digital employee can be proposed after go-live (QA PR18 it
     expect(summary.notMatchedLine).toContain('from the next cycle');
   });
 });
+
+import { workspaceAssignments } from './setupData';
+import { applyLiveAccess, resetLiveAccess } from '../access/liveAccess';
+import { canAtAll, rolesOf } from '../access/can';
+import { shortPersonLine } from '../access/describe';
+import { casesVisibleTo } from '../utils/visibleCases';
+import { canVerifyLog } from '../access/logView';
+import { queueFor } from '../access/queue';
+import type { Permission } from '../types/access';
+
+/** What every page-level selector answers for `id` on the first day, with the workspace's holdings applied. */
+function viewsFor(s: SetupState, id: string) {
+  applyLiveAccess(workspaceAssignments(s), []);
+  setFirstDayClock(true);
+  const cases = casesInView(firstDayCaseRecords(s), firstDayCaseRecords(s).map((c) => c.id));
+  const p = { id };
+  const permissions: Permission[] = [...new Set(ROLES.flatMap((r) => r.permissions))];
+  const out = {
+    roles: rolesOf(p),
+    footer: shortPersonLine(p),
+    cases: casesVisibleTo(p, cases, 'source-to-pay').map((c) => c.id).sort(),
+    toDecide: queueFor(p, cases).toDecide.map((c) => c.id).sort(),
+    verify: canVerifyLog(p).allowed,
+    can: permissions.filter((x) => canAtAll(p, x).allowed).sort(),
+  };
+  resetLiveAccess();
+  return out;
+}
+
+describe('a holder approved by hand sees what the default holder sees (QA PR18 hand-holder views)', () => {
+  const base = driveToGoLive('SG-No-Such-Group', null);
+  const baseCycle = runFirstCycle(base.state);
+  const def = base.firstDay ?? (baseCycle.ok ? baseCycle.next : base.state);
+  for (const [group, roleId, key, label] of [
+    ['SG-Finance-Controllers', 'controller', 'grace-lindqvist', 'Controller'],
+    ['SG-AP-Leads', 'ap-lead', 'marta-nowak', 'AP lead'],
+  ] as const) {
+    it(`${key} (${label}) on the first day: roles, footer, Cases, Inbox, Logs verify and can() as the default holder`, () => {
+      const defHolder = holderIds(def, roleId)[0];
+      expect(defHolder).toBeTruthy();
+      handKey = key;
+      const run = driveToGoLive(group, 'propose');
+      handKey = '';
+      const cycle = run.firstDay ? null : runFirstCycle(run.state);
+      const s = run.firstDay ?? (cycle && cycle.ok ? cycle.next : run.state);
+      const mine = viewsFor(s, key);
+      const theirs = viewsFor(def, defHolder);
+      expect(mine.roles).toContain(roleId);
+      expect(mine.footer).toMatch(new RegExp(`^${label}\\b`));
+      expect(mine.footer).not.toBe('No role');
+      expect(mine).toEqual({ ...theirs, footer: mine.footer });
+      expect(mine.footer).toBe(theirs.footer);
+      expect(mine.cases.length).toBeGreaterThan(0);
+    });
+  }
+});
+
+import { waitingReceiptRequestCase } from '../domain/firstDayCases';
+import { MONTH_END_PASSED_CLOCK, WAITING_FOR_RECEIPT_NOTE, firstCycleFigures } from './setupData';
+import { timeLeftLine } from './s2pCases';
+import { nextFreeCaseId } from '../utils/caseView';
+
+describe('QA PR18 hand-holder views items 3 and 4', () => {
+  it('time left never reads negative hours; new case ids follow S2P-000N', () => {
+    expect(timeLeftLine({ timeLimitAt: '2026-06-16T09:00' }, '2026-07-27T09:05')).toBe('Time limit passed');
+    expect(timeLeftLine({ timeLimitAt: '2026-06-16T09:00' }, '2026-06-16T08:00')).toBe('1h left');
+    expect(nextFreeCaseId([{ id: 'S2P-0005' }])).toBe('S2P-0006');
+  });
+  it('the 4 invoices waiting for a receipt say what happens, and two working days on one request goes to the Receiving clerk role (or the role above)', () => {
+    const run = driveToGoLive('SG-No-Such-Group', null);
+    const cycle = runFirstCycle(run.state);
+    const s = run.firstDay ?? (cycle.ok ? cycle.next : run.state);
+    const waiting = firstCycleFigures(s).find((f) => f.label === 'Waiting for a receipt');
+    expect(waiting?.value).toBe(4);
+    expect(waiting?.note).toBe(WAITING_FOR_RECEIPT_NOTE);
+    const records = firstDayCaseRecords(s);
+    expect(waitingReceiptRequestCase(s, records, '2026-06-15T10:00')).toBeNull();
+    const raised = waitingReceiptRequestCase(s, records, MONTH_END_PASSED_CLOCK);
+    if (!raised) throw new Error('the request was not raised');
+    expect(raised.id).toMatch(/^S2P-\d{4}$/);
+    const to = raised?.requests?.[0]?.toRoleId;
+    expect(to === 'receiving-clerk' || holderIds(s, 'receiving-clerk').length === 0).toBe(true);
+    expect(holderIds(s, to ?? 'receiving-clerk').length).toBeGreaterThan(0);
+    expect(waitingReceiptRequestCase(s, [...records, raised], MONTH_END_PASSED_CLOCK)).toBeNull();
+  });
+});

@@ -3,7 +3,7 @@ import { ROLES_BY_ID } from '../data/access/roles';
 import { getCaseDetail } from '../data/caseDetails';
 import { S2P_STORY } from '../data/s2pStory';
 import { NORVIK_US } from '../data/access/assignments';
-import { caseTypeLabel, withHolderNames, type NamedPerson } from '../data/s2pCases';
+import { caseTypeLabel, timeLeftWords, withHolderNames, type NamedPerson } from '../data/s2pCases';
 import {
   OUTCOME_ON_SCREEN,
   caseTypeDef,
@@ -150,7 +150,7 @@ export function hoursLeft(timeLimitAt: string, now: string): number {
 
 /** "21h left, then Controller". Null when there is no role above. */
 export function timeLeftText(hours: number, roleAboveId: RoleId | null): string {
-  const left = hours > 0 ? `${hours}h left` : 'Time limit passed';
+  const left = timeLeftWords(hours);
   return roleAboveId ? `${left}, then ${ROLES_BY_ID[roleAboveId].name}` : left;
 }
 
@@ -327,6 +327,8 @@ export function stepLine(input: {
   viewerDecides?: boolean;
   /** The outcome a person chose, while the case is in the state it led to (`decidedOutcome`). */
   decidedOutcomeId?: string;
+  /** Who decided, "Elena Marsh (CFO)": a later step that said "As the AP lead decides" names them once decided. */
+  decidedByLabel?: string;
 }): StepView[] {
   const decider = input.firstApprovalRoleId ?? input.decidingRoleId;
   const steps: Omit<StepView, 'state'>[] = [
@@ -338,7 +340,11 @@ export function stepLine(input: {
           label: input.viewerDecides === false ? 'Decision' : 'Your decision',
           detail: decider ? (input.viewerDecides === false ? `${ROLES_BY_ID[decider].name} decides` : ROLES_BY_ID[decider].name) : undefined,
         },
-    ...(input.laterSteps ?? []),
+    ...(input.laterSteps ?? []).map((s) =>
+      input.decidedOutcomeId !== undefined && input.decidedByLabel && s.detail && /^As the .+ (decides|chooses)$/.test(s.detail)
+        ? { ...s, detail: `As ${input.decidedByLabel} decided` }
+        : s,
+    ),
   ];
   const states =
     input.firstApprovalRoleId && input.status === 'Needs a person' && input.laterSteps
@@ -429,7 +435,7 @@ export function caseTypeChoices(def: CaseTypeDef, state: CaseState): DecisionCho
 /** "S2P-6110": one above the highest numbered case id. */
 export function nextFreeCaseId(cases: readonly Pick<OperationalCase, 'id'>[]): string {
   const numbers = cases.map((c) => Number(/^S2P-(\d+)$/.exec(c.id)?.[1] ?? NaN)).filter((v) => !Number.isNaN(v));
-  return `S2P-${Math.max(0, ...numbers) + 1}`;
+  return `S2P-${String(Math.max(0, ...numbers) + 1).padStart(4, '0')}`;
 }
 
 /** The case record a decision raises: open for a person, routed by the authority table. */

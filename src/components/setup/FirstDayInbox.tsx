@@ -17,7 +17,7 @@ import {
 import { ChipDot, SETUP_BUTTON } from './SetupStageHeader';
 import { muted } from './SetupCaseParts';
 import type { OperationalCase } from '../../types/console';
-import { timeLeftHours } from '../../data/s2pCases';
+import { timeLeftHours, timeLeftWords } from '../../data/s2pCases';
 import { waitingOnLabel } from '../../utils/inboxDecisions';
 
 interface FirstDayInboxProps {
@@ -51,8 +51,7 @@ interface FirstDayInboxProps {
 /** "23h left", or "Time limit passed", from the case record's own time limit on the demo clock. */
 function firstDayTimeLeft(record: OperationalCase | undefined, routedHours: number): string {
   const h = record ? timeLeftHours(record) : null;
-  if (h === null) return `${routedHours}h left`;
-  return h > 0 ? `${h}h left` : 'Time limit passed';
+  return timeLeftWords(h ?? routedHours);
 }
 
 const article = (word: string) => (/^[AEIOU]/.test(word) ? 'an' : 'a');

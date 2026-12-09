@@ -2,6 +2,7 @@ import { can, canAtAll, holdsRole, type AccessPerson } from '../access/can';
 import { moveUpRefusal } from '../access/peopleOnly';
 import { DIGITAL_EMPLOYEE_STEPS, movableStepIds, stepLabels, stepsOf } from './digitalEmployeeSteps';
 import { findPersonName, isConsolePerson } from './workspacePeople';
+import { seededAssignments } from '../access/liveAccess';
 import { isoFromDateLabel } from '../audit/ledger';
 import {
   choiceOf,
@@ -30,7 +31,7 @@ import { actingRoleFor, route, Routed } from '../access/route';
 import { NORVIK_US, PURCHASING_CATEGORIES, ROLE_ASSIGNMENTS } from './access/assignments';
 import { describeAccess } from '../access/describe';
 import { joinAnd, stageLabel } from '../access/wording';
-import { ALL_S2P_STAGES, type AuthorityRow, type CaseOutcome, type CaseType, type RoleId, type S2PStage as AccessStage, type Scope } from '../types/access';
+import { ALL_S2P_STAGES, type AuthorityRow, type CaseOutcome, type CaseType, type RoleAssignment, type RoleId, type S2PStage as AccessStage, type Scope } from '../types/access';
 import { AUTHORITY_ROWS, resolveOwnerDecider } from './access/authority';
 import { DEFAULT_TIME_LIMIT_HOURS, ROUTING_ROWS } from './access/routing';
 import { DIGITAL_EMPLOYEES_ROSTER } from './employeeRoster';
@@ -387,10 +388,7 @@ export function setupSignInIds(state: Pick<SetupState, 'running' | 'stage' | 'ac
 }
 
 /** The console roles a person holds: during set-up, from the mapping and People; otherwise the seeded assignments. */
-const rolesHeldBy = (state: SetupState, personId: string): RoleId[] =>
-  state.running
-    ? ROLES.filter((r) => setupRoleHolderIds(state, r.id).includes(personId)).map((r) => r.id)
-    : ROLE_ASSIGNMENTS.filter((a) => a.personId === personId).map((a) => a.roleId);
+const rolesHeldBy = (state: SetupState, personId: string): RoleId[] => workspaceRolesOf(state, personId);
 
 /** "first administrator", "sponsor" (before stage 2), or the console roles the person holds. */
 export function setupPersonLabel(state: SetupState, personId: string): string {
@@ -2417,12 +2415,11 @@ export function requestDataFix(state: SetupState, personId: string, rowId: strin
   const { data, time } = dataTick(state);
   const accepted = { ...(state.data.accepted ?? {}) };
   delete accepted[rowId];
-  const holder = setupRoleHolderIds(state, row.ownerRoleId)[0];
   return {
     ok: true,
     next: { ...state, data: { ...data, fixRequested: [...(state.data.fixRequested ?? []), rowId], accepted } },
     log: {
-      event: `${row.label}: list sent to ${holder ? setupPersonWithRole(state, holder) : `the ${roleName(row.ownerRoleId)}`} to fix in ${SETUP_SYSTEMS[0].name}`,
+      event: `${row.label}: list sent to ${deciderWords(state, row.ownerRoleId)} to fix in ${SETUP_SYSTEMS[0].name}`,
       timestamp: `${DATA_LOG_DAY} · ${time}`,
     },
   };
@@ -2943,12 +2940,11 @@ export function reviewPolicyRefusal(state: SetupState, personId: string): string
 export function reviewPolicy(state: SetupState, personId: string): SetupStep {
   const refusal = reviewPolicyRefusal(state, personId);
   if (refusal) return refuse(refusal);
-  const approver = setupRoleHolderIds(state, POLICY_CHAIN.approves)[0];
   return {
     ok: true,
     next: { ...state, policy: { ...state.policy, reviewedById: personId } },
     log: {
-      event: `Approval policy version 1 reviewed by ${setupPersonWithRole(state, personId)} and sent to ${approver ? setupPersonWithRole(state, approver) : roleName(POLICY_CHAIN.approves)} for approval${routedUpLogNote(state, POLICY_CHAIN.reviews, personId)}`,
+      event: `Approval policy version 1 reviewed by ${setupPersonWithRole(state, personId)} and sent to ${deciderWords(state, POLICY_CHAIN.approves)} for approval${routedUpLogNote(state, POLICY_CHAIN.reviews, personId)}`,
       timestamp: `${POLICY_LOG_DAY} · 15:10`,
     },
   };
@@ -4236,6 +4232,61 @@ export function setupExceptionHoldings(state: SetupState): SetupExceptionHolding
   return out;
 }
 
+/**
+ * QA PR18 hand-holder views: the workspace's role holdings as console assignments, from the
+ * mapping (and People) plus the exceptions (by hand, the contract). After go-live these are the
+ * assignments `can()`, `route()` and `rolesOf()` read, so every view and permission check takes a
+ * person's roles from this workspace, never from the seeded profile. The first administrator
+ * keeps Admin. Scope from the approved holding, else the mapping's proposal, else all.
+ */
+export function workspaceAssignments(state: SetupState): RoleAssignment[] {
+  if (!state.running) return ROLE_ASSIGNMENTS.map((a) => ({ ...a }));
+  // The exceptions as setupExceptionHoldings lists them, without their wording (which names roles from here).
+  const exceptions: { roleId: RoleId; key: string; personId: string | null; approvedById: string | null }[] = [];
+  if (state.stage >= OWNERS_NAMED_IN_STAGE && sponsorHoldsTopByContract(state)) {
+    const h = sponsorByContract();
+    exceptions.push({ roleId: SETUP_SPONSOR_ROLE_ID, key: h.key, personId: h.personId, approvedById: null });
+  }
+  for (const roleId of state.stage >= OWNERS_NAMED_IN_STAGE ? peopleBoardRoleIds() : []) {
+    const request = state.people.requests[roleId];
+    if (request?.status !== 'approved') continue;
+    for (const h of request.holders.filter((x) => x.origin === 'by-hand')) exceptions.push({ roleId, key: h.key, personId: h.personId, approvedById: request.decidedById });
+  }
+  const seeded = seededAssignments();
+  const proposals = setupMapping(state).proposals;
+  const ALL: Scope = { stages: 'all', categories: 'all', entities: 'all' };
+  const out: RoleAssignment[] = [];
+  for (const role of ROLES) {
+    for (const h of setupRoleHolders(state, role.id)) {
+      const personId = h.personId ?? (isConsolePerson(h.key) ? h.key : null);
+      if (!personId || out.some((a) => a.personId === personId && a.roleId === role.id)) continue;
+      const confirmed = confirmedMembers(state, role.id).find((m) => m.key === h.key) ?? null;
+      const seed = seeded.find((a) => a.personId === personId && a.roleId === role.id);
+      const scope = confirmed?.scope ?? seed?.scope ?? proposals.find((p) => p.roleId === role.id && p.personKey === h.key && !p.dropped)?.scope ?? ALL;
+      const x = exceptions.find((e) => e.roleId === role.id && (e.key === h.key || e.personId === personId));
+      const decidedById = state.people.requests[role.id]?.decidedById ?? null;
+      out.push({
+        personId,
+        roleId: role.id,
+        scope,
+        ...((confirmed?.cover ?? seed?.cover) ? { cover: true } : {}),
+        source: x || confirmed?.origin === 'exception' ? 'exception' : 'directory',
+        ...(x?.approvedById ? { approvedBy: x.approvedById } : confirmed && decidedById ? { approvedBy: decidedById } : {}),
+      });
+    }
+  }
+  const firstAdmin = SETUP_BOOTSTRAP.firstAdminId;
+  if (!out.some((a) => a.personId === firstAdmin && a.roleId === 'admin')) {
+    out.push({ personId: firstAdmin, roleId: 'admin', scope: ALL, source: 'directory' });
+  }
+  return out;
+}
+
+/** The roles a person holds in this workspace, from `workspaceAssignments`. */
+export function workspaceRolesOf(state: SetupState, personId: string): RoleId[] {
+  return [...new Set(workspaceAssignments(state).filter((a) => a.personId === personId).map((a) => a.roleId))];
+}
+
 /** The exception holding of `personId` (or directory key) for `roleId`, or null. */
 export function setupExceptionHoldingOf(state: SetupState, roleId: RoleId, personIdOrKey: string): SetupExceptionHolding | null {
   return setupExceptionHoldings(state).find((x) => x.roleId === roleId && (x.personId === personIdOrKey || x.key === personIdOrKey)) ?? null;
@@ -5155,7 +5206,7 @@ export function proposeAssignment(state: SetupState, personId: string, proposal:
     ok: true,
     next: { ...state, digital: { ...state.digital, assignments: [...state.digital.assignments, assignment] } },
     log: {
-      event: `${id}: ${setupPersonWithRole(state, personId)} proposed the ${entry.name} for the ${roleName(proposal.roleId)} role ${how}, in "proposes only", and sent it to ${holder ? setupPersonWithRole(state, holder) : roleName(decider)}, owner of the role${warn}`,
+      event: `${id}: ${setupPersonWithRole(state, personId)} proposed the ${entry.name} for the ${roleName(proposal.roleId)} role ${how}, in "proposes only", and sent it to ${holder ? `${setupPersonWithRole(state, holder)}, owner of the role` : `${deciderWords(state, decider)}, for the owner of the role`}${warn}`,
       timestamp: `${setupLogDay(state)} · ${proposedAt}`,
     },
   };
@@ -5453,7 +5504,11 @@ export function proposeMoveUpRefusal(state: SetupState, personId: string, caseId
 /** The person who decides a case of `roleId` now, as "Elena Marsh (CFO)", or the role's name. */
 function deciderWords(state: SetupState, roleId: RoleId): string {
   const holder = setupRoleHolderIds(state, roleId)[0];
-  return holder ? setupPersonWithRole(state, holder) : `the ${roleName(roleId)}`;
+  if (holder) return setupPersonWithRole(state, holder);
+  // QA PR18 item 2: routed to the role above when nobody holds it here, named as the standing log format does.
+  const acting = setupActingRoleId(state, roleId);
+  const above = acting !== roleId ? setupRoleHolderIds(state, acting)[0] : undefined;
+  return above ? `${setupPersonWithRole(state, above)}, as no one holds the ${roleName(roleId)} role` : `the ${roleName(roleId)}`;
 }
 
 /**
@@ -6361,7 +6416,7 @@ export interface FirstDayFinding {
 type FirstDayFindingBase = Omit<FirstDayFinding, 'decidingRoleId' | 'actingRoleId' | 'runningUnderRoleId' | 'hoursLeft' | 'noHolderLine'>;
 
 /** The digital employee that checks invoice exceptions: the Exceptions analyst. */
-const EXCEPTIONS_EMPLOYEE_ID = 'emp-match-assistant';
+export const EXCEPTIONS_EMPLOYEE_ID = 'emp-match-assistant';
 const FC = FIRST_CYCLE;
 
 /** 14.1: the five findings of the first cycle, S2P-0001 to S2P-0005, the duplicate keeping S2P-0001. */
@@ -6644,6 +6699,9 @@ export function firstCycleSummary(
   };
 }
 
+/** Rohan 14.1: what happens to the invoices waiting for a receipt, said wherever their count is shown. */
+export const WAITING_FOR_RECEIPT_NOTE = `Checked again each cycle. If a receipt is still missing after two working days, they go to the ${ROLES_BY_ID['receiving-clerk'].name} role.`;
+
 /** One figure on the "First cycle" card, Home, Process flow, Brief and Ask: a count, or a dash with its note. */
 export interface FirstCycleFigure {
   label: string;
@@ -6671,7 +6729,7 @@ export function firstCycleFigures(state: SetupState, records: readonly Pick<Oper
   return [
     { label: 'Invoices read', value: s.read },
     { label: s.batchConfirmed ? 'Matched and confirmed' : 'Matched, waiting for one confirmation', value: s.matched.count },
-    { label: 'Waiting for a receipt', value: s.waiting.count },
+    { label: 'Waiting for a receipt', value: s.waiting.count, ...(s.waiting.count ? { note: WAITING_FOR_RECEIPT_NOTE } : {}) },
     { label: 'Raised one by one', value: s.raised.count },
     casesFigure,
     // [decide] "Written without a person": in "proposes only" nothing is written until a person decides.

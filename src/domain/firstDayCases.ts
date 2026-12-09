@@ -7,7 +7,11 @@
 
 import type { AccessPerson } from '../access/can';
 import { FIRST_CYCLE, FIRST_DAY_DUPLICATE, GO_LIVE_DAY_ISO } from '../data/firstDayCase';
-import { firstDayCaseRecords, setupRoleHolderIds, type SetupState } from '../data/setupData';
+import { catalogueEntry, EXCEPTIONS_EMPLOYEE_ID, firstCycleSummary, firstDayCaseRecords, setupActingRoleId, setupRoleHolderIds, workingAssignments, type SetupState } from '../data/setupData';
+import { seedCase } from '../data/s2pCases';
+import { addHoursIso, addWorkingDaysIso } from '../access/route';
+import { nextFreeCaseId } from '../utils/caseView';
+import { DEFAULT_TIME_LIMIT_HOURS } from '../data/access/routing';
 import type { OperationalCase } from '../types/console';
 import { ROLES_BY_ID } from '../data/access/roles';
 import type { RoleId } from '../types/access';
@@ -98,4 +102,60 @@ export function escalateFirstDay(
   );
   const byId = new Map(advanced.cases.map((c) => [c.id, c]));
   return { cases: cases.map((c) => byId.get(c.id) ?? c), events: advanced.events };
+}
+
+/** Rohan 14.1: the one request raised for the first cycle's invoices still waiting for a receipt. */
+export const WAITING_RECEIPT_REQUEST_ID = 'REQ-FIRST-RECEIPT';
+
+/**
+ * Rohan 14.1: the invoices waiting for a receipt are checked again each cycle; once the clock is two
+ * working days or more past the first cycle with them still waiting, one request goes to whoever
+ * route() gives for the Receiving clerk (the role above when nobody holds it here). Null when not due
+ * or already raised. Pure.
+ */
+export function waitingReceiptRequestCase(
+  setup: SetupState,
+  cases: readonly OperationalCase[],
+  nowIso: string,
+): OperationalCase | null {
+  const waiting = firstCycleSummary(setup).waiting;
+  if (waiting.count === 0) return null;
+  const cycleAt = `${GO_LIVE_DAY_ISO}T${FC.matched.raisedAt}`;
+  const dueFrom = addWorkingDaysIso(cycleAt, FC.waiting.workingDays);
+  if (nowIso < dueFrom) return null;
+  if (cases.some((c) => (c.requests ?? []).some((r) => r.id === WAITING_RECEIPT_REQUEST_ID))) return null;
+  const toRoleId = setupActingRoleId(setup, 'receiving-clerk');
+  const runsUnder = workingAssignments(setup).find((a) => a.employeeId === EXCEPTIONS_EMPLOYEE_ID)?.roleId ?? 'ap-lead';
+  const analyst = catalogueEntry(EXCEPTIONS_EMPLOYEE_ID)?.name ?? EXCEPTIONS_EMPLOYEE_ID;
+  const invoices = `${waiting.count} invoice${waiting.count === 1 ? '' : 's'}`;
+  return seedCase({
+    id: nextFreeCaseId(cases),
+    title: `Record the receipts for the ${invoices} still waiting since the first cycle`,
+    caseType: 'invoice-match-exception',
+    stage: 'invoice',
+    stageLine: 'Invoice 5.3 · waiting for a receipt',
+    department: 'Finance',
+    raisedBy: { kind: 'digital', id: EXCEPTIONS_EMPLOYEE_ID, runningUnderRoleId: runsUnder },
+    raisedByLabel: `${analyst}, at the cycle two working days after the first`,
+    raisedAt: dueFrom,
+    amount: waiting.amount,
+    status: 'In progress',
+    severity: 'Medium',
+    needsDecision: false,
+    decidesText: 'No decision: a request to record the receipts',
+    businessDeadline: null,
+    summary: `${invoices} from the first cycle have waited ${FC.waiting.workingDays} working days for a receipt. They were checked again each cycle and the receipt is still missing.`,
+    proposedAction: `Record the receipts in the ERP, or say they were not received.`,
+    requests: [
+      {
+        id: WAITING_RECEIPT_REQUEST_ID,
+        toRoleId,
+        text: `Record the receipts for the ${invoices} waiting since the first cycle`,
+        actionLabel: 'Record the receipts',
+        raisedBy: { kind: 'digital', id: EXCEPTIONS_EMPLOYEE_ID, runningUnderRoleId: runsUnder },
+        raisedAt: dueFrom,
+        dueAt: addHoursIso(dueFrom, DEFAULT_TIME_LIMIT_HOURS),
+      },
+    ],
+  });
 }

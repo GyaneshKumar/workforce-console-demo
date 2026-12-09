@@ -568,6 +568,17 @@ export function timeLeftLabel(c: Pick<OperationalCase, 'timeLimitAt'>, now: stri
   return h === null ? null : `${h}h`;
 }
 
+/** Hours to "words": the one formatter of time left. "21h left", or "Time limit passed" (never negative hours). */
+export function timeLeftWords(hours: number): string {
+  return hours > 0 ? `${hours}h left` : 'Time limit passed';
+}
+
+/** "21h left" or "Time limit passed" for a case; null when the case has no time limit. Every view reads this. */
+export function timeLeftLine(c: Pick<OperationalCase, 'timeLimitAt'>, now: string = demoNow()): string | null {
+  const h = timeLeftHours(c, now);
+  return h === null ? null : timeLeftWords(h);
+}
+
 /** A seeded person as these helpers need one. People live in mockData, which imports this file. */
 export interface NamedPerson {
   id: string;

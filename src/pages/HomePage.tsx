@@ -12,7 +12,7 @@ import { PEOPLE } from '../data/mockData';
 import { employeeListsFor } from '../domain/switchOn';
 import { OperationalCase, PersonProfile, RouteId } from '../types/console';
 import { formatProcessLabel } from '../utils/format';
-import { caseFilterCounts, timeLeftLabel } from '../data/s2pCases';
+import { caseFilterCounts, timeLeftLine } from '../data/s2pCases';
 import { decisionRowLine, homeCountsFor, waitingOn } from '../data/cfoData';
 import { S2P_STORY } from '../data/s2pStory';
 import { holdsRole } from '../access/can';
@@ -263,7 +263,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                       <div className="text-[15px] font-medium wc-wrap-anywhere">{item.title}</div>
                       <div className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
                         {decisionRowLine(item, PEOPLE)}
-                        {timeLeftLabel(item) && ` · ${timeLeftLabel(item)} left`}
+                        {timeLeftLine(item) && ` · ${timeLeftLine(item)}`}
                       </div>
                     </div>
                     <button
