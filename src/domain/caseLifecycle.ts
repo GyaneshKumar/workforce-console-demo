@@ -22,9 +22,10 @@ import {
 } from '../access/route';
 import type { AccessPerson } from '../access/can';
 import { ROLES_BY_ID } from '../data/access/roles';
+import { getDigitalEmployeeProfile } from '../data/employeeRoster';
 import { S2P_STORY } from '../data/s2pStory';
 import { DEFAULT_TIME_LIMIT_HOURS } from '../data/access/routing';
-import type { CaseRequest, RoleId } from '../types/access';
+import type { CaseRequest, CaseStatusName, RoleId } from '../types/access';
 
 /** Section 10, R14: a request is due this many hours after it is raised; then the role above sees it too. */
 export const REQUEST_DUE_HOURS = DEFAULT_TIME_LIMIT_HOURS;
@@ -32,6 +33,7 @@ import type { CaseActivityLine, CaseActor } from '../types/caseDetail';
 import type { LogEntry, OperationalCase } from '../types/console';
 import { caseTypeState, raiseFollowOn, clockTime } from '../utils/caseView';
 import { decide, caseTypeDef, type CallBack, type DecideResult } from './decide';
+import { outcomeDid, outcomeLine } from './decisionWording';
 
 export interface NamedPerson {
   id: string;
@@ -190,28 +192,29 @@ export function takeOver(
 
 // ---- Decide (R6, K5, K6) ----
 
-// QA: each kind is worded by the state it leads to (Returned), never a generic "rejected".
-const VERB: Record<string, string> = { 'carry-out': 'approved', 'send-back': 'sent back', return: 'returned' };
+// QA: each kind's Logs outcome is the state it leads to (Returned), never a generic "rejected".
 const LOG_OUTCOME: Record<string, LogEntry['outcome']> = { 'carry-out': 'Approved', 'send-back': 'Sent back', return: 'Returned' };
 
 /**
- * The Logs sentence of a decision: "Priya Raman (Trade compliance lead) approved S2P-6105." or,
- * outside the case's own row, "Decided by Elena Marsh (CFO), escalated from Trade compliance
- * lead: approved S2P-6105."
+ * The Logs sentence of a decision, saying what the person chose (R9 step 3):
+ * "Priya Raman (Trade compliance lead) accepted China origin on S2P-6105. Outcome: Returned."
+ * Outside the case's own row: "Decided by Elena Marsh (CFO), escalated from Trade compliance
+ * lead: accepted China origin on S2P-6105. Outcome: Returned."
  */
 export function decisionLogEvent(input: {
   caseId: string;
   who: string;
-  verb: string;
+  /** What the person did, from `outcomeDid()`: "accepted China origin". */
+  did: string;
   outside: OutsideOwnRow | null;
-  /** The case type's own choice, when it is not the plain verb: "File the refund claim". */
-  choiceLabel?: string;
+  /** The state the case is left in; left out for a first approval (the case waits for the second). */
+  state?: CaseStatusName;
   reason: string;
 }): string {
-  const choice = input.choiceLabel ? ` (${input.choiceLabel})` : '';
   const why = input.reason.trim() ? ` Reason: ${clause(input.reason)}.` : '';
+  const end = input.state ? ` ${outcomeLine(input.state)}` : '';
   const o = input.outside;
-  if (!o) return `${input.who} ${input.verb} ${input.caseId}${choice}.${why}`;
+  if (!o) return `${input.who} ${input.did} on ${input.caseId}.${why}${end}`;
   const how =
     o.because === 'take-over'
       ? `taken over from ${roleName(o.fromRoleId)}`
@@ -220,7 +223,7 @@ export function decisionLogEvent(input: {
         : o.because === 'no-holder'
           ? `sent on because no one holds ${roleName(o.fromRoleId)}`
           : `as cover for ${roleName(o.fromRoleId)}`;
-  return `Decided by ${input.who}, ${how}: ${input.verb} ${input.caseId}${choice}.${why}`;
+  return `Decided by ${input.who}, ${how}: ${input.did} on ${input.caseId}.${why}${end}`;
 }
 
 /**
@@ -255,7 +258,7 @@ export function decideCase(
   if (!decided.ok) return { ok: false, why: decided.why };
   const result = withoutStoppedEmployees(decided, inputs.isStopped);
   const who = named(person.id, gate.roleId, people);
-  const choiceLabel = result.outcome.label;
+  const did = outcomeDid(result.outcome);
   // R8: the call-back is kept on the case and written to Logs as its own line, before the decision.
   const withCallBack = (c: OperationalCase): OperationalCase =>
     result.callBack ? { ...c, callBack: { personId: person.id, roleId: gate.roleId, ...result.callBack } } : c;
@@ -274,7 +277,7 @@ export function decideCase(
       result.activity,
       nowIso,
     );
-    const first = decisionLogEvent({ caseId, who, verb: 'gave the first approval on', outside: gate.outside, choiceLabel, reason });
+    const first = decisionLogEvent({ caseId, who, did, outside: gate.outside, reason });
     return {
       ok: true,
       cases: update(cases, caseId, next),
@@ -284,7 +287,7 @@ export function decideCase(
           caseId,
           atIso: nowIso,
           actor: personActor(person.id, gate.roleId),
-          logEvent: `${first} Second approver: ${roleName(second)}.`,
+          logEvent: `${first} First of two approvals. Second approver: ${roleName(second)}.`,
           outcome: 'Approved',
         },
       ],
@@ -302,7 +305,7 @@ export function decideCase(
       caseId,
       atIso: nowIso,
       actor: personActor(person.id, gate.roleId),
-      logEvent: decisionLogEvent({ caseId, who, verb: VERB[result.outcome.kind], outside: gate.outside, choiceLabel, reason }),
+      logEvent: decisionLogEvent({ caseId, who, did, outside: gate.outside, state: result.status, reason }),
       outcome: LOG_OUTCOME[result.outcome.kind],
     },
     // The case type's other lines (a digital employee carrying it out, an effect), oldest first.
@@ -313,7 +316,7 @@ export function decideCase(
         caseId,
         atIso: nowIso,
         ...(l.actor ? { actor: l.actor } : {}),
-        logEvent: `${caseId} · ${l.text.charAt(0).toUpperCase()}${l.text.slice(1)}`,
+        logEvent: activityLogEvent(caseId, l),
         outcome: 'Completed',
       })),
   ];
@@ -333,7 +336,7 @@ export function decideCase(
       caseId,
       atIso: nowIso,
       actor: personActor(person.id, gate.roleId),
-      logEvent: `${caseId} · ${who} sent a request to the ${roleName(request.toRoleId)}: ${request.text}.`,
+      logEvent: `${who} sent a request to the ${roleName(request.toRoleId)} on ${caseId}: ${request.text}.`,
       outcome: 'Completed',
     });
   }
@@ -347,11 +350,27 @@ export function decideCase(
       caseId: followOnId,
       atIso: nowIso,
       actor: personActor(person.id, gate.roleId),
-      logEvent: `${followOnId} · ${raised.line}`,
+      logEvent: `${who} raised ${followOnId} from ${caseId}: ${raised.followOn.title}`,
       outcome: 'Completed',
     });
   }
   return { ok: true, cases: all, events, ...(followOnId ? { followOnId } : {}) };
+}
+
+/**
+ * R9 step 3: a case type's own line as a Logs sentence. A digital employee's line names it and the
+ * role it runs under, "Trade compliance analyst (running under Trade compliance lead) is preparing
+ * the refund claim. Case S2P-6105."; an effect of the rules keeps the case first, "S2P-6105: Landed
+ * cost ... updated".
+ */
+export function activityLogEvent(caseId: string, line: CaseActivityLine): string {
+  const a = line.actor;
+  if (a?.kind === 'digital') {
+    const name = getDigitalEmployeeProfile(a.employeeId)?.name ?? 'A digital employee';
+    const text = line.text.trim().replace(/\.$/, '');
+    return `${name} (running under ${roleName(a.runningUnderRoleId)}) ${text}. Case ${caseId}.`;
+  }
+  return `${caseId}: ${line.text.charAt(0).toUpperCase()}${line.text.slice(1)}`;
 }
 
 /**
@@ -424,7 +443,7 @@ export function advanceTo(
       events.push({
         caseId: c.id,
         atIso: back,
-        logEvent: `${c.id} returned to the ${role ? roleName(role) : 'deciding role'} after ${SENT_BACK_WORKING_DAYS} working days Sent back. New time limit ${dayAndTime(limit)}.`,
+        logEvent: `${c.id} came back to the ${role ? roleName(role) : 'deciding role'} after ${SENT_BACK_WORKING_DAYS} working days sent back. New time limit ${dayAndTime(limit)}.`,
         outcome: 'Completed',
       });
     }

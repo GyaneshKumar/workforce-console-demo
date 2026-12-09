@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Calendar, FileText } from 'lucide-react';
 import { BUSINESS_DAYS, FLOWS } from '../data/mockData';
+import { BRIEF_METRICS } from '../data/briefMetrics';
 import { FlowId } from '../types/console';
 
 interface BriefPageProps {
@@ -72,6 +73,19 @@ export const BriefPage: React.FC<BriefPageProps> = ({
             })}
           </div>
         </div>
+      </section>
+
+      {/* R9 step 4: the Brief leads with these four figures. */}
+      <section aria-label="This week in figures" className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        {BRIEF_METRICS.map((m) => (
+          <div key={m.id} className="wc-card p-4 space-y-1 min-w-0" data-testid={`brief-metric-${m.id}`}>
+            <div className="wc-figure font-display text-[28px] font-medium leading-tight tabular-nums">{m.value}</div>
+            <div className="text-[15px] font-medium wc-wrap-anywhere">{m.label}</div>
+            <div className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+              {m.note}
+            </div>
+          </div>
+        ))}
       </section>
 
       {/* Brief Body or Empty State */}

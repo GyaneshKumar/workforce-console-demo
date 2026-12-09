@@ -136,7 +136,7 @@ const UndoBar: React.FC<{ pending: PendingDecision; onUndo: () => void }> = ({ p
     >
       <span role="status" aria-live="polite" className="text-[13.5px]">
         <b className="font-semibold">{pending.label}</b> is recorded in{' '}
-        <span className="tabular-nums">{left}</span> {left === 1 ? 'second' : 'seconds'}.
+        <span className="tabular-nums">{left}</span> {left === 1 ? 'second' : 'seconds'}. Until then the case still counts as waiting.
       </span>
       <button
         ref={undoRef}

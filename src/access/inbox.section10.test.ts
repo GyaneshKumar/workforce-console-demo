@@ -113,7 +113,7 @@ describe('10.3 b: the dock receipt for PO-4478 is a request to the Receiving cle
     expect(after.requests?.[0].done).toMatchObject({ personId: 'tom-gallagher', outcome: 'done' });
     expect(r.events.map((e) => e.logEvent)).toEqual([
       'Tom Gallagher (Receiving clerk) completed a request on S2P-6106: Record the receipt for PO-4478 at Plant South dock.',
-      'S2P-6106 · Exceptions analyst matched the 2 invoices for PO-4478, $3,420 together, against the receipt and scheduled them for payment on their due dates.',
+      'Exceptions analyst (running under AP lead) matched the 2 invoices for PO-4478, $3,420 together, against the receipt and scheduled them for payment on their due dates. Case S2P-6106.',
     ]);
     expect(inboxBadgeFor(person('tom-gallagher'), r.cases, NOW)).toBe(0);
     // Once done, the grant ends.
@@ -258,7 +258,7 @@ describe('10.3 a: a Supervisor incident is a case for the owner of the role conc
     expect(sam.map((x) => [x.caseId, x.mayComplete])).toEqual([[incident.id, false]]);
     expect(inboxBadgeFor(person('sam-okafor'), r.cases, NOW)).toBe(1);
     expect(r.events.map((e) => e.logEvent)).toContain(
-      'S2P-6103 · Claire Bennett (Controller) sent a request to the Platform engineer: Fix the digital employee named in this Supervisor incident: Use the supplier form link.',
+      'Claire Bennett (Controller) sent a request to the Platform engineer on S2P-6103: Fix the digital employee named in this Supervisor incident: Use the supplier form link.',
     );
   });
 });

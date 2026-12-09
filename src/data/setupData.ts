@@ -1416,7 +1416,7 @@ export function decideConflict(state: SetupState, personId: string, key: string,
       },
     },
     log: {
-      event: `Conflict for ${conflict.name} settled: ${outcome.label}${trimmed ? `. Reason: ${trimmed}` : ''}`,
+      event: `${personWithRole(personId)} settled the conflict for ${conflict.name}, choosing "${outcome.label}"${trimmed ? `. Reason: ${trimmed}` : ''}`,
       timestamp: `${ROLES_LOG_DAY} · 11:05`,
     },
   };
@@ -1504,7 +1504,7 @@ export function approveMapping(state: SetupState, personId: string): SetupStep {
       roles: { ...approved.next.roles, mapping: 'approved', mappingApprovedById: personId },
     },
     log: {
-      event: `Mapping approved: ${mappingSummary(state)}. Role owners who can sign in: ${owners.length ? joinAnd(owners) : 'none'}. Roles and scope stage approved`,
+      event: `${personWithRole(personId)} approved the role mapping: ${mappingSummary(state)}. Role owners who can sign in: ${owners.length ? joinAnd(owners) : 'none'}. Roles and scope stage approved`,
       timestamp: `${ROLES_LOG_DAY} · 15:30`,
     },
   };
@@ -2248,7 +2248,7 @@ export function agreeOpeningSnapshot(state: SetupState, personId: string): Setup
     ok: true,
     next: { ...approved.next, data: { ...approved.next.data, snapshotAgreedById: personId } },
     log: {
-      event: `Opening snapshot agreed: ${figures}. Data in step stage approved`,
+      event: `${personWithRole(personId)} agreed the opening snapshot: ${figures}. Data in step stage approved`,
       timestamp: `${DATA_LOG_DAY} · ${addMinutes(dataTime(state), 20)}`,
     },
   };
@@ -2711,7 +2711,7 @@ export function approvePolicy(state: SetupState, personId: string): SetupStep {
     ok: true,
     next: { ...approved.next, policy: { ...approved.next.policy, approvedById: personId } },
     log: {
-      event: `Approval policy version 1 approved, in force from go-live. Process and policy stage approved`,
+      event: `${personWithRole(personId)} approved approval policy version 1, in force from go-live. Process and policy stage approved`,
       timestamp: `${POLICY_LOG_DAY} · 17:05`,
     },
   };
