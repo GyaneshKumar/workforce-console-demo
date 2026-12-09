@@ -69,6 +69,16 @@
   cursor: grab;
   transition: transform 0s, background-color 120ms ease, box-shadow 120ms ease;
 }
+/* On a hovered (not selected) connector: the same handle, quieter, fading in. */
+.fe-conn-mid.is-hover {
+  opacity: 0.75;
+  animation: fe-handle-in 120ms ease-out;
+}
+@keyframes fe-handle-in {
+  from {
+    opacity: 0;
+  }
+}
 .fe-conn-mid:hover {
   background: var(--wc-primary-soft);
   box-shadow: 0 0 0 3px var(--wc-primary-soft);
@@ -150,6 +160,12 @@ body.fe-connector-dragging .fe-conn-bar {
 .fe-draft-line.is-refused .fe-draft-path {
   stroke: var(--wc-line-strong);
   stroke-dasharray: 5 4;
+}
+/* Where a line being drawn will attach: a ring on the target side's middle. */
+.fe-draft-attach {
+  fill: var(--wc-primary-soft);
+  fill-opacity: 0.55;
+  stroke: var(--wc-primary);
 }
 .fe-draft-tip {
   fill: var(--wc-card);

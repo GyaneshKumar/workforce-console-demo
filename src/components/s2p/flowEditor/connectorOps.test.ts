@@ -52,9 +52,9 @@ describe('outcome dots', () => {
 describe('verdicts (Ravi rules)', () => {
   it('refuses an End as a source and a box onto itself, with the exact messages', () => {
     const { wf, end, step } = smallFlow();
-    expect(connectVerdict(wf, end, step)).toEqual({ ok: false, message: CONNECT_MESSAGES.startEnd });
+    expect(connectVerdict(wf, end, step)).toEqual({ ok: false, message: CONNECT_MESSAGES.end });
     expect(connectVerdict(wf, step, step)).toEqual({ ok: false, message: CONNECT_MESSAGES.self });
-    expect(sourceRefusal(wf, end)).toBe(CONNECT_MESSAGES.startEnd);
+    expect(sourceRefusal(wf, end)).toBe(CONNECT_MESSAGES.end);
     expect(sourceRefusal(wf, step)).toBeNull();
   });
 
@@ -210,7 +210,7 @@ describe('"Add next"', () => {
     const { wf, end } = smallFlow();
     const item = defaultAddNextItems(wf)[0];
     const r = placeNext(wf, { sourceId: end.id, sourceSide: 'right', sourcePoint: { x: 0, y: 0 }, at: { x: 300, y: 0 }, routing: 'curved' }, item);
-    expect(r).toEqual({ refused: CONNECT_MESSAGES.startEnd });
+    expect(r).toEqual({ refused: CONNECT_MESSAGES.end });
   });
 });
 

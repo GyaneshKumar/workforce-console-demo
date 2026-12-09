@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   applyEdgeChanges,
   applyNodeChanges,
@@ -29,11 +29,11 @@ import {
   type ConnectorEdge,
 } from './flowMapping';
 import { FlowBoxNode } from './FlowBoxNode';
-import { canvasBoxes, FlowArrowMarkers, FlowConnectorEdge, internalBox } from './FlowConnectorEdge';
+import { findEndTarget, FlowArrowMarkers, FlowConnectorEdge, internalBox } from './FlowConnectorEdge';
 import { ConnectorDraftLine, ConnectorRefusalTip, PendingConnector } from './ConnectorDraftLine';
 import { AddNextMenu, placeNext, type AddNextItem, type AddNextRequest } from './AddNextMenu';
 import { addConnector, connectVerdicts, outcomeForSide, sourceRefusal, type Verdict } from './connectorOps';
-import { attachSide, boxAt, sidePoint, SIDE_LIST, type Pt, type Side } from './connectorPath';
+import { containsPoint, sidePoint, SIDE_LIST, type Pt, type Side } from './connectorPath';
 import { ConnectorUiContext, createConnectorUi } from './connectorUi';
 import { CONNECT_MESSAGES } from '../../../data/flowConnectionRules';
 import { FlowEditorContext, type FlowEditorContextValue } from './editorContext';
@@ -46,6 +46,7 @@ import { copyFragment, moveNodes, pasteFragment, patchNode } from './stageOps';
 import { useCanvasKeyboard } from './useCanvasKeyboard';
 import { deleteSelection, duplicateSelection } from './selectionActions';
 import { SelectionArrangeButtons } from './FlowArrangeMenus';
+import { FlowUiContext } from './arrangeActions';
 
 const nodeTypes = { box: FlowBoxNode };
 const edgeTypes = { connector: FlowConnectorEdge };
@@ -362,6 +363,7 @@ export const FlowCanvas: React.FC<FlowCanvasProps> = ({
 
   // ---- FE-03: connectors drawn by hand -------------------------------------------------------
   const [ui] = useState(createConnectorUi);
+  const flowUi = useContext(FlowUiContext);
   useEffect(() => {
     ui.setCanvas(canvasRef.current);
   }, [ui, canvasRef]);
@@ -403,7 +405,6 @@ export const FlowCanvas: React.FC<FlowCanvasProps> = ({
       const frame = canvasRef.current?.getBoundingClientRect();
       if (frame && (clientX < frame.left || clientX > frame.right || clientY < frame.top || clientY > frame.bottom)) return;
       const p = rf.screenToFlowPosition({ x: clientX, y: clientY });
-      const boxes = canvasBoxes((id) => rf.getInternalNode(id), rf.getNodes().map((n) => n.id));
       let hitId: string | null = null;
       let side: Side | null = null;
       if (state.toNode && state.toHandle && state.toNode.id !== draw.sourceId) {
@@ -411,15 +412,27 @@ export const FlowCanvas: React.FC<FlowCanvasProps> = ({
         side = asSide(state.toHandle.id) ?? null;
       }
       if (!hitId) {
-        const others = boxes.filter((b) => b.id !== draw.sourceId);
-        const hit = boxAt(others, p, 4 / rf.getZoom()) ?? boxAt(boxes, p, 0);
+        // The same box and side the line showed while drawing (over a box, or snapped within 24 px).
+        const from = rf.getInternalNode(draw.sourceId);
+        const hit = findEndTarget((id) => rf.getInternalNode(id), rf.getNodes().map((n) => n.id), p, {
+          fixedId: draw.sourceId,
+          from: from ? sidePoint(internalBox(from), draw.side) : null,
+          zoom: rf.getZoom(),
+          accept: (id) => Boolean(draw.verdicts.get(id)?.ok),
+        });
         if (hit) {
           hitId = hit.id;
-          const from = rf.getInternalNode(draw.sourceId);
-          side = attachSide(hit.box, p, from ? sidePoint(internalBox(from), draw.side) : null);
+          side = hit.side;
+        } else {
+          const own = rf.getInternalNode(draw.sourceId);
+          if (own && containsPoint(internalBox(own), p)) hitId = draw.sourceId;
         }
       }
       const stageNow = editor.getState().stage;
+      if (hitId === draw.sourceId) {
+        ui.refuse(clientX, clientY, CONNECT_MESSAGES.self);
+        return;
+      }
       if (hitId && side) {
         const verdict: Verdict | undefined =
           hitId === draw.sourceId ? { ok: false, message: CONNECT_MESSAGES.self } : draw.verdicts.get(hitId);
@@ -445,6 +458,12 @@ export const FlowCanvas: React.FC<FlowCanvasProps> = ({
         const a = stageNow.nodes.find((n) => n.id === draw.sourceId)?.title ?? '';
         const b = stageNow.nodes.find((n) => n.id === hitId)?.title ?? '';
         editor.apply(`connect "${a}" to "${b}"`, () => result.stage, { select });
+        if (verdict.back) {
+          // A loop drawn from a decision, a check or a wait becomes a return arrow (Rohan 15.2):
+          // say so, offer Undo, and ask for its name (a return arrow carries a label, V17).
+          flowUi.notify('Made a return arrow', { undo: true });
+          ui.editLabel(result.connectorId);
+        }
         return;
       }
       // Empty canvas: "Add next", unless the source can lead nowhere.
@@ -471,7 +490,7 @@ export const FlowCanvas: React.FC<FlowCanvasProps> = ({
         y: clientY - (box?.top ?? 0),
       });
     },
-    [canvasRef, editor, rf, ui]
+    [canvasRef, editor, rf, ui, flowUi]
   );
 
   const closeAddNext = useCallback(() => setAddNext(null), []);

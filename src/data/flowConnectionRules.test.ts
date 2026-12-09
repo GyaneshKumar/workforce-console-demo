@@ -70,8 +70,8 @@ describe('canConnect: refused, with the message shown', () => {
     const start = b.drop('start');
     const step = b.drop('person');
     const end = b.drop('end');
-    expect(refusal(canConnect(step, start, b.wf))).toBe('Start has no way in and End has no way out.');
-    expect(refusal(canConnect(end, step, b.wf))).toBe('Start has no way in and End has no way out.');
+    expect(refusal(canConnect(step, start, b.wf))).toBe('Start has no way in.');
+    expect(refusal(canConnect(end, step, b.wf))).toBe('An End cannot lead anywhere.');
     expect(refusal(canConnect(start, step, b.wf))).toBeNull();
   });
 
@@ -126,14 +126,30 @@ describe('canConnect: refused, with the message shown', () => {
     const a = b.drop('person');
     const c = b.drop('person');
     b.link(a, c);
-    expect(refusal(canConnect(c, a, b.wf))).toBe('This arrow would make a loop. Make it a back arrow.');
+    expect(refusal(canConnect(c, a, b.wf))).toBe('This would make a loop. Only a decision, a check or a wait can return work to an earlier step.');
+  });
+
+  it('a second arrow between the same two boxes, the same way round (never refused silently)', () => {
+    const b = new FlowBuilder(3);
+    const a = b.drop('person');
+    const c = b.drop('person');
+    const first = b.link(a, c);
+    expect(refusal(canConnect(a, c, b.wf))).toBe('These two are already connected.');
+    // Re-attaching that same arrow is not a duplicate of itself.
+    expect(refusal(canConnect(a, c, b.wf, { ignoreConnectorId: first.id }))).toBeNull();
   });
 
   it('an outcome that already has its arrow, or a step whose way out is taken', () => {
     const { b, limit, decision, issue, create } = goodOrderFlow();
-    expect(refusal(canConnect(limit, issue, b.wf, { outcome: 'above limit' }))).toBe("3.2 Above the buyer limit? already has an arrow for 'above limit'.");
-    expect(refusal(canConnect(decision, issue, b.wf))).toBe('3.3 Approve this? already has an arrow for every outcome.');
-    expect(refusal(canConnect(create, issue, b.wf))).toBe('3.1 Create the purchase order already has its way out.');
+    expect(refusal(canConnect(limit, issue, b.wf, { outcome: 'above limit' }))).toBe(
+      "3.2 Above the buyer limit? already has an arrow for 'above limit'. Drag that arrow's end to change where it goes."
+    );
+    expect(refusal(canConnect(decision, issue, b.wf))).toBe(
+      'Every outcome of 3.3 Approve this? already has an arrow. Drag one of their ends to change where it goes.'
+    );
+    expect(refusal(canConnect(create, issue, b.wf))).toBe(
+      "3.1 Create the purchase order already leads somewhere. Drag that arrow's end to change where it goes."
+    );
   });
 
   it('an informs arrow to anything but "Inform a role" or a Note, and a plain arrow into a Note', () => {
@@ -141,15 +157,15 @@ describe('canConnect: refused, with the message shown', () => {
     const a = b.drop('person');
     const c = b.drop('person');
     const note = b.drop('note');
-    expect(refusal(canConnect(a, c, b.wf, { informs: true }))).toBe('An informs arrow leads only to Inform a role or a Note.');
-    expect(refusal(canConnect(a, note, b.wf))).toBe('A Note takes only an informs arrow.');
+    expect(refusal(canConnect(a, c, b.wf, { informs: true }))).toBe('A dotted informs arrow can lead only to Inform a role or a Note.');
+    expect(refusal(canConnect(a, note, b.wf))).toBe('A note cannot carry the work. Only a dotted informs arrow may lead to it.');
   });
 
   it('a second approval that does not follow a decision by a person', () => {
     const b = new FlowBuilder(6);
     const a = b.drop('person');
     const second = b.drop('second-approval');
-    expect(refusal(canConnect(a, second, b.wf))).toBe('A second approval follows a decision by a person.');
+    expect(refusal(canConnect(a, second, b.wf))).toBe('A second approval can only follow a Decision by a person.');
   });
 
   it('a box onto itself', () => {
