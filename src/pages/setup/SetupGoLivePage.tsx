@@ -46,6 +46,7 @@ import {
   stopTestRefusal,
 } from '../../data/setupData';
 import type { RoleId } from '../../types/access';
+import { demoNow } from '../../utils/demoClock';
 
 interface SetupGoLivePageProps {
   setup: SetupState;
@@ -97,7 +98,7 @@ const SetAsideRow: React.FC<{ setup: SetupState; personId: string; rec: ReturnTy
             type="button"
             disabled={refusal !== null}
             title={refusal ?? undefined}
-            onClick={() => onStep(proposeAssignment(setup, personId, proposal))}
+            onClick={() => onStep(proposeAssignment(setup, personId, proposal, demoNow()))}
             className={`px-3 py-1.5 text-[12.5px] font-semibold whitespace-nowrap ${refusal ? 'wc-btn-unavailable' : 'wc-btn-secondary cursor-pointer'}`}
           >
             Propose it now
@@ -144,7 +145,7 @@ const LateRecommendationRow: React.FC<{ setup: SetupState; personId: string; rec
               type="button"
               disabled={refusal !== null}
               title={refusal ?? undefined}
-              onClick={() => onStep(proposeAssignment(setup, personId, proposal))}
+              onClick={() => onStep(proposeAssignment(setup, personId, proposal, demoNow()))}
               className={`px-3 py-1.5 text-[12.5px] font-semibold whitespace-nowrap ${refusal ? 'wc-btn-unavailable' : 'wc-btn-primary cursor-pointer'}`}
             >
               Propose it

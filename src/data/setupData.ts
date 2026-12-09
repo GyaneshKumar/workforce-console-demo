@@ -5171,7 +5171,7 @@ export function proposalDifferences(
  * recommended, or with changes (another role that owns steps it prepares, a narrower scope).
  * Nothing runs and nothing is assigned until the owner approves; it starts in "proposes only".
  */
-export function proposeAssignment(state: SetupState, personId: string, proposal: AssignmentProposal): SetupStep {
+export function proposeAssignment(state: SetupState, personId: string, proposal: AssignmentProposal, nowIso?: string): SetupStep {
   const refusal = proposeRefusal(state, personId, proposal);
   if (refusal) return refuse(refusal);
   const entry = catalogueEntry(proposal.employeeId)!;
@@ -5179,7 +5179,11 @@ export function proposeAssignment(state: SetupState, personId: string, proposal:
   if (!scope || !rec) return refuse('Not in the catalogue.');
   const n = state.digital.assignments.length;
   const id = `ASG-${String(n + 1).padStart(4, '0')}`;
-  const proposedAt = addMinutes('15:52', n * 4);
+  // QA PR18 t3 B: after go-live a proposal is made on the console's clock (the first day's), so
+  // its time limit, the Inbox and Cases all count from when it was really sent. During set-up
+  // the stage's own times stand.
+  const liveAt = state.goLive.carriedOutById && nowIso ? nowIso : null;
+  const proposedAt = liveAt ? liveAt.slice(11, 16) : addMinutes('15:52', n * 4);
   const decider = assignmentDeciderRoleId(proposal.roleId);
   const holder = setupRoleHolderIds(state, decider)[0];
   const assignment: AssignmentCase = {
@@ -5192,7 +5196,7 @@ export function proposeAssignment(state: SetupState, personId: string, proposal:
     inputsKey: rec.inputsKey,
     proposedById: personId,
     proposedAt,
-    proposedDay: setupLogDay(state),
+    proposedDay: liveAt ? dayShort(liveAt.slice(0, 10)) : setupLogDay(state),
     status: 'waiting',
     changes,
     shortfalls,
@@ -5207,7 +5211,7 @@ export function proposeAssignment(state: SetupState, personId: string, proposal:
     next: { ...state, digital: { ...state.digital, assignments: [...state.digital.assignments, assignment] } },
     log: {
       event: `${id}: ${setupPersonWithRole(state, personId)} proposed the ${entry.name} for the ${roleName(proposal.roleId)} role ${how}, in "proposes only", and sent it to ${holder ? `${setupPersonWithRole(state, holder)}, owner of the role` : `${deciderWords(state, decider)}, for the owner of the role`}${warn}`,
-      timestamp: `${setupLogDay(state)} · ${proposedAt}`,
+      timestamp: `${assignment.proposedDay} · ${proposedAt}`,
     },
   };
 }

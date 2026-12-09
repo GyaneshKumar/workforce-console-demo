@@ -81,6 +81,7 @@ import {
 import type { RoleId } from '../../types/access';
 import { EmployeeMode } from '../../components/EmployeeMode';
 import type { Recommendation } from '../../utils/recommendDigitalEmployees';
+import { demoNow } from '../../utils/demoClock';
 
 interface SetupDigitalEmployeesPageProps {
   setup: SetupState;
@@ -860,7 +861,7 @@ const ProposalForm: React.FC<{
           <button
             type="button"
             disabled={!!block}
-            onClick={() => onStep(proposeAssignment(setup, personId, proposal))}
+            onClick={() => onStep(proposeAssignment(setup, personId, proposal, demoNow()))}
             className={`mt-4 ${block ? 'wc-btn-unavailable' : 'wc-btn-primary cursor-pointer'} ${SETUP_BUTTON}`}
           >
             {changes.length ? 'Propose with these changes' : 'Propose as recommended'}
@@ -1002,7 +1003,7 @@ export const AssignmentCaseView: React.FC<{
       <div className="mt-2.5">
         <CaseMeta
           kind={`Digital employee assignment · ${assignment.id}`}
-          timer={decided ? null : requestTimerText(decider)}
+          timer={decided ? null : (findSetupInboxItem(setup, assignment.id)?.timer ?? requestTimerText(decider))}
           raisedBy={`Proposed by ${setupPersonWithRole(setup, assignment.proposedById)}`}
         />
       </div>
@@ -1289,7 +1290,7 @@ export const MoveUpCaseView: React.FC<{
       <div className="mt-2.5">
         <CaseMeta
           kind={`Move-up · ${moveUp.id}`}
-          timer={decided || monthEndPassed ? null : requestTimerText(decider)}
+          timer={decided || monthEndPassed ? null : (findSetupInboxItem(setup, moveUp.id)?.timer ?? requestTimerText(decider))}
           raisedBy={`Proposed by ${setupPersonWithRole(setup, moveUp.proposedById)}, owner of the ${roleName(assignment.roleId)} role`}
         />
       </div>

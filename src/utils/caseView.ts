@@ -22,6 +22,7 @@ import type { AccessResource, CaseOutcome, CaseStatusName, RoleId } from '../typ
 import { getDigitalEmployeeProfile } from '../data/employeeRoster';
 import type { CaseActivityLine, CaseCheckRow, CaseDetail, CaseDocumentRow, CaseFacts } from '../types/caseDetail';
 import type { FlowId, LogEntry, OperationalCase } from '../types/console';
+import { personNameIn } from '../data/workspacePeople';
 
 // Pure logic behind the case page (iris-ui-ux.md section 4, prompt UI-03).
 
@@ -506,7 +507,7 @@ export function raiseFollowOn(
   by: DecisionActor,
 ): { cases: OperationalCase[]; followOn: OperationalCase; line: string } {
   const base = followOnRecord(spec, cases, nowIso, people);
-  const who = `${people.find((p) => p.id === by.personId)?.name ?? by.personId} (${ROLES_BY_ID[by.roleId].name})`;
+  const who = `${personNameIn(people, by.personId)} (${ROLES_BY_ID[by.roleId].name})`;
   const line = `Raised from ${parentId} by ${who}.`;
   const followOn: OperationalCase = {
     ...base,
@@ -624,7 +625,7 @@ export function activityLogEntries(
     }
     return {
       ...base,
-      actor: people.find((p) => p.id === actor.personId)?.name ?? actor.personId,
+      actor: personNameIn(people, actor.personId),
       actorType: 'Person',
       actorPersonId: actor.personId,
       actorRole: ROLES_BY_ID[actor.roleId].name,
