@@ -40,6 +40,10 @@ function next(s: SetupState, track: TourTrackConfig, i: number, choice: Choice |
   if (plan.standIn) expect(plan.note, `step ${step.stepNumber}`).toMatch(/Next carries it out as /);
   const r = carryOutSetupTourStep(state, step, plan, null);
   if (r?.ok) state = r.next;
+  // QA 4, item 1: a case step Next carried out is seen done from state as the same actor, so the card is not shown again.
+  if (r?.ok && step.inbox?.at === 'case') {
+    expect(setupTourStepDoneFromState(state, step, plan.actorId, null, plan.caseAtStart ?? null), `step ${step.stepNumber} done after its move`).not.toBe(false);
+  }
   return state;
 }
 
@@ -138,7 +142,7 @@ describe('default set-up tour, as the app drives it (QA 4, item 1)', () => {
       // A step Next carries out on a page (a case decision, presses) moves on when the app sees it
       // done from state; any other step moves on with the Next that ran its action.
       if ((step.inbox && step.inbox.at === 'case') || step.uiOps) {
-        expect(setupTourStepDoneFromState(s, step, plan.actorId, null), `step ${step.stepNumber} done from state`).not.toBe(false);
+        expect(setupTourStepDoneFromState(s, step, plan.actorId, null, plan.caseAtStart ?? null), `step ${step.stepNumber} done from state`).not.toBe(false);
       }
       i += 1;
     }

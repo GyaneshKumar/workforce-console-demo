@@ -19,6 +19,13 @@ export interface SetupTourStepPlan {
   skip: boolean;
   /** One plain sentence for the card, or null when the step goes as written. */
   note: string | null;
+  /**
+   * The case this step decides, as it stood in the actor's Inbox when the plan was made (before
+   * the move): its id and question. Once that case with that question has left the actor's Inbox
+   * the step is done, even when the same case comes back to the actor for the next decision (a
+   * stand-in who also holds the next role, e.g. the CFO reviewing for a missing Controller).
+   */
+  caseAtStart?: string | null;
 }
 
 /** Actions whose done-ness the screen's own progress says, not a refusal: they always go as written. */
@@ -65,6 +72,21 @@ function skipNote(item: SetupInboxItem | undefined, defaultId: string, reason: s
  * can, else the person the case is with (route()'s decider), else nobody (Next skips it).
  */
 export function setupTourStepPlan(state: SetupState, step: TourStep, defaultId: string, log: LogChainCheck = null): SetupTourStepPlan {
+  const plan = resolveStepPlan(state, step, defaultId, log);
+  const item = step.inbox && state.running ? stepCaseOf(state, step, plan.actorId, log) : undefined;
+  return { ...plan, caseAtStart: item ? caseKey(item) : null };
+}
+
+const caseKey = (i: SetupInboxItem) => `${i.id}|${i.question}`;
+
+/** The step's case in `actorId`'s Inbox, or undefined. */
+function stepCaseOf(state: SetupState, step: TourStep, actorId: string, log: LogChainCheck): SetupInboxItem | undefined {
+  const inbox = step.inbox;
+  if (!inbox) return undefined;
+  return setupInboxFor(state, actorId, log).find((i) => i.kind === inbox.kind && (inbox.roleId === undefined || i.roleId === inbox.roleId));
+}
+
+function resolveStepPlan(state: SetupState, step: TourStep, defaultId: string, log: LogChainCheck): SetupTourStepPlan {
   if (!state.running) return asWritten(defaultId);
   const action = step.action && (isSetupTourAction(step.action) || isSetupTourMove(step.action)) ? step.action : undefined;
   const items = stepItems(state, step, log);
@@ -132,13 +154,22 @@ export function carryOutSetupTourStep(state: SetupState, step: TourStep, plan: S
  */
 
 /** Whether a set-up tour step is done, from state, as `actorId` (the plan's actor); null when the step has nothing to do. */
-export function setupTourStepDoneFromState(state: SetupState, step: TourStep, actorId: string, log: LogChainCheck = null): boolean | null {
+export function setupTourStepDoneFromState(
+  state: SetupState,
+  step: TourStep,
+  actorId: string,
+  log: LogChainCheck = null,
+  caseAtStart: string | null = null,
+): boolean | null {
   const action = step.action && (isSetupTourAction(step.action) || isSetupTourMove(step.action)) ? step.action : undefined;
   const inbox = step.inbox;
   if (inbox) {
     const usesFallback = Boolean(inbox.fallback) && !openSetupInboxItems(state, log).some((i) => i.kind === inbox.kind);
     if (usesFallback) return action ? tourActionDone(state, action, actorId, log) : null;
     if (inbox.at === 'row' || inbox.at === 'inbox') return null;
+    // The case this step decides, as it stood when the step opened, has left the actor's Inbox:
+    // done, even when the same case waits on the actor again for the next decision.
+    if (!inbox.all && caseAtStart) return !setupInboxFor(state, actorId, log).some((i) => caseKey(i) === caseAtStart);
     return !setupInboxFor(state, actorId, log).some((i) => i.kind === inbox.kind && (inbox.roleId === undefined || i.roleId === inbox.roleId));
   }
   return action ? tourActionDone(state, action, actorId, log) : null;

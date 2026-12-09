@@ -1247,6 +1247,7 @@ export default function App() {
     if (track.id !== 'new-organisation' || !named) return named;
     return tourPlanAt(index, track, state)?.actorId ?? named;
   };
+  const TOUR_FAILURE_LINES = new Set((['case', 'page', 'time'] as const).map(setupTourFailureLine));
   /** The step Next could not carry out: the card said so, and the next Next moves on. */
   const tourSkipRef = useRef(-1);
   const tourIndexRef = useRef(tourStepIndex);
@@ -1271,7 +1272,7 @@ export default function App() {
     const person = tourStepPersonId(step) ?? currentUser.id;
     // QA 4, item 1: on the set-up tour, done is read from state as the actor resolved before the move.
     if (activeTourTrack.id === 'new-organisation' && !(step.inbox?.at === 'inbox' && !tourUsesFallback(step))) {
-      return setupTourStepDoneFromState(setup, step, person, goLiveLogCheck);
+      return setupTourStepDoneFromState(setup, step, person, goLiveLogCheck, tourPlanAt(tourStepIndex)?.caseAtStart ?? null);
     }
     const actionDone = (action: TourStepAction) =>
       isSetupTourAction(action) || isSetupTourMove(action) ? tourActionDone(setup, action, person, goLiveLogCheck) : joinerActionDone(action);
@@ -1302,6 +1303,8 @@ export default function App() {
     tourNextSetupRef.current = null;
     // A step opened (again) resolves its actor afresh, from the state it opens on.
     tourPlanRef.current = null;
+    // A line saying Next could not finish the step before belongs to that step only.
+    setDemoToast((t) => (t && TOUR_FAILURE_LINES.has(t) ? null : t));
     setTourStepIndex(bounded);
     setDemoDrawerOpen(Boolean(steps[bounded]?.demoControlsOpen));
     if (bounded >= steps.length) return;
