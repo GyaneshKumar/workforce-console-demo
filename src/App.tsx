@@ -23,19 +23,15 @@ import {
   SOURCE_TO_PAY_ROSTER,
 } from './data/employeeRoster';
 import {
-  ACCESS_MATRIX_INITIAL,
-  CONNECTORS_INITIAL,
   FLOWS,
   INBOX_DECISIONS_INITIAL,
   LOG_ENTRIES_BASE,
   LOG_ENTRIES_CYCLE,
-  MCP_SERVERS_INITIAL,
   PEOPLE,
   POST_CYCLE_CASES,
   PROPOSAL_DECISIONS_POST_CYCLE,
   ROUTE_PATHS,
   SUPERVISOR_INCIDENTS,
-  TOOL_CALLS_INITIAL,
   TOUR_TRACKS,
   JOINER_TOUR_BLOCKED_ROLE_ID,
   JOINER_TOUR_PERSON_ID,
@@ -163,7 +159,6 @@ import {
   RouteId,
   SystemConnector,
   FlowId,
-  ToolCallLogEntry,
   TourStepAction,
   TourTrackConfig,
   TourTrackId,
@@ -195,6 +190,8 @@ import {
 } from './workspace/workspace';
 import { dryRunRehearsalCases } from './workspace/rehearsal';
 import { loadWorkspaces, saveWorkspaces, type WorkspaceState } from './workspace/workspaceState';
+import { setupLogTab } from './workspace/changeHistory';
+import { emptyConnectors, initialConnectors, sampleConnectors, withSetupConnectors, type WorkspaceConnectors } from './workspace/connectors';
 import { sampleJuneLogDrafts } from './workspace/replay';
 import { LiveOrganisationPage } from './pages/organisation/LiveOrganisationPage';
 import { EmptyOrganisationPrompt, LeaveSetupTourPrompt, ResetWorkspacePrompt } from './components/setup/OrgStatePrompts';
@@ -468,12 +465,16 @@ export default function App() {
   const [setupCaseId, setSetupCaseId] = useState<string | null>(initialLocation.setupCaseId ?? null);
   const [joiningEmployeeId, setJoiningEmployeeId] = useState<string | null>(initialLocation.joiningEmployeeId ?? null);
   const [demoToast, setDemoToast] = useState<string | null>(null);
-  const [connectors, setConnectors] = useState<SystemConnector[]>(CONNECTORS_INITIAL);
-  const [mcpServers, setMcpServers] = useState<McpServerRecord[]>(MCP_SERVERS_INITIAL);
-  const [accessMatrix, setAccessMatrix] = useState<Record<string, Record<string, AccessLevel>>>(
-    ACCESS_MATRIX_INITIAL
-  );
-  const [toolCalls, setToolCalls] = useState<ToolCallLogEntry[]>(TOOL_CALLS_INITIAL);
+  // K19: connected systems and native connectors belong to the open workspace (held with its state).
+  const [wsConnectors, setWsConnectors] = useState<WorkspaceConnectors>(() => saved?.connectors ?? initialConnectors(boot.store.activeWorkspaceId));
+  const connectors = wsConnectors.systems;
+  const mcpServers = wsConnectors.mcpServers;
+  const accessMatrix = wsConnectors.accessMatrix;
+  const toolCalls = wsConnectors.toolCalls;
+  const setConnectors = (change: (prev: SystemConnector[]) => SystemConnector[]) => setWsConnectors((w) => ({ ...w, systems: change(w.systems) }));
+  const setMcpServers = (change: (prev: McpServerRecord[]) => McpServerRecord[]) => setWsConnectors((w) => ({ ...w, mcpServers: change(w.mcpServers) }));
+  const setAccessMatrix = (change: (prev: Record<string, Record<string, AccessLevel>>) => Record<string, Record<string, AccessLevel>>) =>
+    setWsConnectors((w) => ({ ...w, accessMatrix: change(w.accessMatrix) }));
   // K7: the chained log in browser storage (src/audit/ledgerStore.ts).
   const ledger = useLedger();
   useEffect(() => {
@@ -804,6 +805,13 @@ export default function App() {
     }
   };
 
+  // K19: the new organisation gains connectors only through its own Systems stage, with the access chosen there.
+  const setupSystems = setup.systems;
+  useEffect(() => {
+    if (activeWorkspaceId !== 'new-org') return;
+    setWsConnectors((prev) => withSetupConnectors(prev, { systems: setupSystems }));
+  }, [activeWorkspaceId, setupSystems]);
+
   /** K19: the active workspace's own state, read from the active workspace only. */
   const workspaceNow = (): WorkspaceState => ({
     cases,
@@ -819,6 +827,7 @@ export default function App() {
     peopleChangeRows,
     leftPersonIds,
     policy: { versions: s2pWorkflowVersions, limitsChangedCount },
+    connectors: wsConnectors,
   });
 
   // K19: every change to the open workspace, and every switch, is kept in the browser.
@@ -831,7 +840,7 @@ export default function App() {
     } catch {
       // Storage full or blocked: the workspaces stay in memory for this visit.
     }
-  }, [wsStore, cases, inboxDecisions, proposalDecisions, businessDay, cycleRan, stops, currentUser, setup, peopleState, peopleChangeRows, leftPersonIds, s2pWorkflowVersions, limitsChangedCount]);
+  }, [wsStore, cases, inboxDecisions, proposalDecisions, businessDay, cycleRan, stops, currentUser, setup, peopleState, peopleChangeRows, leftPersonIds, s2pWorkflowVersions, limitsChangedCount, wsConnectors]);
 
   /** OP-01 rule 7: the sample as a restoring tour found it. */
   const liveSampleNow = (): LiveSample => ({ ...workspaceNow(), ledger: [...ledger] });
@@ -851,6 +860,7 @@ export default function App() {
     setLeftPersonIds(held.leftPersonIds);
     setS2pWorkflowVersions(held.policy.versions);
     setLimitsChangedCount(held.policy.limitsChangedCount);
+    setWsConnectors(held.connectors);
     caseDecisions.reset();
     resetDemoClock();
     setDemoNow(held.now);
@@ -881,6 +891,8 @@ export default function App() {
     setLeftPersonIds([]);
     setS2pWorkflowVersions(createBaselineS2PVersions());
     setLimitsChangedCount(2);
+    // K19: nothing connected until its own Systems stage connects it.
+    setWsConnectors(emptyConnectors());
     directoryConnection.reset();
     const admin = findSetupAdmin();
     if (admin) setCurrentUser(admin);
@@ -1533,10 +1545,7 @@ export default function App() {
     setProposalDecisions(PROPOSAL_DECISIONS_POST_CYCLE);
     caseDecisions.reset();
     lifecycle.reset();
-    setConnectors(CONNECTORS_INITIAL);
-    setMcpServers(MCP_SERVERS_INITIAL);
-    setAccessMatrix(ACCESS_MATRIX_INITIAL);
-    setToolCalls(TOOL_CALLS_INITIAL);
+    setWsConnectors(sampleConnectors());
     peopleAccess.reset();
     setPeopleChangeRows([]);
     setLeftPersonIds([]);
@@ -2005,7 +2014,8 @@ export default function App() {
       setCases((prev) => prev.map((c) => (c.id === FIRST_DAY_CASE.id ? withFirstDayClaim(c, claimer) : c)));
     }
     for (const log of logs) {
-      appendChangeLog({ process: 'source-to-pay', department: 'Oversight', event: log.event, tab: 'Activity', timestamp: log.timestamp, actor: log.actor, rehearsal: rehearsalLogs.has(log) });
+      // A set-up approval is a configuration change: it goes to Change history ([decide], K7 and Iris on Logs).
+      appendChangeLog({ process: 'source-to-pay', department: 'Oversight', event: log.event, tab: rehearsalLogs.has(log) ? 'Activity' : setupLogTab(log.event), timestamp: log.timestamp, actor: log.actor, rehearsal: rehearsalLogs.has(log) });
       // R9: on the first day the clock follows the set-up date (the first month-end moves it to Tue 30 Jun).
       const at = log.timestamp ? isoFromDateLabel(log.timestamp, demoNow()) : undefined;
       if (at) setDemoNow(at);
@@ -2494,6 +2504,7 @@ export default function App() {
             dataSource={dataSource}
             tourTargetId={activeTourTargetId}
             connectors={connectors}
+            seededSystemsConnected={activeWorkspaceId === 'sample'}
             mcpServers={mcpServers}
             accessMatrix={accessMatrix}
             toolCalls={toolCalls}

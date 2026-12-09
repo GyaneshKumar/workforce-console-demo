@@ -75,6 +75,8 @@ interface IntegrationsPageProps {
   onNavigate: (route: RouteId) => void;
   onOpenEmployeeProfile?: (employeeIdOrTitle: string) => void;
   tourTargetId?: string;
+  /** K19: false outside the sample, where the seeded story's systems are not connected. */
+  seededSystemsConnected?: boolean;
 }
 
 function nativeStatusDot(status: NativeConnectorRecord['status']): string {
@@ -108,6 +110,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
   onNavigate,
   onOpenEmployeeProfile,
   tourTargetId,
+  seededSystemsConnected = true,
 }) => {
   // Access spec section 8, K3: integrations.view opens the page; integrations.manage changes it.
   const viewAccess = canOpenRoute(currentUser, 'integrations');
@@ -117,7 +120,11 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
   const isReadOnly = !canManage;
 
   const [activeTab, setActiveTab] = useState<IntegrationsTabId>(initialTab);
-  const nativeConnectors = useMemo(() => getNativeConnectors(dataSource), [dataSource]);
+  // K19: the systems the seeded story runs on are connected in the sample only; elsewhere they are offered, not connected.
+  const nativeConnectors = useMemo(
+    () => getNativeConnectors(dataSource).map((nc) => (!seededSystemsConnected && nc.status === 'In the demo' ? { ...nc, status: 'Native connector' as const } : nc)),
+    [dataSource, seededSystemsConnected]
+  );
 
   useEffect(() => {
     setActiveTab(initialTab);
@@ -576,6 +583,13 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
                 </tr>
               </thead>
               <tbody>
+                {scopedConnectors.length === 0 && (
+                  <tr>
+                    <td colSpan={8} className="py-4 text-[13px]" style={{ color: 'var(--wc-navy-muted)' }}>
+                      No system is connected yet. Systems are connected in set-up stage 3, Systems, on Organisation.
+                    </td>
+                  </tr>
+                )}
                 {scopedConnectors.map((conn) => (
                   <tr
                     key={conn.id}
