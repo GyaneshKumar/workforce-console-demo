@@ -1,3 +1,4 @@
+import { focusConnectAnotherSystem } from '../../components/setup/ConnectAnotherSystem';
 import React, { useContext, useEffect, useId, useState } from 'react';
 import { SetupCaseChip, SetupCaseOpener } from '../../components/setup/SetupCaseLink';
 import { findSetupInboxItem, setupInboxFor, setupItemFor } from '../../domain/setupInbox';
@@ -326,8 +327,16 @@ const RowState: React.FC<{
             </button>
             {/* QA item 2: the way to connect what is missing. The owner cannot approve it until then. */}
             {rec.missingSystems.some((s) => s.id !== 'sanctions-screening') && (
-              <button type="button" onClick={onOpenSystems} className={LINK} style={LINK_STYLE}>
-                Open Systems
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenSystems();
+                  if (setup.systems.sentIds) focusConnectAnotherSystem();
+                }}
+                className={LINK}
+                style={LINK_STYLE}
+              >
+                {setup.systems.sentIds ? 'Connect it in Systems' : 'Open Systems'}
               </button>
             )}
             {review('Propose anyway', false)}

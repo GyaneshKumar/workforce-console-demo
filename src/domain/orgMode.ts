@@ -11,6 +11,7 @@ import {
   setupRecommendations,
   workingAssignments,
   notReadyLine,
+  workspaceEmployeeState,
   SETUP_ORGANISATION_NAME,
   SETUP_STAGES,
   setupInProgress,
@@ -254,7 +255,8 @@ export function firstDayView(page: DayZeroPageId, setup: SetupState, viewerId: s
     const roleId = working.get(rec.employeeId);
     // QA item 2: never live while a system it needs is not connected in this workspace.
     const notReady = roleId ? notReadyLine(setup, rec.employeeId, roleId) : null;
-    const live = roleId !== undefined && !notReady;
+    // QA connectors-fix2 item 1: the one workspace selector decides "live".
+    const live = roleId !== undefined && !notReady && workspaceEmployeeState(setup, rec.employeeId).live;
     const state = live ? 'Live since go-live, proposes only' : notReady ? notReady : digitalRowState(setup, rec).kind === 'designed' ? 'Designed, not assigned' : 'Not assigned';
     return { id: rec.employeeId, name, state, live };
   });

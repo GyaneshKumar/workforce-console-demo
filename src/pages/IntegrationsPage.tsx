@@ -82,6 +82,8 @@ interface IntegrationsPageProps {
    * in the sample, where the seeded roster is assigned; every tab lists only these.
    */
   assignedEmployeeIds?: readonly string[];
+  /** QA connectors-fix2 item 2: "Connect another system" for a new organisation, above the connectors. */
+  connectAnother?: React.ReactNode;
   /** QA item 7: connection-test results saved with the active workspace. */
   savedTestResults?: Record<string, { ok: boolean; message: string; checkedAt: string }>;
   onSaveTestResult?: (connectorId: string, result: { ok: boolean; message: string; checkedAt: string }) => void;
@@ -120,6 +122,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
   tourTargetId,
   seededSystemsConnected = true,
   assignedEmployeeIds,
+  connectAnother,
   savedTestResults,
   onSaveTestResult,
 }) => {
@@ -579,6 +582,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
         );
       })()}
 
+      {(activeTab === 'connectors' || activeTab === 'native') && connectAnother}
       {/* TAB 1: CONNECTORS */}
       {activeTab === 'connectors' && (
         <section className="wc-card p-6 space-y-4">

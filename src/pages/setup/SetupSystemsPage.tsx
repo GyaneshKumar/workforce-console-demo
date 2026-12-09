@@ -14,6 +14,7 @@ import {
   erpTestResultFrom,
   ErpTestResult,
   leaveSystemOut,
+  lateConnectionFor,
   personWithRole,
   sendSystemsForApproval,
   sendSystemsRefusal,
@@ -39,6 +40,7 @@ import {
 import { fetchGatewayConnectors, gatewayConfigured } from '../../integrations/gatewayClient';
 import { SetupCaseChip } from '../../components/setup/SetupCaseLink';
 import { setupItemFor } from '../../domain/setupInbox';
+import { ConnectAnotherSystem, focusConnectAnotherSystem } from '../../components/setup/ConnectAnotherSystem';
 
 interface SetupSystemsPageProps {
   setup: SetupState;
@@ -340,12 +342,28 @@ export const SetupSystemsPage: React.FC<SetupSystemsPageProps> = ({ setup, perso
     onOpenStage('data-in-step');
   };
 
+  const lateDecision = (id: ConnectableSystemId) => [...(setup.systems.late ?? [])].reverse().find((l) => l.systemId === id && l.status === 'approved');
   const idOf = (system: SetupSystem): ConnectableSystemId | null => CONNECTABLE_SYSTEMS.find((c) => c.system === system)?.id ?? null;
 
   const stateChip = (system: SetupSystem) => {
     const id = idOf(system);
     if (!id) return <span className="wc-chip wc-chip-neutral">{system.state === 'simulated' ? 'Chosen in stage 7, if needed' : 'Planned'}</span>;
     const c = systemConnection(setup, id);
+    const late = lateDecision(id);
+    if (late?.status === 'approved')
+      return (
+        <span className="wc-chip wc-chip-ok">
+          <ChipDot />
+          Connected
+        </span>
+      );
+    if (lateConnectionFor(setup, id))
+      return (
+        <span className="wc-chip wc-chip-amber">
+          <ChipDot />
+          Sent for approval
+        </span>
+      );
     if (c?.leftOutReason) return <span className="wc-chip wc-chip-neutral">Not connected</span>;
     if (sent && setup.systems.sentIds?.includes(id))
       return approvedById ? (
@@ -375,6 +393,11 @@ export const SetupSystemsPage: React.FC<SetupSystemsPageProps> = ({ setup, perso
     const id = idOf(system);
     if (!id) return system.approverRoleId ? systemApprovalText({ ...system, approvedOn: null }) : '';
     const c = systemConnection(setup, id);
+    const late = lateDecision(id);
+    if (late?.status === 'approved' && late.decidedById) return `Approved by ${personWithRole(late.decidedById)} (${late.id})`;
+    const open = lateConnectionFor(setup, id);
+    const openItem = open ? setupItemFor(setup, 'late-system', { key: open.id }) : undefined;
+    if (openItem) return <SetupCaseChip item={openItem} personId={personId} />;
     if (c?.leftOutReason) return <span style={muted}>Reason: {c.leftOutReason}</span>;
     if (sent && setup.systems.sentIds?.includes(id)) {
       if (approvedById) return `Approved by ${personWithRole(approvedById)}`;
@@ -392,13 +415,21 @@ export const SetupSystemsPage: React.FC<SetupSystemsPageProps> = ({ setup, perso
   return (
     <div className="max-w-[1180px]">
       <SetupStageHeader caption={SETUP_TOUR_CAPTIONS.systems} statusOf={statusOf} title="Connect the systems">
-        <button type="button" disabled aria-describedby="setup-systems-add-why" className={`wc-btn-unavailable ${SETUP_BUTTON}`}>
-          Add a connection
-        </button>
+        {sent && mayManage ? (
+          <button type="button" onClick={focusConnectAnotherSystem} className={`wc-btn-secondary ${SETUP_BUTTON} cursor-pointer`}>
+            Connect another system
+          </button>
+        ) : (
+          <button type="button" disabled aria-describedby="setup-systems-add-why" className={`wc-btn-unavailable ${SETUP_BUTTON}`}>
+            Connect another system
+          </button>
+        )}
       </SetupStageHeader>
-      <p id="setup-systems-add-why" className="mt-1.5 text-[13px] text-right" style={muted}>
-        Not in this demo
-      </p>
+      {!(sent && mayManage) && (
+        <p id="setup-systems-add-why" className="mt-1.5 text-[13px] text-right" style={muted}>
+          {mayManage ? 'Connect each system below; once sent, another system is connected here.' : `Only ${joinOr(TESTER_ROLES.map((n) => `the ${n}`))} connects a system.`}
+        </p>
+      )}
 
       <div className="mt-[18px] grid gap-5 items-start xl:grid-cols-[minmax(0,1fr)_372px]">
         <section className="wc-card overflow-hidden min-w-0" aria-labelledby="setup-systems-table-title">
@@ -502,6 +533,12 @@ export const SetupSystemsPage: React.FC<SetupSystemsPageProps> = ({ setup, perso
           </section>
         </div>
       </div>
+
+      {sent && (
+        <div className="mt-5">
+          <ConnectAnotherSystem setup={setup} personId={personId} onStep={onStep} />
+        </div>
+      )}
 
       <div className="mt-5 grid gap-4 items-start lg:grid-cols-3">
         {CONNECTABLE_SYSTEMS.map((spec) =>

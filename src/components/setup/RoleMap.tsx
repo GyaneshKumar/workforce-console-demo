@@ -19,7 +19,10 @@ import {
   RoleMapStep,
   SETUP_FIRST_LIVE_STAGE_NAME,
   SetupState,
+  catalogueIdNamed,
+  workspaceEmployeeState,
 } from '../../data/setupData';
+import { sampleSetupReplay } from '../../workspace/replay';
 import type { RoleId } from '../../types/access';
 import { ChipDot } from './SetupStageHeader';
 
@@ -101,19 +104,26 @@ const RoleHolders: React.FC<{ setup: SetupState; roleId: RoleId; peopleShown: bo
   );
 };
 
-const DigitalEmployeeChip: React.FC<{ de: NonNullable<RoleMapStep['digitalEmployee']> }> = ({ de }) => (
-  <span className={`wc-chip ${de.state === 'Live' ? 'wc-chip-primary' : 'wc-chip-neutral'}`}>
-    {de.name}, under {de.roleId ? roleName(de.roleId) : 'no role'}
-    {de.state ? ` · ${de.state.toLowerCase()}` : ''}
-  </span>
-);
+/** QA connectors-fix2 item 1: the chip reads the active workspace's assignments and readiness, never the seeded roster. */
+const DigitalEmployeeChip: React.FC<{ de: NonNullable<RoleMapStep['digitalEmployee']>; setup: SetupState }> = ({ de, setup }) => {
+  const id = catalogueIdNamed(de.name);
+  // The sample is the default set-up replayed (Kiran 11.3); a new organisation reads its own set-up.
+  const ws = setup.running ? setup : sampleSetupReplay().state;
+  const state = id ? workspaceEmployeeState(ws, id) : { live: false, label: 'Designed, not assigned' };
+  return (
+    <span className={`wc-chip ${state.live ? 'wc-chip-primary' : 'wc-chip-neutral'}`}>
+      {de.name}, under {de.roleId ? roleName(de.roleId) : 'no role'} · {state.live ? 'live' : lowerFirst(state.label)}
+    </span>
+  );
+};
 
 const cell = 'px-3 xl:px-4 py-3 align-top text-[13px]';
 
-const StepRows: React.FC<{ stage: RoleMapStage; processShown: boolean; desShown: boolean }> = ({
+const StepRows: React.FC<{ stage: RoleMapStage; processShown: boolean; desShown: boolean; setup: SetupState }> = ({
   stage,
   processShown,
   desShown,
+  setup,
 }) => {
   let ongoingHeadingShown = false;
   return (
@@ -146,7 +156,7 @@ const StepRows: React.FC<{ stage: RoleMapStage; processShown: boolean; desShown:
                   ))}
               </td>
               <td className={cell} />
-              <td className={cell}>{desShown && step.digitalEmployee && <DigitalEmployeeChip de={step.digitalEmployee} />}</td>
+              <td className={cell}>{desShown && step.digitalEmployee && <DigitalEmployeeChip de={step.digitalEmployee} setup={setup} />}</td>
             </tr>
           </React.Fragment>
         );
@@ -291,13 +301,13 @@ export const RoleMap: React.FC<{ setup: SetupState }> = ({ setup }) => {
                         ) : (
                           <div className="flex flex-wrap gap-1.5">
                             {stage.digitalEmployees.map((de) => (
-                              <DigitalEmployeeChip key={de.name} de={de} />
+                              <DigitalEmployeeChip key={de.name} de={de} setup={setup} />
                             ))}
                           </div>
                         )}
                       </td>
                     </tr>
-                    {expanded && <StepRows stage={stage} processShown={processShown} desShown={desShown} />}
+                    {expanded && <StepRows stage={stage} processShown={processShown} desShown={desShown} setup={setup} />}
                   </React.Fragment>
                 );
               })}

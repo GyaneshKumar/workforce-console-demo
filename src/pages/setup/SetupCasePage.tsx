@@ -14,6 +14,10 @@ import {
   agreeSnapshotRefusal,
   approveScreening,
   approveScreeningRefusal,
+  connectableSystem,
+  decideLateConnection,
+  decideLateConnectionRefusal,
+  SYSTEM_ACCESS_LEVELS,
   carryOutGoLive,
   carryOutRefusal,
   catalogueEntry,
@@ -240,6 +244,8 @@ function refusalFor(setup: SetupState, personId: string, item: SetupInboxItem, l
       return signGoLiveRefusal(setup, personId, log);
     case 'screening':
       return approveScreeningRefusal(setup, personId);
+    case 'late-system':
+      return decideLateConnectionRefusal(setup, personId, item.id);
     case 'dry-run':
       return dryRunRefusal(setup, personId);
     case 'stop-test':
@@ -342,6 +348,24 @@ const CaseFacts: React.FC<{ setup: SetupState; item: SetupInboxItem }> = ({ setu
             ['Loaded by', setup.policy.loadedById ? personName(setup.policy.loadedById) : 'Not loaded'],
             ['Reviewed by', setup.policy.reviewedById ? personName(setup.policy.reviewedById) : 'Not reviewed yet'],
             ['In force', 'From go-live, once approved'],
+          ]}
+        />
+      );
+    }
+    case 'late-system': {
+      const l = (setup.systems.late ?? []).find((x) => x.id === item.id);
+      if (!l) return null;
+      const sys = connectableSystem(l.systemId).system;
+      return (
+        <Facts
+          rows={[
+            ['System', sys.name],
+            ['Reads', sys.reads],
+            ['Access', SYSTEM_ACCESS_LEVELS.find((a) => a.id === l.access)?.label ?? ''],
+            ['Address', l.form.address],
+            ['Key', `Held at ${l.form.keyRef}, never shown`],
+            ['Test', 'Passed when it was sent'],
+            ['Effect', 'Connected in this organisation only. A digital employee that needed it becomes ready to propose; none is assigned by this.'],
           ]}
         />
       );
@@ -465,6 +489,18 @@ const Decision: React.FC<{
           reasonHint="optional"
           recordedAs={recordedAs}
           onDecide={() => decide(signGoLive(setup, personId, logCheck))}
+        />
+      );
+    case 'late-system':
+      return (
+        <DecisionCard
+          options={[
+            { id: 'approve', label: 'Approve the connection', effect: 'The system is connected in this organisation. Nothing is ever written to it.', reasonRequired: false },
+            { id: 'decline', label: 'Decline', effect: 'The system stays not connected. The Admin sees your reason.', reasonRequired: true },
+          ]}
+          reasonHint="required to decline"
+          recordedAs={recordedAs}
+          onDecide={(id, reason) => decide(decideLateConnection(setup, personId, item.id, id === 'approve' ? 'approved' : 'declined', reason))}
         />
       );
     case 'screening':
