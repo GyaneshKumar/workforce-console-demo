@@ -20,7 +20,7 @@ import {
 } from '../domain/decide';
 import type { AccessResource, CaseOutcome, CaseStatusName, RoleId } from '../types/access';
 import { getDigitalEmployeeProfile } from '../data/employeeRoster';
-import type { CaseActivityLine, CaseDetail, CaseDocumentRow, CaseFacts } from '../types/caseDetail';
+import type { CaseActivityLine, CaseCheckRow, CaseDetail, CaseDocumentRow, CaseFacts } from '../types/caseDetail';
 import type { FlowId, LogEntry, OperationalCase } from '../types/console';
 
 // Pure logic behind the case page (iris-ui-ux.md section 4, prompt UI-03).
@@ -291,6 +291,11 @@ export const AFTER_OUTCOME: Record<string, readonly [AfterStep, AfterStep]> = {
   'confirm-duplicate': [{ state: 'done', label: 'Not posted', detail: 'A duplicate' }, DONE],
   'not-a-duplicate': [{ state: 'done', label: 'Posted', detail: 'Into the next payment proposal' }, notNeeded('the invoice was posted')],
   // First cycle after go-live (14.1)
+  // A confirmed batch is scheduled on their due dates; nothing is paid yet.
+  'confirm-matched-batch': [{ state: 'done', detail: 'On their due dates' }, { state: 'later', detail: 'On their due dates, in the payment runs' }],
+  'accept-price-difference': [{ state: 'done', label: 'Posted' }, { state: 'later', detail: 'In the next payment proposal' }],
+  'pay-for-received': [{ state: 'done', label: 'Posted', detail: 'For the quantity received' }, { state: 'later', detail: 'In the next payment proposal' }],
+  'approve-without-po': [{ state: 'done', label: 'Posted' }, { state: 'later', detail: 'In the next payment proposal' }],
   'reject-price-difference': both(notNeeded('the invoice was rejected')),
   'reject-short-receipt': both(notNeeded('the invoice was rejected')),
   'reject-without-po': both(notNeeded('the invoice was rejected')),
@@ -687,6 +692,15 @@ export function laterStepRemains(outcomeId: string, status: CaseStatusName): boo
   return status === 'In progress' || status === 'Waiting for refund';
 }
 
+/** The checks rows as they read now: once an outcome is chosen, a row's `after` entry replaces or removes it. */
+export function checkRowsAfter(rows: readonly CaseCheckRow[], outcomeId: string | undefined): CaseCheckRow[] {
+  return rows.flatMap((row) => {
+    if (!outcomeId || !row.after || !(outcomeId in row.after)) return [row];
+    const next = row.after[outcomeId];
+    return next ? [{ ...row, ...next }] : [];
+  });
+}
+
 /** "Tue 24 Nov" for an ISO local time. */
 function shortDay(iso: string): string {
   return new Date(`${iso.slice(0, 16)}:00Z`)
@@ -727,8 +741,8 @@ export function caseScreenState(
   if (typeOutcome) {
     const words = OUTCOME_ON_SCREEN[typeOutcome.id];
     const what = words?.what ?? 'not approved';
-    if (laterStepRemains(typeOutcome.id, c.status) && words?.by) {
-      return make('Being carried out', `Decided: ${what} · ${words.by} is carrying it out`);
+    if (laterStepRemains(typeOutcome.id, c.status) && (words?.next || words?.by)) {
+      return make('Being carried out', `Decided: ${what} · ${words.next ?? `${words.by} is carrying it out`}`);
     }
     return make('Resolved', `Decided: ${what} · closed`);
   }

@@ -360,6 +360,11 @@ const FIRST_CYCLE_BATCH_CASE: CaseDetail = {
   facts: {},
   stageCheck: 'Invoice 5.3 · Three-way match',
   businessDates: ['Paid on their due dates once confirmed'],
+  // Confirmed: scheduled, not paid yet. Sent back: still waits for confirmation.
+  businessDatesAfter: {
+    'confirm-matched-batch': ['Paid on their due dates'],
+    'send-back-matched-batch': ['Paid on their due dates once confirmed'],
+  },
   laterSteps: [
     { label: 'Scheduled for payment', detail: 'On their due dates' },
     { label: 'Paid', detail: 'In the payment runs' },
@@ -369,7 +374,11 @@ const FIRST_CYCLE_BATCH_CASE: CaseDetail = {
     rows: [
       { text: `${batch.count} invoices · ${batch.suppliers} suppliers · largest ${money(batch.largest)} · all matched purchase order and receipt ${S2P_STORY.tolerance}`, tone: 'ok' },
       { text: `${money(batch.amount)} together. None is a duplicate of an invoice already posted.`, tone: 'ok' },
-      { text: 'Nothing is scheduled for payment: the Exceptions analyst is in "proposes only".', tone: 'amber' },
+      {
+        text: 'Nothing is scheduled for payment: the Exceptions analyst is in "proposes only".',
+        tone: 'amber',
+        after: { 'confirm-matched-batch': { text: `The ${batch.count} invoices are scheduled for payment on their due dates.`, tone: 'ok' } },
+      },
     ],
     line: `Once the Exceptions analyst acts within limits, invoices that match ${S2P_STORY.tolerance} are scheduled without a person and this batch no longer appears.`,
     authorityLabel: 'matched invoices',

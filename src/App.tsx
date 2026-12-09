@@ -115,6 +115,7 @@ import {
   FIRST_DAY_CASE,
   firstDayCaseRecords,
   withFirstDayClaim,
+  claimFirstCaseRefusal,
   type LogChainCheck,
   firstDayCases,
   GO_LIVE_OBSERVER_ROLE_ID,
@@ -2421,6 +2422,10 @@ export default function App() {
               setup={setup}
               personId={currentUser.id}
               decisionIds={(firstDayInbox?.firstDay ?? []).map((c) => c.id)}
+              records={firstDayInbox?.firstDay ?? []}
+              claimableIds={(firstDayInbox?.firstDay ?? [])
+                .filter((c) => (c.id === FIRST_DAY_CASE.id ? claimFirstCaseRefusal(setup, currentUser.id) === null : can(currentUser, 'case.claim', caseResource(c)).allowed))
+                .map((c) => c.id)}
               waitingCount={waitingCount}
               decidedIds={cases.filter((c) => c.status !== 'Needs a person').map((c) => c.id)}
               otherDecisions={[
@@ -2428,6 +2433,7 @@ export default function App() {
                 ...(firstDayInbox?.requests ?? []).flatMap((r) => (r.caseId ? [{ id: r.id, opens: r.caseId, title: r.text, raised: requestSentLine(r) }] : [])),
               ]}
               onTakeCase={(id) => {
+                if (id !== FIRST_DAY_CASE.id) return takeCase(id);
                 takeFirstDayCase();
                 openCasePage(id);
               }}

@@ -4,7 +4,6 @@ import { ROLES_BY_ID } from '../../data/access/roles';
 import { money } from '../../data/s2pStory';
 import {
   catalogueEntry,
-  claimFirstCaseRefusal,
   setupDayLabel,
   FIRST_CYCLE_AT,
   firstCycleFigures,
@@ -17,15 +16,24 @@ import {
 } from '../../data/setupData';
 import { ChipDot, SETUP_BUTTON } from './SetupStageHeader';
 import { muted } from './SetupCaseParts';
+import type { OperationalCase } from '../../types/console';
+import { waitingOnLabel } from '../../utils/inboxDecisions';
 
 interface FirstDayInboxProps {
   setup: SetupState;
   personId: string;
   /** The cases waiting for this person's decision, from the same queue as the Inbox badge (`getDecisionsForUser`). */
   decisionIds: readonly string[];
-  /** "Take this case": claims the first case for the signed-in AP lead and opens it, as in the daily story. */
+  /**
+   * The workspace's records of the cases waiting for this person: who they wait on (route() in this
+   * workspace, after any escalation) and who claimed them are read from these, as in the daily Inbox.
+   */
+  records?: readonly OperationalCase[];
+  /** The cases this person may take now ("Take this case"), as `can(..., 'case.claim')` says. */
+  claimableIds?: readonly string[];
+  /** "Take this case": claims the case for the signed-in person and opens it, as in the daily story. */
   onTakeCase: (caseId: string) => void;
-  /** "Open case": the case page of a first-day case. */
+  /** "Open the case": the case page of a first-day case. */
   onOpenCase: (caseId: string) => void;
   /** "Switch to the Auditor": signs in as the Auditor and opens Logs. */
   onSwitchToAuditor: (() => void) | null;
@@ -40,7 +48,7 @@ interface FirstDayInboxProps {
 const article = (word: string) => (/^[AEIOU]/.test(word) ? 'an' : 'a');
 
 /** The Inbox on the first day live (Iris UI-13, o9a): the first case in the AP lead queue and the "First cycle" card. */
-export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, decisionIds, onTakeCase, onOpenCase, onSwitchToAuditor, otherDecisions = [], decidedIds = [], waitingCount }) => {
+export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, decisionIds, records = [], claimableIds = [], onTakeCase, onOpenCase, onSwitchToAuditor, otherDecisions = [], decidedIds = [], waitingCount }) => {
   const raised = firstDayCases(setup);
   const all = raised.filter((c) => !decidedIds.includes(c.id));
   const mine = all.filter((c) => decisionIds.includes(c.id));
@@ -92,11 +100,13 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, d
               <ul>
                 {mine.map((c) => {
                   const entry = catalogueEntry(c.employeeId);
-                  // Taking the case is the first day's own claim, written in the set-up log: S2P-0001 only.
-                  const isFirst = c.id === FIRST_DAY_CASE.id;
-                  const refusal = isFirst ? claimFirstCaseRefusal(setup, personId) : 'Open the case to take it.';
+                  const record = records.find((r) => r.id === c.id);
                   const role = ROLES_BY_ID[c.runningUnderRoleId ?? c.actingRoleId].name;
-                  const claimed = isFirst ? claimedBy : undefined;
+                  // QA cycle fix 1: who it waits on is the case's routed role in this workspace, never who raised it.
+                  const waitingOn = (record && waitingOnLabel(record)) ?? `Waiting on ${ROLES_BY_ID[c.actingRoleId].name}`;
+                  const claimed = record?.claimedBy?.personId ?? (c.id === FIRST_DAY_CASE.id ? (claimedBy ?? undefined) : undefined);
+                  // QA cycle fix 3: every row as in the daily Inbox: "Take this case" while it may be taken, else "Open the case".
+                  const mayTake = !claimed && claimableIds.includes(c.id);
                   return (
                     <li key={c.id} className="px-6 py-4" style={{ boxShadow: 'inset 3px 0 0 var(--wc-accent)' }}>
                       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -119,29 +129,25 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, d
                         <div className="flex items-center gap-2.5">
                           <span className="wc-chip wc-chip-amber">
                             <ChipDot />
-                            {c.hoursLeft}h left
+                            {/* QA cycle fix 4: past the first month-end the first day's time limit has passed. */}
+                            {setup.goLive.monthEndPassed ? 'Time limit passed' : `${c.hoursLeft}h left`}
                           </span>
-                          {!claimed && refusal === null && (
+                          {mayTake ? (
                             <button type="button" onClick={() => onTakeCase(c.id)} className={`wc-btn-primary ${SETUP_BUTTON} cursor-pointer`}>
                               Take this case
                             </button>
+                          ) : (
+                            <button type="button" onClick={() => onOpenCase(c.id)} className={`wc-btn-secondary ${SETUP_BUTTON} cursor-pointer`}>
+                              Open the case
+                            </button>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => onOpenCase(c.id)}
-                            className={`${claimed || !isFirst ? 'wc-btn-primary' : 'wc-btn-secondary'} ${SETUP_BUTTON} cursor-pointer`}
-                          >
-                            Open case
-                          </button>
                         </div>
                       </div>
                       <div className="mt-2.5 flex flex-wrap gap-2">
-                        <span className="wc-chip wc-chip-neutral">Waiting on {role}</span>
-                        {isFirst && (
-                          <span className={`wc-chip ${claimed ? 'wc-chip-primary' : 'wc-chip-neutral'}`}>
-                            {claimed ? (claimed === personId ? 'Claimed by you' : `Claimed by ${personName(claimed)}`) : 'Not claimed yet'}
-                          </span>
-                        )}
+                        <span className="wc-chip wc-chip-neutral">{waitingOn}</span>
+                        <span className={`wc-chip ${claimed === personId ? 'wc-chip-primary' : 'wc-chip-neutral'}`}>
+                          {claimed ? (claimed === personId ? 'Claimed by you' : `Claimed by ${personName(claimed)}`) : 'Not claimed yet'}
+                        </span>
                         <span className="wc-chip wc-chip-neutral">{c.policy}</span>
                       </div>
                     </li>
@@ -224,7 +230,7 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, d
             </dl>
             {summary.notMatchedLine && <p className="mt-3 text-[13.5px]">{summary.notMatchedLine}</p>}
             <p className="mt-3 pt-3 text-[13px]" style={{ ...muted, borderTop: '1px solid var(--wc-line)' }}>
-              {summary.ran ? `${money(summary.amount)} read in all · touchless rate ${summary.touchless}. ` : ''}Nothing is written while digital employees are in "proposes only".
+              {summary.ran ? `${money(summary.amount)} read in all · touchless rate ${summary.touchless}. ` : ''}{summary.exceptions.endsWith('acts within limits') ? 'The Exceptions analyst acts within limits since the move-up.' : 'Nothing is written while digital employees are in "proposes only".'}
             </p>
           </section>
 

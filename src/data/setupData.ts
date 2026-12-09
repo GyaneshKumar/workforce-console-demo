@@ -6573,6 +6573,8 @@ export const FIRST_DAY_TOUCHLESS = '0% · proposes only';
 export function firstCycleSummary(state: SetupState): FirstCycleSummary {
   const ran = state.goLive.firstCycleRan;
   const checked = exceptionsChecked(state);
+  const exceptionsAssignment = workingAssignments(state).find((a) => a.employeeId === EXCEPTIONS_EMPLOYEE_ID);
+  const exceptionsMode = exceptionsAssignment ? assignmentMode(exceptionsAssignment).mode : 'proposes-only';
   const cases = firstDayCases(state);
   const zero = { count: 0, amount: 0 };
   const matched = ran ? { count: FC.matched.count, amount: FC.matched.amount } : zero;
@@ -6601,9 +6603,11 @@ export function firstCycleSummary(state: SetupState): FirstCycleSummary {
         ? `${notMatched.count} invoices did not match. They stay in the AP team's worklist in the ERP today; the Exceptions analyst, approved after this cycle, checks exceptions from the next cycle.`
         : `${notMatched.count} invoices did not match. No digital employee is assigned to check exceptions, so they stay in the AP team's worklist in the ERP, as before.`
       : null,
-    touchless: ran ? FIRST_DAY_TOUCHLESS : 'Not run yet',
+    // One selector for the mode (assignmentMode, as the Digital employees list reads it). The first-day
+    // rate "0% · proposes only" is shown only while it is still true.
+    touchless: !ran ? 'Not run yet' : exceptionsMode === 'acts-within-limits' ? 'Not measured yet since the move-up' : FIRST_DAY_TOUCHLESS,
     exceptions: checked
-      ? 'Exceptions analyst · proposes only'
+      ? exceptionsMode === 'acts-within-limits' ? 'Exceptions analyst · acts within limits' : 'Exceptions analyst · proposes only'
       : exceptionsCheckedFromNextCycle(state)
         ? 'Manual today · the Exceptions analyst starts at the next cycle'
         : 'Manual today',

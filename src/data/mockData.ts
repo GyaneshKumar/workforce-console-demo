@@ -1898,7 +1898,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
       {
         stepNumber: 75,
         title: 'The CFO approves the move-up',
-        body: `The proposer cannot decide it; the CFO does, on the case. Once it acts within limits, the batch of matched invoices the AP lead confirmed on the first day disappears: invoices that match are scheduled without a person. Approve it, or press Next.`,
+        body: `The proposer cannot decide it; the CFO does, on the case. Once it acts within limits, batches of matched invoices like the one in the AP lead's Inbox since the first day no longer appear: invoices that match are scheduled without a person. Approve it, or press Next.`,
         route: 'setup',
         personaId: 'elena-marsh',
         inbox: { at: 'case', kind: 'move-up', roleId: 'ap-lead', ops: [{ choose: 'approve' }, { confirm: true }] },
