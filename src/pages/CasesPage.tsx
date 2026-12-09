@@ -222,7 +222,7 @@ export const CasesPage: React.FC<CasesPageProps> = ({ rehearsalCases = null, flo
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="group" aria-label="Filter by state" className="flex flex-wrap items-center gap-2">
+        <div role="group" aria-label="Filter by state" className="flex flex-wrap items-center gap-1.5 xl:gap-2">
           {STATUS_FILTERS.map((f) => {
             const active = statusFilter === f;
             return (
@@ -233,7 +233,7 @@ export const CasesPage: React.FC<CasesPageProps> = ({ rehearsalCases = null, flo
                 data-tour={`cases-filter-${f.toLowerCase().replace(/\s+/g, '-')}`}
                 title={f === 'All' ? undefined : SCREEN_STATE_HELP[f]}
                 onClick={() => setStatusFilter(f)}
-                className="px-3.5 py-1.5 text-[13.5px] font-semibold rounded-full cursor-pointer whitespace-nowrap"
+                className="px-3 xl:px-3.5 py-1.5 text-[13px] xl:text-[13.5px] font-semibold rounded-full cursor-pointer whitespace-nowrap"
                 style={{
                   backgroundColor: active ? 'var(--wc-primary)' : 'var(--wc-card)',
                   color: active ? 'var(--wc-card)' : 'var(--wc-ink)',
@@ -253,7 +253,7 @@ export const CasesPage: React.FC<CasesPageProps> = ({ rehearsalCases = null, flo
               aria-pressed={rehearsalOn}
               onClick={() => setRehearsalOn((v) => !v)}
               data-testid="cases-rehearsal-filter"
-              className="px-3.5 py-1.5 text-[13.5px] font-semibold rounded-full cursor-pointer whitespace-nowrap"
+              className="px-3 xl:px-3.5 py-1.5 text-[13px] xl:text-[13.5px] font-semibold rounded-full cursor-pointer whitespace-nowrap"
               style={{
                 backgroundColor: rehearsalOn ? 'var(--wc-primary)' : 'var(--wc-card)',
                 color: rehearsalOn ? 'var(--wc-card)' : 'var(--wc-ink)',

@@ -945,7 +945,7 @@ export const AssignmentCaseView: React.FC<{
         assignment.status === 'approved'
           ? 'approved it in "proposes only".'
           : assignment.status === 'sent-back'
-            ? `sent it back to change. Reason: ${assignment.reason}`
+            ? `asked for a change. Reason: ${assignment.reason}`
             : `declined it. Reason: ${assignment.reason}`,
     });
   }

@@ -33,10 +33,12 @@ const DUTY_CASE: CaseDetail = {
     `Duty paid ${po.dutyPayment.paidOn} ${po.dutyPayment.basis}`,
     po.lastFilingDate.text,
   ],
-  // PR 17: a chip must be true now. Claim back: the claim is to be filed by its last filing date
-  // ("Waiting for refund" once filed); waiting for evidence: unchanged; do not claim: no filing chip.
+  // PR 17: a chip must be true now. Claim back: the analyst files the claim at the decision
+  // (Rohan 4.1), so the chip reads "Waiting for refund"; waiting for evidence: unchanged; do not
+  // claim: no filing chip. ("Claim to be filed by <date>" would apply only between deciding and
+  // filing, which the story never shows.)
   businessDatesAfter: {
-    'file-refund-claim': [`Duty paid ${po.dutyPayment.paidOn} ${po.dutyPayment.basis}`, `Claim to be filed by ${po.lastFilingDate.date}`],
+    'file-refund-claim': [`Duty paid ${po.dutyPayment.paidOn} ${po.dutyPayment.basis}`, 'Waiting for refund'],
     'wait-for-evidence': [`Duty paid ${po.dutyPayment.paidOn} ${po.dutyPayment.basis}`, po.lastFilingDate.text],
     'accept-declared-origin': [`Duty paid ${po.dutyPayment.paidOn} ${po.dutyPayment.basis}`],
   },

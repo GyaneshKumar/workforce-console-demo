@@ -417,7 +417,7 @@ export const PeopleRequestView: React.FC<PeopleRequestViewProps> = ({ setup, per
       {request?.status === 'sent-back' && (
         <div className="mt-4 p-4 rounded-[10px] text-[13.5px]" style={{ backgroundColor: 'var(--wc-bad-soft)', border: '1px solid var(--wc-bad)' }} role="note">
           <p>
-            <b className="font-semibold">{request.decidedById ? personName(request.decidedById) : ownerName} sent this back:</b> “{request.reason}”
+            <b className="font-semibold">{request.decidedById ? personName(request.decidedById) : ownerName} asked for a change:</b> “{request.reason}”
           </p>
           {adminEdit && (
             <div className="mt-3 flex flex-wrap items-end gap-2.5">

@@ -20,10 +20,13 @@ import {
   caseScreenState,
   laterStepRemains,
   screenStateCounts,
+  stepLine,
 } from './caseView';
 import { stateCell } from './casesList';
 
 const OLD_NAMES = /\b(Returned|Sent back)\b/;
+/** Past forms of "send back" and "return the case" inside a string, in any letter case. */
+const LEFTOVER_FORMS = /[^\n]*\bsent[- ](?:[^\s,:;'"`]+ ){0,4}?back\b[^\n]*|[^\n]*\breturn(?:s|ed|ing)? (?:the|this|that|it|a) (?:case|request)\b[^\n]*/gi;
 const NOW = '2026-11-17T11:30';
 const person = (id: string) => {
   const p = PEOPLE.find((x) => x.id === id);
@@ -97,7 +100,17 @@ describe('the designer\'s cases, word for word', () => {
       text: 'Decided: claim back the duty · Trade compliance analyst is carrying it out',
       tone: 'primary-soft',
     });
-    expect(businessDatesShown(getCaseDetail('S2P-6105'), c).map((d) => d.text)).toContain('Claim to be filed by 8 Sep 2027');
+    // Rohan 4.1: the claim is filed at the decision, so the chip already reads "Waiting for refund".
+    const chips = businessDatesShown(getCaseDetail('S2P-6105'), c).map((d) => d.text);
+    expect(chips).toContain('Waiting for refund');
+    expect(chips.some((t) => /to be filed/.test(t))).toBe(false);
+    const steps = stepLine({
+      status: c.status,
+      decidingRoleId: 'trade-compliance-lead',
+      laterSteps: getCaseDetail('S2P-6105')?.laterSteps,
+      decidedOutcomeId: 'file-refund-claim',
+    });
+    expect(steps.slice(3).map((s) => [s.label, s.state])).toEqual([['Claim filed', 'done'], ['Refund received', 'later']]);
   });
   it('S2P-6109 rejected', () => {
     const { c } = decided('S2P-6109', 'rafael-costa', 'reject-bank-change');
@@ -192,7 +205,22 @@ describe('"Returned" and "Sent back" leave every screen', () => {
         .replace(/'(Sent back|Returned)'/g, '')
         .replace(/\bReturned:/g, '');
       for (const m of stripped.matchAll(/[^\n]*\b(Sent back|Returned)\b[^\n]*/g)) hits.push(`${f}: ${m[0].trim()}`);
+      // PR 17 QA: the same words in any letter case and verb form, on set-up screens, tour cards and
+      // log sentences ("sent back", "sent it back", "the sent-back request", "returned the case").
+      // The kind literal 'sent-back' and identifiers (sentBack) may stay; "Send back to <who>" is an
+      // action a person presses, not a state, and "back by <date>" / "Back to Home" do not match.
+      // A process flow's rework arrow keeps the analyst's label (rohan-s2p-process.md section 2):
+      // it names a path in the flow, not the state of a case.
+      const verbs = stripped.replace(/'[a-z-]*sent-back[a-z-]*'/g, '').replace(/label: 'sent back for \w+'/g, '');
+      for (const m of verbs.matchAll(LEFTOVER_FORMS)) hits.push(`${f}: ${m[0].trim()}`);
     }
     expect(hits).toEqual([]);
+  });
+
+  it('the scan catches every leftover form it is meant to', () => {
+    for (const s of ['Buyer sent back', 'Its owner sent it back', 'The sent-back request', 'and returned the case.', 'SENT THEM BACK', 'returns this request', 'Owen Carter sent ${roleName(roleId)} back: change', 'sent ${poOf(s).number} back to'])
+      expect(`"${s}"`, s).toMatch(new RegExp(LEFTOVER_FORMS.source, 'i'));
+    for (const s of ['Waiting on Owen Carter for a change · back by Tue 24 Nov', 'Back to Home', 'Send back to Morgan Ellis', 'sentBack'])
+      expect(`"${s}"`, s).not.toMatch(new RegExp(LEFTOVER_FORMS.source, 'i'));
   });
 });

@@ -238,7 +238,7 @@ describe('purchase order above the buyer limit (section 4.6)', () => {
     expect(decide(PO, 'send-back-to-buyer', OWEN, '', '11:30').ok).toBe(false);
     const r = decide(PO, 'send-back-to-buyer', OWEN, 'Split the delivery', '11:30');
     expect(r.ok && r.status).toBe('Sent back');
-    expect(texts(r)).toEqual(['sent PO-4502 back to Nadia Reyes (Buyer) to change: Split the delivery. Nothing is issued.']);
+    expect(texts(r)).toEqual(['asked Nadia Reyes (Buyer) to change PO-4502: Split the delivery. Nothing is issued.']);
   });
   it('Reject the purchase order: reason required, Returned', () => {
     expect(decide(PO, 'reject-purchase-order', OWEN, '', '11:30').ok).toBe(false);

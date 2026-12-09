@@ -471,7 +471,7 @@ export function advanceTo(
       events.push({
         caseId: c.id,
         atIso: back,
-        logEvent: `${c.id} came back to the ${role ? roleName(role) : 'deciding role'} after ${SENT_BACK_WORKING_DAYS} working days sent back. New time limit ${dayAndTime(limit)}.`,
+        logEvent: `${c.id} came back to the ${role ? roleName(role) : 'deciding role'} after ${SENT_BACK_WORKING_DAYS} working days waiting on others. New time limit ${dayAndTime(limit)}.`,
         outcome: 'Completed',
       });
     }

@@ -396,7 +396,7 @@ export const S2P_STAGES: S2PStage[] = [
         produces: 'Active supplier, bank verified by call-back',
         authorityLabel: 'Decision made here',
         authorityDetail: 'Supplier master lead decides.',
-        workings: 'No supplier can be paid before the call-back. A pack with gaps is sent back for documents.',
+        workings: 'No supplier can be paid before the call-back. A pack with gaps goes back to the supplier for documents.',
         countBeforeRun: '0 pending decisions',
         countAfterRun: '1 supplier waiting for activation',
         doneHeadline: '1 waiting',

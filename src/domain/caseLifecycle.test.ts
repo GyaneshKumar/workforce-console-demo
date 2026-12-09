@@ -163,7 +163,7 @@ describe('K5: three outcomes with the statuses of R6, and the real actor in the 
     expect(returned.timeLimitAt).toBe('2026-11-25T11:30');
     expect(returned.escalatedToRoleId).toBeUndefined();
     expect(back.events.filter((e) => e.caseId === 'S2P-3102').map((e) => e.logEvent)).toEqual([
-      'S2P-3102 came back to the Procurement operations lead after 5 working days sent back. New time limit Wed 25 Nov 11:30.',
+      'S2P-3102 came back to the Procurement operations lead after 5 working days waiting on others. New time limit Wed 25 Nov 11:30.',
     ]);
     expect(casesToDecideFor(owen, back.cases).map((c) => c.id)).toContain('S2P-3102');
   });
