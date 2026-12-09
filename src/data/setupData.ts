@@ -4538,6 +4538,35 @@ export function latestAssignment(state: Pick<SetupState, 'digital'>, employeeId:
   return [...state.digital.assignments].reverse().find((a) => a.employeeId === employeeId);
 }
 
+/**
+ * QA (connectors per workspace, item 2): the systems a digital employee needs that this set-up has
+ * not connected, by name. Under `roleId` when given, else under the role the catalogue names.
+ */
+export function missingSystemNames(state: SetupState, employeeId: string, roleId?: RoleId): string[] {
+  const entry = catalogueEntry(employeeId);
+  if (!entry) return [];
+  const rec = evaluateUnderRole(state, employeeId, roleId ?? entry.runsUnderRoleId);
+  return rec?.missingSystems.map((s) => s.name) ?? [];
+}
+
+/** "Not ready: Customs broker feed is not connected", or null when every system it needs is connected. */
+export function notReadyLine(state: SetupState, employeeId: string, roleId?: RoleId): string | null {
+  const names = missingSystemNames(state, employeeId, roleId);
+  return names.length ? `Not ready: ${joinAnd(names)} ${names.length === 1 ? 'is' : 'are'} not connected` : null;
+}
+
+/** What to do about it: where the missing system is connected, and why it was left out when it was. */
+export function notReadyHelp(state: SetupState, employeeId: string, roleId?: RoleId): string | null {
+  const line = notReadyLine(state, employeeId, roleId);
+  if (!line) return null;
+  const names = missingSystemNames(state, employeeId, roleId);
+  const leftOut = CONNECTABLE_SYSTEMS.filter((c) => names.includes(c.system.name) && systemConnection(state, c.id)?.leftOutReason).map(
+    (c) => `${c.system.name} was left out in Systems. Reason: ${systemConnection(state, c.id)?.leftOutReason ?? ''}`,
+  );
+  const where = names.includes(SETUP_SYSTEMS[2].name) ? `Connect ${SETUP_SYSTEMS[2].name} on this page first.` : 'Connect it in Systems (stage 3).';
+  return `${line}. ${leftOut.length ? `${leftOut.join('. ')}. ` : ''}${where}`;
+}
+
 /** Why `personId` may not propose this, or null. Designed digital employees are never proposed. */
 export function proposeRefusal(state: SetupState, personId: string, proposal: AssignmentProposal): string | null {
   const entry = catalogueEntry(proposal.employeeId);
@@ -4722,6 +4751,10 @@ export function decideAssignment(
   if (outcome === 'decline' && !trimmed) return refuse('Give a reason to decline.');
   if (outcome === 'send-back' && !trimmed) return refuse('Give a reason to send it back.');
   const c = state.digital.assignments.find((a) => a.id === caseId)!;
+  if (outcome === 'approve') {
+    const notReady = notReadyLine(state, c.employeeId, c.roleId);
+    if (notReady) return refuse(`${notReady}. Send it back or decline it.`);
+  }
   const name = catalogueEntry(c.employeeId)?.name ?? c.employeeId;
   const status: AssignmentStatus = outcome === 'approve' ? 'approved' : outcome === 'decline' ? 'declined' : 'sent-back';
   const assignments = state.digital.assignments.map((a) => (a.id === caseId ? { ...a, status, decidedById: personId, reason: trimmed } : a));
@@ -5282,6 +5315,10 @@ export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck
   });
   const approved = approvedAssignments(state);
   const roleWord = (ids: RoleId[]) => joinAnd(ids.map(roleName));
+  // QA item 2: a live digital employee the catalogue recommends here that cannot start because a system it needs is not connected.
+  const notReadyNotAssigned = setupRecommendations(state)
+    .filter((r) => r.status === 'live' && r.group === 'ready-when' && !approved.some((a) => a.employeeId === r.employeeId))
+    .map((r) => `${r.name} not assigned. ${notReadyLine(state, r.employeeId, r.roleId) ?? ''}`);
 
   const rolesCheck: GoLiveCheck = {
     id: 'roles',
@@ -5375,10 +5412,15 @@ export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck
       title: 'Digital employees in "proposes only"',
       detail: approved.length
         ? approved
-            .map((a) => `${catalogueEntry(a.employeeId)?.name ?? a.employeeId}, under ${roleName(a.roleId)}${a.scope.id === 'all' ? '' : `, ${a.scope.label}`}`)
+            .map((a) => {
+              const notReady = notReadyLine(state, a.employeeId, a.roleId);
+              return `${catalogueEntry(a.employeeId)?.name ?? a.employeeId}, under ${roleName(a.roleId)}${a.scope.id === 'all' ? '' : `, ${a.scope.label}`}${notReady ? `. ${notReady}` : ''}`;
+            })
             .join(' · ')
+            .concat(notReadyNotAssigned.length ? ` · ${notReadyNotAssigned.join(' · ')}` : '')
         : 'Nothing assigned yet. A role owner approves each digital employee',
-      status: approved.length ? 'passed' : 'open',
+      // QA item 2: one assigned while a system it needs is not connected keeps this check open.
+      status: approved.length && approved.every((a) => !notReadyLine(state, a.employeeId, a.roleId)) ? 'passed' : 'open',
       proof: approved.map(
         (a) =>
           `${a.id}: proposed by ${personWithRole(a.proposedById)} ${a.changes.length ? `with changes (${a.changes.join('; ')})` : 'as recommended'}, approved by ${personWithRole(a.decidedById ?? '')}, in "proposes only"`,
@@ -6201,6 +6243,9 @@ export function runSetupTourAction(state: SetupState, action: SetupTourAction, l
       case 'setup-propose-tour-employee':
         return [SETUP_TOUR_EMPLOYEE_ID, ...SETUP_TOUR_ALSO_EMPLOYEE_IDS].map((employeeId) => (s: SetupState) => {
           const rec = setupRecommendations(s).find((r) => r.employeeId === employeeId);
+          // QA item 2: the tour keeps a choice made by hand in Systems; it never proposes one that is not ready.
+          const notReady = notReadyLine(s, employeeId);
+          if (notReady) return refuse(notReady);
           return rec ? proposeAssignment(s, who, rec) : refuse('No recommendation.');
         });
       case 'setup-approve-tour-assignment':

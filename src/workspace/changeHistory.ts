@@ -7,7 +7,9 @@ import type { LogEntry } from '../types/console';
  * Change history holds what its set-up approved. Everything else from set-up is Activity.
  */
 const APPROVAL = /\b(approved|acknowledged|agreed)\b/i;
+/** QA item 4: the go-live signatures and the go-live itself, each naming who signed or carried it out. */
+const GO_LIVE = /\b(signed|carried out)\b.*\bgo-live\b/i;
 
 export function setupLogTab(event: string): LogEntry['tab'] {
-  return APPROVAL.test(event) ? 'Change history' : 'Activity';
+  return APPROVAL.test(event) || GO_LIVE.test(event) ? 'Change history' : 'Activity';
 }
