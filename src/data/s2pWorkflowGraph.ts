@@ -22,6 +22,7 @@ import {
   S2PStep,
 } from './s2pFlowData';
 import { money, S2P_STORY } from './s2pStory';
+import { findForwardLoops, hasMayDoAloneLimit, paymentDutyClash, reachingTo } from './flowGraphChecks';
 
 export type BuilderNodeKind =
   | 'digital'
@@ -423,52 +424,25 @@ export function validateWorkflowGraph(
     }
   });
 
-  // 2. Solid (non-dashed) loop detection via DFS
+  // 2. Solid (non-dashed) loop detection (shared with the flow editor's rule V4)
   const solidEdges = edges.filter((e) => !e.data?.dashed);
-  const adj: Record<string, S2PFlowEdge[]> = {};
-  nodes.forEach((n) => {
-    adj[n.id] = [];
-  });
-  solidEdges.forEach((e) => {
-    if (adj[e.source]) {
-      adj[e.source].push(e);
-    }
-  });
-
-  const color: Record<string, 0 | 1 | 2> = {};
-  nodes.forEach((n) => {
-    color[n.id] = 0;
-  });
-
-  const reportedLoopEdges = new Set<string>();
-  const dfs = (u: string) => {
-    color[u] = 1;
-    for (const edge of adj[u] ?? []) {
-      const v = edge.target;
-      if (color[v] === 1) {
-        if (!reportedLoopEdges.has(edge.id)) {
-          reportedLoopEdges.add(edge.id);
-          errors.push({
-            id: `err-loop-${edge.id}`,
-            severity: 'error',
-            message: `Solid loop detected on arrow "${edge.data?.label || 'hand-off'}". Mark return arrows as "dashed: back or next cycle".`,
-            edgeId: edge.id,
-          });
-        }
-      } else if (color[v] === 0) {
-        dfs(v);
-      }
-    }
-    color[u] = 2;
-  };
-
-  nodes.forEach((n) => {
-    if (color[n.id] === 0) dfs(n.id);
+  const edgeById = new Map(edges.map((e) => [e.id, e]));
+  findForwardLoops(
+    nodes.map((n) => n.id),
+    solidEdges.map((e) => ({ id: e.id, source: e.source, target: e.target }))
+  ).forEach(({ arrowId }) => {
+    const edge = edgeById.get(arrowId);
+    errors.push({
+      id: `err-loop-${arrowId}`,
+      severity: 'error',
+      message: `Solid loop detected on arrow "${edge?.data?.label || 'hand-off'}". Mark return arrows as "dashed: back or next cycle".`,
+      edgeId: arrowId,
+    });
   });
 
   // 3. Warning: Digital employee missing "May do alone" limit
   nodes.forEach((n) => {
-    if (n.data.kind === 'digital' && !n.data.mayDoAlone.trim()) {
+    if (n.data.kind === 'digital' && !hasMayDoAloneLimit(n.data.mayDoAlone)) {
       warnings.push({
         id: `warn-limit-${n.id}`,
         severity: 'warning',
@@ -487,23 +461,12 @@ export function validateWorkflowGraph(
   );
 
   releaseNodes.forEach((relNode) => {
-    // Reverse BFS along solid edges to inspect predecessors
-    const visited = new Set<string>();
-    const queue = [relNode.id];
-    const predecessors: S2PFlowNode[] = [];
-    while (queue.length > 0) {
-      const cur = queue.shift()!;
-      for (const e of solidEdges) {
-        if (e.target === cur && !visited.has(e.source)) {
-          visited.add(e.source);
-          const found = nodes.find((n) => n.id === e.source);
-          if (found) {
-            predecessors.push(found);
-            queue.push(found.id);
-          }
-        }
-      }
-    }
+    // Every step before it along solid edges (shared with the flow editor's rules)
+    const before = reachingTo(
+      relNode.id,
+      solidEdges.map((e) => ({ id: e.id, source: e.source, target: e.target }))
+    );
+    const predecessors = nodes.filter((n) => before.has(n.id));
 
     const hasPersonOrGateBefore = predecessors.some(
       (p) => p.data.kind === 'person' || p.data.kind === 'approval-gate'
@@ -517,11 +480,10 @@ export function validateWorkflowGraph(
       });
     }
 
-    const sameActorCreator = createPaymentNodes.find(
-      (cp) =>
-        cp.data.jobTitle.trim().toLowerCase() ===
-        relNode.data.jobTitle.trim().toLowerCase()
-    );
+    const sameActorCreator = paymentDutyClash(
+      createPaymentNodes.map((cp) => ({ role: cp.data.jobTitle, node: cp })),
+      { role: relNode.data.jobTitle, node: relNode }
+    )?.node;
     if (sameActorCreator) {
       warnings.push({
         id: `warn-sod-same-${relNode.id}`,

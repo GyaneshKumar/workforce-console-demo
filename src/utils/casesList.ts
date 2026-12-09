@@ -4,7 +4,7 @@ import { stageLabel } from '../access/wording';
 import type { AccessPerson } from '../access/can';
 import type { S2PStage } from '../types/access';
 import type { OperationalCase } from '../types/console';
-import { caseScreenState, decidedOutcome, type ScreenState, type ScreenTone } from './caseView';
+import { caseScreenState, decidedOutcome, FOR_INFORMATION_DECIDES, isInformationItem, type ScreenState, type ScreenTone } from './caseView';
 import { personNameIn } from '../data/workspacePeople';
 
 // The Cases list (iris-ui-ux.md UI-05): the cell text of one row, search and the claim.
@@ -33,6 +33,8 @@ export interface DecidesCell {
 
 /** The "Decides" cell: role first, then the person, or "Not claimed yet". */
 export function decidesCell(c: OperationalCase, viewer: AccessPerson, people: readonly NamedPerson[]): DecidesCell {
+  // QA item 4: an information item has nobody deciding.
+  if (isInformationItem(c)) return { role: FOR_INFORMATION_DECIDES, person: null, second: null };
   // K6: the role that decides now, after escalation, take-over or a first approval.
   const roleId = c.decidingRoleId ? (c.escalatedToRoleId ?? c.decidingRoleId) : c.decidingRoleId;
   // QA: a decided case names the role that decided it, never a second approver it no longer needs.

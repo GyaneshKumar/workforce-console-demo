@@ -1,5 +1,4 @@
 import React from 'react';
-import { ALL_S2P_STEPS } from '../data/s2pFlowData';
 import { ArrowRight, Bot, CheckCircle2, Play, UserCheck } from 'lucide-react';
 import {
   buildS2PSixMoves,
@@ -13,7 +12,7 @@ import { employeeListsFor } from '../domain/switchOn';
 import { OperationalCase, PersonProfile, RouteId } from '../types/console';
 import { formatProcessLabel } from '../utils/format';
 import { caseFilterCounts, timeLeftLine } from '../data/s2pCases';
-import { decisionRowLine, homeCountsFor, waitingOn } from '../data/cfoData';
+import { decisionRowLine, homeCountsFor, notRunningNames, s2pStepCounts, waitingOn, type NotRunningInput } from '../data/cfoData';
 import { S2P_STORY } from '../data/s2pStory';
 import { holdsRole } from '../access/can';
 import { personLineFor } from '../utils/personLine';
@@ -31,6 +30,8 @@ interface HomePageProps {
   onNavigate: (route: RouteId) => void;
   onOpenCase: (caseId: string) => void;
   onOpenEmployeeProfile: (employeeIdOrTitle: string) => void;
+  /** Access spec section 14.3: digital employees that may not run now (disabled, or paused since), or run in "proposes only" since a resume. */
+  notRunningEmployees?: NotRunningInput;
 }
 
 export const HomePage: React.FC<HomePageProps> = ({
@@ -44,10 +45,15 @@ export const HomePage: React.FC<HomePageProps> = ({
   onNavigate,
   onOpenCase,
   onOpenEmployeeProfile,
+  notRunningEmployees = [],
 }) => {
   const firstName = currentUser.name.split(' ')[0];
 
-  const scopedEmployees = employeeListsFor(cases).live;
+  // Access spec section 14.3: one disabled for the organisation, or paused since, is not working today.
+  const offNames = notRunningNames(notRunningEmployees);
+  const scopedEmployees = employeeListsFor(cases).live.filter((e) => !offNames.includes(e.name));
+  // QA item 1: one source for the totals and the stage strip.
+  const stepCounts = s2pStepCounts(cases, notRunningEmployees);
   const scopedCases = cases.filter((c) => c.process === 'source-to-pay');
 
   // Same selectors as Inbox (the toDecide queue) and Cases (the cases the person may see), so
@@ -61,7 +67,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   const matchedTile = S2P_STORY.homeTiles.matched;
   const topSixEmployees = selectTopSixEmployees(scopedEmployees);
 
-  const s2pSixMoves = buildS2PSixMoves(cycleRan, true, cases);
+  const s2pSixMoves = buildS2PSixMoves(cycleRan, true, cases, notRunningEmployees);
   if (holdsRole(currentUser, 'cfo')) {
     return (
       <CfoHomeView
@@ -72,6 +78,7 @@ export const HomePage: React.FC<HomePageProps> = ({
         onNavigate={onNavigate}
         onOpenCase={onOpenCase}
         onOpenEmployeeProfile={onOpenEmployeeProfile}
+        notRunningEmployees={notRunningEmployees}
       />
     );
   }
@@ -127,8 +134,13 @@ export const HomePage: React.FC<HomePageProps> = ({
             <div className="min-w-0">
               <h3 className="font-display text-[20px] font-medium wc-wrap-anywhere">Source to Pay</h3>
               <p className="text-[13px] mt-0.5 wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-                Norvik Technologies · 6 stages, {ALL_S2P_STEPS.length} steps ({ALL_S2P_STEPS.filter((st) => st.live).length} live)
+                Norvik Technologies · 6 stages, {stepCounts.total} steps ({stepCounts.live} live)
               </p>
+              {stepCounts.notRunningLine && (
+                <p className="text-[13px] mt-0.5 font-medium wc-wrap-anywhere" style={{ color: 'var(--wc-accent-ink)' }} data-home-not-running>
+                  {stepCounts.notRunningLine}
+                </p>
+              )}
             </div>
             <button
               type="button"
@@ -167,6 +179,11 @@ export const HomePage: React.FC<HomePageProps> = ({
                   {move.live && <span className="wc-dot wc-dot-sage" />}
                   <span>{move.status}</span>
                 </div>
+                {move.notRunning.map((t) => (
+                  <span key={t} className="wc-chip wc-chip-amber" style={{ whiteSpace: 'normal', height: 'auto', maxWidth: '100%' }} data-stage-not-running>
+                    {t}
+                  </span>
+                ))}
               </div>
             ))}
           </div>

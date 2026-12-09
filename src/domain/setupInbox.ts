@@ -64,6 +64,7 @@ import {
   POLICY_CHAIN,
   requestTimerText,
   reviewPolicyRefusal,
+  policyChainBlock,
   sendAccessRequestRefusal,
   setupMapping,
   settledConflicts,
@@ -85,6 +86,7 @@ import { GO_LIVE_DAY_ISO } from '../data/firstDayCase';
 import { timeLeftLine } from '../data/s2pCases';
 import type { OperationalCase } from '../types/console';
 import { setupApprovalCase, type SetupApprovalKind } from './setupApproval';
+import { PAUSED_WAS_DISABLED, resumedBySetupProposal } from '../data/setup/enablement';
 
 /** What an Inbox row of set-up is: one of IN-01's approvals, a request (sent back, a go-live task), or information. */
 export type SetupInboxItemKind =
@@ -225,7 +227,9 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
   }
 
   // Stage 5: the approval policy, reviewed by the Controller, then approved by the sponsor (CFO).
-  if (state.stage === 4 && state.policy.loadedById && !state.policy.approvedById) {
+  // Kiran 14.7: while the review and the approval would fall to one person, no decision is raised;
+  // the role-gap request for the role to fill carries the stage instead.
+  if (state.stage === 4 && state.policy.loadedById && !state.policy.approvedById && !policyChainBlock(state)) {
     const reviewed = Boolean(state.policy.reviewedById);
     const id = SETUP_POLICY_REQUEST.id;
     const question = reviewed ? 'Approve approval policy version 1?' : 'Review approval policy version 1?';
@@ -306,12 +310,14 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
   for (const a of state.digital.assignments) {
     const name = catalogueEntry(a.employeeId)?.name ?? a.employeeId;
     if (a.status === 'waiting') {
-      const question = `Let the ${name} work under ${roleName(a.roleId)}?`;
+      // Access spec 14.2, item 3: enabled again during set-up, a paused assignment comes back to its owner to resume.
+      const resuming = resumedBySetupProposal(state, a.id) !== undefined;
+      const question = resuming ? `Resume the ${name} under ${roleName(a.roleId)} in "proposes only"?` : `Let the ${name} work under ${roleName(a.roleId)}?`;
       const record = setupApprovalCase({
         ...held,
         id: a.id, kind: 'agent-assignment', question, concernsRoleId: a.roleId, raisedBy: { kind: 'person', id: a.proposedById },
         raisedByLabel: setupPersonWithLabel(state, a.proposedById), raiserRoleIds: ['admin'], raisedAt: isoAt(assignmentProposedDay(a), a.proposedAt),
-        stage: 'invoice', stageLine: 'Set-up stage 7 · Digital employees',
+        stage: 'invoice', stageLine: resuming ? `Set-up stage 7 · Digital employees · ${PAUSED_WAS_DISABLED}` : 'Set-up stage 7 · Digital employees',
       });
       const decider = setupRequestDecider(state, a.roleId).roleId;
       items.push({ id: a.id, kind: 'agent-assignment', inboxKind: 'decision', stageId: 'digital-employees', question, sentLine: `${setupPersonWithLabel(state, a.proposedById)} · ${assignmentProposedDay(a)}, ${a.proposedAt}`, timer: requestTimerText(decider, { state }), record, roleId: a.roleId, assignmentId: a.id, deciderIds: whoMay(state, (p) => decideAssignmentRefusal(state, p, a.id) === null), waitsOnRoleId: decider });
@@ -508,6 +514,8 @@ function roleGapItems(state: SetupState, open: readonly SetupInboxItem[]): Setup
   }
   // Roles that must be filled before go-live (they sign it, or alone decide its cases).
   for (const r of GAP_ROLES_THAT_DECIDE) if (setupRoleHolders(state, r).length === 0 && !gaps.has(r)) gaps.set(r, null);
+  const policyBlock = policyChainBlock(state);
+  if (policyBlock && !gaps.has(policyBlock.roleId)) gaps.set(policyBlock.roleId, null);
   const admins = whoMay(state, (p) => p === ADMIN || setupRoleHolderIds(state, 'admin').includes(p));
   if (admins.length === 0) return [];
   return [...gaps]
@@ -520,19 +528,21 @@ function roleGapItems(state: SetupState, open: readonly SetupInboxItem[]): Setup
         : `the role above, the ${roleName(acting)}${actingNames[0] ? ` (${actingNames[0]})` : ''}`;
       const request = state.people.requests[roleId];
       const proposed = request?.status === 'waiting';
+      // Kiran 14.7: the policy stage waits on this role, so the request says so first.
+      const blocksPolicy = policyBlock?.roleId === roleId && state.stage === 4 && Boolean(state.policy.loadedById);
       return {
         id: `REQ-GAP-${roleId}`,
         kind: 'role-gap' as const,
         inboxKind: 'request' as const,
-        stageId: from?.stageId ?? ('roles-and-scope' as const),
+        stageId: blocksPolicy ? ('process-and-policy' as const) : (from?.stageId ?? ('roles-and-scope' as const)),
         question: `Nobody holds the ${roleName(roleId)} role: give it a holder`,
-        sentLine: `Set-up check · ${from ? `found while ${from.id} was waiting` : 'needed before go-live'}`,
+        sentLine: `Set-up check · ${blocksPolicy ? `${SETUP_POLICY_REQUEST.id} waits for a reviewer` : from ? `found while ${from.id} was waiting` : 'needed before go-live'}`,
         timer: null,
         record: null,
         roleId,
         deciderIds: admins,
         waitsOnRoleId: 'admin',
-        why: roleGapExplanation(state, roleId, to, proposed),
+        why: blocksPolicy && policyBlock ? `${policyBlock.line} ${roleGapExplanation(state, roleId, to, proposed)}` : roleGapExplanation(state, roleId, to, proposed),
       };
     });
 }

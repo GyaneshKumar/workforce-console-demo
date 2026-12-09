@@ -715,7 +715,22 @@ function shortDay(iso: string): string {
     .replace(',', '');
 }
 
-type ScreenStateCase = Pick<OperationalCase, 'status' | 'caseType' | 'decidedOutcomeId' | 'firstReview' | 'claimedBy' | 'returnsAt'> & { id?: string };
+type ScreenStateCase = Pick<OperationalCase, 'status' | 'caseType' | 'decidedOutcomeId' | 'firstReview' | 'claimedBy' | 'returnsAt'> &
+  Partial<Pick<OperationalCase, 'enablement' | 'needsDecision'>> & { id?: string };
+
+/** The words an information item shows in place of a state: it is not a case to decide. */
+export const FOR_INFORMATION_TEXT = 'For your information';
+/** Who decides an information item: nobody. */
+export const FOR_INFORMATION_DECIDES = 'Nobody: for your information only';
+
+/**
+ * QA item 4: an information item (the notice that a digital employee was disabled, Kiran 14.3
+ * point 7) is not a case to decide. On screen it has nothing more to do, so it reads "For your
+ * information" under Resolved (Iris's five states), never "In progress".
+ */
+export function isInformationItem(c: Partial<Pick<OperationalCase, 'enablement' | 'needsDecision'>>): boolean {
+  return c.enablement?.kind === 'disabled-notice' && c.needsDecision === false;
+}
 
 /**
  * THE mapping from the lifecycle's states to the five on screen, used by the case header, the
@@ -727,6 +742,7 @@ export function caseScreenState(
   opts: { viewerId?: string; people?: readonly NamedPerson[] } = {},
 ): CaseScreenState {
   const make = (state: ScreenState, text: string): CaseScreenState => ({ state, text, tone: SCREEN_STATE_TONE[state] });
+  if (isInformationItem(c)) return { state: 'Resolved', text: FOR_INFORMATION_TEXT, tone: 'neutral' };
   if (c.status === 'Needs a person') {
     const claimer = c.claimedBy?.personId;
     if (!claimer) return make('Needs a person', 'Unclaimed');

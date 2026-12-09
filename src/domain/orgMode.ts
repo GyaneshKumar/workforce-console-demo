@@ -30,11 +30,14 @@ import {
   type SetupState,
   setupExceptionHoldings,
   type SetupExceptionHolding,
+  setupRoleHolderNames,
 } from '../data/setupData';
 import { findPerson } from '../data/workspacePeople';
 import { ROLES_BY_ID } from '../data/access/roles';
 import { PEOPLE } from '../data/mockData';
 import { joinAnd } from '../access/wording';
+import { catalogueEmployeeIds, isEnabledIn, ORGANISATION_SHORT_NAME } from '../data/setup/enablement';
+import { getDigitalEmployeeProfile } from '../data/employeeRoster';
 import { GO_LIVE_DAY_ISO } from '../data/firstDayCase';
 import { dayShort } from '../utils/dayLabel';
 import { queueFor } from '../access/queue';
@@ -98,6 +101,11 @@ export interface DayZeroView {
   status: string;
   /** Why the page is empty, and which stage creates its content. */
   empty: string;
+  /**
+   * Digital employees only (Kiran 14.1, QA): what is enabled for the organisation, in plain words.
+   * "Nothing is enabled for Norvik yet. …" until an Admin enables one.
+   */
+  enabledLine?: string;
   /** The stage that creates the content, linked to Organisation. */
   createdIn: { stageId: SetupStageId; label: string };
   /** People who exist now (an account in set-up), with their set-up line. */
@@ -200,9 +208,23 @@ export function dayZeroView(page: DayZeroPageId, setup: SetupState, viewerId: st
     title: page === 'home' ? (firstName ? `Good morning, ${firstName}` : SETUP_ORGANISATION_NAME) : copy.title,
     status: `${SETUP_ORGANISATION_NAME} is in set-up: ${setup.stage} of ${SETUP_STAGES.length} stages approved. Next: stage ${current.number}, ${current.name}.`,
     empty: copy.empty,
+    ...(page === 's2p-employees' ? { enabledLine: enabledForOrganisationLine(setup) } : {}),
     createdIn: stageRef(copy.stage),
     people,
   };
+}
+
+/**
+ * Kiran 14.1: a new organisation starts with nothing enabled. The Digital employees page says so
+ * before and during set-up, and names the ones an Admin has enabled since.
+ */
+export function enabledForOrganisationLine(setup: Pick<SetupState, 'enabledEmployees'>): string {
+  const enabled = catalogueEmployeeIds().filter((id) => isEnabledIn(setup, id));
+  if (enabled.length === 0) {
+    return `Nothing is enabled for ${ORGANISATION_SHORT_NAME} yet. No digital employee can be proposed for a role or added to the process flow until an Admin enables it, in stage 7.`;
+  }
+  const names = enabled.map((id) => catalogueEntry(id)?.name ?? getDigitalEmployeeProfile(id)?.name ?? id);
+  return `Enabled for ${ORGANISATION_SHORT_NAME}: ${joinAnd(names)}. Every other digital employee is not enabled. Enabling grants nothing: a role owner still approves each assignment.`;
 }
 
 /** Logs in a new organisation: only what set-up wrote, never the seeded daily story. */
@@ -277,6 +299,8 @@ export function firstDayView(
   viewerId: string,
   /** The workspace's case records: the summary says once the batch is confirmed (14.3 point 3). */
   records: readonly Pick<OperationalCase, 'id' | 'decidedOutcomeId'>[] = [],
+  /** The cases the daily pages list (Inbox, Cases, the badges): the one source of "cases since go-live". */
+  sinceGoLive: readonly OperationalCase[] = [],
 ): FirstDayView {
   const date = setupDayLabel(setup);
   // The go-live day is one value, whatever day the set-up clock reads now.
@@ -347,7 +371,13 @@ export function firstDayView(
         : {}),
     });
   }
-  const cases = firstDayCases(setup).map((c) => ({ id: c.id, title: c.question, line: `${c.kind} · raised ${goLiveDay}, ${c.raisedAt}` }));
+  const since = sinceGoLiveCases(setup, sinceGoLive);
+  const cases = since.map(({ id, title, line }) => ({ id, title, line }));
+  const later = since.filter((c) => !c.firstCycle);
+  const firstCycleCount = since.length - later.length;
+  const laterWords = later.length
+    ? ` (${firstCycleCount} from the first cycle, then ${joinAnd(later.map((c) => `${c.id}, ${c.open ? 'still open' : 'done'}`))})`
+    : '';
   const figures = firstCycleFigures(setup, records);
   const summary = firstCycleSummary(setup, records);
   const shown = {
@@ -366,7 +396,7 @@ export function firstDayView(
     page,
     dateLabel: date,
     title: page === 'home' ? (viewer ? `Good morning, ${viewer.name.split(' ')[0]}` : SETUP_ORGANISATION_NAME) : PAGE_COPY[page].title,
-    status: `${SETUP_ORGANISATION_NAME} went live on ${goLiveDay}: ${liveCount} digital employee${liveCount === 1 ? '' : 's'} assigned in set-up${late}, ${cases.length} case${cases.length === 1 ? '' : 's'} raised since go-live.`,
+    status: `${SETUP_ORGANISATION_NAME} went live on ${goLiveDay}: ${liveCount} digital employee${liveCount === 1 ? '' : 's'} assigned in set-up${late}, ${cases.length} case${cases.length === 1 ? '' : 's'} raised since go-live${laterWords}.`,
     empty: hasContent ? null : `Nothing yet since go-live on ${goLiveDay}.`,
     ...shown,
     cycle: shown.figures.length > 0 ? summary : null,
@@ -387,4 +417,50 @@ export function firstDayView(
  */
 export function firstDayWaitingCount(person: AccessPerson, cases: readonly OperationalCase[]): number {
   return queueFor(person, cases).toDecide.length;
+}
+
+/** One case raised since go-live, as Home and the first-day Inbox list it. */
+export interface SinceGoLiveCase {
+  id: string;
+  title: string;
+  /** "Invoice exception · raised Monday 15 June, 08:12" or "Request to Receiving clerk (Tom Gallagher) · raised Wed 17 Jun, 08:18 by Exceptions analyst · still open". */
+  line: string;
+  /** One of the first cycle's cases (S2P-0001 to S2P-0005). */
+  firstCycle: boolean;
+  /** Something is still to be done on it by a person. */
+  open: boolean;
+}
+
+/**
+ * QA noor2 item 1: the cases raised since go-live, from the same case list Inbox, Cases and the
+ * badges read (the first cycle's cases, then anything raised later, such as the request to record
+ * the receipts still missing two working days on). Home counts these and the Inbox names the open ones.
+ */
+export function sinceGoLiveCases(setup: SetupState, cases: readonly OperationalCase[]): SinceGoLiveCase[] {
+  const goLiveDay = setupGoLiveDayLabel(setup) ?? FIRST_DAY_LABEL;
+  const firstDay = firstDayCases(setup);
+  const firstIds = new Set(firstDay.map((c) => c.id));
+  const recordOf = new Map(cases.map((c) => [c.id, c]));
+  const rows: SinceGoLiveCase[] = firstDay.map((c) => {
+    const r = recordOf.get(c.id);
+    return { id: c.id, title: c.question, line: `${c.kind} · raised ${goLiveDay}, ${c.raisedAt}`, firstCycle: true, open: !r || r.status === 'Needs a person' };
+  });
+  const later = cases
+    .filter((c) => !firstIds.has(c.id) && c.listed !== false && c.raisedAt)
+    .sort((a, b) => (a.raisedAt ?? '').localeCompare(b.raisedAt ?? ''));
+  for (const c of later) {
+    const at = c.raisedAt ?? '';
+    const raised = `raised ${dayShort(at)}, ${at.slice(11, 16)}${c.raisedByLabel ? ` by ${c.raisedByLabel}` : ''}`;
+    const openRequests = (c.requests ?? []).filter((r) => !r.done);
+    const open = c.status !== 'Resolved' && (c.needsDecision || openRequests.length > 0);
+    const request = c.needsDecision ? null : (openRequests[0] ?? c.requests?.[0] ?? null);
+    const what = request
+      ? (() => {
+          const holders = setupRoleHolderNames(setup, request.toRoleId);
+          return `Request to ${ROLES_BY_ID[request.toRoleId].name}${holders.length ? ` (${joinAnd(holders)})` : ''}`;
+        })()
+      : (c.type ?? 'Case');
+    rows.push({ id: c.id, title: c.title, line: `${what} · ${raised} · ${open ? 'still open' : 'done'}`, firstCycle: false, open });
+  }
+  return rows;
 }

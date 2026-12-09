@@ -48,12 +48,16 @@ interface InboxPageProps {
   setupCount?: number;
   /** During set-up, what the signed-in person holds by the set-up state ("Sponsor · ..."), which replaces the directory's roles. */
   setupAccessLine?: string | null;
+  /** Access spec 14.4 "Ask to enable": the request's row opens the digital employee, where the switch is. */
+  onOpenEmployeeProfile?: (employeeId: string) => void;
 }
 
 const DUTY_TOUR_TARGET = 'tour-inbox-duty-decision';
 const DUTY_CASE_ID = 'S2P-6105';
 
 const nameOf = (id: string) => findPerson(id)?.name ?? id;
+/** A sentence with one full stop at the end, never two ("… is disabled." stays as it is). */
+const withStop = (t: string) => (/[.!?]$/.test(t.trim()) ? t.trim() : `${t.trim()}.`);
 
 interface NextStep {
   title: string;
@@ -72,6 +76,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
   onCompleteRequest,
   setupSection = null,
   setupCount = 0,
+  onOpenEmployeeProfile,
   setupAccessLine = null,
 }) => {
   const decisions = getDecisionsForUser({ currentUser, cycleRan, cases });
@@ -193,6 +198,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
       if (onCompleteRequest(caseId, r.id, outcome, outcome === 'cannot' ? cannotReason : '')) close();
     };
     const sourceCase = caseId ? cases.find((c) => c.id === caseId) : undefined;
+    const askEmployeeId = sourceCase?.enablement?.kind === 'ask' ? sourceCase.enablement.employeeId : null;
     return (
       <li
         key={r.id}
@@ -264,7 +270,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                 {r.actionLabel}
               </div>
               <p className="text-[14.5px] wc-wrap-anywhere">
-                {r.text}.{sourceCase ? ` ${sourceCase.title}.` : ''}{' '}
+                {withStop(r.text)}{sourceCase ? ` ${withStop(sourceCase.title)}` : ''}{' '}
                 {r.raisedBy.kind === 'digital' ? 'When you mark it done, the digital employee that asked is told and carries on.' : 'When you mark it done, it is recorded on the case.'}
               </p>
               <div className="flex flex-wrap items-center gap-2.5">
@@ -312,6 +318,19 @@ export const InboxPage: React.FC<InboxPageProps> = ({
               </div>
             </div>
           )
+        ) : askEmployeeId && onOpenEmployeeProfile ? (
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => onOpenEmployeeProfile(askEmployeeId)}
+              className="px-4 py-2 text-[14px] font-semibold wc-btn-secondary cursor-pointer"
+            >
+              Open the digital employee
+            </button>
+            <span className="text-[13.5px]" style={{ color: 'var(--wc-muted)' }}>
+              Closes when an Admin enables it, or declines with a reason.
+            </span>
+          </div>
         ) : r.gapRoleId ? (
           <div className="flex flex-wrap items-center gap-2.5">
             {canOpenRoute(currentUser, 'directory').allowed && (

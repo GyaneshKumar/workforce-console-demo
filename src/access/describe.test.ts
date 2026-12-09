@@ -71,7 +71,7 @@ describe('describeAccess (A9)', () => {
     expect(sam.accessLevel).toBe('Manages integrations, does not decide cases');
     expect(sam.sentences.sees).toBe('Sees no cases.');
     expect(sam.sentences.source).toBe('Holds Platform engineer through the directory group SG-WFC-Engineers.');
-    expect(sam.sentences.permissions).toBe('View the log for integration entries · Use Ask · See integrations · Propose integration changes');
+    expect(sam.sentences.permissions).toBe('View the log for integration entries · Use Ask · See integrations · Propose integration changes · See the process flow');
   });
 
   it('category managers decide in their own category', () => {

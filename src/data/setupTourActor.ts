@@ -6,7 +6,7 @@
 
 import type { TourStep } from '../types/console';
 import { ROLES_BY_ID } from './access/roles';
-import { isSetupTourAction, personName, setupInProgress, setupPersonLabel, type LogChainCheck, type SetupState, type SetupStep } from './setupData';
+import { isSetupTourAction, personName, policyChainBlock, setupInProgress, setupPersonLabel, type LogChainCheck, type SetupState, type SetupStep } from './setupData';
 import { decideTourCase, isSetupTourMove, runTourStepAction, setupTourAdaptedBody, tourActionDone } from './setupTourMoves';
 import { openSetupInboxItems, setupInboxFor, type SetupInboxItem } from '../domain/setupInbox';
 
@@ -19,6 +19,8 @@ export interface SetupTourStepPlan {
   skip: boolean;
   /** One plain sentence for the card, or null when the step goes as written. */
   note: string | null;
+  /** The note replaces the card's text (the step's own words would name someone who cannot act). */
+  noteOnly?: boolean;
   /**
    * The case this step decides, as it stood in the actor's Inbox when the plan was made (before
    * the move): its id and question. Once that case with that question has left the actor's Inbox
@@ -88,6 +90,14 @@ function stepCaseOf(state: SetupState, step: TourStep, actorId: string, log: Log
 
 function resolveStepPlan(state: SetupState, step: TourStep, defaultId: string, log: LogChainCheck): SetupTourStepPlan {
   if (!state.running) return asWritten(defaultId);
+  // Kiran 14.7: the policy's review and approval would fall to one person, so the stage stops and
+  // the card says why and what to do; Next moves on without acting (the end card says not live).
+  const policyBlock = step.inbox?.kind === 'policy' ? policyChainBlock(state) : null;
+  if (policyBlock && state.policy.loadedById) {
+    const why = `${policyBlock.line} ${policyBlock.next}`;
+    const note = `This step expects a ${ROLES_BY_ID[policyBlock.roleId].name}. It cannot be carried out in this workspace now. ${why} Next skips it.`;
+    return { actorId: defaultId, standIn: false, skip: true, note, noteOnly: true };
+  }
   const action = step.action && (isSetupTourAction(step.action) || isSetupTourMove(step.action)) ? step.action : undefined;
   const items = stepItems(state, step, log);
   const mine = items.find((i) => i.deciderIds.includes(defaultId));
@@ -189,6 +199,7 @@ export function setupTourCardBody(state: SetupState, step: TourStep, plan: Setup
   if (!plan) return body;
   const m = SWITCH_SENTENCE.exec(body);
   const rest = m ? body.slice(m[0].length) : body;
+  if (plan.note && plan.noteOnly) return plan.note;
   if (plan.note) return `${plan.note} ${rest}`.trim();
   if (!m || !m[2] || m[1] !== personName(plan.actorId) || !setupInProgress(state)) return body;
   const written = m[2].trim();

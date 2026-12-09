@@ -1,6 +1,6 @@
-import { SetupCaseChip } from '../../components/setup/SetupCaseLink';
+import { SetupCaseChip, SetupCaseOpener } from '../../components/setup/SetupCaseLink';
 import { setupItemFor } from '../../domain/setupInbox';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { ChipDot, SETUP_BUTTON, SetupStageHeader } from '../../components/setup/SetupStageHeader';
 import { RoleMap } from '../../components/setup/RoleMap';
@@ -28,6 +28,7 @@ import {
   POLICY_LOADED_AT,
   POLICY_REVIEWED_AT,
   policyDifferenceCount,
+  policyChainBlock,
   PolicyLine,
   setupRoleHolderIds,
   roleMapStages,
@@ -361,6 +362,54 @@ const RoutingTable: React.FC<{ setup: SetupState }> = ({ setup }) => {
   );
 };
 
+/**
+ * Kiran 14.7: the review and the approval would fall to one person (nobody holds Controller), so
+ * the stage stops here. The gap reads "Must be filled", names the role, and offers the two actions
+ * of section 13: propose a holder by hand (the request in the first administrator's Inbox) and
+ * change the groups for this role (not built in this demo, shown with the reason).
+ */
+const PolicyGapCard: React.FC<{ setup: SetupState; personId: string }> = ({ setup, personId }) => {
+  const open = useContext(SetupCaseOpener);
+  const block = policyChainBlock(setup);
+  if (!block) return null;
+  const gapItem = setupItemFor(setup, 'role-gap', { roleId: block.roleId });
+  const proposal = setupItemFor(setup, 'people', { roleId: block.roleId });
+  const mayPropose = Boolean(gapItem?.deciderIds.includes(personId)) && !proposal;
+  const name = roleName(block.roleId);
+  return (
+    <section data-policy-gap className="wc-card-next wc-card-pad" aria-labelledby="policy-gap-title">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 id="policy-gap-title" className="wc-card-title">
+          {name}
+        </h3>
+        <span className="wc-chip wc-chip-bad">
+          <ChipDot />
+          Must be filled
+        </span>
+      </div>
+      <p className="mt-2 text-[13.5px] font-semibold">{block.line}</p>
+      <p className="mt-2 text-[13px]">
+        {proposal ? `A holder is proposed and waits for the owner of the ${name} role. The review goes to them once approved.` : block.next}
+      </p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {mayPropose && gapItem ? (
+          <button type="button" onClick={() => open(gapItem.id)} className={`wc-btn-primary ${SETUP_BUTTON} cursor-pointer`}>
+            Propose a holder by hand
+          </button>
+        ) : (
+          <SetupCaseChip item={proposal ?? gapItem} personId={personId} />
+        )}
+      </div>
+      <button type="button" disabled aria-describedby="policy-gap-groups-why" className={`mt-3 wc-btn-unavailable ${SETUP_BUTTON}`}>
+        Change the groups for this role
+      </button>
+      <p id="policy-gap-groups-why" className="mt-1 text-[12.5px]" style={muted}>
+        Not in this demo yet: reopening one row of the role mapping is not built. Propose a holder by hand instead.
+      </p>
+    </section>
+  );
+};
+
 /** The request RUL-0001: approval policy version 1 on its way from the Admin to the CFO, step by step. */
 const PolicyRequestDialog: React.FC<{ setup: SetupState; onClose: () => void }> = ({ setup, onClose }) => {
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -371,7 +420,7 @@ const PolicyRequestDialog: React.FC<{ setup: SetupState; onClose: () => void }> 
   const approverId = setupRoleHolderIds(setup, POLICY_CHAIN.approves)[0];
   const steps: { label: string; done: string | null; waiting: string }[] = [
     { label: 'Loaded', done: loadedById ? `${setupPersonWithRole(setup, loadedById)} · ${POLICY_LOADED_AT}` : null, waiting: `Waiting for the ${roleName(POLICY_CHAIN.loads)}` },
-    { label: 'Reviewed', done: reviewedById ? `${setupPersonWithRole(setup, reviewedById)} · ${POLICY_REVIEWED_AT}` : null, waiting: `Waiting for the ${roleName(POLICY_CHAIN.reviews)}` },
+    { label: 'Reviewed', done: reviewedById ? `${setupPersonWithRole(setup, reviewedById)} · ${POLICY_REVIEWED_AT}` : null, waiting: policyChainBlock(setup)?.line ?? `Waiting for the ${roleName(POLICY_CHAIN.reviews)}` },
     {
       label: 'Approved',
       done: approvedById ? `${setupPersonWithRole(setup, approvedById)} · ${POLICY_APPROVED_AT}` : null,
@@ -478,6 +527,7 @@ export const SetupPolicyPage: React.FC<SetupPolicyPageProps> = ({ setup, personI
   // IN-01: the review and the approval are made on the case RUL-0001, from the Controller's and then
   // the CFO's Inbox; the page links to it.
   const policyCase = loadedById && !approvedById ? setupItemFor(setup, 'policy') : undefined;
+  const chainBlock = policyChainBlock(setup);
   const waitingOn: RoleId | null = !loadedById
     ? POLICY_CHAIN.loads
     : !reviewedById
@@ -504,8 +554,8 @@ export const SetupPolicyPage: React.FC<SetupPolicyPageProps> = ({ setup, personI
           done={!!reviewedById}
           waiting={!!loadedById && !reviewedById}
           doneText={`Reviewed by ${roleName(POLICY_CHAIN.reviews)}`}
-          waitingText={`Waiting for the ${roleName(POLICY_CHAIN.reviews)}`}
-          laterText={`Review by the ${roleName(POLICY_CHAIN.reviews)}`}
+          waitingText={chainBlock ? `Must be filled: ${roleName(chainBlock.roleId)}` : `Waiting for the ${roleName(POLICY_CHAIN.reviews)}`}
+          laterText={chainBlock ? `Must be filled: ${roleName(chainBlock.roleId)}` : `Review by the ${roleName(POLICY_CHAIN.reviews)}`}
         />
         <ChainChip
           done={!!approvedById}
@@ -560,18 +610,37 @@ export const SetupPolicyPage: React.FC<SetupPolicyPageProps> = ({ setup, personI
 
             {/* Below xl the version card and its action come first, so the next step is not under the long table. */}
             <div className="grid gap-4 min-w-0 order-first xl:order-none">
+              <PolicyGapCard setup={setup} personId={personId} />
               <section data-tour="tour-setup-policy-version" className={approvedById ? 'wc-card wc-card-pad' : 'wc-card-next wc-card-pad'} aria-labelledby="policy-version-title">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 id="policy-version-title" className="wc-card-title">
                     Version 1
                   </h3>
                   {waitingOn && (
-                    <span className="wc-chip wc-chip-amber">
+                    <span className={`wc-chip ${chainBlock && waitingOn === POLICY_CHAIN.reviews ? 'wc-chip-bad' : 'wc-chip-amber'}`}>
                       <ChipDot />
-                      Waiting on the {roleName(waitingOn)}
+                      {chainBlock && waitingOn === POLICY_CHAIN.reviews ? `Must be filled: ${roleName(chainBlock.roleId)}` : `Waiting on the ${roleName(waitingOn)}`}
                     </span>
                   )}
                 </div>
+                {/* QA noor2 item 3: from the start of the stage, before any row is confirmed, the version card says sending is blocked and where the gap is. */}
+                {chainBlock && !loadedById && (
+                  <p data-policy-gap-note className="mt-2.5 text-[13px] font-semibold" style={{ color: 'var(--wc-bad)' }}>
+                    Must be filled first: {roleName(chainBlock.roleId)}. Version 1 cannot be sent for review until the {roleName(chainBlock.roleId)} role has a holder.{' '}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const card = document.querySelector<HTMLElement>('[data-policy-gap]');
+                        card?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+                        card?.querySelector<HTMLElement>('button:not([disabled])')?.focus({ preventScroll: true });
+                      }}
+                      className="underline underline-offset-4 cursor-pointer"
+                      style={{ color: 'var(--wc-primary)' }}
+                    >
+                      Show the gap
+                    </button>
+                  </p>
+                )}
                 <dl className="mt-3 grid grid-cols-[100px_1fr] gap-x-2.5 gap-y-2 text-[13px]">
                   <dt style={muted}>Pre-filled from</dt>
                   <dd>The ERP's approval set-up, by document type and amount band</dd>

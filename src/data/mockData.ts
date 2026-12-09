@@ -19,6 +19,7 @@ import {
   TourTrackConfig,
 } from '../types/console';
 import {
+  getDigitalEmployeeProfile,
   getRosterActiveEmployeesForFlow,
   getRosterDesignedEmployeesForFlow,
 } from './employeeRoster';
@@ -36,6 +37,7 @@ import { FIRST_CYCLE, FIRST_DAY_DECIDED_SENTENCE, GO_LIVE_DAY_ISO } from './firs
 import { dayLong } from '../utils/dayLabel';
 import { RECORDED_ANSWERS } from './askAnswers';
 import { SWITCH_ON_STORY } from './switchOnCases';
+import { TOUR_DISABLE_EMPLOYEE_ID, TOUR_ENABLE_SWITCH_TARGET } from './setup/enablement';
 import { employeeListsFor, switchOnMoreDigitalEmployees } from '../domain/switchOn';
 import { badgeCount, queueFor } from '../access/queue';
 import { homeCountsFor } from './cfoData';
@@ -797,6 +799,11 @@ const SWITCHED_ON_TOUR_CASES = (() => {
 })();
 /** The Controller the payment proposal goes to (section 6, step 4). */
 const SWITCH_ON_TOUR_CONTROLLER_ID = 'claire-bennett';
+// Item 6: the digital employee the tour disables, the AP lead who gets its work, and that case.
+const TOUR_DISABLE_NAME = getDigitalEmployeeProfile(TOUR_DISABLE_EMPLOYEE_ID)?.name ?? '';
+const TOUR_DISABLE_CASE = S2P_SEEDED_CASES.find((c) => c.raisedBy?.kind === 'digital' && c.raisedBy.id === TOUR_DISABLE_EMPLOYEE_ID && c.status === 'In progress');
+const TOUR_DISABLE_CASE_ID = TOUR_DISABLE_CASE?.id ?? '';
+const TOUR_DISABLE_AP_LEAD_ID = ROLE_ASSIGNMENTS.find((a) => a.roleId === (TOUR_DISABLE_CASE?.raisedBy?.runningUnderRoleId ?? 'ap-lead'))?.personId ?? '';
 
 export const TOUR_TRACKS: TourTrackConfig[] = [
   {
@@ -977,7 +984,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
     duration: 'about 2 min',
     personaId: 'elena-marsh',
     completionTitle: 'Three more digital employees',
-    completionBody: 'Each digital employee you switched on prepares work and sends it to the Inbox of the role that decides. Reset demo switches them off.',
+    completionBody: 'Each digital employee you switched on prepares work and sends it to the Inbox of the role that decides. Switching one off for Norvik stops it at once and sends its work to a person\'s Inbox. Reset demo undoes both.',
     steps: [
       {
         stepNumber: 1,
@@ -991,8 +998,9 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
       {
         stepNumber: 2,
         title: 'Switch three on',
-        body: 'They start in proposes only.',
+        body: 'Signed in as Morgan Ellis (Admin): each is enabled for Norvik, with a reason, as it goes live. They start in proposes only.',
         route: 's2p-employees',
+        personaId: 'morgan-ellis',
         demoControlsOpen: true,
         targetId: 'tour-demo-switch-on',
         targetLabel: 'Demo controls · Switch on three more digital employees',
@@ -1041,57 +1049,98 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         targetId: TOUR_INBOX_ROW,
         targetLabel: `Inbox · ${SWITCH_ON_STORY.payments.caseId}`,
       },
+      {
+        // Access spec 14.2 and 14.3: the switch on each card, and what a disable sends to people.
+        stepNumber: 7,
+        title: 'Enabled for Norvik',
+        body: `Every card has this switch. Off stops a digital employee at once, even mid-work. Next disables the ${TOUR_DISABLE_NAME}, as the Admin, with a reason.`,
+        route: 's2p-employees',
+        personaId: 'morgan-ellis',
+        targetId: TOUR_ENABLE_SWITCH_TARGET,
+        targetLabel: `Digital employees · ${TOUR_DISABLE_NAME} · Enabled for Norvik`,
+        action: 'disable-tour-employee',
+      },
+      {
+        stepNumber: 8,
+        title: 'Its work is now a request to a person',
+        body: `The case the ${TOUR_DISABLE_NAME} was matching is in the AP lead's Inbox: carry it out by hand. When it is done, the result goes where the digital employee's would have. Reset demo switches it back on.`,
+        route: 'inbox',
+        personaId: TOUR_DISABLE_AP_LEAD_ID,
+        inboxRowId: TOUR_DISABLE_CASE_ID,
+        targetId: TOUR_INBOX_ROW,
+        targetLabel: `Inbox · ${TOUR_DISABLE_CASE_ID}`,
+      },
     ],
   },
   {
     id: 'admin-workflow',
     name: 'Admin: change a workflow',
-    description: 'Add an approval step and save',
-    duration: 'about 2 min',
+    description: 'Add an object, connect it, arrange the stage and see what Publish needs',
+    duration: 'about 3 min',
     personaId: 'morgan-ellis',
     completionTitle: 'Workflow editing complete',
     completionBody:
-      'You saw how admins unlock workflow editing, wire decisions and approvals with rules, and propose changes for a second person to approve. Nothing was saved during this walkthrough.',
+      'You saw how an admin opens a stage in the flow editor, adds objects, draws connectors, arranges the stage and reads what is left to fix before Publish. Nothing was published during this walkthrough.',
+    // QA polish: the cards use the flow editor's own words ("Objects", "Publish", "Auto arrange",
+    // "things to fix"); each one says what to do on the screen, or what Next does.
     steps: [
       {
         stepNumber: 1,
         title: 'Only admins can edit',
-        body: 'Signed in as Morgan Ellis (Admin), Edit workflow is unlocked. Everyone else sees a lock icon and cannot change live workflow steps.',
+        body: 'Signed in as Morgan Ellis (Admin), Edit workflow is available. Everyone else sees a lock and cannot change the flow. Press Next and the tour opens Stage 6, Pay, in the flow editor.',
         route: 's2p-flow',
         targetId: 'tour-s2p-edit-btn',
         targetLabel: 'Source to Pay · Edit workflow',
       },
       {
         stepNumber: 2,
-        title: 'Add steps, decisions and approvals',
-        body: 'Stage 6 opens in edit mode. Drag or click Process steps, Decisions, Approvals, Digital employee steps or Connectors from the palette onto the canvas.',
+        title: 'Everything you can add is in Objects',
+        body: 'Objects lists steps by people, digital employees, checks, system actions and ready-made groups. Type to search, or press / to jump to the search. Digital employees not enabled for Norvik sit closed at the end of their group. Press Next to drag one in.',
         route: 's2p-flow',
         targetId: 'tour-s2p-editor-palette',
-        targetLabel: 'Stage 6 · Palette',
+        targetLabel: 'Stage 6 · Objects',
       },
       {
         stepNumber: 3,
-        title: 'Rules are conditions, not code',
-        body: 'Add a Decision from the palette to branch on a field, an operator and a threshold, with Yes and No branches edited in the properties panel.',
+        title: 'Drag an object onto the canvas',
+        body: 'Try it: drag Step by a person from Objects onto the canvas. Drop it on a connector, where it says Insert here, and it is wired in between. Properties then opens on what the box still needs, such as its role. Or press Next to go on.',
         route: 's2p-flow',
         targetId: 'tour-s2p-decision-props',
-        targetLabel: 'Stage 6 · Palette and canvas',
+        targetLabel: 'Stage 6 · Objects and canvas',
       },
       {
         stepNumber: 4,
-        title: 'Who approves, and when',
-        body: 'Select an Approval step, such as 6.2 Release the payment run, to set the human approver, spending limit, trigger condition and escalation path. It is validated before saving.',
+        title: 'Draw a connector from a side dot',
+        body: 'Point at a box: a dot shows on each side. Drag from a dot to another box to connect them. A decision\'s dots carry its outcomes, such as approved and returned. Let go on empty canvas to choose what comes next. Try it, or press Next.',
         route: 's2p-flow',
-        targetId: 'tour-s2p-approval-props',
-        targetLabel: 'Stage 6 · Approval and escalation',
+        targetId: 'tour-s2p-decision-props',
+        targetLabel: 'Stage 6 · Canvas',
       },
       {
         stepNumber: 5,
-        title: 'Every change is versioned and logged',
-        body: 'Save proposes the change as a case for the owner of the role the stage concerns. It becomes a numbered version only when that person approves, and both steps are logged. This tour exits without saving.',
+        title: 'Auto arrange lays the stage out',
+        body: 'Press Auto arrange in the toolbar above the canvas, then Left to right: every box moves into line with equal gaps, and the connectors follow. Undo puts it back as it was. Try it, or press Next.',
         route: 's2p-flow',
-        targetId: 'tour-s2p-save-version',
-        targetLabel: 'Stage 6 · Save and version history',
+        // The toolbar button itself (fix round 3); the card keeps clear of the menu it opens.
+        targetId: 'fe-auto-arrange',
+        targetLabel: 'Stage 6 · Auto arrange',
+      },
+      {
+        stepNumber: 6,
+        title: 'Who decides, and when',
+        body: 'The tour selects 6.2 Release the payment run. In Properties you set who decides, the limit, the trigger and where it escalates. Anything a box still needs is listed in things to fix.',
+        route: 's2p-flow',
+        targetId: 'tour-s2p-approval-props',
+        targetLabel: 'Stage 6 · Properties',
+      },
+      {
+        stepNumber: 7,
+        title: 'Publish once nothing is left to fix',
+        body: 'At the top right, the chip beside Publish says how many things to fix. While any are left, pressing Publish opens that list: pick a row to go to the box. Publish proposes the change to the owner of the role the stage concerns, and it becomes a numbered version when they approve. Press Next to finish: the tour closes without publishing.',
+        route: 's2p-flow',
+        // The canvas, so this card sits at the bottom and leaves Publish and its list in view.
+        targetId: 'tour-s2p-decision-props',
+        targetLabel: 'Stage 6 · Publish',
       },
     ],
   },
@@ -1605,7 +1654,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
       {
         stepNumber: 48,
         title: 'Morgan proposes, the owner decides',
-        body: 'Back to Morgan Ellis. He can choose a different digital employee, another role that owns its steps, a narrower scope, or Not now. Propose, or press Next: the tour proposes the Exceptions analyst as recommended, and the Trade compliance analyst too. Morgan proposes. Claire Bennett decides.',
+        body: 'Back to Morgan Ellis. Nothing is enabled for Norvik yet, and recommending never enables: he enables each one first, which grants nothing. He can choose a different digital employee, another role that owns its steps, a narrower scope, or Not now. Propose, or press Next: the tour enables and proposes the Exceptions analyst as recommended, and the Trade compliance analyst too. Morgan proposes. Claire Bennett decides.',
         route: 'setup',
         setupStageId: 'digital-employees',
         setupView: 'propose',

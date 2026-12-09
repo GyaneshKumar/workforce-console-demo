@@ -128,11 +128,14 @@ describe('finding 8: approvals fail closed, and resource permissions need a reso
     }
   });
 
-  // Access spec section 10, R14 adds request.complete, which is about one request.
-  it('can() requires a resource for the nine resource permissions (compile error, and a runtime deny)', () => {
+  // Access spec section 10, R14 adds request.complete, which is about one request; section 14.2
+  // adds flow.publish.approve, derived like the other approve permissions.
+  it('can() requires a resource for the ten resource permissions (compile error, and a runtime deny)', () => {
     expect([...RESOURCE_PERMISSIONS].sort()).toEqual(
-      ['agent.assign.approve', 'agent.moveup.propose', 'case.claim', 'case.decide', 'case.takeover', 'config.approve', 'people.approve', 'stop.agent', 'request.complete'].sort(),
+      ['agent.assign.approve', 'agent.moveup.propose', 'case.claim', 'case.decide', 'case.takeover', 'config.approve', 'people.approve', 'stop.agent', 'request.complete', 'flow.publish.approve'].sort(),
     );
+    // @ts-expect-error flow.publish.approve without a resource does not compile
+    expect(can(elena, 'flow.publish.approve')).toEqual({ allowed: false, reason: RESOURCE_REQUIRED_REASON });
     // @ts-expect-error case.decide without a resource does not compile
     expect(can(elena, 'case.decide')).toEqual({ allowed: false, reason: RESOURCE_REQUIRED_REASON });
     // @ts-expect-error config.approve without a resource does not compile

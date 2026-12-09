@@ -25,7 +25,11 @@ export type Permission =
   // Access spec section 8, K3: who sees the Integrations page, and who may propose a change there.
   | 'integrations.view' | 'integrations.manage'
   // Access spec section 10, R14: complete a request addressed to a role the person holds, in scope.
-  | 'request.complete';
+  | 'request.complete'
+  // Access spec section 14.2: enable or disable a digital employee for the organisation (enabling
+  // grants nothing), and view, edit, propose and approve a process flow version.
+  | 'agent.enable' | 'agent.disable'
+  | 'flow.view' | 'flow.edit' | 'flow.publish.propose' | 'flow.publish.approve';
 
 export interface Scope {
   stages: S2PStage[] | 'all';
@@ -142,6 +146,8 @@ export interface CaseRequest {
   actionLabel?: string;
   /** IN-01 row 15: a request to name a cover for this role; its choices are a holder to name, or leave it open with a reason. */
   coverForRoleId?: RoleId;
+  /** Access spec section 14.3 point 4: "Carry this out by hand", for this disabled digital employee (its id). */
+  carryOutFor?: string;
 }
 
 export interface ConflictPair { a: RoleId | 'any-deciding-role' | 'any-other-role'; b: RoleId; reason: string; }
@@ -259,6 +265,11 @@ export const OWNER_DECIDED_CASE_TYPES: readonly OwnerDecidedCaseType[] = [
  * view only once the case is escalated (K6). Do not move `decidingRoleId` to escalate.
  */
 export interface AccessResource {
+  /**
+   * Access spec section 14.2: for `agent.disable`, whether the digital employee is assigned to a
+   * role or live. False: only an Admin disables it. True or absent: Admin, CFO or Controller.
+   */
+  employeeAssigned?: boolean;
   /** Stage of Source to Pay the case is in. Checked against assignment scope. K4 passes the case's `stage`. */
   stage?: S2PStage;
   /** Purchasing category. Checked against assignment scope unless `caseType` is process-scoped (A7). K4 passes the case's `category`. */

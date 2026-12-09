@@ -136,7 +136,7 @@ export function waitingReceiptRequestCase(
     stageLine: 'Invoice 5.3 · waiting for a receipt',
     department: 'Finance',
     raisedBy: { kind: 'digital', id: EXCEPTIONS_EMPLOYEE_ID, runningUnderRoleId: runsUnder },
-    raisedByLabel: `${analyst}, at the cycle two working days after the first`,
+    raisedByLabel: analyst,
     raisedAt: dueFrom,
     amount: waiting.amount,
     status: 'In progress',

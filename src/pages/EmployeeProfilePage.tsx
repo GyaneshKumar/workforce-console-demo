@@ -22,6 +22,9 @@ import { ROLES_BY_ID } from '../data/access/roles';
 import { holdersOf } from '../access/can';
 import { DESIGNED_NOT_LIVE, describeAgentLimits } from '../access/agentAccess';
 import { formatProcessLabel, pluralize } from '../utils/format';
+import { EnableSwitch, type EnablementControl } from '../components/governance/EnableSwitch';
+import { employeeRunRefusal, workspaceMode } from '../workspace/enabledEmployees';
+import { isEnabledIn, notEnabledForLabel, PAUSED_WAS_DISABLED } from '../data/setup/enablement';
 
 interface EmployeeProfilePageProps {
   employeeId: string;
@@ -31,6 +34,8 @@ interface EmployeeProfilePageProps {
   joining?: { roleName: string; chipText: string; tone: 'amber' | 'bad' | 'ok'; onOpen: () => void } | null;
   /** D3: `isLive(employeeId, cases)` from the caller: one of the three switched on reads as live, in proposes only. */
   live?: boolean;
+  /** Access spec section 14: the "Enabled for Norvik" switch (catalogue digital employees only). */
+  enablement?: EnablementControl;
 }
 
 export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
@@ -39,6 +44,7 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
   onOpenPerson,
   joining = null,
   live = false,
+  enablement,
 }) => {
   const card = getDigitalEmployeeProfile(employeeId);
   const profile: DigitalEmployeeProfile | undefined = card && live && card.state !== 'Live' ? asSwitchedOn(card) : card;
@@ -68,11 +74,20 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
   }
 
   const isLive = profile.state === 'Live';
+  // Access spec 14.3: a live one that is disabled, or paused until its owner resumes it, is not running; say so in place of its health.
+  const notRunning =
+    enablement && isLive && profile.department !== 'Oversight' && employeeRunRefusal(enablement.state.setup, profile.id) !== null
+      ? isEnabledIn(enablement.state.setup, profile.id)
+        ? PAUSED_WAS_DISABLED
+        : notEnabledForLabel()
+      : null;
   const role = ROLES_BY_ID[profile.runsUnderRoleId];
   const holders = holdersOf(profile.runsUnderRoleId)
     .map((id) => findPerson(id))
     .filter((p): p is PersonProfile => Boolean(p));
-  const limits = describeAgentLimits(profile);
+  // QA item 3: after a resume it is "proposes only" here too, from the one selector.
+  const mode = workspaceMode(enablement?.state.setup, profile.id, { mode: profile.mode }).mode;
+  const limits = describeAgentLimits({ ...profile, mode });
 
   return (
     <div className="space-y-5">
@@ -135,7 +150,14 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
               </span>
             )}
 
-            {profile.healthStatus && isLive && (
+            {notRunning && (
+              <span className="wc-badge" data-not-running>
+                <span className="wc-dot wc-dot-brick" aria-hidden="true" />
+                <span style={{ color: 'var(--wc-navy)' }}>{notRunning}</span>
+              </span>
+            )}
+
+            {profile.healthStatus && isLive && !notRunning && (
               <span className="wc-badge">
                 <span
                   className={`wc-dot ${
@@ -158,6 +180,13 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
             {profile.title}
           </h2>
         </div>
+
+        {/* Access spec section 14: enabled for the organisation (the Supervisor is a platform control, not in the catalogue). */}
+        {enablement && profile.department !== 'Oversight' && (
+          <div className="rounded-[10px] px-3.5 py-3" style={{ border: '1px solid var(--wc-line)' }}>
+            <EnableSwitch control={enablement} employeeId={profile.id} />
+          </div>
+        )}
 
         {/* Section 1: Brief */}
         <p
@@ -254,7 +283,7 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
             {isLive ? `It sees what the ${role.name} sees.` : `Once live, it would see what the ${role.name} sees.`}{' '}
             {!isLive
               ? 'It would prepare and propose; a person would decide every case it raises. It never approves a change or stops a digital employee.'
-              : profile.mode === 'acts-within-limits'
+              : mode === 'acts-within-limits'
               ? 'Within its limits it carries out its steps itself; every case it raises is decided by a person. It never approves a change or stops a digital employee.'
               : 'It prepares and proposes; a person decides every case it raises. It never approves a change or stops a digital employee.'}
           </p>
@@ -268,7 +297,7 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
             <dt className="wc-label">Mode</dt>
             <dd className="text-[15px] font-medium">
               {isLive ? (
-                <EmployeeMode employeeId={profile.id} mode={profile.mode} />
+                <EmployeeMode employeeId={profile.id} mode={mode} />
               ) : (
                 <span className="flex flex-col items-start gap-1">
                   <span>{DESIGNED_NOT_LIVE}</span>

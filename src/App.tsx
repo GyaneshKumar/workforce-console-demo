@@ -65,6 +65,7 @@ import { InboxPage } from './pages/InboxPage';
 import { IntegrationsPage, IntegrationsTabId } from './pages/IntegrationsPage';
 import { LogsPage, type LogChainResult } from './pages/LogsPage';
 import { SourceToPayFlowPage } from './pages/SourceToPayFlowPage';
+import { clearFlowDrafts } from './components/s2p/flowEditor/draftStorage';
 import { withHistoryCase } from './data/s2pPartTimeline';
 import { SupervisorPage } from './pages/SupervisorPage';
 import { SetupDirectoryPage } from './pages/setup/SetupDirectoryPage';
@@ -80,7 +81,7 @@ import { SetupGoLivePage } from './pages/setup/SetupGoLivePage';
 import { FirstDayInbox } from './components/setup/FirstDayInbox';
 import { DayZeroPage } from './components/setup/DayZeroPage';
 import { FirstDayPage } from './components/setup/FirstDayPage';
-import { dayZeroLogEntries, dayZeroView, firstDayView, firstDayWaitingCount, isDayZeroPage, isFirstDayViewPage, orgModeOf, SETUP_DAY_CLOCK } from './domain/orgMode';
+import { dayZeroLogEntries, dayZeroView, firstDayView, firstDayWaitingCount, isDayZeroPage, isFirstDayViewPage, orgModeOf, SETUP_DAY_CLOCK, sinceGoLiveCases } from './domain/orgMode';
 import { SetupInbox } from './components/setup/SetupInbox';
 import { SetupCaseOpener } from './components/setup/SetupCaseLink';
 import { SetupCasePage } from './pages/setup/SetupCasePage';
@@ -200,6 +201,9 @@ import {
 } from './workspace/workspace';
 import { dryRunRehearsalCases } from './workspace/rehearsal';
 import { loadWorkspaces, saveWorkspaces, type WorkspaceState } from './workspace/workspaceState';
+import { applyResumeDecision, disableEmployee, employeeRunStates, enablementControl, isDisabledForRequests, liftResumedStops, mayAskToEnable, switchOnThroughEnablement, TOUR_DISABLE } from './workspace/enabledEmployees';
+import { EnablementModeContext } from './components/EmployeeMode';
+import { catalogueEmployeeIds } from './data/setup/enablement';
 import { setupLogTab } from './workspace/changeHistory';
 import { emptyConnectors, initialConnectors, sampleConnectors, setupAccessMatrix, setupAssignedEmployeeIds, withSetupConnectors, type WorkspaceConnectors } from './workspace/connectors';
 import { sampleJuneLogDrafts } from './workspace/replay';
@@ -217,6 +221,7 @@ import { caseResource } from './access/caseResource';
 import { describeAccess } from './access/describe';
 import { canOpenRoute, canUseControl } from './access/screens';
 import { changeAppliedLog, openConnectorProposal, proposeConfigChange } from './domain/configChange';
+import { isLayoutOnlyChange, isSameFlow, layoutOnlyPublish } from './domain/flowLayoutChange';
 
 // K19: the sample organisation's process flow policy (the new organisation's policy is in its set-up state).
 const S2P_VERSIONS_STORAGE_KEY = 'wc_sample_s2p_workflow_versions_v1';
@@ -533,7 +538,7 @@ export default function App() {
     (employeeId: string) => isEmployeeStopped(stops, { id: employeeId, process: 'source-to-pay' }),
     [stops],
   );
-  const lifecycle = useCaseLifecycle({ cases, setCases, setLogs: writeLogs, toast: setDemoToast, isStopped: isStoppedEmployee });
+  const lifecycle = useCaseLifecycle({ cases, setCases, setLogs: writeLogs, toast: setDemoToast, isStopped: isStoppedEmployee, isDisabled: (id) => isDisabledForRequests(setup, id) });
   // K10: people and access from the simulated directory. A leaver's claims return to the queue.
   const peopleAccess = usePeopleAccess({
     onReleaseClaims: (personId) => {
@@ -1173,6 +1178,12 @@ export default function App() {
       if (!isSwitchedOn(cases)) handleSwitchOn();
       return;
     }
+    // Item 6: "Three more digital employees" disables the Exceptions analyst as the Admin, with a reason, when the presenter has not.
+    if (action === 'disable-tour-employee') {
+      const r = disableEmployee({ setup, cases, stops, versions: s2pWorkflowVersions }, currentUser, TOUR_DISABLE.employeeId, { reason: TOUR_DISABLE.reason, confirmation: TOUR_DISABLE.confirmation, at: demoNow() });
+      if (r.ok) { setSetup(r.setup); setCases(r.cases); setStops(r.stops); void appendLogs(r.logs); setDemoToast(r.toast); }
+      return;
+    }
     const caseId = step.caseId ?? S2P_STORY.evidenceArrival.caseId;
     const pendingHere = caseDecisions.pending?.caseId === caseId ? caseDecisions.pending : null;
     if (pendingHere) {
@@ -1648,6 +1659,7 @@ export default function App() {
     try {
       localStorage.removeItem(S2P_VERSIONS_STORAGE_KEY);
       localStorage.removeItem(S2P_LIMITS_CHANGED_KEY);
+      clearFlowDrafts('sample');
     } catch {
       // Ignore storage removal errors
     }
@@ -1695,6 +1707,28 @@ export default function App() {
     stageIndex: number,
     nextStageWorkflow: S2PStageWorkflow
   ): WorkflowProposal | null => {
+    // Kiran 14.4: a change of layout only (positions, sizes, bends, routing) is saved without a case.
+    const inUseStage = currentS2PWorkflows.find((w) => w.stageIndex === stageIndex);
+    if (inUseStage && isLayoutOnlyChange(inUseStage, nextStageWorkflow)) {
+      const allowed = can(currentUser, 'flow.publish.propose');
+      if (!allowed.allowed) {
+        setDemoToast(allowed.reason);
+        return null;
+      }
+      if (isSameFlow(inUseStage, nextStageWorkflow)) return { caseId: null, banner: 'Nothing changed. The version in use stays as it is.' };
+      const layout = layoutOnlyPublish({
+        inUse: currentS2PWorkflows,
+        latestVersion: s2pWorkflowVersions[s2pWorkflowVersions.length - 1]?.version ?? 1,
+        stage: nextStageWorkflow,
+        person: { id: currentUser.id, name: currentUser.name, role: currentUser.role },
+        savedAt: `Today · ${clockTime(lifecycle.now)}`,
+        nowIso: demoNow(),
+      });
+      setS2pWorkflowVersions((prev) => [...prev, layout.version]);
+      void appendLogs([layout.log]);
+      setDemoToast('Layout changed');
+      return { caseId: null, banner: layout.banner };
+    }
     const proposed = proposeConfigChange(
       { kind: 'workflow', stageIndex, workflow: JSON.parse(JSON.stringify(nextStageWorkflow)) as S2PStageWorkflow },
       currentUser,
@@ -1809,6 +1843,8 @@ export default function App() {
     }
     // EO-04: the owner's first review decision changes the joining record (keep, pause, or raise the move-up).
     if (target.firstReview) applySetupStep(applyFirstReviewOutcome(setup, target.firstReview, target.id, pending.outcomeId, pending.person.id, pending.reason));
+    // Access spec section 14.2: the owner's approval resumes a former assignment, in "proposes only".
+    if (target.enablement?.kind === 'resume') { const r = applyResumeDecision({ setup, stops }, target, pending.person.id, pending.kind === 'carry-out'); setSetup(r.setup); setStops(r.stops); }
     const raised = result.cases.find((c) => c.id === result.followOnId);
     if (raised) setDemoToast(`${raised.id} raised for the ${raised.decidesText ?? raised.assignedTo}`);
 
@@ -1903,6 +1939,14 @@ export default function App() {
       setDemoToast(result.why);
       return;
     }
+    // Access spec 14.1: live now, so each is enabled for Norvik by the signed-in Admin, or refused with the reason.
+    const enabled = switchOnThroughEnablement({ setup, cases: result.cases, stops, versions: s2pWorkflowVersions }, currentUser, result.employees.map((e) => e.id), demoNow());
+    if (!enabled.ok) {
+      setDemoToast(enabled.why);
+      return;
+    }
+    setSetup(enabled.result.setup);
+    void appendLogs(enabled.result.logs);
     setCases(result.cases);
     const raised = result.cases.filter((c) => result.raisedIds.includes(c.id));
     const rows = raised.flatMap((c) =>
@@ -2082,6 +2126,7 @@ export default function App() {
       return;
     }
     setSetup(step.next);
+    setStops((prev) => liftResumedStops(step.next, prev)); // Access spec 14.2: a resume approved in set-up lifts the disable's stop.
     // Lead ruling (14.3 B): moving past the first month-end runs the first day's time limits (Kiran K6).
     if (setup.goLive.firstCycleRan && !setup.goLive.monthEndPassed && step.next.goLive.monthEndPassed) {
       passFirstDayTimeLimits(baseCases ?? cases);
@@ -2398,7 +2443,7 @@ export default function App() {
       );
     }
     if (firstDayOn && isFirstDayViewPage(currentRoute)) {
-      return <FirstDayPage view={firstDayView(currentRoute, setup, currentUser.id, cases)} onOpenCase={openCasePage} onOpenInbox={() => navigate('inbox')} />;
+      return <FirstDayPage view={firstDayView(currentRoute, setup, currentUser.id, cases, viewCases)} onOpenCase={openCasePage} onOpenInbox={() => navigate('inbox')} />;
     }
     if (!dayZero || !isDayZeroPage(currentRoute)) return null;
     if (currentRoute === 's2p-cases' && !openCaseId && setupCaseRows.length > 0) {
@@ -2442,6 +2487,8 @@ export default function App() {
     );
   };
 
+  // Access spec section 14: "Enabled for Norvik" on roster cards and profiles; one state update per action.
+  const enablement = enablementControl({ setup, cases, stops, versions: s2pWorkflowVersions }, currentUser, demoNow, (r) => { setSetup(r.setup); setCases(r.cases); setStops(r.stops); void appendLogs(r.logs); setDemoToast(r.toast); });
   const renderPage = () => {
     const dayZeroPage = renderDayZeroPage();
     if (dayZeroPage) return dayZeroPage;
@@ -2459,6 +2506,7 @@ export default function App() {
             onNavigate={navigate}
             onOpenCase={openCasePage}
             onOpenEmployeeProfile={openEmployeeProfile}
+            notRunningEmployees={employeeRunStates(setup, catalogueEmployeeIds())}
           />
         );
       case 'inbox':
@@ -2485,6 +2533,7 @@ export default function App() {
               waitingCount={waitingCount}
               decidedIds={cases.filter((c) => c.status !== 'Needs a person').map((c) => c.id)}
               allRecords={cases}
+              sinceGoLive={sinceGoLiveCases(setup, viewCases)}
               otherDecisions={[
                 ...(firstDayInbox?.otherDecisions ?? []).map((c) => ({ id: c.id, opens: c.id, title: c.title, raised: raisedLine(c) })),
                 ...(firstDayInbox?.requests ?? []).flatMap((r) => (r.caseId ? [{ id: r.id, opens: r.caseId, title: r.text, raised: requestSentLine(r) }] : [])),
@@ -2516,6 +2565,7 @@ export default function App() {
             setupSection={setupSection}
             setupCount={setupItems.length}
             setupAccessLine={setupPersonLine(setup, currentUser.id)}
+            onOpenEmployeeProfile={openEmployeeProfile}
           />
         );
       case 'ask':
@@ -2546,6 +2596,10 @@ export default function App() {
             onOpenEmployeeProfile={openEmployeeProfile}
             cases={cases}
             onOpenCase={openCasePage}
+            workspaceId={activeWorkspaceId}
+            setup={setup}
+            connectedSystems={connectors}
+            onAskToEnable={mayAskToEnable(setup, currentUser.id) ? (id) => { const why = enablement.onAskToEnable(id); if (why) setDemoToast(why); } : undefined}
           />
         );
       case 's2p-cases':
@@ -2592,6 +2646,7 @@ export default function App() {
             tourTargetId={activeTourTargetId}
             cases={cases}
             onOpenEmployeeProfile={openEmployeeProfile}
+            enablement={enablement}
           />
         );
       case 's2p-brief':
@@ -2734,6 +2789,7 @@ export default function App() {
             onOpenPerson={openDirectoryPerson}
             joining={profileJoining(selectedEmployeeId)}
             live={isLive(selectedEmployeeId, cases)}
+            enablement={enablement}
           />
         );
     }
@@ -2848,7 +2904,7 @@ export default function App() {
         switchablePeople={switchablePeople}
         setupPersonLine={(person) => setupPersonLine(setup, person.id)}
       >
-        <SetupCaseOpener.Provider value={openSetupCase}>{renderPage()}</SetupCaseOpener.Provider>
+        <SetupCaseOpener.Provider value={openSetupCase}><EnablementModeContext.Provider value={setup}>{renderPage()}</EnablementModeContext.Provider></SetupCaseOpener.Provider>
       </Shell>
 
       <DemoDrawer

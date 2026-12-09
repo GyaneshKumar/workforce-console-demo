@@ -216,12 +216,21 @@ export interface OperationalCase {
   /**
    * INT-11, IN-01 row 16: a case that only informs the holders of this role (a leaver's access
    * removed, a scope narrowed at a sync). It is in their "For your information" and never counts.
+   * Several roles (a disabled digital employee: the role it ran under and that role's owner): one
+   * item, seen once by a person who holds more than one of them.
    */
-  forInformationOf?: RoleId;
+  forInformationOf?: RoleId | RoleId[];
   /** K19 (Kiran 11.2): made in the new organisation before go-live (dry run, proposes-only trial). Never in an Inbox, badge or figure. */
   rehearsal?: boolean;
   /** K19: "Closed at go-live, rehearsal" once go-live closed it. Read only. */
   closedOutcome?: string;
+  /**
+   * Access spec section 14.3: a case about enabling a digital employee for the organisation: the
+   * information item sent when it was disabled, or the `agent-assignment` case that resumes one of
+   * its former assignments (in "proposes only") after it was enabled again, or "Ask to enable": a
+   * request to the Admin from the flow editor, closed when the Admin enables it or declines.
+   */
+  enablement?: { employeeId: string; kind: 'disabled-notice' | 'resume' | 'ask'; assignmentId?: string; roleId?: RoleId };
 }
 
 /** K9: the proposed change a `config-change` case holds. Nothing takes effect until approval. */
@@ -448,7 +457,7 @@ export interface TourInboxStep {
 export type JoinerTourAction = 'joiner-sync' | 'joiner-try-conflict' | 'joiner-approve';
 
 /** 'switch-on' (D3): Demo controls' "Switch on three more digital employees", when the presenter has not. */
-export type TourStepAction = 'wait-for-evidence' | 'evidence-received' | 'file-refund-claim' | 'switch-on' | SetupTourAction | SetupTourMove | JoinerTourAction;
+export type TourStepAction = 'wait-for-evidence' | 'evidence-received' | 'file-refund-claim' | 'switch-on' | 'disable-tour-employee' | SetupTourAction | SetupTourMove | JoinerTourAction;
 
 export type TourTrackId = 'source-to-pay' | 'admin-workflow' | 'new-organisation' | 'new-person-joins' | 'more-digital-employees';
 

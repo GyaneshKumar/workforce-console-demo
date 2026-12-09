@@ -1,6 +1,13 @@
-import React from 'react';
+import React, { createContext, useContext } from 'react';
 import { modeView } from '../data/digitalEmployeeSteps';
 import type { DigitalEmployeeMode } from '../types/console';
+import { workspaceMode, type EnablementSetup } from '../workspace/enabledEmployees';
+
+/**
+ * QA item 3: the open workspace's enablement records, so every mode on screen follows a resume
+ * ("proposes only") from `workspaceMode`. The App provides it around every page.
+ */
+export const EnablementModeContext = createContext<EnablementSetup | undefined>(undefined);
 
 /**
  * Iris, 9 Dec, point 6: one mode chip per digital employee, then a separate line for what always
@@ -17,7 +24,9 @@ export const EmployeeMode: React.FC<{
   designed?: boolean;
   className?: string;
 }> = ({ employeeId, mode, actsWithinLimitsFor, chipText, designed, className }) => {
-  const v = modeView(employeeId, mode, actsWithinLimitsFor, { designed });
+  const setup = useContext(EnablementModeContext);
+  const m = designed ? { mode, actsWithinLimitsFor } : workspaceMode(setup, employeeId, { mode, actsWithinLimitsFor });
+  const v = modeView(employeeId, m.mode, m.actsWithinLimitsFor, { designed });
   return (
     <span className={`inline-flex flex-col items-start gap-1 min-w-0 ${className ?? ''}`} data-testid="employee-mode">
       <span className={`wc-chip ${chipText ? 'wc-chip-bad' : v.chip === 'Acts within limits' ? 'wc-chip-primary' : 'wc-chip-neutral'}`}>{chipText ?? v.chipText}</span>

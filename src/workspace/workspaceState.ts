@@ -3,6 +3,7 @@ import type { Stops } from '../access/stops';
 import type { PeopleAccessState } from '../components/people/usePeopleAccess';
 import type { S2PWorkflowVersion } from '../data/s2pStageWorkflows';
 import type { SetupState } from '../data/setupData';
+import { isEnabledIn, NOTHING_ENABLED, sampleEnabledEmployees, SAMPLE_ENABLED_BY, type EnabledEmployees } from '../data/setup/enablement';
 import type { InboxDecision, OperationalCase, PersonProfile, ProposalDecision } from '../types/console';
 import { initialConnectors, isWorkspaceConnectors, type WorkspaceConnectors } from './connectors';
 import { WORKSPACE_IDS, workspaceStorageKey, type WorkspaceId, type WorkspaceStore } from './workspace';
@@ -30,6 +31,26 @@ export interface WorkspaceState {
   policy: { versions: S2PWorkflowVersion[]; limitsChangedCount: number };
   /** Connected systems and native connectors: their access, tests, health and tool calls. */
   connectors: WorkspaceConnectors;
+}
+
+/**
+ * Access spec section 14.5: is this digital employee enabled for the workspace's organisation?
+ * The one selector the flow editor's "Objects" list, the set-up stage and every gate read. The
+ * record is `state.setup.enabledEmployees`, held per workspace with the rest of its state, so
+ * enabling in the new organisation never changes the sample.
+ */
+export function isEmployeeEnabled(state: Pick<WorkspaceState, 'setup'>, employeeId: string): boolean {
+  return isEnabledIn(state.setup, employeeId);
+}
+
+/** The enabled records of a workspace saved before section 14: the sample's default, or what its set-up proposed. */
+export function enabledEmployeesOnLoad(id: WorkspaceId, setup: SetupState): EnabledEmployees {
+  if (setup.enabledEmployees) return setup.enabledEmployees;
+  if (id === 'sample' || !setup.running) return sampleEnabledEmployees();
+  const used = [...new Set(setup.digital.assignments.filter((a) => a.status === 'waiting' || a.status === 'approved').map((a) => a.employeeId))];
+  return used.length
+    ? Object.fromEntries(used.map((e) => [e, { enabled: true, by: SAMPLE_ENABLED_BY, at: '2026-06-09T15:50', reason: 'Proposed before enabling was recorded.' }]))
+    : { ...NOTHING_ENABLED };
 }
 
 /**
@@ -108,8 +129,10 @@ export function loadWorkspaces(storage: KeyValueStorage | null): { store: Worksp
   const read = (id: WorkspaceId): WorkspaceState | null => {
     const state = storage ? parseWorkspaceState(storage.getItem(workspaceStateKey(id))) : null;
     if (!state) return null;
+    // Saved before section 14: the enabled records are filled in for the workspace.
+    const withEnabled = state.setup.enabledEmployees ? state : { ...state, setup: { ...state.setup, enabledEmployees: enabledEmployeesOnLoad(id, state.setup) } };
     // A state saved before connectors were held per workspace gets the workspace's own start.
-    return isWorkspaceConnectors(state.connectors) ? state : { ...state, connectors: initialConnectors(id) };
+    return isWorkspaceConnectors(withEnabled.connectors) ? withEnabled : { ...withEnabled, connectors: initialConnectors(id) };
   };
   const stored = storage?.getItem(ACTIVE_WORKSPACE_KEY) ?? null;
   const sample = read('sample');

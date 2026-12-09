@@ -1,3 +1,4 @@
+import { enabledForTest } from './setup/enablement.testkit';
 import { describe, expect, it } from 'vitest';
 import { TOUR_TRACKS } from './mockData';
 import {
@@ -90,7 +91,7 @@ describe('QA item 2: a digital employee whose system is not connected is never l
     const at = states[track!.steps.findIndex((st) => st.action === 'setup-approve-tour-assignment')];
     const rec = setupRecommendations(at).find((r) => r.employeeId === TRADE)!;
     expect(rec.group).toBe('ready-when');
-    const proposed = proposeAssignment(at, MORGAN, rec);
+    const proposed = proposeAssignment(enabledForTest(at), MORGAN, rec);
     expect(proposed.ok).toBe(true);
     if (!proposed.ok) return;
     const c = proposed.next.digital.assignments.find((a) => a.employeeId === TRADE)!;

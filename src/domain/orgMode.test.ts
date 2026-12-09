@@ -1,3 +1,4 @@
+import { enabledForTest } from '../data/setup/enablement.testkit';
 import { describe, expect, it } from 'vitest';
 import { LOG_ENTRIES_BASE, PEOPLE, POST_CYCLE_CASES } from '../data/mockData';
 import {
@@ -113,7 +114,7 @@ function liveNewOrganisation(): SetupState {
   s = ok(approveScreening(screening.ok ? screening.next : s, 'claire-bennett'));
   const rec = setupRecommendations(s).find((r) => r.employeeId === 'emp-match-assistant');
   if (!rec) throw new Error('no recommendation');
-  s = ok(proposeAssignment(s, MORGAN, rec));
+  s = ok(proposeAssignment(enabledForTest(s), MORGAN, rec));
   s = ok(decideAssignment(s, 'claire-bennett', s.digital.assignments[0].id, 'approve', ''));
   s = ok(completeDigitalStage(s));
   // QA 4, item 3: this fixture assigns one digital employee only; any other recommended for Invoice is set aside with "Not now".

@@ -125,6 +125,8 @@ export interface HomeStage {
   live: boolean;
   /** "Digital employee", "Digital employee · proposes only" when every one live here proposes only, or "Manual today". */
   chip: string;
+  /** QA item 1: a digital employee that would run here and does not now: "Exceptions analyst disabled · 5.1, 5.2 by hand". */
+  notRunning: string[];
   /** "2 waiting on Supplier master lead"; empty when nobody is waited on. */
   waiting: { count: number; onWhom: string; text: string }[];
 }
@@ -160,17 +162,78 @@ export function orderStageLine(cases: readonly OperationalCase[]): string {
   return `${po} ${lowerFirst(c.status)}`;
 }
 
-/** The steps as they read in this state: those of a switched-on digital employee are live (D3). */
-export function liveStepsOf(cases: readonly OperationalCase[]) {
+/**
+ * The steps as they read in this state: those of a switched-on digital employee are live (D3).
+ * Access spec section 14.3: a step whose digital employee may not run (disabled for the
+ * organisation, or paused since) is done by people, so it is not live (`notRunning`: names).
+ */
+export function liveStepsOf(cases: readonly OperationalCase[], notRunning: NotRunningInput = []) {
   const names = switchedOnNames(cases);
-  return ALL_S2P_STEPS.map((st) => withSwitchedOnStep(st, names)).filter((st) => st.live);
+  const off = notRunningNames(notRunning);
+  return ALL_S2P_STEPS.map((st) => withSwitchedOnStep(st, names)).filter((st) => st.live && !(st.digitalEmployee && off.includes(st.digitalEmployee)));
+}
+
+/**
+ * How a digital employee stands in the open workspace (`employeeRunStates` in
+ * workspace/enabledEmployees.ts). A bare name means it is not running.
+ */
+export interface EmployeeRunStateInput {
+  name: string;
+  running: boolean;
+  why?: string;
+  byHandRole?: string;
+  proposesOnly?: boolean;
+}
+export type NotRunningInput = readonly (string | EmployeeRunStateInput)[];
+
+const asRunState = (x: string | EmployeeRunStateInput): EmployeeRunStateInput => (typeof x === 'string' ? { name: x, running: false } : x);
+/** The names of the digital employees that are not running now. */
+export const notRunningNames = (input: NotRunningInput): string[] => input.map(asRunState).filter((x) => !x.running).map((x) => x.name);
+
+/**
+ * QA item 1: the one count of steps and live steps that Home shows ("23 steps (5 live)"), from
+ * the same live steps as the stage strip, and what is not running, in words.
+ */
+export function s2pStepCounts(cases: readonly OperationalCase[], notRunning: NotRunningInput = []): { total: number; live: number; notRunningLine: string | null } {
+  const total = ALL_S2P_STEPS.length;
+  const live = liveStepsOf(cases, notRunning).length;
+  const byHand = liveStepsOf(cases).filter((st) => st.digitalEmployee && notRunningNames(notRunning).includes(st.digitalEmployee));
+  const lines = notRunning.map(asRunState).filter((x) => !x.running).flatMap((x) => {
+    const codes = byHand.filter((st) => st.digitalEmployee === x.name).map((st) => st.code);
+    return codes.length ? [`${x.name} ${x.why ?? 'not running'}: ${codes.join(', ')} done by ${x.byHandRole ?? 'people'} by hand`] : [];
+  });
+  return { total, live, notRunningLine: lines.length ? lines.join('; ') : null };
+}
+
+/**
+ * QA item 1: per stage, the chip naming a digital employee that would run a live step here and
+ * does not now: "Exceptions analyst disabled · 5.1, 5.2 by hand".
+ */
+export function stageNotRunningChips(stageIndex: number, cases: readonly OperationalCase[], notRunning: NotRunningInput = []): string[] {
+  const off = notRunning.map(asRunState).filter((x) => !x.running);
+  const wouldRun = liveStepsOf(cases).filter((st) => st.stageIndex === stageIndex && st.digitalEmployee);
+  return off.flatMap((x) => {
+    const codes = wouldRun.filter((st) => st.digitalEmployee === x.name).map((st) => st.code);
+    return codes.length ? [`${x.name} ${x.why ?? 'not running'} · ${codes.join(', ')} by hand`] : [];
+  });
+}
+
+/** Mode of a digital employee on Home: "proposes only" since a resume, otherwise its job card's. */
+function homeModeOf(name: string, notRunning: NotRunningInput) {
+  if (notRunning.map(asRunState).some((x) => x.name === name && x.running && x.proposesOnly)) return 'proposes-only' as const;
+  return SOURCE_TO_PAY_ROSTER.find((e) => e.name === name)?.mode;
 }
 
 /**
  * The six stages. `waitingCases` are the decisions listed under the strip, so the "waiting
  * on" lines add up to that list: grouped by stage, then by who holds the case.
  */
-export function homeStages(cases: readonly OperationalCase[], waitingCases: readonly OperationalCase[], people: readonly NamedPerson[]): HomeStage[] {
+export function homeStages(
+  cases: readonly OperationalCase[],
+  waitingCases: readonly OperationalCase[],
+  people: readonly NamedPerson[],
+  notRunning: NotRunningInput = [],
+): HomeStage[] {
   return S2P_STAGE_NAMES.map((name, i) => {
     let line = STORY.stageStrip.find((r) => r.stage === name)?.line ?? '';
     if (name === 'Order') line = orderStageLine(cases);
@@ -182,11 +245,11 @@ export function homeStages(cases: readonly OperationalCase[], waitingCases: read
       groups.set(who, (groups.get(who) ?? 0) + 1);
     }
     const waiting = [...groups].map(([onWhom, count]) => ({ count, onWhom, text: `${count} waiting on ${onWhom}` }));
-    const liveHere = liveStepsOf(cases).filter((st) => st.stageIndex === i + 1 && st.digitalEmployee);
-    const modes = liveHere.map((st) => SOURCE_TO_PAY_ROSTER.find((e) => e.name === st.digitalEmployee)?.mode);
+    const liveHere = liveStepsOf(cases, notRunning).filter((st) => st.stageIndex === i + 1 && st.digitalEmployee);
+    const modes = liveHere.map((st) => homeModeOf(st.digitalEmployee as string, notRunning));
     const live = liveHere.length > 0;
     const chip = !live ? 'Manual today' : modes.every((m) => m === 'proposes-only') ? 'Digital employee · proposes only' : 'Digital employee';
-    return { number: i + 1, name, line, live, chip, waiting };
+    return { number: i + 1, name, line, live, chip, notRunning: stageNotRunningChips(i + 1, cases, notRunning), waiting };
   });
 }
 
@@ -278,8 +341,8 @@ export interface HomeDigitalEmployee {
   health: 'Healthy' | 'Attention' | 'Stopped';
 }
 
-export function homeDigitalEmployees(emergencyStop: boolean, cases: readonly OperationalCase[] = []): HomeDigitalEmployee[] {
-  const order = [...new Set(liveStepsOf(cases).filter((s) => s.digitalEmployee).map((s) => s.digitalEmployee as string))];
+export function homeDigitalEmployees(emergencyStop: boolean, cases: readonly OperationalCase[] = [], notRunning: NotRunningInput = []): HomeDigitalEmployee[] {
+  const order = [...new Set(liveStepsOf(cases, notRunning).filter((s) => s.digitalEmployee).map((s) => s.digitalEmployee as string))];
   return order.flatMap((name) => {
     const emp = SOURCE_TO_PAY_ROSTER.find((e) => e.name === name);
     if (!emp) return [];

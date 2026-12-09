@@ -34,8 +34,10 @@ export function useCaseLifecycle(input: {
   toast: (text: string) => void;
   /** K8: is this digital employee stopped? It then raises no case and writes no line; people still decide. */
   isStopped?: (employeeId: string) => boolean;
+  /** Access spec section 14.3 points 4 and 5: disabled for the organisation; its requests wake nothing. */
+  isDisabled?: (employeeId: string) => boolean;
 }) {
-  const { cases, setCases, setLogs, toast, isStopped } = input;
+  const { cases, setCases, setLogs, toast, isStopped, isDisabled } = input;
   const now = useSyncExternalStore(subscribeDemoClock, demoNow);
   const seq = useRef(0);
 
@@ -128,8 +130,8 @@ export function useCaseLifecycle(input: {
   /** Access spec section 10, R14: "Done" or "Cannot do" on a request in the Inbox. */
   const completeRequestNow = useCallback(
     (caseId: string, requestId: string, person: AccessPerson, outcome: RequestOutcome, reason: string) =>
-      commit(completeRequest(cases, caseId, requestId, person, outcome, reason, now, PEOPLE), 'request'),
-    [cases, now, commit],
+      commit(completeRequest(cases, caseId, requestId, person, outcome, reason, now, PEOPLE, { isDisabled }), 'request'),
+    [cases, now, commit, isDisabled],
   );
   const reset = useCallback(() => resetDemoClock(), []);
 

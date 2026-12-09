@@ -33,7 +33,7 @@ export type SwitchOnResult =
 /** Section 5, item 7. */
 export const SWITCH_ON_TOAST = "Three digital employees switched on. Four new items are in people's Inboxes.";
 /** Section 5: helper text of the Demo controls action, and its line once used. */
-export const SWITCH_ON_HELP = "Sourcing analyst, Buying assistant and Payments & close analyst start in proposes only. Each sends its first work to a person's Inbox.";
+export const SWITCH_ON_HELP = "Sourcing analyst, Buying assistant and Payments & close analyst go live and are enabled for Norvik by the Admin signed in, with a reason. They start in proposes only. Each sends its first work to a person's Inbox.";
 export const SWITCH_ON_DONE = 'Switched on. Reset the demo to switch them off.';
 
 const NEW_IDS = SWITCH_ON_CASES.map((c) => c.id);

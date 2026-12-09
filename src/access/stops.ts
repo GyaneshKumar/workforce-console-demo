@@ -15,6 +15,12 @@ export interface Stops {
   processes: FlowId[];
   /** Ids of stopped digital employees. */
   employees: string[];
+  /**
+   * Access spec section 14.3: why a digital employee in `employees` is stopped, when it is not the
+   * stop control itself: "disabled for the organisation". Such a stop is lifted only when the owner
+   * of its role approves resuming it, never by "Resume" on the stop control.
+   */
+  causes?: Record<string, string>;
 }
 
 export const NO_STOPS: Stops = { all: false, processes: [], employees: [] };
@@ -147,6 +153,10 @@ export function requestStop(
   const problem = stopRequestProblem(input);
   if (problem) return { ok: false, why: problem };
   const label = stopTargetLabel(target);
+  const cause = target.level === 'employee' ? stops.causes?.[target.employee.id] : undefined;
+  if (cause && !input.on) {
+    return { ok: false, why: `${label} is stopped because it was ${cause}. It resumes only when the owner of its role approves resuming it.` };
+  }
   if (isTargetStopped(stops, target) === input.on) {
     return { ok: false, why: input.on ? `${label} is already stopped.` : `${label} is not stopped.` };
   }

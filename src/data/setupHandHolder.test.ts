@@ -1,3 +1,4 @@
+import { enabledForTest } from './setup/enablement.testkit';
 import { describe, expect, it } from 'vitest';
 import { TOUR_TRACKS } from './mockData';
 import {
@@ -47,12 +48,14 @@ import { setFirstDayClock, demoNow } from '../utils/demoClock';
 import { requestsFor } from '../access/requests';
 import {
   acceptGapRefusal,
+  enableEmployee,
   goLiveChecks,
   setupAccessPerson,
   setupExceptionHoldings,
   setupHolds,
   setupRoleGapLines,
   sponsorHoldsTopByContract,
+  policyChainBlock,
 } from './setupData';
 import { ROLES } from './access/roles';
 import type { RoleId } from '../types/access';
@@ -101,7 +104,8 @@ function actOn(s: SetupState, item: SetupInboxItem): SetupStep | null {
     case 'carry-out':
       return carryOutGoLive(s, p);
     case 'role-gap': {
-      if (noHand || s.stage < handFromStage) return null;
+      // Kiran 14.7: when the policy stage stops for this role, the Admin fills it then, not at go-live.
+      if (noHand || (s.stage < handFromStage && policyChainBlock(s)?.roleId !== item.roleId)) return null;
       if (!item.roleId || s.people.requests[item.roleId]?.status === 'waiting') return null;
       // The first person read from the kept groups whose request its owner can approve (no conflict).
       for (const c of byHandCandidates(s)) {
@@ -125,7 +129,7 @@ function lateMove(s: SetupState, path: Exclude<LatePath, null>): SetupStep | nul
   const step =
     path === 'not-now'
       ? declineRecommendation(s, MORGAN, rec, 'Exceptions are checked in the ERP by the AP team for now')
-      : proposeAssignment(s, MORGAN, { employeeId: rec.employeeId, roleId: rec.roleId });
+      : proposeAssignment(enabledForTest(s), MORGAN, { employeeId: rec.employeeId, roleId: rec.roleId });
   if (step.ok) lateSeen.push({ state: s, step });
   return step;
 }
@@ -199,7 +203,7 @@ describe('a holder approved by hand is a full holder everywhere (QA PR18 blocker
     ['SG-Finance-Controllers', 'controller', 'grace-lindqvist', 'Grace Lindqvist'],
     ['SG-AP-Leads', 'ap-lead', 'marta-nowak', 'Marta Nowak'],
   ] as const) {
-    it(`without ${group}, ${name} filled by hand at go-live signs, switches in, owns the first-day cases`, () => {
+    it(`without ${group}, ${name} filled by hand (Controller: when the policy stage stops; AP lead: at go-live) signs, switches in, owns the first-day cases`, () => {
       handKey = key;
       const run = driveToGoLive(group, 'propose');
       handKey = '';
@@ -246,6 +250,11 @@ describe('a set-aside digital employee can be proposed after go-live (QA PR18 it
     const owner = openSetupInboxItems(s).find((i) => i.id === 'REQ-EXC-0001')!.deciderIds[0];
     // The owner may not propose; the row names who can.
     expect(proposeRefusal(s, owner, { employeeId: rec.employeeId, roleId: rec.roleId })).toBe(PROPOSE_ADMIN_ONLY);
+    // Access spec section 14.1: set aside, it was never enabled; the Admin enables it, then proposes.
+    expect(proposeRefusal(s, MORGAN, { employeeId: rec.employeeId, roleId: rec.roleId })).toMatch(/is not enabled for Norvik, so it cannot be proposed/);
+    const enabled = enableEmployee(s, MORGAN, rec.employeeId, 'The AP lead asked for it after go-live');
+    if (!enabled.ok) throw new Error(enabled.reason);
+    s = enabled.next;
     expect(proposeRefusal(s, MORGAN, { employeeId: rec.employeeId, roleId: rec.roleId })).toBeNull();
     const proposed = proposeAssignment(s, MORGAN, { employeeId: rec.employeeId, roleId: rec.roleId });
     if (!proposed.ok) throw new Error(proposed.reason);
@@ -409,7 +418,7 @@ describe('QA PR18 t3 B: an assignment request raised after go-live reads the sam
       try {
         expect(demoNow()).toBe(FIRST_DAY_CLOCK);
         const rec = setupRecommendations(s).find((r) => r.employeeId === 'emp-match-assistant')!;
-        const proposed = proposeAssignment(s, MORGAN, { employeeId: rec.employeeId, roleId: rec.roleId }, withClock ? demoNow() : undefined);
+        const proposed = proposeAssignment(enabledForTest(s), MORGAN, { employeeId: rec.employeeId, roleId: rec.roleId }, withClock ? demoNow() : undefined);
         if (!proposed.ok) throw new Error(proposed.reason);
         s = proposed.next;
         const a = s.digital.assignments.at(-1)!;
@@ -427,4 +436,38 @@ describe('QA PR18 t3 B: an assignment request raised after go-live reads the sam
       }
     });
   }
+});
+
+import { sinceGoLiveCases } from '../domain/orgMode';
+
+describe('QA noor2 item 1: Home, Inbox and Cases count the same cases since go-live', () => {
+  const run = driveToGoLive('SG-No-Such-Group', null);
+  const cycle = runFirstCycle(run.state);
+  const s = run.firstDay ?? (cycle.ok ? cycle.next : run.state);
+  const records = firstDayCaseRecords(s);
+  const ids = firstDayCases(s).map((c) => c.id);
+
+  it('on the first day by hand: the 5 first-cycle cases, all open, and Home says 5', () => {
+    const rows = sinceGoLiveCases(s, casesInView(records, ids));
+    expect(rows.map((r) => r.id)).toEqual(['S2P-0001', 'S2P-0002', 'S2P-0003', 'S2P-0004', 'S2P-0005']);
+    expect(rows.every((r) => r.firstCycle && r.open)).toBe(true);
+    const home = firstDayView('home', s, 'david-patel', records, casesInView(records, ids));
+    expect(home.cases).toHaveLength(5);
+    expect(home.status).toMatch(/, 5 cases raised since go-live\.$/);
+  });
+
+  it('two working days on, S2P-0006 (the request to record the receipts) is a real case: Home counts and explains it', () => {
+    const raised = waitingReceiptRequestCase(s, records, MONTH_END_PASSED_CLOCK)!;
+    expect(raised.id).toBe('S2P-0006');
+    const all = [...records, raised];
+    const view = casesInView(all, [...ids, raised.id]);
+    const rows = sinceGoLiveCases(s, view);
+    expect(rows.map((r) => r.id)).toEqual(view.map((c) => c.id).sort());
+    const later = rows.find((r) => r.id === 'S2P-0006')!;
+    expect(later).toMatchObject({ firstCycle: false, open: true });
+    expect(later.line).toMatch(/^Request to (Receiving clerk|AP lead)( \(.+\))? · raised .+ by Exceptions analyst · still open$/);
+    const home = firstDayView('home', s, 'david-patel', all, view);
+    expect(home.cases.map((c) => c.id)).toEqual(rows.map((r) => r.id));
+    expect(home.status).toMatch(/, 6 cases raised since go-live \(5 from the first cycle, then S2P-0006, still open\)\.$/);
+  });
 });
