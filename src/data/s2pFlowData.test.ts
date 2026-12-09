@@ -132,7 +132,7 @@ describe('Source to Pay stages and steps (build spec section 2)', () => {
       expect(codes.has(a.toStepId), a.id).toBe(true);
     }
     expect(arrows).toContainEqual(expect.objectContaining({ fromStepId: '5.3', toStepId: '4.1', label: 'receipt missing or short' }));
-    expect(arrows).toContainEqual(expect.objectContaining({ fromStepId: '2.7', toStepId: '2.3', label: 'sent back for documents' }));
+    expect(arrows).toContainEqual(expect.objectContaining({ fromStepId: '2.7', toStepId: '2.3', label: 'asked for documents' }));
   });
 });
 
@@ -262,7 +262,7 @@ describe('Whole map arrows (analyst answers 13.1)', () => {
     expect(find('1.3', '3.1')).toMatchObject({ kind: 'main', label: 'supplier and price already agreed' });
     expect(find('1.3', '2.1')).toMatchObject({ kind: 'branch', label: 'new supplier or new price' });
     expect(find('2.7', '3.1')).toMatchObject({ kind: 'branch', label: 'supplier active' });
-    expect(find('2.7', '2.3')).toMatchObject({ kind: 'back', label: 'sent back for documents' });
+    expect(find('2.7', '2.3')).toMatchObject({ kind: 'back', label: 'asked for documents' });
     for (const [a, b] of [['2.1', '2.2'], ['2.2', '2.3'], ['2.3', '2.4'], ['2.4', '2.5'], ['2.5', '2.6'], ['2.6', '2.7']]) {
       expect(find(a, b)).toBeDefined();
     }

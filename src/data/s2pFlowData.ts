@@ -446,7 +446,7 @@ export const S2P_STAGES: S2PStage[] = [
       },
     ],
     backArrows: [
-      { id: 'b-2', fromStepId: '2.7', toStepId: '2.3', label: 'sent back for documents' },
+      { id: 'b-2', fromStepId: '2.7', toStepId: '2.3', label: 'asked for documents' },
     ],
   },
   {
@@ -722,7 +722,7 @@ export const S2P_STAGES: S2PStage[] = [
       },
     ],
     backArrows: [
-      { id: 'b-6', fromStepId: '6.2', toStepId: '6.1', label: 'sent back for changes' },
+      { id: 'b-6', fromStepId: '6.2', toStepId: '6.1', label: 'asked for changes' },
     ],
   },
 ];

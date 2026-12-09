@@ -209,9 +209,8 @@ describe('"Returned" and "Sent back" leave every screen', () => {
       // log sentences ("sent back", "sent it back", "the sent-back request", "returned the case").
       // The kind literal 'sent-back' and identifiers (sentBack) may stay; "Send back to <who>" is an
       // action a person presses, not a state, and "back by <date>" / "Back to Home" do not match.
-      // A process flow's rework arrow keeps the analyst's label (rohan-s2p-process.md section 2):
-      // it names a path in the flow, not the state of a case.
-      const verbs = stripped.replace(/'[a-z-]*sent-back[a-z-]*'/g, '').replace(/label: 'sent back for \w+'/g, '');
+      // PR 17 QA item 4: the process flow's rework arrows use the same words ("asked for changes").
+      const verbs = stripped.replace(/'[a-z-]*sent-back[a-z-]*'/g, '');
       for (const m of verbs.matchAll(LEFTOVER_FORMS)) hits.push(`${f}: ${m[0].trim()}`);
     }
     expect(hits).toEqual([]);

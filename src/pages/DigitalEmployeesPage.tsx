@@ -248,6 +248,7 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
                   <div className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
                     Runs under {ROLES_BY_ID[des.runsUnderRoleId].name}
                   </div>
+                  <EmployeeMode employeeId={des.id} mode={des.mode} designed />
                   <p className="text-[15px] leading-relaxed wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
                     {des.plannedJob}
                   </p>

@@ -250,8 +250,10 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
           </h3>
           <p className="text-[13px] mt-0.5" style={{ color: 'var(--wc-navy-muted)' }}>
             {/* PR 17 item 2: worded per mode, so it never contradicts the mode line ("Runs its steps itself"). */}
-            It sees what the {role.name} sees.{' '}
-            {profile.mode === 'acts-within-limits'
+            {isLive ? `It sees what the ${role.name} sees.` : `Once live, it would see what the ${role.name} sees.`}{' '}
+            {!isLive
+              ? 'It would prepare and propose; a person would decide every case it raises. It never approves a change or stops a digital employee.'
+              : profile.mode === 'acts-within-limits'
               ? 'Within its limits it carries out its steps itself; every case it raises is decided by a person. It never approves a change or stops a digital employee.'
               : 'It prepares and proposes; a person decides every case it raises. It never approves a change or stops a digital employee.'}
           </p>
@@ -264,7 +266,14 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
           <div className="min-w-0">
             <dt className="wc-label">Mode</dt>
             <dd className="text-[15px] font-medium">
-              {isLive ? <EmployeeMode employeeId={profile.id} mode={profile.mode} /> : DESIGNED_NOT_LIVE}
+              {isLive ? (
+                <EmployeeMode employeeId={profile.id} mode={profile.mode} />
+              ) : (
+                <span className="flex flex-col items-start gap-1">
+                  <span>{DESIGNED_NOT_LIVE}</span>
+                  <EmployeeMode employeeId={profile.id} mode={profile.mode} designed />
+                </span>
+              )}
             </dd>
           </div>
           <div className="min-w-0">
