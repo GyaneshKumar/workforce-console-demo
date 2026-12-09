@@ -2241,8 +2241,9 @@ export default function App() {
     [viewCases, currentUser]
   );
 
+  // Kiran 12: incidents belong to a workspace: counted from its own agent-incident cases.
   const supervisorIncidentCount = SUPERVISOR_INCIDENTS.filter(
-    (incident) => incident.process === 'source-to-pay'
+    (incident) => incident.process === 'source-to-pay' && viewCases.some((c) => c.id === incident.caseId)
   ).length;
 
   const activeTourTargetId = tourOpen
