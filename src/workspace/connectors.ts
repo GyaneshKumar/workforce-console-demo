@@ -7,6 +7,8 @@ import {
 import {
   SYSTEM_ACCESS_LEVELS,
   SYSTEMS_LOG_DAY,
+  catalogueEntry,
+  workingAssignments,
   connectableSystem,
   connectedSystemIds,
   systemConnection,
@@ -28,6 +30,14 @@ export interface WorkspaceConnectors {
   mcpServers: McpServerRecord[];
   accessMatrix: Record<string, Record<string, AccessLevel>>;
   toolCalls: ToolCallLogEntry[];
+  /** QA item 7: the last "Test connection" result of each connector, kept with the workspace. */
+  tests?: Record<string, ConnectorTestResult>;
+}
+
+export interface ConnectorTestResult {
+  ok: boolean;
+  message: string;
+  checkedAt: string;
 }
 
 /** The sample's connectors, as seeded (fresh copies, so a change never reaches the seed). */
@@ -110,4 +120,25 @@ export function withSetupConnectors(current: WorkspaceConnectors, setup: Pick<Se
     .filter((id) => !have.has(setupConnectorId(id)))
     .map((id) => connectorFromSetup(setup, id));
   return added.length === 0 ? current : { ...current, systems: [...current.systems, ...added] };
+}
+
+/** QA item 1: the digital employees assigned in a new organisation: approved in its set-up and not paused. */
+export function setupAssignedEmployeeIds(setup: Pick<SetupState, 'digital' | 'joining'>): string[] {
+  return workingAssignments(setup).map((a) => a.employeeId);
+}
+
+const SETUP_ACCESS_LEVEL: Record<string, AccessLevel> = { 'read-only': 'Read', 'read-and-propose': 'Propose' };
+
+/**
+ * QA item 3: a new organisation's tool access, worked out from its set-up: each assigned digital
+ * employee reaches each connected system it needs, at the access chosen in the Systems stage.
+ */
+export function setupAccessMatrix(setup: Pick<SetupState, 'systems' | 'digital' | 'joining'>): Record<string, Record<string, AccessLevel>> {
+  const connected = new Set<string>(connectedSystemIds(setup));
+  return Object.fromEntries(
+    setupAssignedEmployeeIds(setup).map((employeeId) => {
+      const needs = (catalogueEntry(employeeId)?.needsSystemIds ?? []).filter((id): id is ConnectableSystemId => connected.has(id));
+      return [employeeId, Object.fromEntries(needs.map((id) => [setupConnectorId(id), SETUP_ACCESS_LEVEL[systemConnection(setup, id)?.access ?? 'read-only'] ?? 'Read']))];
+    }),
+  );
 }

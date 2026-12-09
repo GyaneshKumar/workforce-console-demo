@@ -192,7 +192,7 @@ import {
 import { dryRunRehearsalCases } from './workspace/rehearsal';
 import { loadWorkspaces, saveWorkspaces, type WorkspaceState } from './workspace/workspaceState';
 import { setupLogTab } from './workspace/changeHistory';
-import { emptyConnectors, initialConnectors, sampleConnectors, withSetupConnectors, type WorkspaceConnectors } from './workspace/connectors';
+import { emptyConnectors, initialConnectors, sampleConnectors, setupAccessMatrix, setupAssignedEmployeeIds, withSetupConnectors, type WorkspaceConnectors } from './workspace/connectors';
 import { sampleJuneLogDrafts } from './workspace/replay';
 import { LiveOrganisationPage } from './pages/organisation/LiveOrganisationPage';
 import { EmptyOrganisationPrompt, LeaveSetupTourPrompt, ResetWorkspacePrompt } from './components/setup/OrgStatePrompts';
@@ -2522,8 +2522,12 @@ export default function App() {
             tourTargetId={activeTourTargetId}
             connectors={connectors}
             seededSystemsConnected={activeWorkspaceId === 'sample'}
+            assignedEmployeeIds={activeWorkspaceId === 'sample' ? undefined : setupAssignedEmployeeIds(setup)}
+            key={activeWorkspaceId}
+            savedTestResults={wsConnectors.tests}
+            onSaveTestResult={(id, result) => setWsConnectors((w) => ({ ...w, tests: { ...w.tests, [id]: result } }))}
             mcpServers={mcpServers}
-            accessMatrix={accessMatrix}
+            accessMatrix={activeWorkspaceId === 'sample' ? accessMatrix : { ...setupAccessMatrix(setup), ...accessMatrix }}
             toolCalls={toolCalls}
             onDisableConnector={handleDisableConnector}
             onRegisterMcpServer={handleRegisterMcpServer}
