@@ -103,18 +103,41 @@ describe('CFO tour (rohan-s2p-process.md section 5, iris UI-08)', () => {
 describe('Admin tour', () => {
   const admin = track('admin-workflow');
 
-  it('keeps its five steps in order, signed in as Morgan Ellis', () => {
+  it('has seven cards in order, signed in as Morgan Ellis: the five it had and two that show the new editor', () => {
     expect(admin.personaId).toBe('morgan-ellis');
     expect(admin.steps.map((s) => s.targetId)).toEqual([
       'tour-s2p-edit-btn',
       'tour-s2p-editor-palette',
       'tour-s2p-decision-props',
+      'tour-s2p-decision-props',
+      'tour-s2p-decision-props',
       'tour-s2p-approval-props',
-      'tour-s2p-save-version',
+      'tour-s2p-decision-props',
+    ]);
+    expect(admin.steps.map((s) => s.stepNumber)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(admin.steps.map((s) => s.title)).toEqual([
+      'Only admins can edit',
+      'Everything you can add is in Objects',
+      'Drag an object onto the canvas',
+      'Draw a connector from a side dot',
+      'Auto arrange lays the stage out',
+      'Who decides, and when',
+      'Publish once nothing is left to fix',
     ]);
   });
 
-  it('step 3 highlights the palette and the canvas together and keeps its caption (answer 6, 8 December)', () => {
+  it("uses the flow editor's own words, not the old palette's (QA polish)", () => {
+    const text = admin.steps.map((s) => `${s.title} ${s.body} ${s.targetLabel}`).join(' ');
+    for (const word of ['Objects', 'Publish', 'side dot', 'Auto arrange', 'things to fix', 'Insert here']) expect(text).toContain(word);
+    expect(text).not.toMatch(/\bConnectors\b|\bpalette\b|\bSave\b|\bsaving\b/);
+    expect(`${admin.description} ${admin.completionBody}`).not.toMatch(/\bsave/i);
+  });
+
+  it('is self-guided: each card says what to do on the screen, or what Next does', () => {
+    for (const s of admin.steps) expect(s.body).toMatch(/\b(Try it|Press Next|press Next|The tour)\b/);
+  });
+
+  it('the Objects-and-canvas cards highlight the palette and the canvas together (answer 6, 8 December)', () => {
     // The flow editor (9 December) draws "Objects", the canvas and "Properties"; the page opens it in edit mode.
     const page = readFileSync(join(__dirname, '../pages/SourceToPayFlowPage.tsx'), 'utf8');
     expect(page).toContain('<FlowEditor');
@@ -126,7 +149,6 @@ describe('Admin tour', () => {
     expect(wrapped).toContain('<FlowCanvas');
     expect(wrapped).not.toContain('Properties');
     expect(wrapped).not.toContain('{properties}');
-    expect(admin.steps[2].title).toBe('Rules are conditions, not code');
   });
 });
 

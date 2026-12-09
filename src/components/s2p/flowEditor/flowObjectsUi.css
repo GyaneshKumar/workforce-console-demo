@@ -501,20 +501,131 @@
   font-size: 13px;
 }
 
-/* One line per object (Iris "Layout and labels"): the full text is in the row's tooltip. */
+/* Name and description readable: up to two lines each, the whole text in the row's tooltip (QA polish). */
 .fe-objects-rich .fe-obj {
   padding: 6px 8px;
-  align-items: center;
+  align-items: flex-start;
 }
 .fe-objects-rich .fe-obj-text {
   flex: 1;
 }
+.fe-objects-rich .fe-obj-name,
 .fe-objects-rich .fe-obj-line {
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+}
+.fe-objects-hint {
+  margin: -2px 14px 6px;
+  font-size: 11.5px;
+  letter-spacing: -0.005em;
+  line-height: 1.35;
+  color: var(--wc-muted);
+}
+.fe-obj-subhead-toggle {
+  width: 100%;
+  align-items: center;
+  border-radius: 8px;
+  cursor: pointer;
+  text-align: left;
+}
+.fe-obj-subhead-toggle:hover:not(:disabled) {
+  background: var(--wc-hover);
+  color: var(--wc-ink);
+}
+.fe-obj-subhead-toggle:disabled {
+  cursor: default;
+}
+.fe-obj-subhead-toggle:focus-visible {
+  outline: 2px solid var(--wc-primary);
+  outline-offset: 1px;
+}
+/* The "Enable" or "Ask to enable" link sits on its own line under the row's text. */
+.fe-obj-disabled-wrap.has-fix .fe-obj {
+  padding-bottom: 24px;
+}
+.fe-obj-disabled-wrap .fe-obj-ask {
+  left: 46px;
+  right: auto;
+  bottom: 6px;
+}
+.fe-obj-ask:focus-visible {
+  outline: 2px solid var(--wc-primary);
+  outline-offset: 2px;
+  border-radius: 3px;
 }
 .fe-objects-rich .fe-obj-icon {
   width: 28px;
   height: 28px;
+}
+
+/* Properties: a required field a new box still needs (role, system, limit, time limit). */
+.fe-field-missing .wc-control {
+  border-color: var(--wc-bad) !important;
+  box-shadow: 0 0 0 2px var(--wc-bad-soft);
+}
+.fe-field-missing > label > span:first-child {
+  color: var(--wc-bad) !important;
+}
+.fe-field-missing-note {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--wc-bad);
+}
+
+/* ---------- Box text at 75 to 82% (QA polish): sizes follow --fe-tb (FlowBoxVisual textBoost) ---------- */
+.fe-box .fe-box-kicker {
+  font-size: calc(11px * var(--fe-tb, 1));
+  letter-spacing: 0.06em;
+  line-height: 1.3;
+  color: var(--wc-muted);
+}
+.fe-box .fe-box-title {
+  font-size: calc(14px * var(--fe-tb, 1));
+}
+.fe-box .fe-box-subline {
+  font-size: calc(12.5px * var(--fe-tb, 1));
+}
+.fe-box-pill .fe-box-title {
+  font-size: calc(13.5px * var(--fe-tb, 1));
+}
+/* The problem badge sits on the top right corner: the kind label (or a compact title) keeps clear of it. */
+.fe-box.has-badge .fe-box-kicker,
+.fe-box.has-badge.is-compact .fe-box-title {
+  padding-right: 12px;
+}
+.fe-box.has-badge.is-selected .fe-box-kicker,
+.fe-box.has-badge.is-selected.is-compact .fe-box-title {
+  padding-right: 26px;
+}
+/* Hover: a subtle lift. Not while dragging, nor for a preview or a ghost. */
+.fe-box:not(.is-preview):not(.is-ghost):not(.fe-box-decision):hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px var(--wc-shadow-color);
+}
+.fe-box.is-selected:not(.is-preview):not(.fe-box-decision):hover {
+  box-shadow: 0 0 0 3px var(--wc-primary-soft), 0 4px 12px var(--wc-shadow-color);
+}
+.fe-box-decision:not(.is-preview):not(.is-ghost):hover {
+  transform: translateY(-1px);
+}
+.fe-box-decision:not(.is-preview):not(.is-ghost):hover .fe-box-shape polygon {
+  filter: drop-shadow(0 4px 6px var(--wc-shadow-color));
+}
+.fe-canvas .react-flow__node.dragging .fe-box,
+.fe-canvas .react-flow__node.dragging .fe-box:hover {
+  transform: none;
+}
+.fe-box {
+  transition: box-shadow 140ms ease, border-color 140ms ease, opacity 140ms ease, transform 140ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fe-box:hover,
+  .fe-box-decision:hover {
+    transform: none !important;
+  }
 }

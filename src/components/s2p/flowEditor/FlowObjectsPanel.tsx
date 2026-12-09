@@ -51,6 +51,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
+import { ROUTE_PATHS } from '../../../data/mockData';
 import { OBJECT_REFUSED_EVENT, type FlowObjectGroup, type FlowObjectItem, type ObjectRefusedDetail } from './objectTypes';
 import './flowObjectsUi.css';
 
@@ -64,6 +65,8 @@ interface FlowObjectsPanelProps {
   suppressClick: React.MutableRefObject<boolean>;
   /** FE-06 "Ask to enable" on a digital employee that is not enabled. The link shows only when given. */
   onAskToEnable?: (employeeId: string) => void;
+  /** FE-06 "Enable", for a person who may enable: opens that digital employee's switch. Wins over "Ask to enable". */
+  onEnableEmployee?: (employeeId: string) => void;
 }
 
 /** The catalogue's icon names (src/data/flowObjects.ts), mapped to lucide icons. */
@@ -140,6 +143,21 @@ function ItemIcon({ item }: { item: FlowObjectItem }) {
 
 const bare = (s: string) => s.replace(/\.\s*$/, '');
 
+/** The row's tooltip: its whole name and description, then what it does. */
+export function objectRowTitle(item: FlowObjectItem): string {
+  const head = `${item.name}: ${bare(item.line)}${item.hint ? `. ${bare(item.hint)}` : ''}.`;
+  if (item.disabled) return `${head} ${item.disabledReason ?? ''}`.trim();
+  const how = item.hint && item.employeeId
+    ? 'Dropping it in this stage is refused.'
+    : item.readyMade
+      ? 'Drag onto the canvas, or press Enter to add the whole group.'
+      : 'Drag onto the canvas, or press Enter to add.';
+  return `${head} ${how}`;
+}
+
+/** Rows and group headers the arrow keys move between, in list order. */
+const NAV_SELECTOR = '[data-obj-row], [data-obj-head]:not(:disabled)';
+
 const normalise = (s: string) => s.toLowerCase().replace(/[^a-z0-9$.%& ]+/g, ' ').replace(/\s+/g, ' ').trim();
 
 function matches(item: FlowObjectItem, group: FlowObjectGroup, words: string[]): number | null {
@@ -165,8 +183,11 @@ function loadClosed(): string[] {
 /**
  * "Objects" (264 px, collapsible): search, groups with counts that open and close, one row per
  * object with its icon, name and one line. Rows drag onto the canvas, or click (or Enter) to add.
- * Digital employees that are not enabled sit greyed under "Not enabled for Norvik" and cannot be
- * used by mouse or keyboard (FE-06). A refused drop says why at the foot of the list.
+ * Digital employees that are not enabled sit greyed under "Not enabled for Norvik", a sub-group
+ * that starts closed with its count; they cannot be used by mouse or keyboard (FE-06), and each
+ * offers "Enable" (a person who may enable) or "Ask to enable" (a person who may edit only).
+ * Up and Down move between rows and group headers; Enter adds a row, Enter or Space toggles a
+ * header. A refused drop says why at the foot of the list.
  */
 export const FlowObjectsPanel: React.FC<FlowObjectsPanelProps> = ({
   groups,
@@ -176,9 +197,14 @@ export const FlowObjectsPanel: React.FC<FlowObjectsPanelProps> = ({
   onActivateItem,
   suppressClick,
   onAskToEnable,
+  onEnableEmployee,
 }) => {
   const [query, setQuery] = useState('');
   const [closed, setClosed] = useState<string[]>(loadClosed);
+  /** Groups whose "Not enabled" (or "Not connected") part is open: all start closed. */
+  const [openUnavailable, setOpenUnavailable] = useState<string[]>([]);
+  const toggleUnavailable = (id: string) =>
+    setOpenUnavailable((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   const [refusal, setRefusal] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -227,10 +253,10 @@ export const FlowObjectsPanel: React.FC<FlowObjectsPanelProps> = ({
   }, [groups, query]);
   const total = filtered.reduce((n, g) => n + g.items.length + (g.unavailable?.length ?? 0), 0);
 
-  /** Up and Down move between rows; Home and End jump; "/" is handled by the editor. */
+  /** Up and Down move between rows and group headers; Home and End jump; "/" is handled by the editor. */
   const onListKeyDown = (e: React.KeyboardEvent) => {
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
-    const rows = Array.from(listRef.current?.querySelectorAll<HTMLElement>('[data-obj-row]') ?? []);
+    const rows = Array.from(listRef.current?.querySelectorAll<HTMLElement>(NAV_SELECTOR) ?? []);
     if (!rows.length) return;
     const at = rows.indexOf(document.activeElement as HTMLElement);
     let next = at;
@@ -276,8 +302,10 @@ export const FlowObjectsPanel: React.FC<FlowObjectsPanelProps> = ({
     );
     if (item.disabled) {
       const describedBy = `fe-obj-why-${item.id.replace(/[^a-z0-9-]/gi, '-')}`;
+      const employeeId = item.disabledKind === 'not-enabled' ? item.employeeId : undefined;
+      const fix = employeeId ? (onEnableEmployee ? 'enable' : onAskToEnable ? 'ask' : null) : null;
       return (
-        <div key={item.id} className="fe-obj-disabled-wrap">
+        <div key={item.id} className={`fe-obj-disabled-wrap ${fix ? 'has-fix' : ''}`}>
           <div
             className="fe-obj is-disabled"
             role="button"
@@ -285,7 +313,7 @@ export const FlowObjectsPanel: React.FC<FlowObjectsPanelProps> = ({
             data-obj-row=""
             aria-disabled="true"
             aria-describedby={describedBy}
-            title={item.disabledReason}
+            title={objectRowTitle(item)}
             onKeyDown={(e) => {
               // Not addable by keyboard: Enter and Space do nothing.
               if (e.key === 'Enter' || e.key === ' ') e.preventDefault();
@@ -296,8 +324,21 @@ export const FlowObjectsPanel: React.FC<FlowObjectsPanelProps> = ({
               {item.disabledReason}
             </span>
           </div>
-          {onAskToEnable && item.disabledKind === 'not-enabled' && item.employeeId && (
-            <button type="button" className="fe-obj-ask" onClick={() => onAskToEnable(item.employeeId!)}>
+          {fix === 'enable' && employeeId && onEnableEmployee && (
+            <a
+              href={ROUTE_PATHS['s2p-employees']}
+              className="fe-obj-ask"
+              aria-label={`Enable the ${item.name}`}
+              onClick={(e) => {
+                e.preventDefault();
+                onEnableEmployee(employeeId);
+              }}
+            >
+              Enable
+            </a>
+          )}
+          {fix === 'ask' && employeeId && onAskToEnable && (
+            <button type="button" className="fe-obj-ask" aria-label={`Ask to enable the ${item.name}`} onClick={() => onAskToEnable(employeeId)}>
               Ask to enable
             </button>
           )}
@@ -310,9 +351,7 @@ export const FlowObjectsPanel: React.FC<FlowObjectsPanelProps> = ({
         type="button"
         data-obj-row=""
         className={`fe-obj ${item.readyMade ? 'is-ready-made' : ''}`}
-        title={`${item.name}: ${bare(item.line)}${item.hint ? `. ${item.hint}` : ''}. ${
-          item.hint && item.employeeId ? 'Dropping it in this stage is refused.' : item.readyMade ? 'Drag onto the canvas, or click to add the whole group.' : 'Drag onto the canvas, or click to add.'
-        }`}
+        title={objectRowTitle(item)}
         onPointerDown={(e) => onItemPointerDown(item, e)}
         onClick={() => {
           if (suppressClick.current) return;
@@ -368,12 +407,15 @@ export const FlowObjectsPanel: React.FC<FlowObjectsPanelProps> = ({
           </kbd>
         )}
       </label>
+      <p className="fe-objects-hint" id="fe-objects-hint">
+        Drag onto the canvas, or press Enter to add
+      </p>
       {searching && (
         <p className="fe-objects-count" aria-live="polite">
           {total === 1 ? '1 object' : `${total} objects`}
         </p>
       )}
-      <div className="fe-objects-list" ref={listRef} onKeyDown={onListKeyDown}>
+      <div className="fe-objects-list" ref={listRef} onKeyDown={onListKeyDown} aria-describedby="fe-objects-hint">
         {filtered.length === 0 && <p className="fe-objects-empty">No object matches "{query}".</p>}
         {filtered.map((group) => {
           const count = group.items.length + (group.unavailable?.length ?? 0);
@@ -385,6 +427,7 @@ export const FlowObjectsPanel: React.FC<FlowObjectsPanelProps> = ({
                 type="button"
                 id={headId}
                 className="fe-obj-group-head fe-obj-group-toggle"
+                data-obj-head=""
                 aria-expanded={open}
                 onClick={() => toggleGroup(group.id)}
                 disabled={searching}
@@ -398,15 +441,28 @@ export const FlowObjectsPanel: React.FC<FlowObjectsPanelProps> = ({
               {open && (
                 <div className="fe-obj-rows">
                   {group.items.map((item) => row(item, group))}
-                  {group.unavailable && group.unavailable.length > 0 && (
-                    <div className="fe-obj-unavailable">
-                      <div className="fe-obj-subhead">
-                        <span>{group.unavailableHeading ?? 'Not available'}</span>
-                        <span className="tabular-nums">{group.unavailable.length}</span>
+                  {group.unavailable && group.unavailable.length > 0 && (() => {
+                    const subOpen = searching || openUnavailable.includes(group.id);
+                    return (
+                      <div className="fe-obj-unavailable">
+                        <button
+                          type="button"
+                          className="fe-obj-subhead fe-obj-subhead-toggle"
+                          data-obj-head=""
+                          aria-expanded={subOpen}
+                          onClick={() => toggleUnavailable(group.id)}
+                          disabled={searching}
+                        >
+                          <span className="fe-obj-group-title">
+                            <ChevronDown size={12} className={`fe-obj-chevron ${subOpen ? '' : 'is-closed'}`} aria-hidden="true" />
+                            {group.unavailableHeading ?? 'Not available'}
+                          </span>
+                          <span className="tabular-nums">{group.unavailable.length}</span>
+                        </button>
+                        {subOpen && <div className="fe-obj-rows">{group.unavailable.map((item) => row(item, group))}</div>}
                       </div>
-                      {group.unavailable.map((item) => row(item, group))}
-                    </div>
-                  )}
+                    );
+                  })()}
                 </div>
               )}
             </section>

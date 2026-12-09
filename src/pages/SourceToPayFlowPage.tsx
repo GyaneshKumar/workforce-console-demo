@@ -28,10 +28,11 @@ import { SelectionProperties } from '../components/s2p/flowEditor/FlowArrangeMen
 import { DiscardDraftControl } from '../components/s2p/flowEditor/DiscardDraftControl';
 import { fixFirstLabel, runFlowChecks } from '../components/s2p/flowEditor/flowChecks';
 import { useEditorChecks } from '../components/s2p/flowEditor/useEditorChecks';
+import { openThingsToFix } from '../components/s2p/flowEditor/ToolbarStatus';
 import type { FlowConnectedSystem } from '../data/flowObjects';
 import type { SetupState } from '../data/setupData';
 import type { WorkspaceId } from '../workspace/workspace';
-import { withEnablementStep } from '../workspace/enabledEmployees';
+import { enableAccess, enableSwitchAnchor, withEnablementStep } from '../workspace/enabledEmployees';
 import {
   S2P_MISSION,
   S2P_STAGE_STRIP_NOTE,
@@ -133,6 +134,24 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
   // Access spec section 14.2: editing the flow is flow.edit (Admin), answered by can().
   const editAccess = can(currentUser, 'flow.edit');
   const canEditFlow = editAccess.allowed;
+  // Iris FE-06: a person who may enable (agent.enable) gets "Enable" in "Objects": it opens that
+  // digital employee's switch on Digital employees.
+  const mayEnable = Boolean(setup && enableAccess(setup, currentUser.id).allowed);
+  const goToEnableSwitch = useCallback(
+    (employeeId: string) => {
+      onNavigate('s2p-employees');
+      const started = Date.now();
+      const find = () => {
+        const at = document.getElementById(enableSwitchAnchor(employeeId));
+        if (at) {
+          at.scrollIntoView({ block: 'center' });
+          at.querySelector<HTMLElement>('[data-enable-switch], button')?.focus({ preventScroll: true });
+        } else if (Date.now() - started < 2000) window.setTimeout(find, 50);
+      };
+      window.setTimeout(find, 0);
+    },
+    [onNavigate]
+  );
   const latestVersion = workflowVersions[workflowVersions.length - 1];
 
   // QA: the held-invoice texts follow the bank change case, not the seeded morning.
@@ -470,6 +489,7 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
         nodeErrors={flowChecks.result.nodeErrors}
         objectGroups={objectGroups}
         onAskToEnable={onAskToEnable}
+        onEnableEmployee={mayEnable ? goToEnableSwitch : undefined}
         forcePanelsOpen={Boolean(tourTargetId)}
         publishedStage={activeStageWorkflow}
         loadFailed={
@@ -530,7 +550,7 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
             >
               <button
                 type="button"
-                onClick={blockingCount > 0 ? undefined : handleSaveEdit}
+                onClick={blockingCount > 0 ? openThingsToFix : handleSaveEdit}
                 aria-disabled={blockingCount > 0 || undefined}
                 title={blockingCount > 0 ? fixFirstLabel(blockingCount) : undefined}
                 className={`inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-medium whitespace-nowrap ${

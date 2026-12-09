@@ -16,6 +16,7 @@ import {
 import type { FlowFieldValue, S2PStageNode, S2PStageWorkflow } from '../../../data/s2pStageWorkflows';
 import type { CaseType } from '../../../types/access';
 import { useFlowChecksValue } from './flowChecksContext';
+import { fieldValue, missingNeededFields, neededWords } from './requiredFields';
 import { changeToManualStep, replacementsFor, giveToEmployee } from './notEnabledFixes';
 
 /**
@@ -44,13 +45,7 @@ const Label: React.FC<{ text: string; required?: boolean; children: React.ReactN
   </label>
 );
 
-function valueOf(node: S2PStageNode, field: FlowObjectField): FlowFieldValue | undefined {
-  if (field.store === 'fields') return node.fields?.[field.key];
-  const v = (node as unknown as Record<string, unknown>)[field.key];
-  if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') return v;
-  if (Array.isArray(v) && v.every((x) => typeof x === 'string')) return v as string[];
-  return undefined;
-}
+const valueOf = fieldValue;
 
 function patchFor(node: S2PStageNode, field: FlowObjectField, value: FlowFieldValue | undefined): Partial<S2PStageNode> {
   if (field.store === 'fields') {
@@ -77,6 +72,15 @@ interface ObjectFieldsProps {
 
 export const ObjectFields: React.FC<ObjectFieldsProps> = ({ node, stage, onUpdateNode }) => {
   const checks = useFlowChecksValue();
+  const rootRef = React.useRef<HTMLDivElement>(null);
+  // A box just dropped or chosen: Properties opens on its first empty required field. Focus stays
+  // where it is (the new box's title is being typed), so the field is scrolled to, not focused.
+  React.useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      rootRef.current?.querySelector<HTMLElement>('[data-field-missing]')?.scrollIntoView({ block: 'center', behavior: 'auto' });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [node.id]);
   const isEnabled = checks?.input.isEnabled ?? (() => true);
   const org = checks?.input.organisationName ?? DEFAULT_ORGANISATION_NAME;
   const obj = node.objectId
@@ -245,9 +249,10 @@ export const ObjectFields: React.FC<ObjectFieldsProps> = ({ node, stage, onUpdat
     : [];
 
   const shown = obj.fields.filter((f) => !SKIP.has(f.key));
+  const missing = new Set(missingNeededFields(node, obj).map((f) => f.key));
   if (!shown.length && !isDigital) return null;
   return (
-    <div className="pt-2.5 space-y-3" style={{ borderTop: '1px solid var(--wc-border)' }}>
+    <div ref={rootRef} className="pt-2.5 space-y-3" style={{ borderTop: '1px solid var(--wc-border)' }}>
       <div className="text-[12px] font-semibold uppercase" style={{ color: 'var(--wc-navy-muted)', letterSpacing: '0.06em' }}>
         {obj.template ? 'Ready-made group' : objectKindName(obj.objectKind)}
       </div>
@@ -284,7 +289,18 @@ export const ObjectFields: React.FC<ObjectFieldsProps> = ({ node, stage, onUpdat
           </p>
         </div>
       )}
-      {shown.map(fieldInput)}
+      {shown.map((field) =>
+        missing.has(field.key) ? (
+          <div key={field.key} className="fe-field-missing" data-field-missing="">
+            {fieldInput(field)}
+            <p className="fe-field-missing-note">
+              Needed: {field.input === 'role' ? 'choose' : 'enter'} {neededWords(field)} so this step can run.
+            </p>
+          </div>
+        ) : (
+          fieldInput(field)
+        )
+      )}
     </div>
   );
 };

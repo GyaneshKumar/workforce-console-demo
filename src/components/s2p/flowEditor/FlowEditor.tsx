@@ -48,6 +48,8 @@ interface FlowEditorProps {
   loadFailed?: { onRetry: () => void; onOpenPublished: () => void } | null;
   /** Iris FE-06: "Ask to enable" on a "Not enabled for Norvik" item; left out when the person may not ask. */
   onAskToEnable?: (employeeId: string) => void;
+  /** Iris FE-06: "Enable" on a "Not enabled" item, for a person who may enable; opens its switch. */
+  onEnableEmployee?: (employeeId: string) => void;
 }
 
 interface EditorPrefs {
@@ -170,6 +172,7 @@ const FlowEditorInner: React.FC<FlowEditorProps> = ({
   publishedStage,
   loadFailed,
   onAskToEnable,
+  onEnableEmployee,
   heading,
   extraTools,
   onClose,
@@ -320,6 +323,7 @@ const FlowEditorInner: React.FC<FlowEditorProps> = ({
                 onActivateItem={onActivateItem}
                 suppressClick={suppressClick}
                 onAskToEnable={onAskToEnable}
+                onEnableEmployee={onEnableEmployee}
               />
               <FlowCanvas
                 editor={editor}
