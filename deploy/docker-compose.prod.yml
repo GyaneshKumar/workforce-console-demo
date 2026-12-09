@@ -36,7 +36,7 @@ services:
         cur=c.cursor(); cur.execute(\"select 1 from ir_module_module where name='account' and state='installed'\");
         sys.exit(0 if cur.fetchone() else 1)" 2>/dev/null
         && echo "norvik is already set up"
-        || odoo -d norvik -i purchase,stock,account --stop-after-init
+        || odoo -d norvik --db_host odoo-db --db_user odoo --db_password "$$PASSWORD" -i purchase,stock,account --stop-after-init
     volumes:
       - odoo-data:/var/lib/odoo
 
