@@ -31,6 +31,8 @@ interface HomePageProps {
   onNavigate: (route: RouteId) => void;
   onOpenCase: (caseId: string) => void;
   onOpenEmployeeProfile: (employeeIdOrTitle: string) => void;
+  /** Access spec section 14.3: names of digital employees that may not run now (disabled, or paused since). */
+  notRunningEmployees?: readonly string[];
 }
 
 export const HomePage: React.FC<HomePageProps> = ({
@@ -44,6 +46,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   onNavigate,
   onOpenCase,
   onOpenEmployeeProfile,
+  notRunningEmployees = [],
 }) => {
   const firstName = currentUser.name.split(' ')[0];
 
@@ -61,7 +64,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   const matchedTile = S2P_STORY.homeTiles.matched;
   const topSixEmployees = selectTopSixEmployees(scopedEmployees);
 
-  const s2pSixMoves = buildS2PSixMoves(cycleRan, true, cases);
+  const s2pSixMoves = buildS2PSixMoves(cycleRan, true, cases, notRunningEmployees);
   if (holdsRole(currentUser, 'cfo')) {
     return (
       <CfoHomeView
@@ -72,6 +75,7 @@ export const HomePage: React.FC<HomePageProps> = ({
         onNavigate={onNavigate}
         onOpenCase={onOpenCase}
         onOpenEmployeeProfile={onOpenEmployeeProfile}
+        notRunningEmployees={notRunningEmployees}
       />
     );
   }

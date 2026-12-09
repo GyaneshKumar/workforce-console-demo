@@ -42,7 +42,9 @@ export type ResourcePermission =
   | 'case.claim' | 'case.decide' | 'case.takeover'
   | 'config.approve' | 'people.approve' | 'agent.assign.approve'
   | 'agent.moveup.propose'
-  | 'stop.agent' | 'request.complete';
+  | 'stop.agent' | 'request.complete'
+  // Access spec section 14.2: derived like the other approve permissions.
+  | 'flow.publish.approve';
 
 /** Permissions `can()` also answers with no resource (holding the permission is the answer). */
 export type GeneralPermission = Exclude<Permission, ResourcePermission>;
@@ -52,6 +54,7 @@ export const RESOURCE_PERMISSIONS: readonly ResourcePermission[] = [
   'config.approve', 'people.approve', 'agent.assign.approve',
   'agent.moveup.propose',
   'stop.agent', 'request.complete',
+  'flow.publish.approve',
 ];
 
 export function isResourcePermission(permission: Permission): permission is ResourcePermission {
@@ -127,6 +130,8 @@ const CHANGING_PERMISSIONS: readonly Permission[] = [
   'agent.assign.propose', 'agent.assign.approve', 'agent.moveup.propose',
   'stop.all', 'stop.process', 'stop.agent',
   'integrations.manage', 'request.complete',
+  // Access spec section 14.2.
+  'agent.enable', 'agent.disable', 'flow.edit', 'flow.publish.propose', 'flow.publish.approve',
 ];
 
 /** Permissions that change something. An Auditor holds none of them (R10). */
@@ -135,7 +140,7 @@ export function isChangingPermission(permission: Permission): boolean {
 }
 
 const CASE_DECISION_PERMISSIONS: readonly Permission[] = ['case.claim', 'case.decide', 'case.takeover'];
-const OWNER_APPROVAL_PERMISSIONS: readonly Permission[] = ['config.approve', 'people.approve', 'agent.assign.approve'];
+const OWNER_APPROVAL_PERMISSIONS: readonly Permission[] = ['config.approve', 'people.approve', 'agent.assign.approve', 'flow.publish.approve'];
 
 /** What the permission lets a person do, in words: [in general, about this resource]. */
 const ACTIONS: Record<Permission, [string, string]> = {
@@ -159,6 +164,12 @@ const ACTIONS: Record<Permission, [string, string]> = {
   'integrations.view': ['see integrations', 'see this integration'],
   'integrations.manage': ['change integrations', 'change this integration'],
   'request.complete': ['complete requests', 'complete this request'],
+  'agent.enable': ['enable a digital employee for the organisation', 'enable this digital employee for the organisation'],
+  'agent.disable': ['disable a digital employee for the organisation', 'disable this digital employee for the organisation'],
+  'flow.view': ['see the process flow', 'see this process flow'],
+  'flow.edit': ['edit the process flow', 'edit this process flow'],
+  'flow.publish.propose': ['propose publishing the process flow', 'propose publishing this process flow'],
+  'flow.publish.approve': ['approve publishing a process flow', 'approve publishing this process flow'],
 };
 
 function action(permission: Permission, resource?: AccessResource): string {
@@ -560,6 +571,21 @@ function checkMoveUpPropose(assignments: RoleAssignment[], resource: AccessResou
   return deny(`Only a holder of ${joinOr(eligible.map((r) => `the ${ROLES_BY_ID[r].name}`))} role can ${action('agent.moveup.propose', resource)}.`);
 }
 
+// ---- Enable and disable for the organisation (access spec section 14.2) ----
+
+/** Roles that may disable a digital employee that is not assigned anywhere: the Admin alone. */
+const DISABLE_UNASSIGNED_ROLES: readonly RoleId[] = ['admin'];
+
+/**
+ * Section 14.2: a digital employee assigned to a role or live is disabled by the Admin, the CFO or
+ * the Controller alone, at once; one that is not assigned anywhere by the Admin alone.
+ */
+function checkAgentDisable(withPermission: RoleAssignment[], resource: AccessResource): AccessDecision {
+  if (resource.employeeAssigned !== false) return ALLOWED;
+  if (withPermission.some((a) => DISABLE_UNASSIGNED_ROLES.includes(a.roleId))) return ALLOWED;
+  return deny(`It is not assigned to any role, so only ${joinOr(DISABLE_UNASSIGNED_ROLES.map(roleWithArticle))} can disable it.`);
+}
+
 function noRole(permission: Permission, resource?: AccessResource): AccessDecision {
   return deny(
     `Only people who hold a role in Workforce Console can ${action(permission, resource)}. An Admin can propose a role for this person.`,
@@ -616,7 +642,10 @@ export function can(person: AccessPerson, permission: Permission, resource?: Acc
     case 'config.approve':
     case 'people.approve':
     case 'agent.assign.approve':
+    case 'flow.publish.approve':
       return checkOwnerApproval(person, permission, withPermission, resource);
+    case 'agent.disable':
+      return checkAgentDisable(withPermission, resource);
     case 'stop.agent':
       return checkStopAgent(withPermission, resource);
     case 'request.complete':

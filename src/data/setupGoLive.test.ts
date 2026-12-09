@@ -1,3 +1,4 @@
+import { enabledForTest } from './setup/enablement.testkit';
 import { describe, expect, it } from 'vitest';
 import {
   accessRequestDeciderRoleId,
@@ -86,7 +87,7 @@ function atGoLive(): SetupState {
   s = ok(approveScreening(sentScreening(s), CONTROLLER));
   const rec = setupRecommendations(s).find((r) => r.employeeId === 'emp-match-assistant');
   if (!rec) throw new Error('no recommendation');
-  s = ok(proposeAssignment(s, ADMIN, rec));
+  s = ok(proposeAssignment(enabledForTest(s), ADMIN, rec));
   s = ok(decideAssignment(s, CONTROLLER, s.digital.assignments[0].id, 'approve', ''));
   s = ok(completeDigitalStage(s));
   // QA 4, item 3: this fixture assigns one digital employee only; any other recommended for Invoice is set aside with "Not now".
@@ -210,7 +211,7 @@ describe('Set-up cases reach the person who decides them', () => {
     let s = atGoLive();
     // A second assignment waiting: the Onboarding specialist for the Supplier master lead's owner.
     const rec = setupRecommendations(s).find((r) => r.employeeId === 'emp-onboarding-assistant');
-    if (rec && rec.group === 'ready') s = ok(proposeAssignment(s, ADMIN, rec));
+    if (rec && rec.group === 'ready') s = ok(proposeAssignment(enabledForTest(s), ADMIN, rec));
     s = ok(proposeMoveUp(s, CONTROLLER, s.digital.assignments[0].id));
     const moveUpId = s.digital.assignments[0].moveUp?.id ?? '';
     expect(moveUpId).toBe('MUP-0001');

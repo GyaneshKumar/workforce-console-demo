@@ -200,6 +200,8 @@ import {
 } from './workspace/workspace';
 import { dryRunRehearsalCases } from './workspace/rehearsal';
 import { loadWorkspaces, saveWorkspaces, type WorkspaceState } from './workspace/workspaceState';
+import { applyResumeDecision, enablementControl, notRunningEmployeeNames } from './workspace/enabledEmployees';
+import { catalogueEmployeeIds } from './data/setup/enablement';
 import { setupLogTab } from './workspace/changeHistory';
 import { emptyConnectors, initialConnectors, sampleConnectors, setupAccessMatrix, setupAssignedEmployeeIds, withSetupConnectors, type WorkspaceConnectors } from './workspace/connectors';
 import { sampleJuneLogDrafts } from './workspace/replay';
@@ -1809,6 +1811,8 @@ export default function App() {
     }
     // EO-04: the owner's first review decision changes the joining record (keep, pause, or raise the move-up).
     if (target.firstReview) applySetupStep(applyFirstReviewOutcome(setup, target.firstReview, target.id, pending.outcomeId, pending.person.id, pending.reason));
+    // Access spec section 14.2: the owner's approval resumes a former assignment, in "proposes only".
+    if (target.enablement?.kind === 'resume') { const r = applyResumeDecision({ setup, stops }, target, pending.person.id, pending.kind === 'carry-out'); setSetup(r.setup); setStops(r.stops); }
     const raised = result.cases.find((c) => c.id === result.followOnId);
     if (raised) setDemoToast(`${raised.id} raised for the ${raised.decidesText ?? raised.assignedTo}`);
 
@@ -2442,6 +2446,8 @@ export default function App() {
     );
   };
 
+  // Access spec section 14: "Enabled for Norvik" on roster cards and profiles; one state update per action.
+  const enablement = enablementControl({ setup, cases, stops, versions: s2pWorkflowVersions }, currentUser, demoNow, (r) => { setSetup(r.setup); setCases(r.cases); setStops(r.stops); void appendLogs(r.logs); setDemoToast(r.toast); });
   const renderPage = () => {
     const dayZeroPage = renderDayZeroPage();
     if (dayZeroPage) return dayZeroPage;
@@ -2459,6 +2465,7 @@ export default function App() {
             onNavigate={navigate}
             onOpenCase={openCasePage}
             onOpenEmployeeProfile={openEmployeeProfile}
+            notRunningEmployees={notRunningEmployeeNames(setup, catalogueEmployeeIds())}
           />
         );
       case 'inbox':
@@ -2592,6 +2599,7 @@ export default function App() {
             tourTargetId={activeTourTargetId}
             cases={cases}
             onOpenEmployeeProfile={openEmployeeProfile}
+            enablement={enablement}
           />
         );
       case 's2p-brief':
@@ -2734,6 +2742,7 @@ export default function App() {
             onOpenPerson={openDirectoryPerson}
             joining={profileJoining(selectedEmployeeId)}
             live={isLive(selectedEmployeeId, cases)}
+            enablement={enablement}
           />
         );
     }

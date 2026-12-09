@@ -82,6 +82,8 @@ import type { RoleId } from '../../types/access';
 import { EmployeeMode } from '../../components/EmployeeMode';
 import type { Recommendation } from '../../utils/recommendDigitalEmployees';
 import { demoNow } from '../../utils/demoClock';
+import { isEnabledIn, notEnabledForLabel } from '../../data/setup/enablement';
+import { enableEmployee, enableEmployeeRefusal } from '../../data/setupData';
 
 interface SetupDigitalEmployeesPageProps {
   setup: SetupState;
@@ -216,6 +218,13 @@ const RowState: React.FC<{
       return (
         <>
           <span className="wc-chip wc-chip-neutral">Not proposed</span>
+          {/* Access spec section 14.1: recommending never enables. */}
+          {!isEnabledIn(setup, rec.employeeId) && (
+            <span className="wc-chip wc-chip-amber" data-not-enabled>
+              <ChipDot />
+              {notEnabledForLabel()}
+            </span>
+          )}
           {review('Review and propose', true)}
           <span style={muted}>{withVerb(upperFirst(deciderName(setup, rec.roleId)), 'decides', 'decide')}</span>
         </>
@@ -845,6 +854,10 @@ const ProposalForm: React.FC<{
       )}
       {!block && <ShortfallBand shortfalls={shortfalls} who={`Not every input is met. ${upperFirst(owner)} will see:`} />}
 
+      {!open && !isEnabledIn(setup, rec.employeeId) && rec.status !== 'designed' && (
+        <EnableBeforeProposing setup={setup} personId={personId} employeeId={rec.employeeId} name={rec.name} onStep={onStep} />
+      )}
+
       {open ? (
         <div className="mt-4 flex flex-wrap items-center gap-3 text-[13px]">
           <span className={`wc-chip ${open.status === 'approved' ? 'wc-chip-ok' : 'wc-chip-amber'}`}>
@@ -877,6 +890,72 @@ const ProposalForm: React.FC<{
         {personName(personId)} proposes. {withVerb(upperFirst(owner), 'decides', 'decide')}. Nothing runs until the owner of the role approves.
       </p>
     </>
+  );
+};
+
+/**
+ * Access spec section 14.1: a recommended digital employee that is not enabled reads "Not enabled
+ * for Norvik"; the Admin enables it here, with a reason, after which "Propose" works. Enabling
+ * grants nothing: the owner of the role still decides the proposal.
+ */
+const EnableBeforeProposing: React.FC<{
+  setup: SetupState;
+  personId: string;
+  employeeId: string;
+  name: string;
+  onStep: (step: SetupStep) => void;
+}> = ({ setup, personId, employeeId, name, onStep }) => {
+  const [reason, setReason] = useState('');
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const reasonId = useId();
+  const block = enableEmployeeRefusal(setup, personId, employeeId);
+  return (
+    <div className="mt-4 rounded-[8px] px-3 py-3" style={{ border: '1px solid var(--wc-line-strong)' }}>
+      <span className="wc-chip wc-chip-amber">
+        <ChipDot />
+        {notEnabledForLabel()}
+      </span>
+      <p className="mt-1.5 text-[13px]" style={muted}>
+        The {name} is recommended, and recommending never enables. Enable it for Norvik to propose it. Enabling grants no access and starts nothing.
+      </p>
+      {block ? (
+        <p className="mt-1.5 text-[13px]" style={muted}>
+          {block}
+        </p>
+      ) : (
+        <>
+          <label htmlFor={reasonId} className="block mt-2 text-[13px] font-semibold">
+            Reason to enable
+          </label>
+          <input
+            id={reasonId}
+            type="text"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Say why, for the audit trail"
+            className="mt-1.5 w-full rounded-[8px] px-3 py-2 text-[14px]"
+            style={FIELD_STYLE}
+          />
+          <button
+            type="button"
+            disabled={!reason.trim()}
+            onClick={() => {
+              const step = enableEmployee(setup, personId, employeeId, reason);
+              if (!step.ok) setRefusal(step.reason);
+              onStep(step);
+            }}
+            className={`mt-2 ${reason.trim() ? 'wc-btn-primary cursor-pointer' : 'wc-btn-unavailable'} ${SETUP_BUTTON}`}
+          >
+            {reason.trim() ? 'Enable for Norvik' : 'Give a reason to enable it'}
+          </button>
+          {refusal && (
+            <p role="alert" className="mt-1.5 text-[13px]">
+              {refusal}
+            </p>
+          )}
+        </>
+      )}
+    </div>
   );
 };
 

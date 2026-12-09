@@ -1,3 +1,4 @@
+import { enabledForTest } from './setup/enablement.testkit';
 import { describe, expect, it } from 'vitest';
 import { TOUR_TRACKS } from './mockData';
 import {
@@ -126,7 +127,7 @@ function lateMove(s: SetupState, path: Exclude<LatePath, null>): SetupStep | nul
   const step =
     path === 'not-now'
       ? declineRecommendation(s, MORGAN, rec, 'Exceptions are checked in the ERP by the AP team for now')
-      : proposeAssignment(s, MORGAN, { employeeId: rec.employeeId, roleId: rec.roleId });
+      : proposeAssignment(enabledForTest(s), MORGAN, { employeeId: rec.employeeId, roleId: rec.roleId });
   if (step.ok) lateSeen.push({ state: s, step });
   return step;
 }

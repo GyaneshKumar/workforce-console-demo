@@ -32,12 +32,12 @@ export type ScreenControl = 'editFlow' | 'manageIntegrations' | 'stopEverything'
 
 /**
  * The permission behind each control.
- * - editFlow: a workflow change is a configuration change (R11), proposed with config.propose.
+ * - editFlow: access spec section 14.2, flow.edit (Admin): editing makes a draft and changes nothing.
  * - manageIntegrations: connector, tool-access and mapping changes (section 8, K3).
  * - stopEverything: the Governance switch that stops every digital employee (A6: stop.all).
  */
 export const SCREEN_CONTROL_PERMISSIONS: Record<ScreenControl, GeneralPermission> = {
-  editFlow: 'config.propose',
+  editFlow: 'flow.edit',
   manageIntegrations: 'integrations.manage',
   stopEverything: 'stop.all',
 };

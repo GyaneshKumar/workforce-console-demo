@@ -1,3 +1,4 @@
+import { enabledForTest } from './setup/enablement.testkit';
 import { describe, expect, it } from 'vitest';
 import { TOUR_TRACKS } from './mockData';
 import {
@@ -47,6 +48,7 @@ import { setFirstDayClock, demoNow } from '../utils/demoClock';
 import { requestsFor } from '../access/requests';
 import {
   acceptGapRefusal,
+  enableEmployee,
   goLiveChecks,
   setupAccessPerson,
   setupExceptionHoldings,
@@ -125,7 +127,7 @@ function lateMove(s: SetupState, path: Exclude<LatePath, null>): SetupStep | nul
   const step =
     path === 'not-now'
       ? declineRecommendation(s, MORGAN, rec, 'Exceptions are checked in the ERP by the AP team for now')
-      : proposeAssignment(s, MORGAN, { employeeId: rec.employeeId, roleId: rec.roleId });
+      : proposeAssignment(enabledForTest(s), MORGAN, { employeeId: rec.employeeId, roleId: rec.roleId });
   if (step.ok) lateSeen.push({ state: s, step });
   return step;
 }
@@ -246,6 +248,11 @@ describe('a set-aside digital employee can be proposed after go-live (QA PR18 it
     const owner = openSetupInboxItems(s).find((i) => i.id === 'REQ-EXC-0001')!.deciderIds[0];
     // The owner may not propose; the row names who can.
     expect(proposeRefusal(s, owner, { employeeId: rec.employeeId, roleId: rec.roleId })).toBe(PROPOSE_ADMIN_ONLY);
+    // Access spec section 14.1: set aside, it was never enabled; the Admin enables it, then proposes.
+    expect(proposeRefusal(s, MORGAN, { employeeId: rec.employeeId, roleId: rec.roleId })).toMatch(/is not enabled for Norvik, so it cannot be proposed/);
+    const enabled = enableEmployee(s, MORGAN, rec.employeeId, 'The AP lead asked for it after go-live');
+    if (!enabled.ok) throw new Error(enabled.reason);
+    s = enabled.next;
     expect(proposeRefusal(s, MORGAN, { employeeId: rec.employeeId, roleId: rec.roleId })).toBeNull();
     const proposed = proposeAssignment(s, MORGAN, { employeeId: rec.employeeId, roleId: rec.roleId });
     if (!proposed.ok) throw new Error(proposed.reason);
@@ -409,7 +416,7 @@ describe('QA PR18 t3 B: an assignment request raised after go-live reads the sam
       try {
         expect(demoNow()).toBe(FIRST_DAY_CLOCK);
         const rec = setupRecommendations(s).find((r) => r.employeeId === 'emp-match-assistant')!;
-        const proposed = proposeAssignment(s, MORGAN, { employeeId: rec.employeeId, roleId: rec.roleId }, withClock ? demoNow() : undefined);
+        const proposed = proposeAssignment(enabledForTest(s), MORGAN, { employeeId: rec.employeeId, roleId: rec.roleId }, withClock ? demoNow() : undefined);
         if (!proposed.ok) throw new Error(proposed.reason);
         s = proposed.next;
         const a = s.digital.assignments.at(-1)!;

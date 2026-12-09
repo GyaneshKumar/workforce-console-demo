@@ -9,6 +9,7 @@ import {
   approveMoveUp,
   catalogueEntry,
   decideAssignment,
+  enableEmployee,
   personWithRole,
   proposeAssignment,
   proposeMoveUp,
@@ -151,13 +152,16 @@ function assignment(state: SetupState, employeeId: string, day: string): { state
   const entry = catalogueEntry(employeeId);
   if (!entry) throw new Error(`${employeeId} is not in the catalogue`);
   const admin = firstHolder(state, 'admin');
-  const proposed = dated(proposeAssignment(state, admin, { employeeId, roleId: entry.runsUnderRoleId }), at(day, '09:10'));
+  // Access spec section 14.1: the Admin enables it for the organisation first; enabling grants nothing.
+  const enabled = dated(enableEmployee(state, admin, employeeId, `The ${ROLES_BY_ID[entry.runsUnderRoleId].name} asked for it to be proposed`), at(day, '09:05'));
+  const proposed = dated(proposeAssignment(enabled.next, admin, { employeeId, roleId: entry.runsUnderRoleId }), at(day, '09:10'));
   const c = proposed.next.digital.assignments.at(-1)!;
   const owner = firstHolder(proposed.next, ROLES_BY_ID[c.roleId].ownerRoleId);
   const approved = dated(decideAssignment(proposed.next, owner, c.id, 'approve', ''), at(day, '10:05'));
   return {
     state: approved.next,
     steps: [
+      { state: enabled.next, log: enabled.log, actorId: admin },
       { state: proposed.next, log: proposed.log, actorId: admin },
       { state: approved.next, log: approved.log, actorId: owner },
     ],

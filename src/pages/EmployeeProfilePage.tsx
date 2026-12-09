@@ -22,6 +22,7 @@ import { ROLES_BY_ID } from '../data/access/roles';
 import { holdersOf } from '../access/can';
 import { DESIGNED_NOT_LIVE, describeAgentLimits } from '../access/agentAccess';
 import { formatProcessLabel, pluralize } from '../utils/format';
+import { EnableSwitch, type EnablementControl } from '../components/governance/EnableSwitch';
 
 interface EmployeeProfilePageProps {
   employeeId: string;
@@ -31,6 +32,8 @@ interface EmployeeProfilePageProps {
   joining?: { roleName: string; chipText: string; tone: 'amber' | 'bad' | 'ok'; onOpen: () => void } | null;
   /** D3: `isLive(employeeId, cases)` from the caller: one of the three switched on reads as live, in proposes only. */
   live?: boolean;
+  /** Access spec section 14: the "Enabled for Norvik" switch (catalogue digital employees only). */
+  enablement?: EnablementControl;
 }
 
 export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
@@ -39,6 +42,7 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
   onOpenPerson,
   joining = null,
   live = false,
+  enablement,
 }) => {
   const card = getDigitalEmployeeProfile(employeeId);
   const profile: DigitalEmployeeProfile | undefined = card && live && card.state !== 'Live' ? asSwitchedOn(card) : card;
@@ -158,6 +162,13 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
             {profile.title}
           </h2>
         </div>
+
+        {/* Access spec section 14: enabled for the organisation (the Supervisor is a platform control, not in the catalogue). */}
+        {enablement && profile.department !== 'Oversight' && (
+          <div className="rounded-[10px] px-3.5 py-3" style={{ border: '1px solid var(--wc-line)' }}>
+            <EnableSwitch control={enablement} employeeId={profile.id} />
+          </div>
+        )}
 
         {/* Section 1: Brief */}
         <p

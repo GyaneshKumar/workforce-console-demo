@@ -7,6 +7,15 @@ import type { Permission, Role, RoleId } from '../../types/access';
 const READ: Permission[] = ['case.view', 'log.view', 'ask.use'];
 const DECIDE: Permission[] = ['case.claim', 'case.decide', 'case.takeover'];
 const APPROVE_FOR_OWNED_ROLES: Permission[] = ['config.approve', 'people.approve', 'agent.assign.approve'];
+/**
+ * Access spec section 14.2: publishing a process flow is approved by the owner of the roles whose
+ * steps changed, derived like the other approve permissions (never the person who proposed).
+ */
+const APPROVE_FLOW_FOR_OWNED_ROLES: Permission[] = ['flow.publish.approve'];
+/** Section 14.2: disabling a digital employee that is assigned or live: Admin, CFO or Controller, at once. */
+const DISABLE_DIGITAL_EMPLOYEE: Permission[] = ['agent.disable'];
+/** Section 14.2: every role sees the process flow, for the stages in its scope (the Auditor everywhere). */
+const VIEW_FLOW: Permission[] = ['flow.view'];
 /** A6: stop.all and stop.process are held by CFO, Controller and Admin only. */
 const STOP_ALL_LEVELS: Permission[] = ['stop.all', 'stop.process', 'stop.agent'];
 /**
@@ -19,7 +28,7 @@ const STOP_OWN_AGENT: Permission[] = ['stop.agent'];
  * CFO and Controller: decide own rows and escalations, stop at all levels, verify log. The
  * approve permissions are added below to every role that owns a role (K1).
  */
-const FINANCE_APPROVER: Permission[] = [...READ, ...DECIDE, ...STOP_ALL_LEVELS, 'log.verify'];
+const FINANCE_APPROVER: Permission[] = [...READ, ...DECIDE, ...STOP_ALL_LEVELS, 'log.verify', ...DISABLE_DIGITAL_EMPLOYEE];
 /** Other deciding roles: decide own rows, stop own digital employee, view log for own cases. */
 const DECIDING: Permission[] = [...READ, ...DECIDE, ...STOP_OWN_AGENT];
 /** Buyer, Receiving clerk, and (A6) Requester and AP clerk: view in scope, log for own cases. */
@@ -130,6 +139,9 @@ const ROLE_TABLE: Role[] = [
       'log.verify',
       // Access spec section 8, K3: Admin views and manages Integrations.
       'integrations.view', 'integrations.manage',
+      // Access spec section 14.2: the Admin alone enables a digital employee for the organisation
+      // (exempt from R11: enabling grants nothing), disables one, edits a draft flow and proposes publishing it.
+      'agent.enable', ...DISABLE_DIGITAL_EMPLOYEE, 'flow.edit', 'flow.publish.propose',
     ],
     ownerRoleId: 'cfo',
     roleAboveId: 'cfo',
@@ -209,11 +221,12 @@ function ownsARole(roleId: RoleId): boolean {
  *   tool-access changes arrive for its approval. It is read-only there.
  * - Access spec section 10, R14: every role but Admin, Auditor and Platform engineer holds
  *   request.complete.
+ * - Access spec section 14.2: every owner holds flow.publish.approve; every role holds flow.view.
  */
 export const ROLES: Role[] = ROLE_TABLE.map((role) => {
-  const owned = ownsARole(role.id) ? [...APPROVE_FOR_OWNED_ROLES, 'integrations.view' as const] : [];
+  const owned = ownsARole(role.id) ? [...APPROVE_FOR_OWNED_ROLES, 'integrations.view' as const, ...APPROVE_FLOW_FOR_OWNED_ROLES] : [];
   const requests: Permission[] = NO_REQUEST_COMPLETE.includes(role.id) ? [] : ['request.complete'];
-  return { ...role, permissions: [...role.permissions, ...owned, ...requests] };
+  return { ...role, permissions: [...role.permissions, ...owned, ...requests, ...VIEW_FLOW] };
 });
 
 export const ROLES_BY_ID: Record<RoleId, Role> = Object.fromEntries(

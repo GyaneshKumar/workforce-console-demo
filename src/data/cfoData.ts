@@ -160,17 +160,26 @@ export function orderStageLine(cases: readonly OperationalCase[]): string {
   return `${po} ${lowerFirst(c.status)}`;
 }
 
-/** The steps as they read in this state: those of a switched-on digital employee are live (D3). */
-export function liveStepsOf(cases: readonly OperationalCase[]) {
+/**
+ * The steps as they read in this state: those of a switched-on digital employee are live (D3).
+ * Access spec section 14.3: a step whose digital employee may not run (disabled for the
+ * organisation, or paused since) is done by people, so it is not live (`notRunning`: names).
+ */
+export function liveStepsOf(cases: readonly OperationalCase[], notRunning: readonly string[] = []) {
   const names = switchedOnNames(cases);
-  return ALL_S2P_STEPS.map((st) => withSwitchedOnStep(st, names)).filter((st) => st.live);
+  return ALL_S2P_STEPS.map((st) => withSwitchedOnStep(st, names)).filter((st) => st.live && !(st.digitalEmployee && notRunning.includes(st.digitalEmployee)));
 }
 
 /**
  * The six stages. `waitingCases` are the decisions listed under the strip, so the "waiting
  * on" lines add up to that list: grouped by stage, then by who holds the case.
  */
-export function homeStages(cases: readonly OperationalCase[], waitingCases: readonly OperationalCase[], people: readonly NamedPerson[]): HomeStage[] {
+export function homeStages(
+  cases: readonly OperationalCase[],
+  waitingCases: readonly OperationalCase[],
+  people: readonly NamedPerson[],
+  notRunning: readonly string[] = [],
+): HomeStage[] {
   return S2P_STAGE_NAMES.map((name, i) => {
     let line = STORY.stageStrip.find((r) => r.stage === name)?.line ?? '';
     if (name === 'Order') line = orderStageLine(cases);
@@ -182,7 +191,7 @@ export function homeStages(cases: readonly OperationalCase[], waitingCases: read
       groups.set(who, (groups.get(who) ?? 0) + 1);
     }
     const waiting = [...groups].map(([onWhom, count]) => ({ count, onWhom, text: `${count} waiting on ${onWhom}` }));
-    const liveHere = liveStepsOf(cases).filter((st) => st.stageIndex === i + 1 && st.digitalEmployee);
+    const liveHere = liveStepsOf(cases, notRunning).filter((st) => st.stageIndex === i + 1 && st.digitalEmployee);
     const modes = liveHere.map((st) => SOURCE_TO_PAY_ROSTER.find((e) => e.name === st.digitalEmployee)?.mode);
     const live = liveHere.length > 0;
     const chip = !live ? 'Manual today' : modes.every((m) => m === 'proposes-only') ? 'Digital employee · proposes only' : 'Digital employee';
@@ -278,8 +287,8 @@ export interface HomeDigitalEmployee {
   health: 'Healthy' | 'Attention' | 'Stopped';
 }
 
-export function homeDigitalEmployees(emergencyStop: boolean, cases: readonly OperationalCase[] = []): HomeDigitalEmployee[] {
-  const order = [...new Set(liveStepsOf(cases).filter((s) => s.digitalEmployee).map((s) => s.digitalEmployee as string))];
+export function homeDigitalEmployees(emergencyStop: boolean, cases: readonly OperationalCase[] = [], notRunning: readonly string[] = []): HomeDigitalEmployee[] {
+  const order = [...new Set(liveStepsOf(cases, notRunning).filter((s) => s.digitalEmployee).map((s) => s.digitalEmployee as string))];
   return order.flatMap((name) => {
     const emp = SOURCE_TO_PAY_ROSTER.find((e) => e.name === name);
     if (!emp) return [];
