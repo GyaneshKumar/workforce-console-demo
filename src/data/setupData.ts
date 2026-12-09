@@ -2,6 +2,7 @@ import { can, canAtAll, holdsRole, type AccessPerson } from '../access/can';
 import { moveUpRefusal } from '../access/peopleOnly';
 import { DIGITAL_EMPLOYEE_STEPS, movableStepIds, stepLabels, stepsOf } from './digitalEmployeeSteps';
 import { findPersonName, isConsolePerson } from './workspacePeople';
+import { seededAssignments } from '../access/liveAccess';
 import { isoFromDateLabel } from '../audit/ledger';
 import {
   choiceOf,
@@ -30,7 +31,7 @@ import { actingRoleFor, route, Routed } from '../access/route';
 import { NORVIK_US, PURCHASING_CATEGORIES, ROLE_ASSIGNMENTS } from './access/assignments';
 import { describeAccess } from '../access/describe';
 import { joinAnd, stageLabel } from '../access/wording';
-import { ALL_S2P_STAGES, type AuthorityRow, type CaseOutcome, type CaseType, type RoleId, type S2PStage as AccessStage, type Scope } from '../types/access';
+import { ALL_S2P_STAGES, type AuthorityRow, type CaseOutcome, type CaseType, type RoleAssignment, type RoleId, type S2PStage as AccessStage, type Scope } from '../types/access';
 import { AUTHORITY_ROWS, resolveOwnerDecider } from './access/authority';
 import { DEFAULT_TIME_LIMIT_HOURS, ROUTING_ROWS } from './access/routing';
 import { DIGITAL_EMPLOYEES_ROSTER } from './employeeRoster';
@@ -387,10 +388,7 @@ export function setupSignInIds(state: Pick<SetupState, 'running' | 'stage' | 'ac
 }
 
 /** The console roles a person holds: during set-up, from the mapping and People; otherwise the seeded assignments. */
-const rolesHeldBy = (state: SetupState, personId: string): RoleId[] =>
-  state.running
-    ? ROLES.filter((r) => setupRoleHolderIds(state, r.id).includes(personId)).map((r) => r.id)
-    : ROLE_ASSIGNMENTS.filter((a) => a.personId === personId).map((a) => a.roleId);
+const rolesHeldBy = (state: SetupState, personId: string): RoleId[] => workspaceRolesOf(state, personId);
 
 /** "first administrator", "sponsor" (before stage 2), or the console roles the person holds. */
 export function setupPersonLabel(state: SetupState, personId: string): string {
@@ -4234,6 +4232,61 @@ export function setupExceptionHoldings(state: SetupState): SetupExceptionHolding
     }
   }
   return out;
+}
+
+/**
+ * QA PR18 hand-holder views: the workspace's role holdings as console assignments, from the
+ * mapping (and People) plus the exceptions (by hand, the contract). After go-live these are the
+ * assignments `can()`, `route()` and `rolesOf()` read, so every view and permission check takes a
+ * person's roles from this workspace, never from the seeded profile. The first administrator
+ * keeps Admin. Scope from the approved holding, else the mapping's proposal, else all.
+ */
+export function workspaceAssignments(state: SetupState): RoleAssignment[] {
+  if (!state.running) return ROLE_ASSIGNMENTS.map((a) => ({ ...a }));
+  // The exceptions as setupExceptionHoldings lists them, without their wording (which names roles from here).
+  const exceptions: { roleId: RoleId; key: string; personId: string | null; approvedById: string | null }[] = [];
+  if (state.stage >= OWNERS_NAMED_IN_STAGE && sponsorHoldsTopByContract(state)) {
+    const h = sponsorByContract();
+    exceptions.push({ roleId: SETUP_SPONSOR_ROLE_ID, key: h.key, personId: h.personId, approvedById: null });
+  }
+  for (const roleId of state.stage >= OWNERS_NAMED_IN_STAGE ? peopleBoardRoleIds() : []) {
+    const request = state.people.requests[roleId];
+    if (request?.status !== 'approved') continue;
+    for (const h of request.holders.filter((x) => x.origin === 'by-hand')) exceptions.push({ roleId, key: h.key, personId: h.personId, approvedById: request.decidedById });
+  }
+  const seeded = seededAssignments();
+  const proposals = setupMapping(state).proposals;
+  const ALL: Scope = { stages: 'all', categories: 'all', entities: 'all' };
+  const out: RoleAssignment[] = [];
+  for (const role of ROLES) {
+    for (const h of setupRoleHolders(state, role.id)) {
+      const personId = h.personId ?? (isConsolePerson(h.key) ? h.key : null);
+      if (!personId || out.some((a) => a.personId === personId && a.roleId === role.id)) continue;
+      const confirmed = confirmedMembers(state, role.id).find((m) => m.key === h.key) ?? null;
+      const seed = seeded.find((a) => a.personId === personId && a.roleId === role.id);
+      const scope = confirmed?.scope ?? seed?.scope ?? proposals.find((p) => p.roleId === role.id && p.personKey === h.key && !p.dropped)?.scope ?? ALL;
+      const x = exceptions.find((e) => e.roleId === role.id && (e.key === h.key || e.personId === personId));
+      const decidedById = state.people.requests[role.id]?.decidedById ?? null;
+      out.push({
+        personId,
+        roleId: role.id,
+        scope,
+        ...((confirmed?.cover ?? seed?.cover) ? { cover: true } : {}),
+        source: x || confirmed?.origin === 'exception' ? 'exception' : 'directory',
+        ...(x?.approvedById ? { approvedBy: x.approvedById } : confirmed && decidedById ? { approvedBy: decidedById } : {}),
+      });
+    }
+  }
+  const firstAdmin = SETUP_BOOTSTRAP.firstAdminId;
+  if (!out.some((a) => a.personId === firstAdmin && a.roleId === 'admin')) {
+    out.push({ personId: firstAdmin, roleId: 'admin', scope: ALL, source: 'directory' });
+  }
+  return out;
+}
+
+/** The roles a person holds in this workspace, from `workspaceAssignments`. */
+export function workspaceRolesOf(state: SetupState, personId: string): RoleId[] {
+  return [...new Set(workspaceAssignments(state).filter((a) => a.personId === personId).map((a) => a.roleId))];
 }
 
 /** The exception holding of `personId` (or directory key) for `roleId`, or null. */

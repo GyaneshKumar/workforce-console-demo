@@ -55,6 +55,7 @@ import { ROLES_BY_ID } from './data/access/roles';
 import { DigitalEmployeesPage } from './pages/DigitalEmployeesPage';
 import { PeopleAccessPage } from './pages/PeopleAccessPage';
 import { personNameOf, usePeopleAccess } from './components/people/usePeopleAccess';
+import { applyLiveAccess } from './access/liveAccess';
 import { withPeopleRequestCases } from './access/peopleRequestCases';
 import { releaseClaimsOf } from './access/directorySync';
 import { EmployeeProfilePage } from './pages/EmployeeProfilePage';
@@ -122,6 +123,7 @@ import {
   firstDayCases,
   GO_LIVE_OBSERVER_ROLE_ID,
   setupRoleHolderIds,
+  workspaceAssignments,
   showFirstDay,
   runDirectorySync,
   SETUP_INITIAL,
@@ -452,6 +454,10 @@ export default function App() {
   const orgMode = orgModeOf(setup).mode;
   const dayZero = orgMode === 'new-organisation';
   const firstDayOn = orgMode === 'first-day';
+  // QA PR18 hand-holder views: after go-live the workspace's holdings (mapping, People and the
+  // exceptions) are the assignments can(), route() and rolesOf() read, so every view and every
+  // permission check names the roles a person holds here, never their seeded profile.
+  if (firstDayOn) applyLiveAccess(workspaceAssignments(setup), []);
   // Rohan 14.1: on the first day the roles a person holds are this workspace's (as on My role), so
   // the AP lead or a stand-in for the Controller decides the first cycle's cases here.
   const caseUser = useMemo(
@@ -538,6 +544,7 @@ export default function App() {
     toast: setDemoToast,
     initial: saved?.people ?? null,
   });
+  if (!firstDayOn) applyLiveAccess(peopleAccess.state.assignments, peopleAccess.state.joined);
   // INT-11, IN-01 rows 13 and 14: each People and access request waiting on a role owner is a case in
   // that owner's Inbox, decided on the case page; a request decided on People and access closes it.
   const peopleRequests = peopleAccess.state.requests;

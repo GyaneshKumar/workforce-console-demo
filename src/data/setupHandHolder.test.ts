@@ -268,3 +268,59 @@ describe('a set-aside digital employee can be proposed after go-live (QA PR18 it
     expect(summary.notMatchedLine).toContain('from the next cycle');
   });
 });
+
+import { workspaceAssignments } from './setupData';
+import { applyLiveAccess, resetLiveAccess } from '../access/liveAccess';
+import { canAtAll, rolesOf } from '../access/can';
+import { shortPersonLine } from '../access/describe';
+import { casesVisibleTo } from '../utils/visibleCases';
+import { canVerifyLog } from '../access/logView';
+import { queueFor } from '../access/queue';
+import type { Permission } from '../types/access';
+
+/** What every page-level selector answers for `id` on the first day, with the workspace's holdings applied. */
+function viewsFor(s: SetupState, id: string) {
+  applyLiveAccess(workspaceAssignments(s), []);
+  setFirstDayClock(true);
+  const cases = casesInView(firstDayCaseRecords(s), firstDayCaseRecords(s).map((c) => c.id));
+  const p = { id };
+  const permissions: Permission[] = [...new Set(ROLES.flatMap((r) => r.permissions))];
+  const out = {
+    roles: rolesOf(p),
+    footer: shortPersonLine(p),
+    cases: casesVisibleTo(p, cases, 'source-to-pay').map((c) => c.id).sort(),
+    toDecide: queueFor(p, cases).toDecide.map((c) => c.id).sort(),
+    verify: canVerifyLog(p).allowed,
+    can: permissions.filter((x) => canAtAll(p, x).allowed).sort(),
+  };
+  resetLiveAccess();
+  return out;
+}
+
+describe('a holder approved by hand sees what the default holder sees (QA PR18 hand-holder views)', () => {
+  const base = driveToGoLive('SG-No-Such-Group', null);
+  const baseCycle = runFirstCycle(base.state);
+  const def = base.firstDay ?? (baseCycle.ok ? baseCycle.next : base.state);
+  for (const [group, roleId, key, label] of [
+    ['SG-Finance-Controllers', 'controller', 'grace-lindqvist', 'Controller'],
+    ['SG-AP-Leads', 'ap-lead', 'marta-nowak', 'AP lead'],
+  ] as const) {
+    it(`${key} (${label}) on the first day: roles, footer, Cases, Inbox, Logs verify and can() as the default holder`, () => {
+      const defHolder = holderIds(def, roleId)[0];
+      expect(defHolder).toBeTruthy();
+      handKey = key;
+      const run = driveToGoLive(group, 'propose');
+      handKey = '';
+      const cycle = run.firstDay ? null : runFirstCycle(run.state);
+      const s = run.firstDay ?? (cycle && cycle.ok ? cycle.next : run.state);
+      const mine = viewsFor(s, key);
+      const theirs = viewsFor(def, defHolder);
+      expect(mine.roles).toContain(roleId);
+      expect(mine.footer).toMatch(new RegExp(`^${label}\\b`));
+      expect(mine.footer).not.toBe('No role');
+      expect(mine).toEqual({ ...theirs, footer: mine.footer });
+      expect(mine.footer).toBe(theirs.footer);
+      expect(mine.cases.length).toBeGreaterThan(0);
+    });
+  }
+});
