@@ -61,6 +61,7 @@ describe('every case type × outcome maps to one of five states', () => {
         // Lower case after "Decided: ", unless it starts with a name ("China origin accepted").
         expect(words.what).toMatch(/^([a-z]|China origin )/);
         const record = {
+          ...(def.caseId ? { id: def.caseId } : {}),
           status: o.resultState,
           caseType: def.id,
           decidedOutcomeId: o.id,

@@ -8,7 +8,9 @@ import {
   setupDayLabel,
   FIRST_CYCLE_AT,
   firstCycleFigures,
+  firstCycleSummary,
   firstDayCases,
+  FIRST_DAY_CASE,
   personName,
   POLICY_APPROVED_AT,
   SetupState,
@@ -43,7 +45,10 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, d
   const all = raised.filter((c) => !decidedIds.includes(c.id));
   const mine = all.filter((c) => decisionIds.includes(c.id));
   const figures = firstCycleFigures(setup);
-  const queueRole = all[0] ? ROLES_BY_ID[all[0].decidingRoleId].name : null;
+  const summary = firstCycleSummary(setup);
+  // 14.1: the cases wait in more than one queue (the AP lead's and the Controller's); name them all.
+  const queues = [...new Set(all.map((c) => ROLES_BY_ID[c.actingRoleId].name))];
+  const queueText = queues.map((q) => `${article(q)} ${q}`).join(' and ');
   const headline =
     !setup.goLive.firstCycleRan
       ? 'The first cycle has not run yet.'
@@ -51,7 +56,9 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, d
       ? 'No case was raised for a person.'
       : all.length === 0
         ? `${raised.length === 1 ? 'The first case is' : `All ${raised.length} cases are`} decided.`
-        : `${all.length === 1 ? 'One case is' : `${all.length} cases are`} waiting for ${article(queueRole ?? '')} ${queueRole}.`;
+        : mine.length > 0
+          ? `${mine.length === 1 ? 'One case waits' : `${mine.length} cases wait`} for your decision.`
+          : `${all.length === 1 ? 'One case is' : `${all.length} cases are`} waiting for ${queueText}.`;
   const claimedBy = setup.goLive.firstCaseClaimedById;
 
   return (
@@ -79,14 +86,17 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, d
                 {waitingCount > 0
                   ? `No first-day case waits for you. ${waitingCount === 1 ? 'One other case below waits' : `${waitingCount} other cases below wait`} for your decision.`
                   : 'Nothing waits for you to decide.'}
-                {queueRole ? ` The first case is in the ${queueRole} queue.` : ''}
+                {queues.length ? ` The first cycle's cases are in the ${queues.join(' and ')} ${queues.length === 1 ? 'queue' : 'queues'}.` : ''}
               </p>
             ) : (
               <ul>
                 {mine.map((c) => {
                   const entry = catalogueEntry(c.employeeId);
-                  const refusal = claimFirstCaseRefusal(setup, personId);
-                  const role = ROLES_BY_ID[c.decidingRoleId].name;
+                  // Taking the case is the first day's own claim, written in the set-up log: S2P-0001 only.
+                  const isFirst = c.id === FIRST_DAY_CASE.id;
+                  const refusal = isFirst ? claimFirstCaseRefusal(setup, personId) : 'Open the case to take it.';
+                  const role = ROLES_BY_ID[c.runningUnderRoleId ?? c.actingRoleId].name;
+                  const claimed = isFirst ? claimedBy : undefined;
                   return (
                     <li key={c.id} className="px-6 py-4" style={{ boxShadow: 'inset 3px 0 0 var(--wc-accent)' }}>
                       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -100,13 +110,18 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, d
                           <p className="mt-1.5 text-[13.5px]">
                             {money(c.amount)} · {c.facts}
                           </p>
+                          {c.noHolderLine && (
+                            <p className="mt-1 text-[13.5px] font-semibold" style={{ color: 'var(--wc-ink)' }}>
+                              {c.noHolderLine}
+                            </p>
+                          )}
                         </div>
                         <div className="flex items-center gap-2.5">
                           <span className="wc-chip wc-chip-amber">
                             <ChipDot />
                             {c.hoursLeft}h left
                           </span>
-                          {!claimedBy && refusal === null && (
+                          {!claimed && refusal === null && (
                             <button type="button" onClick={() => onTakeCase(c.id)} className={`wc-btn-primary ${SETUP_BUTTON} cursor-pointer`}>
                               Take this case
                             </button>
@@ -114,7 +129,7 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, d
                           <button
                             type="button"
                             onClick={() => onOpenCase(c.id)}
-                            className={`${claimedBy ? 'wc-btn-primary' : 'wc-btn-secondary'} ${SETUP_BUTTON} cursor-pointer`}
+                            className={`${claimed || !isFirst ? 'wc-btn-primary' : 'wc-btn-secondary'} ${SETUP_BUTTON} cursor-pointer`}
                           >
                             Open case
                           </button>
@@ -122,9 +137,11 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, d
                       </div>
                       <div className="mt-2.5 flex flex-wrap gap-2">
                         <span className="wc-chip wc-chip-neutral">Waiting on {role}</span>
-                        <span className={`wc-chip ${claimedBy ? 'wc-chip-primary' : 'wc-chip-neutral'}`}>
-                          {claimedBy ? (claimedBy === personId ? 'Claimed by you' : `Claimed by ${personName(claimedBy)}`) : 'Not claimed yet'}
-                        </span>
+                        {isFirst && (
+                          <span className={`wc-chip ${claimed ? 'wc-chip-primary' : 'wc-chip-neutral'}`}>
+                            {claimed ? (claimed === personId ? 'Claimed by you' : `Claimed by ${personName(claimed)}`) : 'Not claimed yet'}
+                          </span>
+                        )}
                         <span className="wc-chip wc-chip-neutral">{c.policy}</span>
                       </div>
                     </li>
@@ -188,9 +205,13 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, d
             <h2 id="fd-cycle-title" className="wc-card-title">
               First cycle · {FIRST_CYCLE_AT}
             </h2>
-            {!setup.goLive.firstCycleRan && (
+            {!setup.goLive.firstCycleRan ? (
               <p className="mt-2 text-[13.5px]" style={muted}>
                 Not run yet. Nothing has been read, matched or raised since go-live.
+              </p>
+            ) : (
+              <p className="mt-2 text-[13.5px] font-semibold" data-first-cycle-line style={{ color: 'var(--wc-ink)' }}>
+                {summary.line}
               </p>
             )}
             <dl className="mt-3 grid gap-2.5 text-[13.5px]">
@@ -201,8 +222,9 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, d
                 </div>
               ))}
             </dl>
+            {summary.notMatchedLine && <p className="mt-3 text-[13.5px]">{summary.notMatchedLine}</p>}
             <p className="mt-3 pt-3 text-[13px]" style={{ ...muted, borderTop: '1px solid var(--wc-line)' }}>
-              Nothing is written while digital employees are in "proposes only".
+              {summary.ran ? `${money(summary.amount)} read in all · touchless rate ${summary.touchless}. ` : ''}Nothing is written while digital employees are in "proposes only".
             </p>
           </section>
 

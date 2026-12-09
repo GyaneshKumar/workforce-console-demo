@@ -4,7 +4,7 @@ import type { OperationalCase } from '../types/console';
 import { S2P_HISTORY_CASES } from './s2pCases';
 import { SWITCH_ON_STORY } from './switchOnCases';
 import { S2P_STORY, money } from './s2pStory';
-import { FIRST_DAY_DUPLICATE } from './firstDayCase';
+import { FIRST_CYCLE, FIRST_DAY_DUPLICATE } from './firstDayCase';
 
 // Case page content (iris-ui-ux.md section 4; rohan-s2p-process.md section 4.1) for the
 // seeded Source to Pay cases, keyed by case id. Figures and names come from S2P_STORY.
@@ -312,9 +312,9 @@ const DUPLICATE_CASE: CaseDetail = {
 };
 
 /**
- * The first case after go-live (S2P-0001): the same two cards and chip as 4.4, but only some
- * details match, so a person decides (R8 why line). The decision card shows the duplicate
- * invoice's outcomes (`DUPLICATE_INVOICE` in decide.ts).
+ * The first case after go-live (S2P-0001): the same two cards and chip as 4.4. It is an exact
+ * duplicate, but the Exceptions analyst is in "proposes only", so a person confirms it (14.1).
+ * The decision card shows the duplicate invoice's outcomes (`DUPLICATE_INVOICE` in decide.ts).
  */
 const FIRST_DAY_DUPLICATE_CASE: CaseDetail = {
   facts: {},
@@ -326,20 +326,132 @@ const FIRST_DAY_DUPLICATE_CASE: CaseDetail = {
   comparedPair: {
     left: {
       kind: 'Invoice received',
-      lines: [firstDup.supplier, `invoice number ${firstDup.invoice}`, money(firstDup.amount), 'no purchase order quoted', `received ${firstDup.receivedAt} by email`],
+      lines: [firstDup.supplier, `invoice number ${firstDup.invoice}`, money(firstDup.amount), firstDup.po, `received ${firstDup.receivedAt} by email`],
     },
     right: {
       kind: 'Invoice already paid',
       lines: [firstDup.supplier, `invoice number ${firstDup.invoice}`, money(firstDup.amount), firstDup.po, `paid ${firstDup.paidOn}`],
     },
-    chip: 'Same supplier, number and amount · purchase order not quoted',
-    line: 'Only some of the details match, so the invoice was stopped before the payment proposal and the case went to the AP lead. An exact duplicate is stopped without a person.',
+    chip: 'Same supplier, number, amount and purchase order',
+    line: 'An exact duplicate. The Exceptions analyst is in "proposes only", so it was stopped before the payment proposal and a person confirms it. Once it acts within limits, an exact duplicate is stopped without a person.',
   },
   activity: [
     {
       at: firstDup.receivedAt.slice(-5),
       actor: EXCEPTIONS_ACTOR,
-      text: `stopped invoice ${firstDup.invoice} before the payment proposal: it matches a bill paid on ${firstDup.paidOn} on supplier, number and amount.`,
+      text: `stopped invoice ${firstDup.invoice} before the payment proposal: it matches a bill paid on ${firstDup.paidOn} on supplier, number, amount and purchase order.`,
+    },
+  ],
+};
+
+// ---- The other cases of the first cycle (rohan-s2p-process.md 14.1) ----
+// [decide] Evidence parts: the batch has no case type component of its own, so it uses the toned
+// checks (R8); the two match exceptions use the document cards of "What was compared" (the duty
+// case's three-way match); the invoice without a purchase order uses the toned checks.
+
+const fc = FIRST_CYCLE;
+const batch = fc.matched;
+const price = fc.priceDifference;
+const short = fc.shortReceipt;
+const noPo = fc.withoutPo;
+const shortUnit = short.amount / short.invoiced;
+
+const FIRST_CYCLE_BATCH_CASE: CaseDetail = {
+  facts: {},
+  stageCheck: 'Invoice 5.3 · Three-way match',
+  businessDates: ['Paid on their due dates once confirmed'],
+  laterSteps: [
+    { label: 'Scheduled for payment', detail: 'On their due dates' },
+    { label: 'Paid', detail: 'In the payment runs' },
+  ],
+  checks: {
+    title: 'What the Exceptions analyst checked',
+    rows: [
+      { text: `${batch.count} invoices · ${batch.suppliers} suppliers · largest ${money(batch.largest)} · all matched purchase order and receipt ${S2P_STORY.tolerance}`, tone: 'ok' },
+      { text: `${money(batch.amount)} together. None is a duplicate of an invoice already posted.`, tone: 'ok' },
+      { text: 'Nothing is scheduled for payment: the Exceptions analyst is in "proposes only".', tone: 'amber' },
+    ],
+    line: `Once the Exceptions analyst acts within limits, invoices that match ${S2P_STORY.tolerance} are scheduled without a person and this batch no longer appears.`,
+    authorityLabel: 'matched invoices',
+  },
+  activity: [
+    {
+      at: batch.raisedAt,
+      actor: EXCEPTIONS_ACTOR,
+      text: `matched ${batch.count} invoices. It is in proposes only, so nothing is scheduled without a person.`,
+    },
+  ],
+};
+
+const FIRST_CYCLE_PRICE_CASE: CaseDetail = {
+  facts: {},
+  stageCheck: 'Invoice 5.3 · Three-way match',
+  laterSteps: [
+    { label: 'Posted or held', detail: 'As the AP lead decides' },
+    { label: 'Paid', detail: 'In the next payment proposal' },
+  ],
+  compared: {
+    note: `Price difference ${money(price.difference)} · outside ${S2P_STORY.tolerance.replace(/^within /, '')}`,
+    documents: [
+      { kind: 'Purchase order', headline: `${price.po} · ${money(price.poAmount)}`, detail: price.supplier, chip: 'Agreed price', tone: 'ok' },
+      { kind: 'Goods receipt', headline: `${price.po} · received in full`, chip: 'Matches', tone: 'ok' },
+      { kind: 'Supplier invoice', headline: `${price.invoice} · ${money(price.amount)}`, detail: `${money(price.difference)} above the purchase order`, chip: 'Price differs', tone: 'bad' },
+    ],
+  },
+  activity: [
+    {
+      at: price.raisedAt,
+      actor: EXCEPTIONS_ACTOR,
+      text: `held invoice ${price.invoice} before the payment proposal: ${money(price.difference)} above the price on ${price.po}.`,
+    },
+  ],
+};
+
+const FIRST_CYCLE_SHORT_CASE: CaseDetail = {
+  facts: {},
+  stageCheck: 'Invoice 5.3 · Three-way match',
+  laterSteps: [
+    { label: 'Posted or held', detail: 'As the AP lead decides' },
+    { label: 'Paid', detail: 'In the next payment proposal' },
+  ],
+  compared: {
+    note: `Short receipt · ${short.invoiced - short.received} invoiced but not received`,
+    documents: [
+      { kind: 'Purchase order', headline: `${short.po} · ${short.invoiced} units`, detail: `${short.supplier} · ${money(shortUnit)} a unit`, chip: 'Matches', tone: 'ok' },
+      { kind: 'Goods receipt', headline: `${short.po} · ${short.received} received`, chip: `${short.invoiced - short.received} short`, tone: 'bad' },
+      { kind: 'Supplier invoice', headline: `${short.invoice} · ${money(short.amount)}`, detail: `${short.invoiced} units invoiced`, chip: 'Quantity differs', tone: 'amber' },
+    ],
+  },
+  activity: [
+    {
+      at: short.raisedAt,
+      actor: EXCEPTIONS_ACTOR,
+      text: `held invoice ${short.invoice} before the payment proposal: ${short.invoiced} invoiced, ${short.received} received on ${short.po}.`,
+    },
+  ],
+};
+
+const FIRST_CYCLE_NO_PO_CASE: CaseDetail = {
+  facts: {},
+  stageCheck: 'Invoice 5.2 · Invoice without a purchase order',
+  laterSteps: [
+    { label: 'Posted or held', detail: 'As the person deciding chooses' },
+    { label: 'Paid', detail: 'In the next payment proposal' },
+  ],
+  checks: {
+    title: 'What the Exceptions analyst checked',
+    rows: [
+      { text: `Invoice ${noPo.invoice} from ${noPo.supplier}, ${money(noPo.amount)}, quotes no purchase order.`, tone: 'amber' },
+      { text: `${noPo.supplier} is an active supplier. Not a duplicate of an invoice already posted.`, tone: 'ok' },
+      { text: 'An invoice without a purchase order is approved by the Budget owner, by amount band.', tone: 'neutral' },
+    ],
+    authorityLabel: 'invoice without a purchase order',
+  },
+  activity: [
+    {
+      at: noPo.raisedAt,
+      actor: EXCEPTIONS_ACTOR,
+      text: `held invoice ${noPo.invoice} before the payment proposal: it quotes no purchase order.`,
     },
   ],
 };
@@ -540,6 +652,10 @@ const CASE_DETAILS: Readonly<Record<string, CaseDetail>> = {
   [po4502.caseId]: PO_APPROVAL_CASE,
   [dup.caseId]: DUPLICATE_CASE,
   [firstDup.caseId]: FIRST_DAY_DUPLICATE_CASE,
+  [batch.caseId]: FIRST_CYCLE_BATCH_CASE,
+  [price.caseId]: FIRST_CYCLE_PRICE_CASE,
+  [short.caseId]: FIRST_CYCLE_SHORT_CASE,
+  [noPo.caseId]: FIRST_CYCLE_NO_PO_CASE,
   'S2P-6106': WAITING_FOR_RECEIPT_CASE,
   'S2P-6107': CLEARED_CASE,
 };

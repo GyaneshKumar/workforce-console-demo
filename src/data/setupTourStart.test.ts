@@ -164,6 +164,8 @@ describe('a role filled after Digital employees closed (QA no-holder 3, item 2)'
     const without = { ...s, digital: { ...s.digital, assignments: s.digital.assignments.filter((a) => a.employeeId !== FIRST_DAY_CASE.employeeId) } };
     const f = Object.fromEntries(firstCycleFigures(without).map((x) => [x.label, x.value]));
     if (!s.goLive.firstCycleRan) return;
-    expect(f['Matched, proposed to clear'] + f['Not matched, waiting: no one is assigned to check exceptions'] + f['Cases raised for a person']).toBe(f['Invoices read']);
+    // 14.2: 33 matched plus 8 that did not match, left in the ERP worklist; no case is raised.
+    expect(f['Matched'] + f['Did not match, manual today']).toBe(f['Invoices read']);
+    expect(f['Cases raised for a person']).toBe(0);
   });
 });

@@ -448,6 +448,12 @@ export default function App() {
   const orgMode = orgModeOf(setup).mode;
   const dayZero = orgMode === 'new-organisation';
   const firstDayOn = orgMode === 'first-day';
+  // Rohan 14.1: on the first day the roles a person holds are this workspace's (as on My role), so
+  // the AP lead or a stand-in for the Controller decides the first cycle's cases here.
+  const caseUser = useMemo(
+    () => (firstDayOn ? { ...currentUser, borrowedAssignments: welcomeAssignments(setup, currentUser.id) } : currentUser),
+    [firstDayOn, currentUser, setup],
+  );
   const firstDayCaseIds = firstDayOn ? [...firstDayCases(setup).map((c) => c.id), ...raisedSinceOpening].join(',') : null;
   const viewCases = useMemo(() => casesInView(withoutRehearsal(cases), firstDayCaseIds === null ? null : firstDayCaseIds.split(',').filter(Boolean)), [cases, firstDayCaseIds]);
   // R9: on the first day after go-live the demo clock reads the set-up date (Mon 15 June).
@@ -2256,8 +2262,8 @@ export default function App() {
   const inboxCount = useMemo(() => inboxBadgeFor(currentUser, viewCases, lifecycle.now), [currentUser, viewCases, lifecycle.now]);
   // QA PR17 tessa5 item 1: after a new organisation's go-live, one selector gives the badge, the headline and the list.
   const firstDayInbox = useMemo(
-    () => (firstDayOn ? firstDayInboxFor(setup, currentUser, viewCases, lifecycle.now, goLiveLogCheck) : null),
-    [firstDayOn, setup, currentUser, viewCases, lifecycle.now, goLiveLogCheck],
+    () => (firstDayOn ? firstDayInboxFor(setup, caseUser, viewCases, lifecycle.now, goLiveLogCheck) : null),
+    [firstDayOn, setup, caseUser, viewCases, lifecycle.now, goLiveLogCheck],
   );
   const waitingCount = firstDayInbox ? firstDayInbox.count : inboxWaitingCount(setup, currentUser.id, goLiveLogCheck, inboxCount, dayZero);
   // A tour caption that states a count reads it from the cases on screen (TourStep.liveText).
@@ -2415,7 +2421,7 @@ export default function App() {
               personId={currentUser.id}
               decisionIds={(firstDayInbox?.firstDay ?? []).map((c) => c.id)}
               waitingCount={waitingCount}
-              decidedIds={cases.filter((c) => c.status === 'Resolved').map((c) => c.id)}
+              decidedIds={cases.filter((c) => c.status !== 'Needs a person').map((c) => c.id)}
               otherDecisions={[
                 ...(firstDayInbox?.otherDecisions ?? []).map((c) => ({ id: c.id, opens: c.id, title: c.title, raised: raisedLine(c) })),
                 ...(firstDayInbox?.requests ?? []).flatMap((r) => (r.caseId ? [{ id: r.id, opens: r.caseId, title: r.text, raised: requestSentLine(r) }] : [])),
@@ -2483,19 +2489,19 @@ export default function App() {
           <CasePage
             caseId={openCaseId}
             cases={withHistoryCase(viewCases.some((c) => c.id === openCaseId) ? viewCases : cases, openCaseId)}
-            currentUser={currentUser}
+            currentUser={caseUser}
             now={lifecycle.now}
             pending={caseDecisions.pending}
             onDecide={startCaseDecision}
             onUndo={caseDecisions.undo}
-            onTakeCase={(id) => (id === FIRST_DAY_CASE.id ? takeFirstDayCase() : lifecycle.take(id, currentUser))}
+            onTakeCase={(id) => (id === FIRST_DAY_CASE.id ? takeFirstDayCase() : lifecycle.take(id, caseUser))}
             onReleaseCase={(id) => {
               // QA: one claim state for the first day's case; the set-up claim follows the case page.
-              if (lifecycle.release(id, currentUser) && id === FIRST_DAY_CASE.id) {
+              if (lifecycle.release(id, caseUser) && id === FIRST_DAY_CASE.id) {
                 setSetup((prev) => ({ ...prev, goLive: { ...prev.goLive, firstCaseClaimedById: null } }));
               }
             }}
-            onTakeOverCase={(id, reason) => lifecycle.takeOver(id, currentUser, reason)}
+            onTakeOverCase={(id, reason) => lifecycle.takeOver(id, caseUser, reason)}
             onOpenCase={openCasePage}
             onBackToCases={() => navigate('s2p-cases')}
             decisionPrefill={tourPrefill}
@@ -2503,7 +2509,7 @@ export default function App() {
         ) : (
           <CasesPage
             flowId="source-to-pay"
-            currentUser={currentUser}
+            currentUser={caseUser}
             cases={casesPageCases}
             setupCases={setupCaseRows}
             tourTargetId={activeTourTargetId}

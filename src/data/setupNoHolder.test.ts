@@ -23,6 +23,10 @@ import {
   approveAccessRequestRefusal,
   declineRecommendation,
   firstDayCaseRecords,
+  firstDayCases,
+  firstDayDecisionsFor,
+  firstCycleSummary,
+  exceptionsChecked,
   lateRecommendations,
   proposeAssignment,
   runFirstCycle,
@@ -34,6 +38,7 @@ import { isSetupTourMove, runTourStepAction } from './setupTourMoves';
 import { openSetupInboxItems, setupWhyLine, type SetupInboxItem } from '../domain/setupInbox';
 import { firstDayView } from '../domain/orgMode';
 import { firstDayInboxFor } from '../domain/firstDayInbox';
+import { welcomePerson } from './setup/welcome';
 import { findSetupInboxItem } from '../domain/setupInbox';
 import { PEOPLE } from './mockData';
 import { casesInView } from '../utils/casesInView';
@@ -342,7 +347,8 @@ describe('the first day Inbox: badge, headline and list agree (QA PR17 tessa5)',
       expect(s.goLive.monthEndPassed, label).toBeFalsy();
       setFirstDayClock(true);
       const now = demoNow();
-      const cases = casesInView(firstDayCaseRecords(s), null);
+      // As the App lists them on the first day (casesInView with the first day's ids).
+      const cases = casesInView(firstDayCaseRecords(s), firstDayCaseRecords(s).map((c) => c.id));
       const confirmed = s.accounts.map((a) => a.personId);
       expect(confirmed).toContain(MORGAN);
       for (const id of confirmed) {
@@ -360,6 +366,32 @@ describe('the first day Inbox: badge, headline and list agree (QA PR17 tessa5)',
       const morgan = PEOPLE.find((p) => p.id === MORGAN)!;
       expect(requestsFor(morgan, cases, now).some((r) => r.gapRoleId)).toBe(true);
       expect(firstDayInboxFor(s, morgan, cases, now).rows.some((r) => r.id.startsWith('REQ-GAP-') && !findSetupInboxItem(s, r.id))).toBe(false);
+      // Rohan 14.1 and 14.2: per person, in this workspace's roles, the first-day Inbox lists exactly
+      // the first-cycle cases that person decides (Cases "needs your decision"), and the totals add up.
+      for (const id of confirmed) {
+        const inbox = firstDayInboxFor(s, welcomePerson(s, id), cases, now);
+        expect(inbox.firstDay.map((c) => c.id).sort(), `${label} ${id}`).toEqual(firstDayDecisionsFor(s, id).map((c) => c.id).sort());
+        expect(inbox.count, `${label} ${id}`).toBe(inbox.rows.length);
+      }
+      const summary = firstCycleSummary(s);
+      expect(summary.matched.count + summary.waiting.count + summary.raised.count + (summary.notMatched?.count ?? 0), label).toBe(41);
+      expect(summary.matched.amount + summary.waiting.amount + summary.raised.amount + (summary.notMatched?.amount ?? 0), label).toBe(146_810);
+      if (exceptionsChecked(s)) {
+        expect(firstDayCases(s).map((c) => c.id), label).toEqual(['S2P-0001', 'S2P-0002', 'S2P-0003', 'S2P-0004', 'S2P-0005']);
+        expect(summary.line).toBe('41 invoices read · 33 matched · 4 waiting for a receipt · 4 raised to a person');
+      } else {
+        // 14.2: no case; one request to the owner of the AP lead role, the Admin informed.
+        expect(firstDayCases(s), label).toEqual([]);
+        expect(summary.notMatchedLine).toBe("8 invoices did not match. No digital employee is assigned to check exceptions, so they stay in the AP team's worklist in the ERP, as before.");
+        const open = openSetupInboxItems(s).filter((i) => i.kind === 'no-exceptions-check');
+        expect(open.map((i) => i.inboxKind).sort(), label).toEqual(['information', 'request']);
+        const request = open.find((i) => i.inboxKind === 'request')!;
+        expect(request.question).toBe('No digital employee checks invoice exceptions. Assign one?');
+        expect(request.deciderIds.every((id) => setupHolds(s, id, request.waitsOnRoleId ?? 'controller')), label).toBe(true);
+        expect(request.deciderIds.length, label).toBeGreaterThan(0);
+        for (const id of request.deciderIds) expect(firstDayInboxFor(s, welcomePerson(s, id), cases, now).rows.map((r) => r.id)).toContain(request.id);
+        expect(open.find((i) => i.inboxKind === 'information')!.deciderIds).toContain(MORGAN);
+      }
       if (late === 'not-now') expect(s.digital.declined.length).toBeGreaterThan(0);
       if (late === 'propose') expect(s.digital.assignments.length).toBeGreaterThan(0);
     });

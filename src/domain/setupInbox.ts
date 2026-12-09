@@ -29,6 +29,10 @@ import {
   GO_LIVE_OBSERVER_ROLE_ID,
   GO_LIVE_TIMES,
   observeRefusal,
+  noExceptionsCheckRequest,
+  NO_EXCEPTIONS_CHECK_QUESTION,
+  FIRST_CYCLE_SUMMARY_AT,
+  FIRST_DAY_LOG_DAY,
   SCREENING_APPROVER_ROLE_ID,
   setupEscalation,
   setupRoleHolderIds,
@@ -90,7 +94,8 @@ export type SetupInboxItemKind =
   | 'carry-out' // stage 8: the Admin carries out the signed go-live
   | 'observe' // after go-live: the Auditor records the observation
   | 'move-up' // the owner's role above decides a move-up
-  | 'role-gap'; // Kiran 10.3 c: a role an open item would go to has no holder; a request to the Admin
+  | 'role-gap' // Kiran 10.3 c: a role an open item would go to has no holder; a request to the Admin
+  | 'no-exceptions-check'; // Rohan 14.2: after the first cycle no digital employee checks invoice exceptions
 
 export interface SetupInboxItem {
   /** The case id: "MAP-0001", "ACC-0003". Opens at #/setup/case/<id>. */
@@ -414,8 +419,23 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
   if (observers.length > 0 && state.goLive.carriedOutById) {
     items.push({ id: 'OBS-0001', kind: 'observe', inboxKind: 'request', stageId: 'go-live', question: 'Record your observation of go-live?', sentLine: `${setupPersonWithLabel(state, state.goLive.carriedOutById)} carried it out · Thu 11 Jun, ${GO_LIVE_TIMES.carriedOut}`, timer: null, record: null, deciderIds: observers, waitsOnRoleId: GO_LIVE_OBSERVER_ROLE_ID });
   }
+  // Rohan 14.2: no digital employee checks invoice exceptions. One request to the owner of the AP
+  // lead role (or the role acting for it), the Admin informed. It closes once one is assigned.
+  const unassigned = noExceptionsCheckRequest(state);
+  if (unassigned) {
+    const sentLine = `First cycle · ${FIRST_DAY_LOG_DAY}, ${FIRST_CYCLE_SUMMARY_AT}`;
+    const why = `${NO_EXCEPTIONS_CHECK_WHY} It came to you as ${roleName(unassigned.toRoleId)}${unassigned.toRoleId === unassigned.ownerRoleId ? ', owner of the AP lead role' : `, acting for the ${roleName(unassigned.ownerRoleId)}, owner of the AP lead role`}.`;
+    items.push({ id: NO_EXCEPTIONS_CHECK_ID, kind: 'no-exceptions-check', inboxKind: 'request', stageId: 'digital-employees', question: NO_EXCEPTIONS_CHECK_QUESTION, sentLine, timer: null, record: null, roleId: 'ap-lead', deciderIds: setupRoleHolderIds(state, unassigned.toRoleId).filter((id) => state.accounts.some((a) => a.personId === id)), waitsOnRoleId: unassigned.toRoleId, why });
+    const admins = whoMay(state, (p) => p === ADMIN || setupRoleHolderIds(state, 'admin').includes(p));
+    items.push({ id: `${NO_EXCEPTIONS_CHECK_ID}-INFO`, kind: 'no-exceptions-check', inboxKind: 'information', stageId: 'digital-employees', question: NO_EXCEPTIONS_CHECK_QUESTION, sentLine, timer: null, record: null, roleId: 'ap-lead', deciderIds: admins, waitsOnRoleId: unassigned.toRoleId, why: NO_EXCEPTIONS_CHECK_WHY });
+  }
   return items.map((i) => withRoutedUpWhy(state, i));
 }
+
+/** Rohan 14.2: the request's id and what it says. */
+export const NO_EXCEPTIONS_CHECK_ID = 'REQ-EXC-0001';
+const NO_EXCEPTIONS_CHECK_WHY =
+  "The first cycle found invoices that did not match. No digital employee is assigned to check exceptions, so they stay in the AP team's worklist in the ERP, as before. The recommended digital employees screen lists the one that checks them.";
 
 /** The role an item's own sentence names ("You hold <role>"): the role that decides it when someone holds it. */
 function nominalRoleOf(item: SetupInboxItem): RoleId | null {

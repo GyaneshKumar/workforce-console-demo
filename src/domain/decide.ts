@@ -7,7 +7,8 @@
 import { ROLES_BY_ID } from '../data/access/roles';
 import { PEOPLE } from '../data/mockData';
 import { S2P_STORY, money } from '../data/s2pStory';
-import { FIRST_DAY_DUPLICATE } from '../data/firstDayCase';
+import { FIRST_CYCLE, FIRST_DAY_DUPLICATE, GO_LIVE_DAY_ISO } from '../data/firstDayCase';
+import { addDays, dayShort } from '../utils/dayLabel';
 import { HELD_DRAFT, SWITCH_ON_STORY } from '../data/switchOnCases';
 import { addHoursIso, timeLimitHoursFor } from '../access/route';
 import { moveUpRefusal } from '../access/peopleOnly';
@@ -119,6 +120,8 @@ export interface OutcomeRequest {
 
 export interface CaseTypeDef {
   id: CaseType;
+  /** 14.1: a case type of one case only (a first-cycle case of a new organisation), by case id. */
+  caseId?: string;
   /** Above the outcomes: "Whatever you choose, ...". */
   intro?: string;
   outcomes: readonly OutcomeDef[];
@@ -592,6 +595,216 @@ export const DUPLICATE_INVOICE: CaseTypeDef = {
   outcomes: [CONFIRM_DUPLICATE, NOT_A_DUPLICATE],
 };
 
+// ---- The other cases of the first cycle after go-live (rohan-s2p-process.md 14.1) ----
+// The Exceptions analyst is in "proposes only", so every finding waits for a person. Each case has
+// its own outcomes (Kiran's routing table: approve, reject, send back); the batch has no reject.
+// [decide] The batch is routed as an `invoice-match-exception` (AP lead, any amount): the case type
+// list has no batch type. Labels and sentences of the three exception cases are written here; the
+// spec gives them no outcome table.
+
+const FC = FIRST_CYCLE;
+const BATCH = FC.matched;
+const PRICE = FC.priceDifference;
+const SHORT = FC.shortReceipt;
+const NO_PO = FC.withoutPo;
+/** The short receipt's unit price and what the 480 received come to. */
+const SHORT_UNIT = SHORT.amount / SHORT.invoiced;
+const SHORT_RECEIVED_AMOUNT = Math.round(SHORT.received * SHORT_UNIT);
+const SHORT_GAP = SHORT.invoiced - SHORT.received;
+const RECEIVING_CLERK = 'the Receiving clerk';
+/** Five working days after the first day (Mon 15 Jun): Mon 22 Jun. */
+const FIRST_CYCLE_RETURN_DAY = dayShort(addDays(GO_LIVE_DAY_ISO, 7));
+
+export const FIRST_CYCLE_BATCH: CaseTypeDef = {
+  id: 'invoice-match-exception',
+  caseId: BATCH.caseId,
+  intro: `Nothing is scheduled for payment until you confirm. The Exceptions analyst is in "proposes only".`,
+  outcomes: [
+    {
+      id: 'confirm-matched-batch',
+      label: `Confirm the ${BATCH.count} invoices`,
+      buttonLabel: `Confirm the ${BATCH.count} invoices · ${money(BATCH.amount)}`,
+      kind: 'carry-out',
+      reasonRequired: false,
+      sentence: () => 'They are scheduled for payment on their due dates.',
+      availableWhen: () => ({ ok: true }),
+      resultState: 'Resolved',
+      activity: (actor, _reason, at) => [
+        { at, actor: EXCEPTIONS, text: `scheduled the ${BATCH.count} matched invoices, ${money(BATCH.amount)} together, for payment on their due dates.` },
+        { at, actor: person(actor), text: `confirmed the ${BATCH.count} matched invoices.` },
+      ],
+    },
+    {
+      id: 'send-back-matched-batch',
+      label: 'Send back',
+      buttonLabel: 'Send back',
+      kind: 'send-back',
+      reasonRequired: true,
+      sentence: () => 'The Exceptions analyst lists the invoices you question and returns the rest for confirmation.',
+      availableWhen: () => ({ ok: true }),
+      resultState: 'Sent back',
+      activity: (actor, reason, at) => [{ at, actor: person(actor), text: `asked the Exceptions analyst to list the invoices questioned: ${clause(reason)}. Nothing is scheduled.` }],
+    },
+  ],
+  sentBackLine: 'With the Exceptions analyst · the invoices you question are listed, the rest return for confirmation',
+  sentBackWaiting: 'Waiting for the Exceptions analyst to list the invoices you question',
+};
+
+export const FIRST_CYCLE_PRICE_DIFFERENCE: CaseTypeDef = {
+  id: 'invoice-match-exception',
+  caseId: PRICE.caseId,
+  intro: 'Nothing is paid until you decide.',
+  outcomes: [
+    {
+      id: 'accept-price-difference',
+      label: 'Accept the price difference',
+      buttonLabel: `Accept the price difference · ${money(PRICE.difference)}`,
+      kind: 'carry-out',
+      reasonRequired: false,
+      sentence: () => `Invoice ${PRICE.invoice} is posted for ${money(PRICE.amount)} and goes into the next payment proposal. The ${money(PRICE.difference)} is recorded against ${PRICE.po}.`,
+      availableWhen: () => ({ ok: true }),
+      resultState: 'Resolved',
+      activity: (actor, _reason, at) => [
+        { at, actor: EXCEPTIONS, text: `posted invoice ${PRICE.invoice} for ${money(PRICE.amount)} for the next payment proposal and recorded the ${money(PRICE.difference)} against ${PRICE.po}.` },
+        { at, actor: person(actor), text: `accepted the price difference of ${money(PRICE.difference)} on invoice ${PRICE.invoice}.` },
+      ],
+    },
+    {
+      id: 'ask-for-credit-note',
+      label: 'Ask the supplier for a credit note',
+      buttonLabel: 'Ask the supplier for a credit note',
+      kind: 'send-back',
+      reasonRequired: true,
+      sentence: () => `The Exceptions analyst asks ${PRICE.supplier} for a credit note of ${money(PRICE.difference)}. The invoice stays held, and the case returns to you when the credit note arrives.`,
+      availableWhen: () => ({ ok: true }),
+      resultState: 'Sent back',
+      activity: (actor, reason, at) => [{ at, actor: person(actor), text: `asked ${PRICE.supplier} for a credit note of ${money(PRICE.difference)}: ${clause(reason)}. Invoice ${PRICE.invoice} stays held.` }],
+    },
+    {
+      id: 'reject-price-difference',
+      label: 'Reject the invoice',
+      buttonLabel: 'Reject the invoice',
+      kind: 'return',
+      reasonRequired: true,
+      sentence: () => `Invoice ${PRICE.invoice} is not posted. ${PRICE.supplier} is told why and asked to invoice at the purchase order price.`,
+      availableWhen: () => ({ ok: true }),
+      resultState: 'Returned',
+      activity: (actor, reason, at) => [
+        { at, text: `Invoice ${PRICE.invoice} not posted. ${PRICE.supplier} told why.` },
+        { at, actor: person(actor), text: `rejected invoice ${PRICE.invoice}: ${clause(reason)}.` },
+      ],
+    },
+  ],
+  sentBackLine: `Waiting for ${possessive(PRICE.supplier)} credit note · returns by ${FIRST_CYCLE_RETURN_DAY}`,
+  sentBackWaiting: `Waiting for ${possessive(PRICE.supplier)} credit note`,
+};
+
+export const FIRST_CYCLE_SHORT_RECEIPT: CaseTypeDef = {
+  id: 'invoice-match-exception',
+  caseId: SHORT.caseId,
+  intro: 'Nothing is paid until you decide.',
+  outcomes: [
+    {
+      id: 'pay-for-received',
+      label: `Pay for the ${SHORT.received} received`,
+      buttonLabel: `Pay for the ${SHORT.received} received · ${money(SHORT_RECEIVED_AMOUNT)}`,
+      kind: 'carry-out',
+      reasonRequired: false,
+      sentence: () => `Invoice ${SHORT.invoice} is posted for the ${SHORT.received} received, ${money(SHORT_RECEIVED_AMOUNT)}. ${SHORT.supplier} is asked for a credit note for the other ${SHORT_GAP}, ${money(SHORT.amount - SHORT_RECEIVED_AMOUNT)}.`,
+      availableWhen: () => ({ ok: true }),
+      resultState: 'Resolved',
+      activity: (actor, _reason, at) => [
+        { at, actor: EXCEPTIONS, text: `posted invoice ${SHORT.invoice} for the ${SHORT.received} received, ${money(SHORT_RECEIVED_AMOUNT)}, and asked ${SHORT.supplier} for a credit note for the other ${SHORT_GAP}.` },
+        { at, actor: person(actor), text: `chose to pay for the ${SHORT.received} received on invoice ${SHORT.invoice}.` },
+      ],
+    },
+    {
+      id: 'ask-receiving-to-check',
+      label: 'Ask receiving to check the count',
+      buttonLabel: 'Ask receiving to check the count',
+      kind: 'send-back',
+      reasonRequired: true,
+      sentence: () => `${RECEIVING_CLERK.replace(/^t/, 'T')} is asked to check the count on ${SHORT.po}. The invoice stays held, and the case returns to you when the receipt is confirmed.`,
+      availableWhen: () => ({ ok: true }),
+      resultState: 'Sent back',
+      activity: (actor, reason, at) => [{ at, actor: person(actor), text: `asked ${RECEIVING_CLERK} to check the count on ${SHORT.po}: ${clause(reason)}. Invoice ${SHORT.invoice} stays held.` }],
+    },
+    {
+      id: 'reject-short-receipt',
+      label: 'Reject the invoice',
+      buttonLabel: 'Reject the invoice',
+      kind: 'return',
+      reasonRequired: true,
+      sentence: () => `Invoice ${SHORT.invoice} is not posted. ${SHORT.supplier} is told why and asked to invoice the ${SHORT.received} received.`,
+      availableWhen: () => ({ ok: true }),
+      resultState: 'Returned',
+      activity: (actor, reason, at) => [
+        { at, text: `Invoice ${SHORT.invoice} not posted. ${SHORT.supplier} told why.` },
+        { at, actor: person(actor), text: `rejected invoice ${SHORT.invoice}: ${clause(reason)}.` },
+      ],
+    },
+  ],
+  sentBackLine: `Waiting for ${RECEIVING_CLERK} to check the count on ${SHORT.po} · returns by ${FIRST_CYCLE_RETURN_DAY}`,
+  sentBackWaiting: `Waiting for ${RECEIVING_CLERK} to check the count on ${SHORT.po}`,
+};
+
+export const FIRST_CYCLE_WITHOUT_PO: CaseTypeDef = {
+  id: 'invoice-without-po',
+  caseId: NO_PO.caseId,
+  intro: 'Nothing is paid until you decide. The AP lead is informed.',
+  outcomes: [
+    {
+      id: 'approve-without-po',
+      label: 'Approve the invoice',
+      buttonLabel: `Approve the invoice · ${money(NO_PO.amount)}`,
+      kind: 'carry-out',
+      reasonRequired: false,
+      sentence: () => `Invoice ${NO_PO.invoice} for ${money(NO_PO.amount)} is posted without a purchase order and goes into the next payment proposal.`,
+      availableWhen: () => ({ ok: true }),
+      resultState: 'Resolved',
+      activity: (actor, _reason, at) => [
+        { at, actor: EXCEPTIONS, text: `posted invoice ${NO_PO.invoice} for ${money(NO_PO.amount)} for the next payment proposal.` },
+        { at, actor: person(actor), text: `approved invoice ${NO_PO.invoice} without a purchase order.` },
+      ],
+    },
+    {
+      id: 'ask-for-purchase-order',
+      label: 'Ask for a purchase order',
+      buttonLabel: 'Ask for a purchase order',
+      kind: 'send-back',
+      reasonRequired: true,
+      sentence: () => `The Exceptions analyst asks the requester to raise a purchase order for ${NO_PO.supplier}. The invoice stays held, and the case returns to you when the order is raised.`,
+      availableWhen: () => ({ ok: true }),
+      resultState: 'Sent back',
+      activity: (actor, reason, at) => [{ at, actor: person(actor), text: `asked for a purchase order for invoice ${NO_PO.invoice}: ${clause(reason)}. The invoice stays held.` }],
+    },
+    {
+      id: 'reject-without-po',
+      label: 'Reject the invoice',
+      buttonLabel: 'Reject the invoice',
+      kind: 'return',
+      reasonRequired: true,
+      sentence: () => `Invoice ${NO_PO.invoice} is not posted. ${NO_PO.supplier} is told why.`,
+      availableWhen: () => ({ ok: true }),
+      resultState: 'Returned',
+      activity: (actor, reason, at) => [
+        { at, text: `Invoice ${NO_PO.invoice} not posted. ${NO_PO.supplier} told why.` },
+        { at, actor: person(actor), text: `rejected invoice ${NO_PO.invoice}: ${clause(reason)}.` },
+      ],
+    },
+  ],
+  sentBackLine: `Waiting for a purchase order for ${NO_PO.supplier} · returns by ${FIRST_CYCLE_RETURN_DAY}`,
+  sentBackWaiting: `Waiting for a purchase order for ${NO_PO.supplier}`,
+};
+
+/** The first cycle's own case types, by case id (S2P-0001 reads the duplicate invoice type). */
+export const FIRST_CYCLE_CASE_DEFS: Readonly<Record<string, CaseTypeDef>> = {
+  [BATCH.caseId]: FIRST_CYCLE_BATCH,
+  [PRICE.caseId]: FIRST_CYCLE_PRICE_DIFFERENCE,
+  [SHORT.caseId]: FIRST_CYCLE_SHORT_RECEIPT,
+  [NO_PO.caseId]: FIRST_CYCLE_WITHOUT_PO,
+};
+
 // The two cases with no decision (4.7) have no outcomes: no person decides them, and the case
 // page shows their panel instead of a decision card. So does an exact duplicate (4.4), which is
 // Resolved when it is raised.
@@ -998,6 +1211,18 @@ export const OUTCOME_ON_SCREEN: Record<string, OutcomeOnScreen> = {
   // Duplicate invoice
   'confirm-duplicate': { what: 'duplicate confirmed' },
   'not-a-duplicate': { what: 'invoice posted' },
+  // First cycle after go-live (14.1)
+  'confirm-matched-batch': { what: `matched invoices confirmed for payment` },
+  'send-back-matched-batch': { what: 'questioned invoices asked for', waitingOn: { who: 'the Exceptions analyst', what: 'the invoices you question' } },
+  'accept-price-difference': { what: 'price difference accepted' },
+  'ask-for-credit-note': { what: 'credit note asked for', waitingOn: { who: PRICE.supplier, what: 'a credit note' } },
+  'reject-price-difference': { what: 'invoice rejected' },
+  'pay-for-received': { what: 'invoice paid for the quantity received' },
+  'ask-receiving-to-check': { what: 'count check asked for', waitingOn: { who: RECEIVING_CLERK, what: 'a count check' } },
+  'reject-short-receipt': { what: 'invoice rejected' },
+  'approve-without-po': { what: 'invoice approved without a purchase order' },
+  'ask-for-purchase-order': { what: 'purchase order asked for', waitingOn: { who: 'the requester', what: 'a purchase order' } },
+  'reject-without-po': { what: 'invoice rejected' },
   // Workflow change
   'approve-config-change': { what: 'workflow change approved' },
   'reject-config-change': { what: 'workflow change rejected' },
@@ -1030,11 +1255,14 @@ export const OUTCOME_ON_SCREEN: Record<string, OutcomeOnScreen> = {
 };
 
 /** Every case type with its own outcomes. */
-export const CASE_TYPE_DEFS: readonly CaseTypeDef[] = Object.values(CASE_TYPES).filter((d): d is CaseTypeDef => Boolean(d));
+export const CASE_TYPE_DEFS: readonly CaseTypeDef[] = [...Object.values(CASE_TYPES).filter((d): d is CaseTypeDef => Boolean(d)), ...Object.values(FIRST_CYCLE_CASE_DEFS)];
 
 /** The case type's own outcomes, or undefined when no person chooses an outcome on it. */
-export function caseTypeDef(caseType: CaseType | undefined, opts: { firstReview?: boolean } = {}): CaseTypeDef | undefined {
+export function caseTypeDef(caseType: CaseType | undefined, opts: { firstReview?: boolean; caseId?: string } = {}): CaseTypeDef | undefined {
   if (caseType === 'agent-assignment' && opts.firstReview) return FIRST_REVIEW;
+  // 14.1: a first-cycle case of a new organisation has its own outcomes.
+  const firstCycle = opts.caseId ? FIRST_CYCLE_CASE_DEFS[opts.caseId] : undefined;
+  if (firstCycle && firstCycle.id === caseType) return firstCycle;
   return caseType ? CASE_TYPES[caseType] : undefined;
 }
 
@@ -1071,7 +1299,7 @@ export function decide(
   reason: string,
   at: string,
 ): DecideResult {
-  const type = caseTypeDef(state.caseType, { firstReview: Boolean(state.firstReviewOf) });
+  const type = caseTypeDef(state.caseType, { firstReview: Boolean(state.firstReviewOf), caseId: state.caseId });
   const outcome = type?.outcomes.find((o) => o.id === outcomeId);
   if (!type || !outcome) return { ok: false, why: 'This outcome does not belong to this case.' };
   if (state.status !== 'Needs a person') return { ok: false, why: 'This case is not waiting for a decision.' };
