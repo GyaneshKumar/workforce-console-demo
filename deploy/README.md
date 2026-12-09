@@ -56,6 +56,15 @@ rebuilds from scratch and wipes every volume (about 5 minutes).
 Add or remove a person: `gcloud iap web add-iam-policy-binding` (or `remove-`) on the
 `norvik-demo-app` backend service with role `roles/iap.httpsResourceAccessor`.
 
+## Turn it on and off ("START WC" / "STOP WC")
+
+`bash deploy/wc.sh start|stop|status` starts or stops the VM and, after a start, waits until the load
+balancer reports both routes healthy (about 1 to 2 minutes). It uses the `wc-switch` service account,
+which can only look at, start and stop instances and read health in this project (`deploy/wc-setup.sh`
+creates it); its key lives in the Claude project's cloud environment as `GCP_WC_KEY`, so the switch
+works without anyone's laptop. Containers restart on boot. While the VM is stopped the load balancer
+still costs about $18 a month; the VM and disk cost the rest only while running.
+
 ## Connect Claude
 
 - **claude.ai, Desktop, Cowork:** Settings > Connectors > Add custom connector, URL `https://$DEMO_HOST/mcp`.
