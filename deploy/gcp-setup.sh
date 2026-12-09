@@ -14,7 +14,7 @@ set -euo pipefail
 REGION=${REGION:-us-west1}; ZONE=${ZONE:-us-west1-b}; NAME=norvik-demo
 g() { gcloud --project "$PROJECT" "$@"; }
 
-g services enable compute.googleapis.com iap.googleapis.com billingbudgets.googleapis.com secretmanager.googleapis.com
+g services enable compute.googleapis.com iap.googleapis.com billingbudgets.googleapis.com secretmanager.googleapis.com cloudresourcemanager.googleapis.com
 
 # The public address comes first, so temporary nip.io names can be built from it when no domain is given.
 g compute addresses create "$NAME-ip" --global
