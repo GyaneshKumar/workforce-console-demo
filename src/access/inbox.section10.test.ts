@@ -231,11 +231,11 @@ describe('10.2 corrected by section 12: people-only actions apply per step', () 
 
   it('screens read the mode per step', () => {
     expect(modePhrase('emp-onboarding-assistant', 'acts-within-limits')).toBe(
-      'Acts within limits. Runs its checks itself. Supplier activation and bank detail changes always go to a person.',
+      'Acts within limits. Runs its checks itself. Always goes to a person: supplier activation and bank detail changes.',
     );
-    expect(modePhrase('emp-match-assistant', 'acts-within-limits')).toBe('Acts within limits. Runs its steps itself.');
+    expect(modePhrase('emp-match-assistant', 'acts-within-limits')).toBe('Acts within limits. Runs its steps itself. Always goes to a person: invoice match exceptions and duplicate invoices.');
     expect(modePhrase('emp-payment-assistant', 'proposes-only')).toBe(
-      'Proposes only. It prepares and proposes; a person decides each case. Payment run release always goes to a person.',
+      'Proposes only. It prepares and proposes. Always goes to a person: every case it raises, including payment run release.',
     );
   });
 

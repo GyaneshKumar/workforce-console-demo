@@ -249,8 +249,11 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
             <span>Runs under {role.name}</span>
           </h3>
           <p className="text-[13px] mt-0.5" style={{ color: 'var(--wc-navy-muted)' }}>
-            It sees what the {role.name} sees. It prepares and proposes; it never decides a case, approves a change or
-            stops a digital employee.
+            {/* PR 17 item 2: worded per mode, so it never contradicts the mode line ("Runs its steps itself"). */}
+            It sees what the {role.name} sees.{' '}
+            {profile.mode === 'acts-within-limits'
+              ? 'Within its limits it carries out its steps itself; every case it raises is decided by a person. It never approves a change or stops a digital employee.'
+              : 'It prepares and proposes; a person decides every case it raises. It never approves a change or stops a digital employee.'}
           </p>
         </div>
         <dl className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-[13px]">

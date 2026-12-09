@@ -12,6 +12,7 @@ import { addHoursIso, route } from '../access/route';
 import { getDigitalEmployeeProfile } from './employeeRoster';
 import { money, S2P_STORY } from './s2pStory';
 import { demoNow } from '../utils/demoClock';
+import { CASE_TYPE_LABELS } from './access/caseTypeLabels';
 import type { AccessResource, CaseRequest, CaseStatusName, CaseType, RoleId, S2PStage } from '../types/access';
 import type { CaseActivityLine } from '../types/caseDetail';
 import type { Department, OperationalCase } from '../types/console';
@@ -151,28 +152,7 @@ export function seedCase(input: SeedInput): OperationalCase {
 
 /** Case type as a short label on older screens (the `type` field). */
 export function caseTypeLabel(caseType: CaseType): string {
-  // Every case type has a display name, so no slug ("supplier-claim") reaches a screen.
-  const labels: Record<CaseType, string> = {
-    'duty-correction': 'Duty refund claim',
-    'supplier-bank-change': 'Bank detail change',
-    'supplier-activation': 'Supplier activation',
-    'po-above-buyer-cap': 'Purchase order approval',
-    'invoice-match-exception': 'Invoice match exception',
-    'duplicate-invoice': 'Duplicate invoice',
-    'supplier-claim': 'Supplier claim',
-    'sourcing-recommendation': 'Sourcing recommendation',
-    'supplier-award': 'Supplier award',
-    'invoice-without-po': 'Invoice without a purchase order',
-    'payment-run-release': 'Payment run release',
-    'config-change': 'Configuration change',
-    'access-request': 'Access request',
-    'agent-assignment': 'Digital employee assignment',
-    'agent-move-up': 'Digital employee move-up',
-    'go-live': 'Go-live of a stage',
-    'draft-po-confirmation': 'Draft purchase order confirmation',
-    'agent-incident': 'Supervisor incident',
-  };
-  return labels[caseType];
+  return CASE_TYPE_LABELS[caseType];
 }
 
 /** A digital employee as a raiser: the role it runs under comes from the roster (K3). */

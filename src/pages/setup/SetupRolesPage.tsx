@@ -39,6 +39,7 @@ import {
   sendConflictToDecider,
   sendMappingForApproval,
   sendMappingRefusal,
+  topRoleByContractLine,
   setGroupKeep,
   setGroupScope,
   setRolesStep,
@@ -1027,6 +1028,8 @@ const MappingFooter: React.FC<{
         ) : (
           <span style={{ color: 'var(--wc-muted)' }}>{mappingSummary(setup)}.</span>
         )}
+        {/* Kiran section 13: the top role is never empty; the sponsor holds it, as named in the contract. */}
+        {topRoleByContractLine(setup) && <span className="block mt-1 font-semibold">{topRoleByContractLine(setup)}</span>}
       </p>
       {mapping === 'draft' ? (
         <button

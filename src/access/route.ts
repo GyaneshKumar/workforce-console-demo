@@ -51,6 +51,13 @@ export interface CaseFacts {
    * the authority and routing tables apply as seeded.
    */
   policy?: { limit: number | null; hoursAllowed: number };
+  /**
+   * PR 17 item 1 and Kiran section 13: during set-up, the roles someone holds in the workspace
+   * being set up. When given, it replaces the seeded assignments for the holder check, and a case
+   * whose deciding role nobody holds goes to the first role above that someone holds; at the top,
+   * to the sponsor's role (`SPONSOR_ROLE_ID`), which set-up never leaves empty.
+   */
+  heldRoleIds?: readonly RoleId[];
 }
 
 /** The sponsor's role: the one role that owns itself (the CFO). */
@@ -112,6 +119,7 @@ function holderDimensions(row: RoutingRow, facts: CaseFacts): ScopeDimension[] {
 
 /** "No one holds X", "... for this entity", "... for this category", or undefined when someone does. */
 function noHolderFor(roleId: RoleId, row: RoutingRow, facts: CaseFacts): string | undefined {
+  if (facts.heldRoleIds) return facts.heldRoleIds.includes(roleId) ? undefined : `No one holds ${ROLES_BY_ID[roleId].name}`;
   const holders = ROLE_ASSIGNMENTS.filter((a) => a.roleId === roleId);
   const name = ROLES_BY_ID[roleId].name;
   if (holders.length === 0) return `No one holds ${name}`;
@@ -198,7 +206,8 @@ export function route(facts: CaseFacts): Routed {
   if (noHolder) {
     let above = escalationTarget(decidingRoleId);
     while (above && noHolderFor(above, row, facts)) above = escalationTarget(above);
-    escalatedToRoleId = above ?? undefined;
+    // PR 17 item 1: in set-up, at the top the case stays with the sponsor.
+    escalatedToRoleId = above ?? (facts.heldRoleIds && decidingRoleId !== SPONSOR_ROLE_ID ? SPONSOR_ROLE_ID : undefined);
   }
   const informedRoleIds = informedFor(row, facts, [decidingRoleId, secondApprover, escalatedToRoleId]);
   return {
@@ -235,6 +244,22 @@ export const SENT_BACK_WORKING_DAYS = 5;
  * above, when that role decides cases. Null at the top (the CFO), where the case stays.
  */
 export function escalationTarget(currentRoleId: RoleId): RoleId | null {
+  return escalationTargetOf(currentRoleId);
+}
+
+/**
+ * PR 17 item 1: the role that acts for `roleId` when nobody holds it, given the roles held: the
+ * role itself when held, else the first role above that is held (as route() escalates), else the
+ * sponsor's role. Set-up's refusal functions and time limits read this, so they agree with route().
+ */
+export function actingRoleFor(roleId: RoleId, heldRoleIds: readonly RoleId[]): RoleId {
+  if (heldRoleIds.includes(roleId)) return roleId;
+  let above = escalationTargetOf(roleId);
+  while (above && !heldRoleIds.includes(above)) above = escalationTargetOf(above);
+  return above ?? SPONSOR_ROLE_ID;
+}
+
+function escalationTargetOf(currentRoleId: RoleId): RoleId | null {
   const above = ROLES_BY_ID[currentRoleId].roleAboveId;
   return above && ROLES_BY_ID[above].permissions.includes('case.decide') ? above : null;
 }

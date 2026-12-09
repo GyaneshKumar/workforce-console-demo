@@ -253,19 +253,15 @@ describe('A set-up request never passes to the role it is trying to fill (Kiran 
     expect(cfo).toContain('This request is what fills the CFO role.');
   });
 
-  it('a timer that says "a request goes to the Admin" has that request in the Admin\'s Inbox', () => {
-    // Stage 7: only people approved in stage 6 hold roles; none were approved here, so a request's
-    // time limit passes roles nobody holds.
+  it('a request whose deciding role nobody holds goes to the role that acts for it, and the gap is a request to the Admin (PR 17 item 1)', () => {
+    // Stage 7: only people approved in stage 6 hold roles; none were approved here.
     const unheld: SetupState = { ...sent, stage: 6 };
     const items = openSetupInboxItems(unheld);
-    const promised = new Set<string>();
-    for (const item of items) {
-      const m = item.timer?.match(/No one holds (.+?) yet: a request goes to the Admin\./);
-      if (m) for (const name of m[1].split(/, | and /)) promised.add(name);
-    }
-    expect(promised.size).toBeGreaterThan(0);
+    const routedUp = items.filter((i) => i.noHolderOf);
+    expect(routedUp.length).toBeGreaterThan(0);
+    for (const i of routedUp) expect(i.deciderIds.length, i.id).toBeGreaterThan(0);
     const morgan = setupInboxFor(unheld, MORGAN).filter((i) => i.kind === 'role-gap');
-    for (const name of promised) expect(morgan.map((i) => i.question)).toContain(`${name} has no holder`);
+    for (const i of routedUp) expect(morgan.map((g) => g.roleId)).toContain(i.noHolderOf);
     expect(morgan.every((i) => i.inboxKind === 'request')).toBe(true);
   });
 });

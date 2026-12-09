@@ -502,6 +502,30 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
                   </span>
                 </div>
 
+                {/* PR 17 item 4: in a new organisation, the systems it connected (in set-up or later) lead the default view. */}
+                {!seededSystemsConnected && scopedConnectors.length > 0 && (
+                  <div className="space-y-2" aria-label="Connected in this organisation">
+                    <h3 className="text-[13px] font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
+                      Connected in this organisation · {scopedConnectors.length}
+                    </h3>
+                    <ul className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5">
+                      {scopedConnectors.map((c) => (
+                        <li key={c.id} className="p-4 wc-control min-w-0 space-y-1.5" style={{ backgroundColor: 'var(--wc-card)', border: '1px solid var(--wc-border)' }}>
+                          <div className="text-[14px] font-medium wc-wrap-anywhere">{c.name}</div>
+                          <span className={`wc-chip ${c.status === 'Connected' ? 'wc-chip-ok' : 'wc-chip-neutral'}`}>{c.status}</span>
+                          <div className="text-[12.5px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+                            {c.owner ? `Approved by the ${c.owner} · ` : ''}
+                            {c.lastSync}
+                          </div>
+                          <button type="button" onClick={() => setActiveTab('connectors')} className="text-[12.5px] font-semibold cursor-pointer" style={{ color: 'var(--wc-primary)' }}>
+                            Open in Connectors
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
                 {/* One-line diagram strip */}
                 <div
                   className="px-4 py-3 wc-control flex flex-wrap items-center gap-2 text-[13px] font-medium"

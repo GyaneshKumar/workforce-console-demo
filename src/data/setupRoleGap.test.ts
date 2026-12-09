@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TOUR_TRACKS } from './mockData';
-import { isSetupTourAction, setGroupKeep, startSetup, type SetupState } from './setupData';
+import { isSetupTourAction, setGroupKeep, setupRoleHolderIds, startSetup, topRoleByContractLine, type SetupState } from './setupData';
 import { isSetupTourMove, runTourStepAction } from './setupTourMoves';
 import { openSetupInboxItems, setupCasesFor, setupInboxFor } from '../domain/setupInbox';
 
@@ -31,13 +31,25 @@ describe('"<role> has no holder" during set-up', () => {
     expect(gaps(run([], 'setup-load-policy'))).toEqual([]);
   });
 
-  it('leaving SG-Finance-CFO out in stage 2: "CFO has no holder" once stage 3 sends the ERP, in the Admin\'s Inbox and Cases alike', () => {
-    expect(gaps(run(['SG-Finance-CFO'], 'setup-approve-mapping'))).toEqual([]);
+  it('leaving SG-Finance-CFO out in stage 2: the sponsor holds the CFO role, as named in the contract, so no CFO gap is raised (Kiran section 13)', () => {
+    const before = run(['SG-Finance-CFO'], 'setup-send-mapping');
+    expect(topRoleByContractLine(before)).toBe('No group gives anyone the CFO role. Elena Marsh, the Sponsor, will hold it, as named in the contract.');
     const s = run(['SG-Finance-CFO'], 'setup-test-erp');
-    expect(gaps(s).map((i) => i.question)).toEqual(['CFO has no holder']);
+    expect(setupRoleHolderIds(s, 'cfo')).toEqual(['elena-marsh']);
+    expect(gaps(s).map((i) => i.id)).not.toContain('REQ-GAP-cfo');
+  });
+
+  it('leaving SG-Finance-Controllers out: one request to the Admin, in the Inbox and Cases alike, worded for a first-time administrator', () => {
+    const s = run(['SG-Finance-Controllers'], 'setup-test-erp');
+    expect(gaps(s).map((i) => i.question)).toEqual(['Nobody holds the Controller role: give it a holder']);
     const inbox = setupInboxFor(s, MORGAN).filter((i) => i.kind === 'role-gap').map((i) => i.id);
     const cases = setupCasesFor(s, MORGAN).map((c) => c.id).filter((id) => inbox.includes(id));
-    expect(inbox).toEqual(['REQ-GAP-cfo']);
+    expect(inbox).toEqual(['REQ-GAP-controller']);
     expect(cases).toEqual(inbox);
+    const why = gaps(s)[0].why ?? '';
+    expect(why).toMatch(/^Nobody holds the Controller role, because /);
+    expect(why).toContain('go to the sponsor, Elena Marsh');
+    expect(why).toContain('Go-live cannot be signed until it is filled');
+    expect(gaps(s)[0].sentLine).not.toMatch(/Sent by|Raised by/);
   });
 });

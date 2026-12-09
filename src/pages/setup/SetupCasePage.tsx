@@ -72,6 +72,10 @@ import {
   type SetupState,
   type SetupStep,
   assignmentMode,
+  byHandCandidates,
+  proposalEditRefusal,
+  proposeHolderByHand,
+  setupRequestDecider,
 } from '../../data/setupData';
 import { findSetupInboxItem, setupItemWith, setupWhyLine, type SetupInboxItem } from '../../domain/setupInbox';
 import type { RoleId } from '../../types/access';
@@ -155,6 +159,10 @@ export const SetupCasePage: React.FC<SetupCasePageProps> = ({ setup, personId, c
     );
   }
 
+  if (item.kind === 'role-gap' && item.roleId) {
+    return <RoleGapView setup={setup} personId={personId} item={item} roleId={item.roleId} onStep={onStep} onBack={onBackToInbox} />;
+  }
+
   const mayDecide = item.deciderIds.includes(personId);
   const decide = (step: SetupStep): string | null => {
     if (!step.ok) {
@@ -186,6 +194,11 @@ export const SetupCasePage: React.FC<SetupCasePageProps> = ({ setup, personId, c
       <p className="mt-2 text-[14px]" style={muted}>
         {mayDecide ? setupWhyLine(item) : `Read only: ${setupItemWith(item)} decides this case.`}
       </p>
+      {item.record?.noHolderLine && (
+        <p className="mt-1 text-[14px] font-semibold" style={{ color: 'var(--wc-ink)' }}>
+          {item.record.noHolderLine}
+        </p>
+      )}
 
       <div className="mt-5 grid gap-5 items-start xl:grid-cols-[minmax(0,1fr)_380px]">
         <section className="wc-card wc-card-pad min-w-0" aria-labelledby="setup-case-facts">
@@ -216,6 +229,107 @@ export const SetupCasePage: React.FC<SetupCasePageProps> = ({ setup, personId, c
             </p>
           )}
         </div>
+      </div>
+    </div>
+  );
+};
+
+/**
+ * PR 17 item 1 b and d: the "Nobody holds the <role> role" request to the Admin. It says what
+ * happened, why it matters and what to do, and offers "Propose a holder by hand", the stage 6
+ * people request for this one role, at any stage. It closes itself once the role has a holder.
+ */
+const RoleGapView: React.FC<{ setup: SetupState; personId: string; item: SetupInboxItem; roleId: RoleId; onStep: (step: SetupStep) => void; onBack: () => void }> = ({
+  setup,
+  personId,
+  item,
+  roleId,
+  onStep,
+  onBack,
+}) => {
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const mayAct = item.deciderIds.includes(personId);
+  const request = setup.people.requests[roleId];
+  const waiting = request?.status === 'waiting';
+  const owner = setupRequestDecider(setup, roleId);
+  const ownerText = `the ${roleName(owner.roleId)}${owner.names[0] ? `, ${owner.names[0]}` : ''}`;
+  const refusal = mayAct ? (waiting ? null : proposalEditRefusal(setup, personId, roleId)) : `Read only: ${setupItemWith(item)} acts on this request.`;
+  const candidates = byHandCandidates(setup);
+  const send = () => {
+    const step = proposeHolderByHand(setup, personId, roleId, chosen);
+    if (!step.ok) {
+      setError(step.reason);
+      return;
+    }
+    setError(null);
+    onStep(step);
+  };
+  return (
+    <div className="max-w-[1180px]">
+      <BackToInbox onBack={onBack} />
+      <div className="mt-3">
+        <CaseMeta kind={`Request · ${item.id}`} timer={null} raisedBy={item.sentLine} />
+      </div>
+      <h1 className="mt-2 font-display text-[32px] leading-tight" style={{ color: 'var(--wc-ink)' }}>
+        {item.question}
+      </h1>
+      <p className="mt-2 text-[14px] max-w-[880px]">{item.why}</p>
+      <div className="mt-5 grid gap-5 items-start xl:grid-cols-[minmax(0,1fr)_380px]">
+        <section className="wc-card wc-card-pad min-w-0" aria-labelledby="role-gap-propose">
+          <h2 id="role-gap-propose" className="wc-card-title">
+            Propose a holder by hand
+          </h2>
+          {waiting ? (
+            <p className="mt-2 text-[13.5px]">
+              {request.id} is with {ownerText}, to approve. Nobody holds the role until then.
+            </p>
+          ) : refusal ? (
+            <p className="mt-2 text-[13.5px]" style={muted}>
+              {refusal}
+            </p>
+          ) : (
+            <>
+              <p className="mt-2 text-[13.5px]" style={muted}>
+                Choose who should hold the {roleName(roleId)} role. The request goes to {ownerText}, who approves it as in People. It is recorded as proposed by hand.
+              </p>
+              <fieldset className="mt-3 grid gap-1.5">
+                <legend className="sr-only">People read from the kept groups</legend>
+                {candidates.map((c) => (
+                  <label key={c.key} className="flex items-center gap-2 text-[13.5px] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={chosen.includes(c.key)}
+                      onChange={(e) => setChosen((prev) => (e.target.checked ? [...prev, c.key] : prev.filter((k) => k !== c.key)))}
+                    />
+                    <span>
+                      {c.name}
+                      <span style={muted}> · {c.jobTitle}</span>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+              <button
+                type="button"
+                onClick={send}
+                disabled={chosen.length === 0}
+                className={`mt-3 ${chosen.length === 0 ? 'wc-btn-unavailable' : 'wc-btn-primary cursor-pointer'} ${SETUP_BUTTON}`}
+              >
+                Send to {owner.names[0] ?? `the ${roleName(owner.roleId)}`} for approval
+              </button>
+              {chosen.length === 0 && (
+                <p className="mt-1 text-[12.5px]" style={muted}>
+                  Choose at least one person.
+                </p>
+              )}
+            </>
+          )}
+          {error && (
+            <p role="alert" className="mt-2 text-[13px]" style={{ color: 'var(--wc-bad)' }}>
+              {error}
+            </p>
+          )}
+        </section>
       </div>
     </div>
   );

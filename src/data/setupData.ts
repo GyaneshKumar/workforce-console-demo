@@ -25,7 +25,7 @@ import {
   suggestGroups,
 } from '../access/groupMapping';
 import { NORVIK_DE, NORVIK_DIRECTORY, NORVIK_STORY_GROUPS, type DirectoryGroup, type DirectoryPerson } from './setup/norvikDirectory';
-import { route, Routed } from '../access/route';
+import { actingRoleFor, route, Routed } from '../access/route';
 import { NORVIK_US, PURCHASING_CATEGORIES, ROLE_ASSIGNMENTS } from './access/assignments';
 import { describeAccess } from '../access/describe';
 import { joinAnd, stageLabel } from '../access/wording';
@@ -1065,10 +1065,55 @@ export interface SetupHolder {
  */
 export function setupRoleHolders(state: SetupState, roleId: RoleId): SetupHolder[] {
   if (state.stage < OWNERS_NAMED_IN_STAGE) return [];
-  if (state.stage >= PEOPLE_CONFIRMED_IN_STAGE) return confirmedMembers(state, roleId);
-  // K16: a request the owner approved in stage 6 gives its people access at once.
-  if (state.people.requests[roleId]?.status === 'approved') return confirmedMembers(state, roleId);
-  return groupMembers(state, roleId);
+  const holders =
+    state.stage >= PEOPLE_CONFIRMED_IN_STAGE || state.people.requests[roleId]?.status === 'approved'
+      ? // K16: a request the owner approved in stage 6 (or earlier, for a role with no holder) gives its people access at once.
+        confirmedMembers(state, roleId)
+      : groupMembers(state, roleId);
+  if (holders.length === 0 && state.running && roleId === SETUP_SPONSOR_ROLE_ID) return [sponsorByContract()];
+  return holders;
+}
+
+/**
+ * Kiran section 13: the top role is never empty. When no group gives anyone the sponsor's role
+ * (the CFO), the sponsor holds it from the mapping's approval, as named in the contract.
+ */
+function sponsorByContract(): SetupHolder {
+  const p = PEOPLE.find((x) => x.id === SETUP_BOOTSTRAP.sponsorId);
+  return { key: `contract:${SETUP_BOOTSTRAP.sponsorId}`, personId: SETUP_BOOTSTRAP.sponsorId, name: p?.name ?? SETUP_BOOTSTRAP.sponsorId, jobTitle: p?.role ?? '' };
+}
+
+/** True when the sponsor holds the top role only because the contract names her (no group gives it). */
+export function sponsorHoldsTopByContract(state: SetupState): boolean {
+  return state.running && state.stage >= OWNERS_NAMED_IN_STAGE && setupRoleHolders(state, SETUP_SPONSOR_ROLE_ID)[0]?.key === sponsorByContract().key;
+}
+
+/** Stage 2, before "Send for approval": the line that says the sponsor will hold the top role, or null. */
+export function topRoleByContractLine(state: SetupState): string | null {
+  const proposed = setupMapping(state).proposals.some((h) => h.roleId === SETUP_SPONSOR_ROLE_ID && !h.dropped);
+  if (proposed) return null;
+  return `No group gives anyone the ${roleName(SETUP_SPONSOR_ROLE_ID)} role. ${personName(SETUP_BOOTSTRAP.sponsorId)}, the Sponsor, will hold it, as named in the contract.`;
+}
+
+/** PR 17 item 1: who holds each role now in set-up, by name; route() reads it to send a decision past a role nobody holds. */
+export function setupHeldBy(state: SetupState): Partial<Record<RoleId, string[]>> {
+  if (!state.running || state.stage < OWNERS_NAMED_IN_STAGE) return {};
+  return Object.fromEntries(ROLES.map((r) => [r.id, setupRoleHolderNames(state, r.id)]));
+}
+
+/**
+ * PR 17 item 1: the role that acts for `roleId` in set-up: the role itself when someone holds it,
+ * otherwise the first role above that someone holds, and at the top the sponsor's role (from
+ * route's `actingRoleFor`, so every refusal agrees with where route() sends the case).
+ */
+export function setupActingRoleId(state: SetupState, roleId: RoleId): RoleId {
+  if (!state.running || state.stage < OWNERS_NAMED_IN_STAGE) return roleId;
+  return actingRoleFor(roleId, ROLES.filter((r) => setupRoleHolders(state, r.id).length > 0).map((r) => r.id));
+}
+
+/** Whether `personId` may act now for `roleId` in set-up: as a holder, or for the role above when nobody holds it. */
+export function setupActsFor(state: SetupState, personId: string, roleId: RoleId): boolean {
+  return setupHolds(state, personId, setupActingRoleId(state, roleId));
 }
 
 /** The names of every confirmed holder of a role, as `setupRoleHolders`: one selector for "its cases go to" everywhere. */
@@ -1514,6 +1559,10 @@ export function approveMapping(state: SetupState, personId: string): SetupStep {
       event: `${personWithRole(personId)} approved the role mapping: ${mappingSummary(state)}. Role owners who can sign in: ${owners.length ? joinAnd(owners) : 'none'}. Roles and scope stage approved`,
       timestamp: `${ROLES_LOG_DAY} · 15:30`,
     },
+    // Kiran section 13: the contract is the authority; no second approver.
+    ...(topRoleByContractLine(state)
+      ? { more: [{ event: `${personName(SETUP_BOOTSTRAP.sponsorId)}, the Sponsor, holds the ${roleName(SETUP_SPONSOR_ROLE_ID)} role as an exception. Reason: Named in the contract. No group gives it`, timestamp: `${ROLES_LOG_DAY} · 15:30` }] }
+      : {}),
   };
 }
 
@@ -1728,9 +1777,10 @@ export function approveErpAccessRefusal(state: SetupState, personId: string): st
   if (state.systems.erpApprovedById) return 'Read access is approved.';
   if (!state.systems.erpTest) return 'Read access is approved once the connection test has passed.';
   if (state.systems.sentIds === null) return 'The Admin has not sent the connections for approval yet.';
-  if (!setupHolds(state, personId, ERP_APPROVER_ROLE_ID)) {
-    const holder = setupRoleHolderIds(state, ERP_APPROVER_ROLE_ID)[0];
-    return `Only the ${roleName(ERP_APPROVER_ROLE_ID)}${holder ? `, ${personName(holder)},` : ''} approves read access to ${SETUP_SYSTEMS[0].name}.`;
+  if (!setupActsFor(state, personId, ERP_APPROVER_ROLE_ID)) {
+    const acting = setupActingRoleId(state, ERP_APPROVER_ROLE_ID);
+    const holder = setupRoleHolderIds(state, acting)[0];
+    return `Only the ${roleName(acting)}${holder ? `, ${personName(holder)},` : ''} approves read access to ${SETUP_SYSTEMS[0].name}.`;
   }
   return null;
 }
@@ -2115,8 +2165,8 @@ export function decideLateConnectionRefusal(state: SetupState, personId: string,
   const c = (state.systems.late ?? []).find((l) => l.id === caseId);
   if (!c) return 'No such connection request.';
   if (c.status !== 'waiting') return 'Decided.';
-  if (!setupHolds(state, personId, c.approverRoleId)) {
-    const holder = setupRoleHolderIds(state, c.approverRoleId)[0];
+  if (!setupActsFor(state, personId, c.approverRoleId)) {
+    const holder = setupRoleHolderIds(state, setupActingRoleId(state, c.approverRoleId))[0];
     return `Only the ${roleName(c.approverRoleId)}${holder ? `, ${personName(holder)},` : ''} approves the ${connectableSystem(c.systemId).system.name} connection.`;
   }
   return null;
@@ -2408,8 +2458,8 @@ export const SNAPSHOT_AGREER_ROLE_ID: RoleId = 'controller';
 export function agreeSnapshotRefusal(state: SetupState, personId: string): string | null {
   if (state.data.snapshotAgreedById) return 'The snapshot is agreed.';
   if (state.data.reportSentAt === null) return 'The Admin has not sent the data report yet.';
-  if (!setupHolds(state, personId, SNAPSHOT_AGREER_ROLE_ID)) {
-    const holder = setupRoleHolderIds(state, SNAPSHOT_AGREER_ROLE_ID)[0];
+  if (!setupActsFor(state, personId, SNAPSHOT_AGREER_ROLE_ID)) {
+    const holder = setupRoleHolderIds(state, setupActingRoleId(state, SNAPSHOT_AGREER_ROLE_ID))[0];
     return `Only the ${ROLES_BY_ID[SNAPSHOT_AGREER_ROLE_ID].name}${holder ? `, ${personName(holder)},` : ''} agrees the opening snapshot.`;
   }
   return null;
@@ -2803,9 +2853,10 @@ export function policyDifferenceCount(state: Pick<SetupState, 'policy'> | null =
 /* Approval chain: Admin loads, Controller reviews (a case for the CFO), CFO approves. */
 
 function chainRefusal(state: SetupState, personId: string, roleId: RoleId, verb: string): string | null {
-  if (setupHolds(state, personId, roleId)) return null;
-  const holder = setupRoleHolderIds(state, roleId)[0];
-  return `Only the ${roleName(roleId)}${holder ? `, ${personName(holder)},` : ''} ${verb} the approval policy.`;
+  if (setupActsFor(state, personId, roleId)) return null;
+  const acting = setupActingRoleId(state, roleId);
+  const holder = setupRoleHolderIds(state, acting)[0];
+  return `Only the ${roleName(acting)}${holder ? `, ${personName(holder)},` : ''} ${verb} the approval policy.`;
 }
 
 /** Why `personId` may not load the policy now, or null. */
@@ -3430,13 +3481,20 @@ export function requestTimerText(deciderRoleId: RoleId, opts: { state?: SetupSta
  * 6 and 7, the role map and the set-up Inbox.
  */
 export function setupRequestDecider(state: SetupState, roleId: RoleId): { roleId: RoleId; personIds: string[]; names: string[] } {
-  const deciderRoleId = accessRequestDeciderRoleId(roleId);
-  const holdersOf = (r: RoleId): { personId: string | null; name: string }[] =>
+  const ownerRoleId = accessRequestDeciderRoleId(roleId);
+  const baseHoldersOf = (r: RoleId): { personId: string | null; name: string }[] =>
     state.running && state.stage < OWNERS_NAMED_IN_STAGE
       ? setupMapping(state).proposals.filter((h) => h.roleId === r && !h.dropped).map((h) => ({ personId: h.personId ?? null, name: h.name }))
       : state.running
         ? setupRoleHolders(state, r).map((h) => ({ personId: h.personId ?? null, name: h.name }))
         : roleHolderIds(r).map((id) => ({ personId: id, name: personName(id) }));
+  // Kiran section 13: in set-up the top role is never empty (the sponsor, as named in the contract).
+  const holdersOf = (r: RoleId) => {
+    const base = baseHoldersOf(r);
+    return base.length === 0 && state.running && r === SETUP_SPONSOR_ROLE_ID ? [{ personId: sponsorByContract().personId, name: sponsorByContract().name }] : base;
+  };
+  // PR 17 item 1: a decider role nobody holds is replaced by the role above, as route() does.
+  const deciderRoleId = state.running ? actingRoleFor(ownerRoleId, ROLES.filter((r) => holdersOf(r.id).length > 0).map((r) => r.id)) : ownerRoleId;
   const concerned = holdersOf(roleId);
   const onlyHolder = concerned.length === 1 ? concerned[0].name : null;
   const deciders = unique(holdersOf(deciderRoleId).filter((h) => h.name !== onlyHolder).map((h) => h.name));
@@ -3849,7 +3907,7 @@ export function peopleCloseChecks(state: SetupState): RequestCheck[] {
 
 /** Why `personId` may not change a role's proposal now, or null. Only before it is sent, or once it is sent back. */
 export function proposalEditRefusal(state: SetupState, personId: string, roleId: RoleId): string | null {
-  if (setupStageStatus(state, 'people') !== 'current') return 'People is not the stage in progress.';
+  if (setupStageStatus(state, 'people') !== 'current' && !earlyHolderAllowed(state, roleId)) return 'People is not the stage in progress.';
   if (!setupHolds(state, personId, 'admin')) return 'Only the first administrator changes who is proposed. The owner of the role decides.';
   if (onIamPath(state)) return `People and roles are managed in ${state.iam?.tool ?? 'the IAM tool'}. The role owner can report a wrong assignment.`;
   const status = state.people.requests[roleId]?.status;
@@ -3989,14 +4047,29 @@ export function proposalChanges(state: SetupState, roleId: RoleId): string[] {
 /* --- Sending, reminding, proposing again --- */
 
 /** Why `personId` may not send the request for a role, or null. */
+/**
+ * PR 17 item 1 b: "Propose a holder by hand" works at any stage after the mapping is approved, for
+ * a role nobody holds: the stage 6 people request for that one role, decided by its owner.
+ */
+export function earlyHolderAllowed(state: SetupState, roleId: RoleId): boolean {
+  return (
+    state.running &&
+    state.stage >= OWNERS_NAMED_IN_STAGE &&
+    !state.goLive.carriedOutById &&
+    peopleBoardRoleIds().includes(roleId) &&
+    (setupRoleHolders(state, roleId).length === 0 || state.people.requests[roleId] !== undefined) &&
+    state.people.requests[roleId]?.status !== 'approved'
+  );
+}
+
 export function sendAccessRequestRefusal(state: SetupState, personId: string, roleId: RoleId): string | null {
-  if (setupStageStatus(state, 'people') !== 'current') return 'People is not the stage in progress.';
+  if (setupStageStatus(state, 'people') !== 'current' && !earlyHolderAllowed(state, roleId)) return 'People is not the stage in progress.';
   if (!setupHolds(state, personId, 'admin')) return 'Only the first administrator sends requests. The owner of the role decides.';
   const status = state.people.requests[roleId]?.status;
   if (status === 'waiting') return 'The request is with the owner.';
   if (status === 'approved') return 'The request is approved.';
   if (proposedPeople(state, roleId).length === 0) return `Nobody is proposed for ${roleName(roleId)}. Propose people by hand first.`;
-  const decider = accessRequestDeciderRoleId(roleId);
+  const decider = setupActingRoleId(state, accessRequestDeciderRoleId(roleId));
   if (setupRoleHolderIds(state, decider).length === 0) return `Nobody holds ${roleName(decider)}, the role that decides this request.`;
   return null;
 }
@@ -4042,6 +4115,26 @@ export function sendAccessRequest(state: SetupState, personId: string, roleId: R
       timestamp: peopleTime(state),
     },
   };
+}
+
+/**
+ * PR 17 item 1 b, "Propose a holder by hand" from the role-gap request: at any stage after the
+ * mapping is approved, the Admin proposes people read from the kept groups for a role nobody
+ * holds and sends the stage 6 request for that one role to its owner (or, when nobody holds the
+ * owner role, the role above). Nobody gets access until it is approved.
+ */
+export function proposeHolderByHand(state: SetupState, personId: string, roleId: RoleId, keys: string[]): SetupStep {
+  if (keys.length === 0) return refuse('Choose at least one person.');
+  const proposed = proposeByHand(state, personId, roleId, keys);
+  if (!proposed.ok) return refuse(proposed.reason);
+  const sent = sendAccessRequest(proposed.next, personId, roleId);
+  if (!sent.ok) return sent;
+  return { ...sent, log: { ...sent.log, event: `${sent.log.event}. Proposed by hand because nobody held the role` } };
+}
+
+/** People the Admin may propose by hand for a role: everyone read from the kept groups. */
+export function byHandCandidates(state: SetupState): SetupHolder[] {
+  return peopleRead(state);
 }
 
 /** Roles whose proposal is ready and not sent yet. */
@@ -4110,7 +4203,7 @@ export function accessRequestRefusal(state: SetupState, personId: string, roleId
   if (!request) return 'This request has not been sent yet.';
   if (request.status === 'approved') return 'This request is approved.';
   if (request.status === 'sent-back') return 'This request is back with the first administrator.';
-  const decider = accessRequestDeciderRoleId(roleId);
+  const decider = setupActingRoleId(state, accessRequestDeciderRoleId(roleId));
   if (!setupHolds(state, personId, decider)) {
     const holder = setupRoleHolderIds(state, decider)[0];
     return `Only the owner of the ${roleName(roleId)} role, the ${roleName(decider)}${holder ? ` ${personName(holder)}` : ''}, decides who holds it.`;
@@ -4256,7 +4349,13 @@ export function decideAccessRequest(
       event: `${personWithRole(personId)} ${iam ? 'acknowledged' : 'approved'} ${joinAnd(holders.map((h) => h.name))} as ${roleName(roleId)} on ${request.id}, ${changes.length === 0 ? 'as proposed' : `${changes.length} ${changes.length === 1 ? 'difference' : 'differences'} from the proposal`}. Outcome: They hold the role and can sign in now.`,
       timestamp: peopleTime(state),
     },
-    more: changes.map((c) => ({ event: `${request.id}: difference from the proposal: ${c}`, timestamp: peopleTime(state) })),
+    more: [
+      ...changes.map((c) => ({ event: `${request.id}: difference from the proposal: ${c}`, timestamp: peopleTime(state) })),
+      // PR 17 item 1 b: the role-gap request closes itself; decisions waiting past the role return to it.
+      ...(setupRoleHolders(state, roleId).length === 0 && holders.length > 0
+        ? [{ event: `REQ-GAP-${roleId} closed: the ${roleName(roleId)} role has a holder. Set-up decisions waiting for it return to it`, timestamp: peopleTime(state) }]
+        : []),
+    ],
   };
 }
 
@@ -5297,8 +5396,8 @@ export function sendScreeningRequest(state: SetupState, personId: string): Setup
 export function approveScreeningRefusal(state: SetupState, personId: string): string | null {
   if (state.digital.screeningApprovedById) return 'Sanctions screening is approved.';
   if (!state.digital.screeningSentAt) return 'Sanctions screening is not sent for approval yet.';
-  if (!setupHolds(state, personId, SCREENING_APPROVER_ROLE_ID)) {
-    const holder = setupRoleHolderIds(state, SCREENING_APPROVER_ROLE_ID)[0];
+  if (!setupActsFor(state, personId, SCREENING_APPROVER_ROLE_ID)) {
+    const holder = setupRoleHolderIds(state, setupActingRoleId(state, SCREENING_APPROVER_ROLE_ID))[0];
     return `Only the ${roleName(SCREENING_APPROVER_ROLE_ID)}${holder ? `, ${personName(holder)},` : ''} approves the sanctions screening connection.`;
   }
   return null;
@@ -5865,10 +5964,27 @@ export function acceptGapRefusal(state: SetupState, personId: string, roleId: Ro
   if (!goLiveRoleGaps(state).includes(roleId)) return 'This role is not a gap.';
   if (state.goLive.acceptedGaps.some((a) => a.roleId === roleId)) return 'The gap is accepted.';
   if (state.goLive.controllerSignedById) return 'Signing has started.';
-  const owner = gapAccepterRoleId(roleId);
+  const mustFill = gapMustBeFilledReason(roleId);
+  if (mustFill) return mustFill;
+  const owner = setupActingRoleId(state, gapAccepterRoleId(roleId));
   if (!setupHolds(state, personId, owner)) return `Only the owner of the ${roleName(roleId)} role, ${holderText(state, owner).replace(/,$/, '')} accepts the gap.`;
   return null;
 }
+
+/**
+ * Kiran section 13: gaps that cannot be accepted, so stage 8 shows "Must be filled": the top role,
+ * a role that signs go-live, and a role that is the only decider of a case type in the stage going live.
+ */
+export function gapMustBeFilledReason(roleId: RoleId): string | null {
+  const name = roleName(roleId);
+  if (ROLES_BY_ID[roleId].roleAboveId === null && ROLES_BY_ID[roleId].ownerRoleId === roleId) return `Must be filled: the ${name} is the top role.`;
+  if (roleId === GO_LIVE_SIGNERS.first || roleId === GO_LIVE_SIGNERS.second) return `Must be filled: the ${name} signs go-live.`;
+  if (GO_LIVE_ONLY_DECIDERS.includes(roleId)) return `Must be filled: the ${name} is the only role that decides ${GO_LIVE_STAGE_NAME} cases.`;
+  return null;
+}
+
+/** Roles that alone decide a case type of the stage going live (the AP lead for Invoice). */
+const GO_LIVE_ONLY_DECIDERS: readonly RoleId[] = ['ap-lead'];
 
 /** The owner of the role accepts the gap for go-live, with a reason. It shows as accepted, never as passed. */
 export function acceptGap(state: SetupState, personId: string, roleId: RoleId, reason: string): SetupStep {

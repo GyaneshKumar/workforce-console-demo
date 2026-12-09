@@ -71,10 +71,19 @@ describe('QA item 2: a digital employee whose system is not connected is never l
     expect(body).not.toMatch(/Trade compliance analyst too/);
   });
 
-  it('the first day lists only the digital employees assigned, and it is not one of them', () => {
-    const view = firstDayView('home', end, MORGAN);
-    expect(view.employees.find((e) => e.id === TRADE)).toBeUndefined();
-    expect(view.employees.map((e) => e.id).sort()).toEqual(workingAssignments(end).map((a) => a.employeeId).sort());
+  it('PR 17 item 3: Home and the roster list the assigned ones as live, and it as "Ready when a system is connected", never live', () => {
+    for (const page of ['home', 's2p-employees'] as const) {
+      const view = firstDayView(page, end, MORGAN);
+      const live = view.employees.filter((e) => e.id !== TRADE).map((e) => e.id).sort();
+      expect(live).toEqual(workingAssignments(end).map((a) => a.employeeId).sort());
+      const trade = view.employees.find((e) => e.id === TRADE);
+      expect(trade?.live).toBe(false);
+      expect(trade?.state).toBe('Ready when a system is connected: Customs broker feed');
+      // The Admin gets the link; anyone else is told who can.
+      expect(trade?.connect).toEqual({ names: 'Customs broker feed', mayConnect: true, who: 'Morgan Ellis (Admin)' });
+      const other = end.accounts.find((a) => a.personId !== MORGAN)!.personId;
+      expect(firstDayView(page, end, other).employees.find((e) => e.id === TRADE)?.connect?.mayConnect).toBe(false);
+    }
   });
 
   it('proposed by hand anyway, the owner cannot approve it, and the go-live check stays open if it was', () => {
