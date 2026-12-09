@@ -1,6 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { TOUR_TRACKS } from './mockData';
-import { isSetupTourAction, keptGroups, setGroupKeep, startSetup, type SetupState } from './setupData';
+import {
+  FIRST_DAY_CASE,
+  byHandCandidates,
+  decideAccessRequest,
+  decideAssignment,
+  firstCycleFigures,
+  goLiveChecks,
+  isSetupTourAction,
+  keptGroups,
+  lateRecommendations,
+  proposeAssignment,
+  proposeHolderByHand,
+  setGroupKeep,
+  startSetup,
+  type SetupState,
+} from './setupData';
+import { openSetupInboxItems } from '../domain/setupInbox';
 import { isSetupTourMove, runTourStepAction } from './setupTourMoves';
 import { setupHasProgress, setupTourStartChoice, setupTourTrackFromState } from './setupTourStart';
 
@@ -70,5 +86,46 @@ describe('the set-up tour from go-live onward reads from state (QA no-holder 3, 
     const live = statesAlongTheTour(null).at(-1)!;
     expect(live.goLive.carriedOutById).toBeTruthy();
     expect(setupTourTrackFromState(track, live).completionTitle).toBe(track.completionTitle);
+  });
+});
+
+describe('a role filled after Digital employees closed (QA no-holder 3, item 2)', () => {
+  it('the go-live checklist shows the recommended digital employee not assigned, and it can be proposed and approved from there', () => {
+    let s = statesAlongTheTour('SG-AP-Leads').at(-1)!;
+    expect(s.stage).toBeGreaterThanOrEqual(7);
+    expect(lateRecommendations(s)).toEqual([]);
+    const candidate = byHandCandidates(s).find((c) => c.personId === 'david-patel')!;
+    const proposed = proposeHolderByHand(s, 'morgan-ellis', 'ap-lead', [candidate.key]);
+    expect(proposed.ok).toBe(true);
+    if (!proposed.ok) return;
+    s = proposed.next;
+    const req = openSetupInboxItems(s).find((x) => x.kind === 'people' && x.roleId === 'ap-lead')!;
+    const approved = decideAccessRequest(s, req.id, req.deciderIds[0], 'approve', '');
+    expect(approved.ok).toBe(true);
+    if (!approved.ok) return;
+    s = approved.next;
+    const late = lateRecommendations(s);
+    expect(late.map((r) => r.name)).toContain('Exceptions analyst');
+    const digital = goLiveChecks(s, null).find((c) => c.id === 'digital')!;
+    expect(digital.status).toBe('open');
+    expect(digital.detail).toContain('Exceptions analyst is not assigned: propose it');
+    const r = late.find((x) => x.name === 'Exceptions analyst')!;
+    const p = proposeAssignment(s, 'morgan-ellis', { employeeId: r.employeeId, roleId: r.roleId });
+    expect(p.ok).toBe(true);
+    if (!p.ok) return;
+    s = p.next;
+    const item = openSetupInboxItems(s).find((x) => x.kind === 'agent-assignment' && x.roleId === r.roleId)!;
+    const d = decideAssignment(s, item.deciderIds[0], item.id, 'approve', '');
+    expect(d.ok).toBe(true);
+    if (!d.ok) return;
+    expect(lateRecommendations(d.next)).toEqual([]);
+  });
+
+  it('on the first day with no digital employee checking exceptions, every invoice read is accounted for', () => {
+    const s = statesAlongTheTour(null).at(-1)!;
+    const without = { ...s, digital: { ...s.digital, assignments: s.digital.assignments.filter((a) => a.employeeId !== FIRST_DAY_CASE.employeeId) } };
+    const f = Object.fromEntries(firstCycleFigures(without).map((x) => [x.label, x.value]));
+    if (!s.goLive.firstCycleRan) return;
+    expect(f['Matched, proposed to clear'] + f['Not matched, waiting: no one is assigned to check exceptions'] + f['Cases raised for a person']).toBe(f['Invoices read']);
   });
 });

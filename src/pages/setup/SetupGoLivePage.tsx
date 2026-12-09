@@ -9,6 +9,9 @@ import { NORVIK_US } from '../../data/access/assignments';
 import { ROLES_BY_ID } from '../../data/access/roles';
 import {
   acceptGapRefusal,
+  lateRecommendations,
+  proposeAssignment,
+  proposeRefusal,
   gapMustBeFilledReason,
   carryOutRefusal,
   dryRunRefusal,
@@ -130,6 +133,43 @@ const CheckItem: React.FC<{
           </ul>
         );
       }
+    } else if (check.id === 'digital' && lateRecommendations(setup).length > 0) {
+      // QA no-holder 3, item 2: a recommended digital employee whose role got a holder after stage 7 closed.
+      action = (
+        <ul className="mt-2 grid gap-2" aria-label="Recommended, not assigned">
+          {lateRecommendations(setup).map((r) => {
+            const waiting = setup.digital.assignments.find((a) => a.employeeId === r.employeeId && a.status === 'waiting');
+            const item = waiting ? setupItemFor(setup, 'agent-assignment', { roleId: r.roleId }) : undefined;
+            const proposal = { employeeId: r.employeeId, roleId: r.roleId };
+            const refusal = waiting ? null : proposeRefusal(setup, personId, proposal);
+            return (
+              <li key={r.employeeId} className="text-[13px] flex flex-wrap items-center gap-2" style={{ color: 'var(--wc-ink)' }}>
+                <span>
+                  <span className="font-semibold">{r.name}</span> is not assigned{waiting ? ': proposed, waiting for the role owner' : ''}.
+                </span>
+                {item ? (
+                  <SetupCaseChip item={item} personId={personId} />
+                ) : (
+                  <button
+                    type="button"
+                    disabled={refusal !== null}
+                    title={refusal ?? undefined}
+                    onClick={() => onStep(proposeAssignment(setup, personId, proposal))}
+                    className={`px-3 py-1.5 text-[12.5px] font-semibold whitespace-nowrap ${refusal ? 'wc-btn-unavailable' : 'wc-btn-primary cursor-pointer'}`}
+                  >
+                    Propose it
+                  </button>
+                )}
+                {refusal && (
+                  <span className="text-[12.5px]" style={muted}>
+                    {refusal}
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      );
     } else if (check.id === 'stop' || check.id === 'dry-run') {
       // IN-01: the stop test and the dry run are requests in the right person's Inbox; the chip opens the case.
       const item = setupItemFor(setup, check.id === 'stop' ? 'stop-test' : 'dry-run');

@@ -269,6 +269,8 @@ export interface SetupState {
     /** Declined recommendations, with the inputs they were declined on. */
     declined: { employeeId: string; inputsKey: string; reason: string; byId: string }[];
     assignments: AssignmentCase[];
+    /** QA no-holder 3, item 2: roles nobody held when Digital employees (stage 7) closed. */
+    closedWithoutHolder?: RoleId[];
     /**
      * IN-01, first review after one month-end: assignment cases whose role owner chose to keep
      * the digital employee in "proposes only". Left out until the first one is kept.
@@ -5548,8 +5550,10 @@ export function completeDigitalRefusal(state: SetupState): string | null {
 export function completeDigitalStage(state: SetupState): SetupStep {
   const refusal = completeDigitalRefusal(state);
   if (refusal) return refuse(refusal);
-  const approved = approveSetupStage(state, 'digital-employees');
-  if (!approved.ok) return approved;
+  const closed = approveSetupStage(state, 'digital-employees');
+  if (!closed.ok) return closed;
+  const closedWithoutHolder = (Object.keys(ROLES_BY_ID) as RoleId[]).filter((id) => setupHolderCount(state, id) === 0);
+  const approved = { ...closed, next: { ...closed.next, digital: { ...closed.next.digital, closedWithoutHolder } } };
   const names = state.digital.assignments
     .filter((a) => a.status === 'approved')
     .map((a) => catalogueEntry(a.employeeId)?.name ?? a.employeeId);
@@ -5834,6 +5838,25 @@ export const isJoiningPaused = (state: Pick<SetupState, 'joining'>, assignmentId
 /** Approved and not paused: the digital employees that run in the dry run and start at go-live. */
 export const workingAssignments = (state: Pick<SetupState, 'digital' | 'joining'>) => approvedAssignments(state).filter((a) => !isJoiningPaused(state, a.id));
 
+/**
+ * QA no-holder 3, item 2: a recommended live digital employee that is not assigned because its
+ * role had no holder when Digital employees (stage 7) closed, and now has one. The go-live
+ * checklist keeps it open until it is proposed and approved, or set aside with a reason.
+ */
+export function lateRecommendations(state: SetupState): Recommendation[] {
+  const digitalIndex = SETUP_STAGES.findIndex((st) => st.id === 'digital-employees');
+  if (state.stage <= digitalIndex || state.goLive.carriedOutById) return [];
+  return setupRecommendations(state).filter(
+    (r) =>
+      r.status === 'live' &&
+      r.group === 'ready' &&
+      (state.digital.closedWithoutHolder ?? []).includes(r.roleId) &&
+      setupHolderCount(state, r.roleId) > 0 &&
+      !state.digital.assignments.some((a) => a.employeeId === r.employeeId && a.status === 'approved') &&
+      !state.digital.declined.some((d) => d.employeeId === r.employeeId && d.inputsKey === r.inputsKey),
+  );
+}
+
 /** The ten go-live checks, in o8's order, worked out from the set-up state. */
 export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck[] {
   const g = state.goLive;
@@ -5856,6 +5879,12 @@ export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck
   const notReadyNotAssigned = setupRecommendations(state)
     .filter((r) => r.status === 'live' && r.group === 'ready-when' && !approved.some((a) => a.employeeId === r.employeeId))
     .map((r) => `${r.name} not assigned. ${notReadyLine(state, r.employeeId, r.roleId) ?? ''}`);
+  const late = lateRecommendations(state);
+  const lateLines = late.map((r) =>
+    assignmentFor(state, r.employeeId)?.status === 'waiting'
+      ? `${r.name} is not assigned yet: proposed, waiting for the owner of the ${roleName(r.roleId)} role`
+      : `${r.name} is not assigned: propose it. The ${roleName(r.roleId)} role got a holder after Digital employees closed`,
+  );
 
   const rolesCheck: GoLiveCheck = {
     id: 'roles',
@@ -5957,9 +5986,11 @@ export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck
             })
             .join(' · ')
             .concat(notReadyNotAssigned.length ? ` · ${notReadyNotAssigned.join(' · ')}` : '')
+            .concat(lateLines.length ? ` · ${lateLines.join(' · ')}` : '')
         : 'Nothing assigned yet. A role owner approves each digital employee',
-      // QA item 2: one assigned while a system it needs is not connected keeps this check open.
-      status: approved.length && approved.every((a) => !notReadyLine(state, a.employeeId, a.roleId)) ? 'passed' : 'open',
+      // QA item 2: one assigned while a system it needs is not connected keeps this check open,
+      // and so does a recommended one whose role got a holder after stage 7 closed (no-holder QA 3).
+      status: approved.length && approved.every((a) => !notReadyLine(state, a.employeeId, a.roleId)) && late.length === 0 ? 'passed' : 'open',
       proof: approved.map(
         (a) =>
           `${a.id}: proposed by ${setupPersonWithRole(state, a.proposedById)} ${a.changes.length ? `with changes (${a.changes.join('; ')})` : 'as recommended'}, approved by ${setupPersonWithRole(state, a.decidedById ?? '')}, in "proposes only"`,
@@ -6309,9 +6340,14 @@ export function withFirstDayClaim(c: OperationalCase, personId: string): Operati
  */
 export function firstCycleFigures(state: SetupState): { label: string; value: number }[] {
   const ran = state.goLive.firstCycleRan;
+  const [read, matched] = [ran ? 41 : 0, ran ? 33 : 0];
+  // QA no-holder 3, item 2: every invoice read is accounted for. With no digital employee assigned
+  // to check exceptions, the invoices not matched wait, and the figures say so.
+  const checked = workingAssignments(state).some((a) => a.employeeId === FIRST_DAY_CASE.employeeId);
   return [
-    { label: 'Invoices read', value: ran ? 41 : 0 },
-    { label: 'Matched, proposed to clear', value: ran ? 33 : 0 },
+    { label: 'Invoices read', value: read },
+    { label: 'Matched, proposed to clear', value: matched },
+    ...(ran && !checked ? [{ label: 'Not matched, waiting: no one is assigned to check exceptions', value: read - matched }] : []),
     { label: 'Cases raised for a person', value: firstDayCases(state).length },
     { label: 'Written to any system', value: 0 },
   ];
