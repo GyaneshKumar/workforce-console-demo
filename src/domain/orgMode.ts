@@ -25,7 +25,10 @@ import {
   setupSignInIds,
   type SetupStageId,
   type SetupState,
+  setupExceptionHoldings,
+  type SetupExceptionHolding,
 } from '../data/setupData';
+import { ROLES_BY_ID } from '../data/access/roles';
 import { PEOPLE } from '../data/mockData';
 import { joinAnd } from '../access/wording';
 import { GO_LIVE_DAY_ISO } from '../data/firstDayCase';
@@ -262,10 +265,23 @@ export function firstDayView(page: DayZeroPageId, setup: SetupState, viewerId: s
   // The go-live day is one value, whatever day the set-up clock reads now.
   const goLiveDay = setupGoLiveDayLabel(setup) ?? FIRST_DAY_LABEL;
   const sections = FIRST_DAY_SECTIONS[page];
+  // Kiran section 13: a holding that is an exception (named in the contract, or proposed by hand)
+  // is labelled with its reason and who approved it; a holder with no console account is listed too.
+  const exceptions = setupExceptionHoldings(setup);
+  const exceptionText = (match: (x: SetupExceptionHolding) => boolean) =>
+    exceptions
+      .filter(match)
+      .map((x) => ` · exception, ${ROLES_BY_ID[x.roleId].name}: ${x.line.replace(/^Exception · /, '')}`)
+      .join('');
   const people = setup.accounts.flatMap((a) => {
     const p = PEOPLE.find((x) => x.id === a.personId);
-    return p ? [{ id: p.id, name: p.name, line: setupPersonLabel(setup, p.id) }] : [];
+    return p ? [{ id: p.id, name: p.name, line: `${setupPersonLabel(setup, p.id)}${exceptionText((x) => x.personId === p.id)}` }] : [];
   });
+  for (const x of exceptions) {
+    if (x.personId && people.some((p) => p.id === x.personId)) continue;
+    if (people.some((p) => p.id === x.key)) continue;
+    people.push({ id: x.key, name: x.name, line: `${ROLES_BY_ID[x.roleId].name}${exceptionText((y) => y.key === x.key)}` });
+  }
   const working = new Map(workingAssignments(setup).map((a) => [a.employeeId, a.roleId]));
   const assignmentOf = new Map(workingAssignments(setup).map((a) => [a.employeeId, a]));
   // QA item 1: a daily page lists only the digital employees assigned in this workspace.

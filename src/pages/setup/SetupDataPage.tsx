@@ -18,7 +18,7 @@ import {
   sendDataReport,
   sendDataReportRefusal,
   personName,
-  personWithRole,
+  setupPersonWithRole,
   setupRoleHolderIds,
   SETUP_OPENING_SNAPSHOT,
   SETUP_SNAPSHOT_USE,
@@ -399,9 +399,9 @@ export const SetupDataPage: React.FC<SetupDataPageProps> = ({ setup, personId, s
               <dt style={{ color: 'var(--wc-muted)' }}>{agreedById ? 'Agreed by' : 'To be agreed by'}</dt>
               <dd>
                 {agreedById
-                  ? personWithRole(agreedById)
+                  ? setupPersonWithRole(setup, agreedById)
                   : agreerId
-                    ? personWithRole(agreerId)
+                    ? setupPersonWithRole(setup, agreerId)
                     : ROLES_BY_ID[SNAPSHOT_AGREER_ROLE_ID].name}
               </dd>
               <dt style={{ color: 'var(--wc-muted)' }}>Used for</dt>

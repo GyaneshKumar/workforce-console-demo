@@ -935,6 +935,17 @@ export function personWithRole(personId: string): string {
   return `${personName(personId)} (${describeAccess({ id: personId }).roleNames})`;
 }
 
+/**
+ * QA PR 17 (no holder, item 3): "Claire Bennett (Controller)" from the roles the person holds in
+ * this set-up, never from the sample's seed, so a person routed up is never named with a role they lack.
+ */
+export function setupPersonWithRole(state: SetupState, personId: string): string {
+  if (!state.running) return personWithRole(personId);
+  const roles = [...new Set(rolesHeldBy(state, personId))];
+  if (personId === SETUP_BOOTSTRAP.firstAdminId && !roles.includes('admin')) roles.unshift('admin');
+  return `${personName(personId)} (${roles.length ? joinAnd(roles.map((id) => ROLES_BY_ID[id].name)) : setupPersonLabel(state, personId)})`;
+}
+
 /** People who hold `roleId`, in seed order. */
 export function roleHolderIds(roleId: RoleId): string[] {
   return [...new Set(ROLE_ASSIGNMENTS.filter((a) => a.roleId === roleId).map((a) => a.personId))];
@@ -1095,6 +1106,24 @@ export function topRoleByContractLine(state: SetupState): string | null {
   return `No group gives anyone the ${roleName(SETUP_SPONSOR_ROLE_ID)} role. ${personName(SETUP_BOOTSTRAP.sponsorId)}, the Sponsor, will hold it, as named in the contract.`;
 }
 
+/**
+ * QA PR 17 (no holder, item 3): when nobody holds `nominalRoleId`, the role a decision for it
+ * reaches, said as "the sponsor (CFO)" or "the CFO, the role above"; null when someone holds it.
+ */
+export function routedUpAs(state: SetupState, nominalRoleId: RoleId): string | null {
+  if (!state.running || state.stage < OWNERS_NAMED_IN_STAGE || setupRoleHolderIds(state, nominalRoleId).length > 0) return null;
+  const acting = setupActingRoleId(state, nominalRoleId);
+  if (acting === nominalRoleId) return null;
+  const sponsor = acting === SETUP_SPONSOR_ROLE_ID && setupRoleHolderIds(state, acting).includes(SETUP_BOOTSTRAP.sponsorId);
+  return sponsor ? `the sponsor (${roleName(acting)})` : ROLES_BY_ID[nominalRoleId].roleAboveId === acting ? `the ${roleName(acting)}, the role above` : `the ${roleName(acting)}, the first role above with a holder`;
+}
+
+/** The log's words for a decision routed up: ". The Controller role has no holder, so it came to Elena Marsh as the sponsor (CFO)", or "". */
+function routedUpLogNote(state: SetupState, nominalRoleId: RoleId, personId: string): string {
+  const as = routedUpAs(state, nominalRoleId);
+  return as ? `. The ${roleName(nominalRoleId)} role has no holder, so it came to ${personName(personId)} as ${as}` : '';
+}
+
 /** PR 17 item 1: who holds each role now in set-up, by name; route() reads it to send a decision past a role nobody holds. */
 export function setupHeldBy(state: SetupState): Partial<Record<RoleId, string[]>> {
   if (!state.running || state.stage < OWNERS_NAMED_IN_STAGE) return {};
@@ -1244,7 +1273,7 @@ export function leaveOutPerson(state: SetupState, personId: string, key: string,
     ok: true,
     next: { ...state, roles: { ...state.roles, leftOut: { ...state.roles.leftOut, [key]: trimmed } } },
     log: {
-      event: `${person.name} left out of the console by ${personWithRole(personId)}: in ${joinAnd(person.groupIds)}, gets no role. Reason: ${trimmed}`,
+      event: `${person.name} left out of the console by ${setupPersonWithRole(state, personId)}: in ${joinAnd(person.groupIds)}, gets no role. Reason: ${trimmed}`,
       timestamp: `${ROLES_LOG_DAY} · 09:20`,
     },
   };
@@ -1468,7 +1497,7 @@ export function decideConflict(state: SetupState, personId: string, key: string,
       },
     },
     log: {
-      event: `${personWithRole(personId)} settled the conflict for ${conflict.name}, choosing "${outcome.label}"${trimmed ? `. Reason: ${trimmed}` : ''}`,
+      event: `${setupPersonWithRole(state, personId)} settled the conflict for ${conflict.name}, choosing "${outcome.label}"${trimmed ? `. Reason: ${trimmed}` : ''}`,
       timestamp: `${ROLES_LOG_DAY} · 11:05`,
     },
   };
@@ -1556,7 +1585,7 @@ export function approveMapping(state: SetupState, personId: string): SetupStep {
       roles: { ...approved.next.roles, mapping: 'approved', mappingApprovedById: personId },
     },
     log: {
-      event: `${personWithRole(personId)} approved the role mapping: ${mappingSummary(state)}. Role owners who can sign in: ${owners.length ? joinAnd(owners) : 'none'}. Roles and scope stage approved`,
+      event: `${setupPersonWithRole(state, personId)} approved the role mapping: ${mappingSummary(state)}. Role owners who can sign in: ${owners.length ? joinAnd(owners) : 'none'}. Roles and scope stage approved`,
       timestamp: `${ROLES_LOG_DAY} · 15:30`,
     },
     // Kiran section 13: the contract is the authority; no second approver.
@@ -1793,7 +1822,7 @@ export function approveErpAccess(state: SetupState, personId: string): SetupStep
     ok: true,
     next: { ...state, systems: { ...state.systems, erpApprovedById: personId } },
     log: {
-      event: `Connections approved by ${personWithRole(personId)}: ${joinAnd(sentSystemNames(state))}. Nothing is written to the ERP`,
+      event: `Connections approved by ${setupPersonWithRole(state, personId)}: ${joinAnd(sentSystemNames(state))}. Nothing is written to the ERP${routedUpLogNote(state, ERP_APPROVER_ROLE_ID, personId)}`,
       timestamp: `${SYSTEMS_LOG_DAY} · ${addMinutes(systemsTime(state), 30)}`,
     },
   };
@@ -2154,7 +2183,7 @@ export function proposeLateConnection(
     ok: true,
     next: { ...state, systems: { ...state.systems, late: [...late, record] } },
     log: {
-      event: `${spec.system.name} test passed. ${personWithRole(personId)} sent the ${spec.system.name} connection, ${accessLabel}, to the ${roleName(approverRoleId)} for approval (${record.id})`,
+      event: `${spec.system.name} test passed. ${setupPersonWithRole(state, personId)} sent the ${spec.system.name} connection, ${accessLabel}, to the ${roleName(approverRoleId)} for approval (${record.id})`,
       timestamp: label,
     },
   };
@@ -2196,8 +2225,8 @@ export function decideLateConnection(state: SetupState, personId: string, caseId
     log: {
       event:
         outcome === 'approved'
-          ? `${name} connection approved by ${personWithRole(personId)} (${c.id}). ${name} is connected; nothing is written to it`
-          : `${name} connection declined by ${personWithRole(personId)} (${c.id}). Reason: ${reason.trim()}`,
+          ? `${name} connection approved by ${setupPersonWithRole(state, personId)} (${c.id}). ${name} is connected; nothing is written to it`
+          : `${name} connection declined by ${setupPersonWithRole(state, personId)} (${c.id}). Reason: ${reason.trim()}`,
       timestamp: label,
     },
   };
@@ -2390,7 +2419,7 @@ export function requestDataFix(state: SetupState, personId: string, rowId: strin
     ok: true,
     next: { ...state, data: { ...data, fixRequested: [...(state.data.fixRequested ?? []), rowId], accepted } },
     log: {
-      event: `${row.label}: list sent to ${holder ? personWithRole(holder) : `the ${roleName(row.ownerRoleId)}`} to fix in ${SETUP_SYSTEMS[0].name}`,
+      event: `${row.label}: list sent to ${holder ? setupPersonWithRole(state, holder) : `the ${roleName(row.ownerRoleId)}`} to fix in ${SETUP_SYSTEMS[0].name}`,
       timestamp: `${DATA_LOG_DAY} · ${time}`,
     },
   };
@@ -2476,7 +2505,7 @@ export function agreeOpeningSnapshot(state: SetupState, personId: string): Setup
     ok: true,
     next: { ...approved.next, data: { ...approved.next.data, snapshotAgreedById: personId } },
     log: {
-      event: `${personWithRole(personId)} agreed the opening snapshot: ${figures}. Data in step stage approved`,
+      event: `${setupPersonWithRole(state, personId)} agreed the opening snapshot: ${figures}. Data in step stage approved${routedUpLogNote(state, 'controller', personId)}`,
       timestamp: `${DATA_LOG_DAY} · ${addMinutes(dataTime(state), 20)}`,
     },
   };
@@ -2916,7 +2945,7 @@ export function reviewPolicy(state: SetupState, personId: string): SetupStep {
     ok: true,
     next: { ...state, policy: { ...state.policy, reviewedById: personId } },
     log: {
-      event: `Approval policy version 1 reviewed by ${personWithRole(personId)} and sent to ${approver ? personWithRole(approver) : roleName(POLICY_CHAIN.approves)} for approval`,
+      event: `Approval policy version 1 reviewed by ${setupPersonWithRole(state, personId)} and sent to ${approver ? setupPersonWithRole(state, approver) : roleName(POLICY_CHAIN.approves)} for approval${routedUpLogNote(state, POLICY_CHAIN.reviews, personId)}`,
       timestamp: `${POLICY_LOG_DAY} · 15:10`,
     },
   };
@@ -2941,7 +2970,7 @@ export function approvePolicy(state: SetupState, personId: string): SetupStep {
     next: { ...approved.next, policy: { ...approved.next.policy, approvedById: personId } },
     log: {
       // QA: the set-up decision reads like every decision: choice, person, role, case and what follows.
-      event: `${personWithRole(personId)} approved approval policy version 1 on ${SETUP_POLICY_REQUEST.id}. Outcome: Version 1 is in force from go-live. Process and policy stage approved.`,
+      event: `${setupPersonWithRole(state, personId)} approved approval policy version 1 on ${SETUP_POLICY_REQUEST.id}. Outcome: Version 1 is in force from go-live. Process and policy stage approved.`,
       timestamp: `${POLICY_LOG_DAY} · 17:05`,
     },
   };
@@ -3556,6 +3585,24 @@ export function setupRoleGapText(state: SetupState): string {
   return joinAnd(setupRoleGaps(state).map((g) => `${roleName(g.roleId)} (${g.reason})`));
 }
 
+/**
+ * Kiran section 13: what to do about each role gap, said in stage 2. The top role goes to the
+ * sponsor, as named in the contract; a gap that cannot be accepted must be filled before go-live;
+ * any other the sponsor may accept in stage 8.
+ */
+export function setupRoleGapLines(state: SetupState, keepAdvice = 'keep a group that gives it'): string[] {
+  return setupRoleGaps(state).map((g) => {
+    const name = roleName(g.roleId);
+    if (g.roleId === SETUP_SPONSOR_ROLE_ID && topRoleByContractLine(state)) return `${name} (${g.reason}): ${personName(SETUP_BOOTSTRAP.sponsorId)}, the Sponsor, will hold it, as named in the contract.`;
+    const must = gapMustBeFilledReason(g.roleId);
+    if (must) return `${name} (${g.reason}): must be filled before go-live, ${must.replace(/^Must be filled: /, '').replace(/\.$/, '')}. ${upperFirstText(keepAdvice)}, or after approval propose a holder by hand from the request in the first administrator's Inbox.`;
+    if (/directory has no group/.test(g.reason)) return `${name} (${g.reason}): the sponsor can accept the gap in stage 8.`;
+    return `${name} (${g.reason}): ${keepAdvice}, or the sponsor can accept the gap in stage 8.`;
+  });
+}
+
+const upperFirstText = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
 /** The rows of a request: the proposal (or, once sent, the proposal sent) with the owner's edits applied. */
 export function accessRequestRows(state: SetupState, roleId: RoleId): RequestRow[] {
   const request = state.people.requests[roleId];
@@ -3990,7 +4037,7 @@ export function addPersonToRequest(state: SetupState, personId: string, roleId: 
   return {
     ok: true,
     next,
-    log: { event: `${id ? `${id}: ` : ''}${personWithRole(personId)} added ${person.name} to the ${roleName(roleId)} request${from ? `, from ${roleName(from)}` : ''}`, timestamp: peopleTime(state) },
+    log: { event: `${id ? `${id}: ` : ''}${setupPersonWithRole(state, personId)} added ${person.name} to the ${roleName(roleId)} request${from ? `, from ${roleName(from)}` : ''}`, timestamp: peopleTime(state) },
     more: log,
   };
 }
@@ -4008,7 +4055,7 @@ export function removePersonFromRequest(state: SetupState, personId: string, rol
   return {
     ok: true,
     next: { ...state, people: { ...state.people, byHand, removed, seq: state.people.seq + 1 } },
-    log: { event: `${id ? `${id}: ` : ''}${personWithRole(personId)} took ${row.name} out of the ${roleName(roleId)} request`, timestamp: peopleTime(state) },
+    log: { event: `${id ? `${id}: ` : ''}${setupPersonWithRole(state, personId)} took ${row.name} out of the ${roleName(roleId)} request`, timestamp: peopleTime(state) },
   };
 }
 
@@ -4016,9 +4063,11 @@ export function removePersonFromRequest(state: SetupState, personId: string, rol
 export function proposeByHand(state: SetupState, personId: string, roleId: RoleId, keys: string[]): SetupChange {
   const refusal = proposalEditRefusal(state, personId, roleId);
   if (refusal) return refuse(refusal);
-  const read = new Set(peopleRead(state).map((p) => p.key));
+  // Kiran section 13, amendment 2: the top role is the sponsor's, as named in the contract; no lower role decides who holds it.
+  if (roleId === SETUP_SPONSOR_ROLE_ID && sponsorHoldsTopByContract(state)) return refuse(`${personName(SETUP_BOOTSTRAP.sponsorId)}, the Sponsor, holds the ${roleName(roleId)} role as named in the contract. It is not proposed by hand.`);
+  const read = new Set(byHandCandidates(state).map((p) => p.key));
   const unknown = keys.find((k) => !read.has(k));
-  if (unknown) return refuse('Only people read from a kept group can be proposed.');
+  if (unknown) return refuse('Only employees read from a kept group can be proposed.');
   return { ok: true, next: { ...state, people: { ...state.people, byHand: { ...state.people.byHand, [roleId]: [...new Set(keys)] } } } };
 }
 
@@ -4111,7 +4160,7 @@ export function sendAccessRequest(state: SetupState, personId: string, roleId: R
     ok: true,
     next: bumped(state, { requests: { ...state.people.requests, [roleId]: request } }),
     log: {
-      event: `${request.id}: ${personWithRole(personId)} ${again ? 'proposed again' : 'sent'} ${n} ${n === 1 ? 'person' : 'people'} for ${roleName(roleId)} to ${owners.length ? joinAnd(owners) : roleName(accessRequestDeciderRoleId(roleId))}${changes.length ? `. Changed from the mapping: ${changes.join('; ')}` : ''}. Nobody has access until the owner approves`,
+      event: `${request.id}: ${setupPersonWithRole(state, personId)} ${again ? 'proposed again' : 'sent'} ${n} ${n === 1 ? 'person' : 'people'} for ${roleName(roleId)} to ${owners.length ? joinAnd(owners) : roleName(accessRequestDeciderRoleId(roleId))}${changes.length ? `. Changed from the mapping: ${changes.join('; ')}` : ''}. Nobody has access until the owner approves`,
       timestamp: peopleTime(state),
     },
   };
@@ -4132,9 +4181,55 @@ export function proposeHolderByHand(state: SetupState, personId: string, roleId:
   return { ...sent, log: { ...sent.log, event: `${sent.log.event}. Proposed by hand because nobody held the role` } };
 }
 
-/** People the Admin may propose by hand for a role: everyone read from the kept groups. */
+/** People the Admin may propose by hand for a role: the employees read from the kept groups (no supplier contacts). */
 export function byHandCandidates(state: SetupState): SetupHolder[] {
-  return peopleRead(state);
+  return peopleRead(state).filter((p) => !directoryPerson(state, p.key)?.external);
+}
+
+/**
+ * Kiran section 13, amendment 1 and 2: a holding that is an exception (`source: 'exception'`):
+ * the sponsor holding the top role as named in the contract, and every holder proposed by hand
+ * and approved. People and access labels each one with its reason and who approved it.
+ */
+export interface SetupExceptionHolding {
+  roleId: RoleId;
+  key: string;
+  personId: string | null;
+  name: string;
+  reason: string;
+  /** Who approved it; null for the contract, which needs no second approver. */
+  approvedById: string | null;
+  /** "Exception · Named in the contract. No second approver: the contract is the authority". */
+  line: string;
+}
+
+/** Why a by-hand holder was proposed, in the Admin's terms. */
+export function byHandReason(state: SetupState, roleId: RoleId, byId: string): string {
+  const fromGroups = proposedHolders(setupMapping(state), roleId).length > 0;
+  return `Proposed by hand by ${personName(byId)}: ${fromGroups ? `not in a kept group that gives the ${roleName(roleId)} role` : `no kept group gives anyone the ${roleName(roleId)} role`}`;
+}
+
+export function setupExceptionHoldings(state: SetupState): SetupExceptionHolding[] {
+  if (!state.running || state.stage < OWNERS_NAMED_IN_STAGE) return [];
+  const out: SetupExceptionHolding[] = [];
+  if (sponsorHoldsTopByContract(state)) {
+    const h = sponsorByContract();
+    out.push({ roleId: SETUP_SPONSOR_ROLE_ID, key: h.key, personId: h.personId, name: h.name, reason: 'Named in the contract', approvedById: null, line: 'Exception · Named in the contract. No second approver: the contract is the authority' });
+  }
+  for (const roleId of peopleBoardRoleIds()) {
+    const request = state.people.requests[roleId];
+    if (request?.status !== 'approved') continue;
+    for (const h of request.holders.filter((x) => x.origin === 'by-hand')) {
+      const reason = byHandReason(state, roleId, request.sentById);
+      out.push({ roleId, key: h.key, personId: h.personId, name: h.name, reason, approvedById: request.decidedById, line: `Exception · ${reason}. Approved by ${request.decidedById ? setupPersonWithLabel(state, request.decidedById) : 'nobody yet'}` });
+    }
+  }
+  return out;
+}
+
+/** The exception holding of `personId` (or directory key) for `roleId`, or null. */
+export function setupExceptionHoldingOf(state: SetupState, roleId: RoleId, personIdOrKey: string): SetupExceptionHolding | null {
+  return setupExceptionHoldings(state).find((x) => x.roleId === roleId && (x.personId === personIdOrKey || x.key === personIdOrKey)) ?? null;
 }
 
 /** Roles whose proposal is ready and not sent yet. */
@@ -4187,7 +4282,7 @@ export function remindAccessRequest(state: SetupState, personId: string, roleId:
     ok: true,
     next: bumped(state, { requests: { ...state.people.requests, [roleId]: { ...request, reminders: request.reminders + 1 } } }),
     log: {
-      event: `${request.id}: ${personWithRole(personId)} reminded ${owners.length ? joinAnd(owners) : roleName(accessRequestDeciderRoleId(roleId))} of the ${roleName(roleId)} request`,
+      event: `${request.id}: ${setupPersonWithRole(state, personId)} reminded ${owners.length ? joinAnd(owners) : roleName(accessRequestDeciderRoleId(roleId))} of the ${roleName(roleId)} request`,
       timestamp: peopleTime(state),
     },
   };
@@ -4324,7 +4419,7 @@ export function decideAccessRequest(
       ok: true,
       next: bumped(state, { requests: { ...state.people.requests, [roleId]: next } }),
       log: {
-        event: `${personWithRole(personId)} asked ${personName(request.sentById)} to change the ${roleName(roleId)} request on ${request.id}. Reason: ${trimmed.replace(/[.\s]+$/, '')}. Outcome: Nobody gets the ${roleName(roleId)} role yet. ${personName(request.sentById)} proposes it again or withdraws it.`,
+        event: `${setupPersonWithRole(state, personId)} asked ${personName(request.sentById)} to change the ${roleName(roleId)} request on ${request.id}. Reason: ${trimmed.replace(/[.\s]+$/, '')}. Outcome: Nobody gets the ${roleName(roleId)} role yet. ${personName(request.sentById)} proposes it again or withdraws it.`,
         timestamp: peopleTime(state),
       },
     };
@@ -4346,7 +4441,7 @@ export function decideAccessRequest(
     ok: true,
     next: { ...bumped(state, { requests: { ...state.people.requests, [roleId]: approved } }), accounts },
     log: {
-      event: `${personWithRole(personId)} ${iam ? 'acknowledged' : 'approved'} ${joinAnd(holders.map((h) => h.name))} as ${roleName(roleId)} on ${request.id}, ${changes.length === 0 ? 'as proposed' : `${changes.length} ${changes.length === 1 ? 'difference' : 'differences'} from the proposal`}. Outcome: They hold the role and can sign in now.`,
+      event: `${setupPersonWithRole(state, personId)} ${iam ? 'acknowledged' : 'approved'} ${joinAnd(holders.map((h) => h.name))} as ${roleName(roleId)} on ${request.id}, ${changes.length === 0 ? 'as proposed' : `${changes.length} ${changes.length === 1 ? 'difference' : 'differences'} from the proposal`}. Outcome: They hold the role and can sign in now.`,
       timestamp: peopleTime(state),
     },
     more: [
@@ -4379,7 +4474,7 @@ export function reportWrongAssignment(state: SetupState, requestId: string, pers
       requests: { ...state.people.requests, [roleId]: { ...request, wrongAssignments: [...request.wrongAssignments, { key, reason: trimmed, byId: personId }] } },
     }),
     log: {
-      event: `${request.id}: ${personWithRole(personId)} reported ${row.name} as a wrong ${roleName(roleId)} assignment, sent to ${tool}. Reason: ${trimmed}`,
+      event: `${request.id}: ${setupPersonWithRole(state, personId)} reported ${row.name} as a wrong ${roleName(roleId)} assignment, sent to ${tool}. Reason: ${trimmed}`,
       timestamp: peopleTime(state),
     },
   };
@@ -4842,7 +4937,8 @@ export function setupAccessPerson(state: SetupState, personId: string): AccessPe
       personId,
       roleId,
       scope: { stages: 'all', categories: 'all', entities: 'all' },
-      source: 'directory' as const,
+      // Kiran section 13: the contract's holder and a holder proposed by hand are exceptions.
+      source: setupExceptionHoldingOf(state, roleId, personId) ? ('exception' as const) : ('directory' as const),
     })),
   };
 }
@@ -5025,7 +5121,7 @@ export function proposeAssignment(state: SetupState, personId: string, proposal:
     ok: true,
     next: { ...state, digital: { ...state.digital, assignments: [...state.digital.assignments, assignment] } },
     log: {
-      event: `${id}: ${personWithRole(personId)} proposed the ${entry.name} for the ${roleName(proposal.roleId)} role ${how}, in "proposes only", and sent it to ${holder ? personWithRole(holder) : roleName(decider)}, owner of the role${warn}`,
+      event: `${id}: ${setupPersonWithRole(state, personId)} proposed the ${entry.name} for the ${roleName(proposal.roleId)} role ${how}, in "proposes only", and sent it to ${holder ? setupPersonWithRole(state, holder) : roleName(decider)}, owner of the role${warn}`,
       timestamp: `${DIGITAL_LOG_DAY} · ${proposedAt}`,
     },
   };
@@ -5053,7 +5149,7 @@ export function withdrawAssignment(state: SetupState, personId: string, caseId: 
       digital: { ...state.digital, assignments: state.digital.assignments.map((a) => (a.id === caseId ? { ...a, status: 'withdrawn' as const } : a)) },
     },
     log: {
-      event: `${c.id}: ${personWithRole(personId)} withdrew the proposal of the ${name} for the ${roleName(c.roleId)} role. The owner's case is closed`,
+      event: `${c.id}: ${setupPersonWithRole(state, personId)} withdrew the proposal of the ${name} for the ${roleName(c.roleId)} role. The owner's case is closed`,
       timestamp: `${DIGITAL_LOG_DAY} · ${addMinutes(c.proposedAt, 2)}`,
     },
   };
@@ -5087,7 +5183,7 @@ export function declineRecommendation(
       },
     },
     log: {
-      event: `${personWithRole(personId)} chose "Not now" for the ${rec.name} under the ${rec.roleName} role. Reason: ${trimmed}`,
+      event: `${setupPersonWithRole(state, personId)} chose "Not now" for the ${rec.name} under the ${rec.roleName} role. Reason: ${trimmed}`,
       timestamp: `${DIGITAL_LOG_DAY} · 15:55`,
     },
   };
@@ -5145,10 +5241,10 @@ export function decideAssignment(
       : state.digital.declined;
   const event =
     outcome === 'approve'
-      ? `${c.id}: ${personWithRole(personId)} approved the ${name} under the ${roleName(c.roleId)} role, ${lowerFirst(c.scope.label)}, in "proposes only" from go-live`
+      ? `${c.id}: ${setupPersonWithRole(state, personId)} approved the ${name} under the ${roleName(c.roleId)} role, ${lowerFirst(c.scope.label)}, in "proposes only" from go-live`
       : outcome === 'decline'
-        ? `${c.id}: ${personWithRole(personId)} declined the ${name} for the ${roleName(c.roleId)} role. Reason: ${trimmed}`
-        : `${c.id}: ${personWithRole(personId)} sent the proposal of the ${name} back to ${personWithRole(c.proposedById)} to change. Reason: ${trimmed}`;
+        ? `${c.id}: ${setupPersonWithRole(state, personId)} declined the ${name} for the ${roleName(c.roleId)} role. Reason: ${trimmed}`
+        : `${c.id}: ${setupPersonWithRole(state, personId)} sent the proposal of the ${name} back to ${setupPersonWithRole(state, c.proposedById)} to change. Reason: ${trimmed}`;
   return {
     ok: true,
     next: { ...state, digital: { ...state.digital, assignments, declined } },
@@ -5173,7 +5269,7 @@ export function undoAssignmentDecision(state: SetupState, personId: string, case
         declined: state.digital.declined.filter((d) => !(d.employeeId === c.employeeId && d.inputsKey === c.inputsKey && d.byId === personId)),
       },
     },
-    log: { event: `${c.id}: ${personWithRole(personId)} undid the decision`, timestamp: `${DIGITAL_LOG_DAY} · ${addMinutes(c.proposedAt, 38)}` },
+    log: { event: `${c.id}: ${setupPersonWithRole(state, personId)} undid the decision`, timestamp: `${DIGITAL_LOG_DAY} · ${addMinutes(c.proposedAt, 38)}` },
   };
 }
 
@@ -5308,7 +5404,7 @@ export function proposeMoveUpRefusal(state: SetupState, personId: string, caseId
 /** The person who decides a case of `roleId` now, as "Elena Marsh (CFO)", or the role's name. */
 function deciderWords(state: SetupState, roleId: RoleId): string {
   const holder = setupRoleHolderIds(state, roleId)[0];
-  return holder ? personWithRole(holder) : `the ${roleName(roleId)}`;
+  return holder ? setupPersonWithRole(state, holder) : `the ${roleName(roleId)}`;
 }
 
 /**
@@ -5361,7 +5457,7 @@ export function proposeMoveUp(state: SetupState, personId: string, caseId: strin
       digital: { ...state.digital, assignments: state.digital.assignments.map((a) => (a.id === caseId ? { ...a, moveUp } : a)) },
     },
     log: {
-      event: `${moveUpId}: ${personWithRole(personId)} proposed moving the ${name} up from "proposes only"${moveUpCoverage(c.employeeId, coversSteps)}${limit}${note}. Goes to ${deciderWords(state, decidingRoleId)} to decide${when}`,
+      event: `${moveUpId}: ${setupPersonWithRole(state, personId)} proposed moving the ${name} up from "proposes only"${moveUpCoverage(c.employeeId, coversSteps)}${limit}${note}. Goes to ${deciderWords(state, decidingRoleId)} to decide${when}`,
       timestamp: at,
     },
   };
@@ -5387,7 +5483,7 @@ export function sendScreeningRequest(state: SetupState, personId: string): Setup
     ok: true,
     next: { ...state, digital: { ...state.digital, screeningSentAt: at } },
     log: {
-      event: `${personWithRole(personId)} sent the ${SETUP_SYSTEMS[2].name} connection, read only, to the ${roleName(SCREENING_APPROVER_ROLE_ID)} for approval (SYS-0002)`,
+      event: `${setupPersonWithRole(state, personId)} sent the ${SETUP_SYSTEMS[2].name} connection, read only, to the ${roleName(SCREENING_APPROVER_ROLE_ID)} for approval (SYS-0002)`,
       timestamp: `${DIGITAL_LOG_DAY} · 14:00`,
     },
   };
@@ -5411,7 +5507,7 @@ export function approveScreening(state: SetupState, personId: string): SetupStep
     ok: true,
     next: { ...state, digital: { ...state.digital, screeningApprovedById: personId } },
     log: {
-      event: `${SETUP_SYSTEMS[2].name} connection approved by ${personWithRole(personId)}, read only`,
+      event: `${SETUP_SYSTEMS[2].name} connection approved by ${setupPersonWithRole(state, personId)}, read only${routedUpLogNote(state, SCREENING_APPROVER_ROLE_ID, personId)}`,
       timestamp: `${DIGITAL_LOG_DAY} · 14:20`,
     },
   };
@@ -5430,7 +5526,7 @@ export function toggleReminder(state: SetupState, personId: string, rec: Recomme
       },
     },
     log: {
-      event: `${personWithRole(personId)} ${on ? 'asked to be reminded' : 'stopped the reminder'} when the ${rec.name} is ready: ${joinAnd(rec.missingSystems.map((s) => lowerFirst(s.name)))}`,
+      event: `${setupPersonWithRole(state, personId)} ${on ? 'asked to be reminded' : 'stopped the reminder'} when the ${rec.name} is ready: ${joinAnd(rec.missingSystems.map((s) => lowerFirst(s.name)))}`,
       timestamp: `${DIGITAL_LOG_DAY} · 15:58`,
     },
   };
@@ -5526,7 +5622,7 @@ export function declineMoveUp(state: SetupState, personId: string, moveUpId: str
       },
     },
     log: {
-      event: `${moveUpId}: ${personWithRole(personId)} declined moving the ${name} up. It stays in "proposes only". Reason: ${trimmed}`,
+      event: `${moveUpId}: ${setupPersonWithRole(state, personId)} declined moving the ${name} up. It stays in "proposes only". Reason: ${trimmed}`,
       timestamp: `${DIGITAL_LOG_DAY} · ${addMinutes(c.proposedAt, 52)}`,
     },
   };
@@ -5602,7 +5698,7 @@ export function keepAfterFirstReview(state: SetupState, personId: string, caseId
     ok: true,
     next: { ...state, digital: { ...state.digital, firstReviewKeptIds: [...(state.digital.firstReviewKeptIds ?? []), caseId] } },
     log: {
-      event: `${c.id}: ${personWithRole(personId)} reviewed the ${name} after the first month-end and kept it in "proposes only"${trimmed ? `. Reason: ${trimmed}` : ''}`,
+      event: `${c.id}: ${setupPersonWithRole(state, personId)} reviewed the ${name} after the first month-end and kept it in "proposes only"${trimmed ? `. Reason: ${trimmed}` : ''}`,
       timestamp: `${MONTH_END_PASSED_DAY} · 09:05`,
     },
   };
@@ -5631,7 +5727,7 @@ export function approveMoveUp(state: SetupState, personId: string, moveUpId: str
       },
     },
     log: {
-      event: `${moveUpId}: ${personWithRole(personId)} approved moving the ${name} up${moveUpCoverage(c.employeeId, c.moveUp!.coversSteps)}, raised by ${personWithRole(c.moveUp!.proposedById)}. It acts within the limits of the ${roleName(c.roleId)} role${c.moveUp!.limit ? `. Limit: ${c.moveUp!.limit}` : ''}, and raises a case above them${stillWithPeople(c.employeeId, c.moveUp!.coversSteps)}`,
+      event: `${moveUpId}: ${setupPersonWithRole(state, personId)} approved moving the ${name} up${moveUpCoverage(c.employeeId, c.moveUp!.coversSteps)}, raised by ${setupPersonWithRole(state, c.moveUp!.proposedById)}. It acts within the limits of the ${roleName(c.roleId)} role${c.moveUp!.limit ? `. Limit: ${c.moveUp!.limit}` : ''}, and raises a case above them${stillWithPeople(c.employeeId, c.moveUp!.coversSteps)}`,
       timestamp: at ?? `${MONTH_END_PASSED_DAY} · 09:10`,
     },
   };
@@ -5766,14 +5862,16 @@ export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck
       gaps.length === 0
         ? `Every role in ${GO_LIVE_STAGE_NAME} has a holder, an owner and a cover`
         : openGaps.length > 0
-          ? `${roleWord(openGaps)} ${openGaps.length === 1 ? 'has' : 'have'} no holder yet. The owner of the role fills it or accepts the gap`
+          ? openGaps.every((r) => gapMustBeFilledReason(r) !== null)
+            ? `${roleWord(openGaps)} ${openGaps.length === 1 ? 'has' : 'have'} no holder yet. Must be filled before go-live: the first administrator proposes a holder by hand from the request in their Inbox, and the owner of the role approves`
+            : `${roleWord(openGaps)} ${openGaps.length === 1 ? 'has' : 'have'} no holder yet. The first administrator proposes a holder by hand, or the sponsor accepts a gap that may be accepted`
           : g.acceptedGaps
-              .map((a) => `${roleName(a.roleId)} has no holder yet. Gap accepted by ${personWithRole(a.byId)}. Reason: ${a.reason}`)
+              .map((a) => `${roleName(a.roleId)} has no holder yet. Gap accepted by ${setupPersonWithRole(state, a.byId)}. Reason: ${a.reason}`)
               .join('. '),
     status: openGaps.length > 0 ? 'open' : gaps.length > 0 ? 'gap-accepted' : 'passed',
     proof: [
       `Role map for ${GO_LIVE_STAGE_NAME}: ${roleWord(roleMapStages().find((s) => s.name === GO_LIVE_STAGE_NAME)?.roleIds ?? [])}`,
-      `Owner and cover named for each role when the mapping was approved${state.roles.mappingApprovedById ? ` by ${personWithRole(state.roles.mappingApprovedById)}` : ''}`,
+      `Owner and cover named for each role when the mapping was approved${state.roles.mappingApprovedById ? ` by ${setupPersonWithRole(state, state.roles.mappingApprovedById)}` : ''}`,
       peopleApprovalProof(state),
     ],
     stageId: 'process-and-policy',
@@ -5793,7 +5891,7 @@ export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck
       status: openConflicts.length > 0 ? 'open' : 'passed',
       proof: settled.flatMap((x) => [
         `${x.conflict.name} would have held ${joinAnd(x.decision.roleIds.map(roleName))}, which conflict rule ${blockingConflict(x.decision.roleIds)?.rule ?? ''} keeps apart`,
-        `${personWithRole(x.decision.decidedById ?? '')} chose: ${outcomeLabel(x)}${x.decision.reason ? `. Reason: ${x.decision.reason}` : ''}`,
+        `${setupPersonWithRole(state, x.decision.decidedById ?? '')} chose: ${outcomeLabel(x)}${x.decision.reason ? `. Reason: ${x.decision.reason}` : ''}`,
       ]),
       stageId: 'roles-and-scope',
     },
@@ -5805,9 +5903,9 @@ export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck
         : 'Policy version 1 is not approved yet',
       status: state.policy.approvedById ? 'passed' : 'open',
       proof: [
-        state.policy.loadedById ? `Loaded by ${personWithRole(state.policy.loadedById)}, ${POLICY_LOADED_AT}` : 'Not loaded',
-        state.policy.reviewedById ? `Reviewed by ${personWithRole(state.policy.reviewedById)}, ${POLICY_REVIEWED_AT}` : 'Not reviewed',
-        state.policy.approvedById ? `Approved by ${personWithRole(state.policy.approvedById)}, ${POLICY_APPROVED_AT}` : 'Not approved',
+        state.policy.loadedById ? `Loaded by ${setupPersonWithRole(state, state.policy.loadedById)}, ${POLICY_LOADED_AT}` : 'Not loaded',
+        state.policy.reviewedById ? `Reviewed by ${setupPersonWithRole(state, state.policy.reviewedById)}, ${POLICY_REVIEWED_AT}` : 'Not reviewed',
+        state.policy.approvedById ? `Approved by ${setupPersonWithRole(state, state.policy.approvedById)}, ${POLICY_APPROVED_AT}` : 'Not approved',
         policyEditLines(state).length > 0 ? `Edited by the Admin: ${policyEditLines(state).join('; ')}` : 'Every row as suggested',
       ],
       stageId: 'process-and-policy',
@@ -5824,8 +5922,8 @@ export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck
       status: state.data.snapshotAgreedById ? (acceptedData.length ? 'gap-accepted' : 'passed') : 'open',
       proof: [
         `Data check of ${state.data.check?.at ?? DATA_CHECKED_AT}`,
-        ...acceptedData.map((a) => `${a.row.label} accepted for now by ${personWithRole(a.byId)}. Reason: ${a.reason}`),
-        ...(state.data.snapshotAgreedById ? [`Opening snapshot agreed by ${personWithRole(state.data.snapshotAgreedById)} on ${SNAPSHOT_AGREED_ON}`] : []),
+        ...acceptedData.map((a) => `${a.row.label} accepted for now by ${setupPersonWithRole(state, a.byId)}. Reason: ${a.reason}`),
+        ...(state.data.snapshotAgreedById ? [`Opening snapshot agreed by ${setupPersonWithRole(state, state.data.snapshotAgreedById)} on ${SNAPSHOT_AGREED_ON}`] : []),
       ],
       stageId: 'data-in-step',
     },
@@ -5862,7 +5960,7 @@ export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck
       status: approved.length && approved.every((a) => !notReadyLine(state, a.employeeId, a.roleId)) ? 'passed' : 'open',
       proof: approved.map(
         (a) =>
-          `${a.id}: proposed by ${personWithRole(a.proposedById)} ${a.changes.length ? `with changes (${a.changes.join('; ')})` : 'as recommended'}, approved by ${personWithRole(a.decidedById ?? '')}, in "proposes only"`,
+          `${a.id}: proposed by ${setupPersonWithRole(state, a.proposedById)} ${a.changes.length ? `with changes (${a.changes.join('; ')})` : 'as recommended'}, approved by ${setupPersonWithRole(state, a.decidedById ?? '')}, in "proposes only"`,
       ),
       stageId: 'digital-employees',
     },
@@ -5873,12 +5971,12 @@ export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck
         g.stopTest.stoppedById && g.stopTest.resumedById
           ? `Stopped and resumed by two people · ${GO_LIVE_PREP_DAY.replace(/^\w+ /, '')}, ${GO_LIVE_TIMES.stopped}`
           : g.stopTest.stoppedById
-            ? `Stopped by ${personWithRole(g.stopTest.stoppedById)}. A second person resumes`
+            ? `Stopped by ${setupPersonWithRole(state, g.stopTest.stoppedById)}. A second person resumes`
             : `Not tested yet. The ${roleName(GO_LIVE_SIGNERS.second)} or the ${roleName(GO_LIVE_SIGNERS.first)} stops, the other resumes`,
       status: g.stopTest.stoppedById && g.stopTest.resumedById ? 'passed' : 'open',
       proof: [
-        ...(g.stopTest.stoppedById ? [`Stopped by ${personWithRole(g.stopTest.stoppedById)}, ${GO_LIVE_TIMES.stopped}`] : []),
-        ...(g.stopTest.resumedById ? [`Resumed by ${personWithRole(g.stopTest.resumedById)}, ${GO_LIVE_TIMES.resumed}`] : []),
+        ...(g.stopTest.stoppedById ? [`Stopped by ${setupPersonWithRole(state, g.stopTest.stoppedById)}, ${GO_LIVE_TIMES.stopped}`] : []),
+        ...(g.stopTest.resumedById ? [`Resumed by ${setupPersonWithRole(state, g.stopTest.resumedById)}, ${GO_LIVE_TIMES.resumed}`] : []),
       ],
     },
     {
@@ -5887,7 +5985,7 @@ export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck
       detail: g.dryRunById ? 'May invoices · proposals compared with what people did' : `Not run yet. An ${roleName(GO_LIVE_CARRIER_ROLE_ID)} starts it`,
       status: g.dryRunById ? 'passed' : 'open',
       proof: g.dryRunById
-        ? [`Started by ${personWithRole(g.dryRunById)}, ${GO_LIVE_PREP_DAY} ${GO_LIVE_TIMES.dryRun}`, 'Nothing was written to the ERP']
+        ? [`Started by ${setupPersonWithRole(state, g.dryRunById)}, ${GO_LIVE_PREP_DAY} ${GO_LIVE_TIMES.dryRun}`, 'Nothing was written to the ERP']
         : [],
     },
     {
@@ -5952,7 +6050,7 @@ export function runDryRun(state: SetupState, personId: string): SetupStep {
     ok: true,
     next: { ...state, goLive: { ...state.goLive, dryRunById: personId } },
     log: {
-      event: `Dry run started by ${personWithRole(personId)}: ${names.length ? `${joinAnd(names)} ran on May invoices` : 'no digital employee ran, all are paused'}. Proposals compared with what people did. Nothing written to the ERP${paused.length ? `. Paused, so not run: ${joinAnd(paused)}` : ''}`,
+      event: `Dry run started by ${setupPersonWithRole(state, personId)}: ${names.length ? `${joinAnd(names)} ran on May invoices` : 'no digital employee ran, all are paused'}. Proposals compared with what people did. Nothing written to the ERP${paused.length ? `. Paused, so not run: ${joinAnd(paused)}` : ''}`,
       timestamp: `${GO_LIVE_PREP_DAY} · ${GO_LIVE_TIMES.dryRun}`,
     },
   };
@@ -5996,7 +6094,7 @@ export function acceptGap(state: SetupState, personId: string, roleId: RoleId, r
     ok: true,
     next: { ...state, goLive: { ...state.goLive, acceptedGaps: [...state.goLive.acceptedGaps, { roleId, byId: personId, reason: trimmed }] } },
     log: {
-      event: `${personWithRole(personId)} accepted the gap for go-live: ${roleName(roleId)} has no holder. Reason: ${trimmed}`,
+      event: `${setupPersonWithRole(state, personId)} accepted the gap for go-live: ${roleName(roleId)} has no holder. Reason: ${trimmed}`,
       timestamp: `${GO_LIVE_PREP_DAY} · ${GO_LIVE_TIMES.gapAccepted}`,
     },
   };
@@ -6025,7 +6123,7 @@ export function runStopTest(state: SetupState, personId: string): SetupStep {
       ok: true,
       next: { ...state, goLive: { ...state.goLive, stopTest: { stoppedById: personId, resumedById: null } } },
       log: {
-        event: `${personWithRole(personId)} stopped all digital employees. Reason: rehearsal before go-live`,
+        event: `${setupPersonWithRole(state, personId)} stopped all digital employees. Reason: rehearsal before go-live`,
         timestamp: `${GO_LIVE_PREP_DAY} · ${GO_LIVE_TIMES.stopped}`,
       },
     };
@@ -6034,7 +6132,7 @@ export function runStopTest(state: SetupState, personId: string): SetupStep {
     ok: true,
     next: { ...state, goLive: { ...state.goLive, stopTest: { stoppedById, resumedById: personId } } },
     log: {
-      event: `${personWithRole(personId)} resumed after the stop control test, as second person`,
+      event: `${setupPersonWithRole(state, personId)} resumed after the stop control test, as second person`,
       timestamp: `${GO_LIVE_PREP_DAY} · ${GO_LIVE_TIMES.resumed}`,
     },
   };
@@ -6071,8 +6169,8 @@ export function signGoLive(state: SetupState, personId: string, log: LogChainChe
     next: { ...state, goLive: g },
     log: {
       event: asFirst
-        ? `${personWithRole(personId)} signed go-live for ${GO_LIVE_STAGE_NAME} on ${GO_LIVE_CASE_ID}. Outcome: First of two signatures. The ${roleName(GO_LIVE_SIGNERS.second)} signs next.`
-        : `${personWithRole(personId)} signed go-live for ${GO_LIVE_STAGE_NAME} on ${GO_LIVE_CASE_ID}. Outcome: Go-live is signed by both, with ${personWithRole(other ?? '')}. The ${roleName(GO_LIVE_CARRIER_ROLE_ID)} carries it out.`,
+        ? `${setupPersonWithRole(state, personId)} signed go-live for ${GO_LIVE_STAGE_NAME} on ${GO_LIVE_CASE_ID}. Outcome: First of two signatures. The ${roleName(GO_LIVE_SIGNERS.second)} signs next.`
+        : `${setupPersonWithRole(state, personId)} signed go-live for ${GO_LIVE_STAGE_NAME} on ${GO_LIVE_CASE_ID}. Outcome: Go-live is signed by both, with ${setupPersonWithRole(state, other ?? '')}. The ${roleName(GO_LIVE_CARRIER_ROLE_ID)} carries it out.`,
       timestamp: `${GO_LIVE_SIGN_DAY} · ${asFirst ? GO_LIVE_TIMES.controllerSigned : GO_LIVE_TIMES.cfoSigned}`,
     },
   };
@@ -6096,7 +6194,7 @@ export function carryOutGoLive(state: SetupState, personId: string): SetupStep {
     ok: true,
     next: { ...approved.next, goLive: { ...approved.next.goLive, carriedOutById: personId } },
     log: {
-      event: `${personWithRole(personId)} carried out go-live for ${GO_LIVE_STAGE_NAME}, signed by the ${roleName(GO_LIVE_SIGNERS.first)} and the ${roleName(GO_LIVE_SIGNERS.second)}. Starts ${GO_LIVE_STARTS}`,
+      event: `${setupPersonWithRole(state, personId)} carried out go-live for ${GO_LIVE_STAGE_NAME}, signed by the ${roleName(GO_LIVE_SIGNERS.first)} and the ${roleName(GO_LIVE_SIGNERS.second)}. Starts ${GO_LIVE_STARTS}`,
       timestamp: `${GO_LIVE_SIGN_DAY} · ${GO_LIVE_TIMES.carriedOut}`,
     },
   };
@@ -6115,7 +6213,7 @@ export function observeGoLive(state: SetupState, personId: string): SetupStep {
   return {
     ok: true,
     next: { ...state, goLive: { ...state.goLive, observedById: personId } },
-    log: { event: `${personWithRole(personId)} observed the go-live and recorded no exceptions`, timestamp: `${GO_LIVE_SIGN_DAY} · ${GO_LIVE_TIMES.observed}` },
+    log: { event: `${setupPersonWithRole(state, personId)} observed the go-live and recorded no exceptions`, timestamp: `${GO_LIVE_SIGN_DAY} · ${GO_LIVE_TIMES.observed}` },
   };
 }
 
@@ -6306,7 +6404,7 @@ export function claimFirstCase(state: SetupState, personId: string): SetupStep {
   return {
     ok: true,
     next: { ...state, goLive: { ...state.goLive, firstCaseClaimedById: personId } },
-    log: { event: `${personWithRole(personId)} took case ${FIRST_DAY_CASE.id}`, timestamp: `${FIRST_DAY_LOG_DAY} · ${GO_LIVE_TIMES.claimed}` },
+    log: { event: `${setupPersonWithRole(state, personId)} took case ${FIRST_DAY_CASE.id}`, timestamp: `${FIRST_DAY_LOG_DAY} · ${GO_LIVE_TIMES.claimed}` },
   };
 }
 

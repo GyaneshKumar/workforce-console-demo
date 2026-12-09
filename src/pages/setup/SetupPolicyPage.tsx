@@ -22,7 +22,7 @@ import {
   startSuggestedPolicy,
   suggestedPolicyRowCount,
   personName,
-  personWithRole,
+  setupPersonWithRole,
   POLICY_APPROVED_AT,
   POLICY_CHAIN,
   POLICY_LOADED_AT,
@@ -370,11 +370,11 @@ const PolicyRequestDialog: React.FC<{ setup: SetupState; onClose: () => void }> 
   const { loadedById, reviewedById, approvedById } = setup.policy;
   const approverId = setupRoleHolderIds(setup, POLICY_CHAIN.approves)[0];
   const steps: { label: string; done: string | null; waiting: string }[] = [
-    { label: 'Loaded', done: loadedById ? `${personWithRole(loadedById)} · ${POLICY_LOADED_AT}` : null, waiting: `Waiting for the ${roleName(POLICY_CHAIN.loads)}` },
-    { label: 'Reviewed', done: reviewedById ? `${personWithRole(reviewedById)} · ${POLICY_REVIEWED_AT}` : null, waiting: `Waiting for the ${roleName(POLICY_CHAIN.reviews)}` },
+    { label: 'Loaded', done: loadedById ? `${setupPersonWithRole(setup, loadedById)} · ${POLICY_LOADED_AT}` : null, waiting: `Waiting for the ${roleName(POLICY_CHAIN.loads)}` },
+    { label: 'Reviewed', done: reviewedById ? `${setupPersonWithRole(setup, reviewedById)} · ${POLICY_REVIEWED_AT}` : null, waiting: `Waiting for the ${roleName(POLICY_CHAIN.reviews)}` },
     {
       label: 'Approved',
-      done: approvedById ? `${personWithRole(approvedById)} · ${POLICY_APPROVED_AT}` : null,
+      done: approvedById ? `${setupPersonWithRole(setup, approvedById)} · ${POLICY_APPROVED_AT}` : null,
       waiting: `Waiting for the ${roleName(POLICY_CHAIN.approves)}${approverId ? `, ${personName(approverId)}` : ''}`,
     },
   ];
@@ -599,15 +599,15 @@ export const SetupPolicyPage: React.FC<SetupPolicyPageProps> = ({ setup, personI
                     )}
                   </dd>
                   <dt style={muted}>Sent by</dt>
-                  <dd>{loadedById ? `${personWithRole(loadedById)} · ${POLICY_LOADED_AT}` : <span style={muted}>Not loaded yet</span>}</dd>
+                  <dd>{loadedById ? `${setupPersonWithRole(setup, loadedById)} · ${POLICY_LOADED_AT}` : <span style={muted}>Not loaded yet</span>}</dd>
                   <dt style={muted}>Reviewed by</dt>
                   <dd>
-                    {reviewedById ? `${personWithRole(reviewedById)} · ${POLICY_REVIEWED_AT}` : <span style={muted}>Not reviewed yet</span>}
+                    {reviewedById ? `${setupPersonWithRole(setup, reviewedById)} · ${POLICY_REVIEWED_AT}` : <span style={muted}>Not reviewed yet</span>}
                   </dd>
                   <dt style={muted}>{approvedById ? 'Approved by' : 'Approves'}</dt>
                   <dd>
                     {approvedById
-                      ? `${personWithRole(approvedById)} · ${POLICY_APPROVED_AT}`
+                      ? `${setupPersonWithRole(setup, approvedById)} · ${POLICY_APPROVED_AT}`
                       : `${roleName(POLICY_CHAIN.approves)}${approverId ? ` · ${personName(approverId)}` : ''}`}
                   </dd>
                   <dt style={muted}>In force</dt>

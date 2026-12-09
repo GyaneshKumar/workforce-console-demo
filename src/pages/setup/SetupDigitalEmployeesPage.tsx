@@ -1,5 +1,6 @@
 import { focusConnectAnotherSystem } from '../../components/setup/ConnectAnotherSystem';
 import React, { useContext, useEffect, useId, useState } from 'react';
+import { withVerb } from '../../access/wording';
 import { SetupCaseChip, SetupCaseOpener } from '../../components/setup/SetupCaseLink';
 import { findSetupInboxItem, setupInboxFor, setupItemFor } from '../../domain/setupInbox';
 import { ArrowLeft, ArrowRight, Check } from 'lucide-react';
@@ -40,7 +41,7 @@ import {
   STARTING_MODE,
   assignmentMode,
   personName,
-  personWithRole,
+  setupPersonWithRole,
   proposalDifferences,
   proposeAssignment,
   proposeMoveUpRefusal,
@@ -214,7 +215,7 @@ const RowState: React.FC<{
         <>
           <span className="wc-chip wc-chip-neutral">Not proposed</span>
           {review('Review and propose', true)}
-          <span style={muted}>{upperFirst(deciderName(setup, rec.roleId))} decides</span>
+          <span style={muted}>{withVerb(upperFirst(deciderName(setup, rec.roleId)), 'decides', 'decide')}</span>
         </>
       );
     case 'proposed': {
@@ -361,6 +362,15 @@ const RowState: React.FC<{
         <>
           <span className="wc-chip wc-chip-neutral">Not recommended</span>
           {review('Review anyway', false)}
+          {/* QA PR 17 (no holder, item 4): a role with no holder says how it gets one. */}
+          {setup.running && setupRoleHolderIds(setup, rec.roleId).length === 0 && setupItemFor(setup, 'role-gap', { roleId: rec.roleId }) && (
+            <>
+              <span style={muted}>
+                Nobody holds {roleName(rec.roleId)}. The first administrator proposes a holder by hand; once the owner approves, this becomes ready to propose.
+              </span>
+              <SetupCaseChip item={setupItemFor(setup, 'role-gap', { roleId: rec.roleId })} personId={personId} />
+            </>
+          )}
         </>
       );
     case 'designed':
@@ -844,7 +854,7 @@ const ProposalForm: React.FC<{
         </>
       )}
       <p className="mt-3 text-[13px]" style={muted}>
-        {personName(personId)} proposes. {upperFirst(owner)} decides. Nothing runs until the owner of the role approves.
+        {personName(personId)} proposes. {withVerb(upperFirst(owner), 'decides', 'decide')}. Nothing runs until the owner of the role approves.
       </p>
     </>
   );
@@ -928,19 +938,19 @@ export const AssignmentCaseView: React.FC<{
     },
     {
       time: assignment.proposedAt,
-      who: personWithRole(assignment.proposedById),
+      who: setupPersonWithRole(setup, assignment.proposedById),
       what: assignment.changes.length
         ? `proposed it with changes (${assignment.changes.map(lowerFirst).join('; ')}) and sent it to the role owner.`
         : 'proposed it as recommended and sent it to the role owner.',
     },
   ];
   if (assignment.status === 'withdrawn') {
-    activity.push({ time: addMinutes(assignment.proposedAt, 2), who: personWithRole(assignment.proposedById), what: 'withdrew the proposal.' });
+    activity.push({ time: addMinutes(assignment.proposedAt, 2), who: setupPersonWithRole(setup, assignment.proposedById), what: 'withdrew the proposal.' });
   }
   if (decided && assignment.decidedById) {
     activity.push({
       time: addMinutes(assignment.proposedAt, 38),
-      who: personWithRole(assignment.decidedById),
+      who: setupPersonWithRole(setup, assignment.decidedById),
       what:
         assignment.status === 'approved'
           ? 'approved it in "proposes only".'
@@ -952,7 +962,7 @@ export const AssignmentCaseView: React.FC<{
   if (assignment.moveUp) {
     activity.push({
       time: addMinutes(assignment.proposedAt, 45),
-      who: personWithRole(assignment.moveUp.proposedById),
+      who: setupPersonWithRole(setup, assignment.moveUp.proposedById),
       what: `proposed moving it up (${assignment.moveUp.id}). It goes to the ${roleName(assignment.moveUp.decidingRoleId)} to decide.`,
     });
   }
@@ -973,7 +983,7 @@ export const AssignmentCaseView: React.FC<{
         <CaseMeta
           kind={`Digital employee assignment · ${assignment.id}`}
           timer={decided ? null : requestTimerText(decider)}
-          raisedBy={`Proposed by ${personWithRole(assignment.proposedById)}`}
+          raisedBy={`Proposed by ${setupPersonWithRole(setup, assignment.proposedById)}`}
         />
       </div>
 
@@ -1073,7 +1083,7 @@ export const AssignmentCaseView: React.FC<{
               ]}
               reasonHint="required to send back or decline"
               note="You can undo for 10 seconds."
-              recordedAs={`Recorded as ${personWithRole(personId)}.`}
+              recordedAs={`Recorded as ${setupPersonWithRole(setup, personId)}.`}
               onDecide={(id, reason) => {
                 const outcome = ASSIGNMENT_OUTCOMES.find((o) => o === id);
                 if (!outcome) return 'Choose an outcome.';
@@ -1119,7 +1129,7 @@ export const AssignmentCaseView: React.FC<{
               </div>
               {assignment.decidedById && (
                 <p className="mt-2 text-[13px]">
-                  By {personWithRole(assignment.decidedById)}
+                  By {setupPersonWithRole(setup, assignment.decidedById)}
                   {assignment.reason ? `. Reason: ${assignment.reason}` : ''}
                 </p>
               )}
@@ -1194,7 +1204,7 @@ export const AssignmentCaseView: React.FC<{
                     Owner of the {rec.roleName} role · {setupRoleHolderIds(setup, decider).includes(personId) ? 'you' : deciderHolder ? personName(deciderHolder) : roleName(decider)}
                   </b>,
                 ],
-                ['Proposed by', `${personWithRole(assignment.proposedById)}, who cannot approve`],
+                ['Proposed by', `${setupPersonWithRole(setup, assignment.proposedById)}, who cannot approve`],
                 ['Informed', informed.length ? `${rec.roleName}s · ${joinAnd(informed)}` : `${rec.roleName}s`],
                 ...(above
                   ? ([['If no decision', `${roleName(above)}${aboveHolder ? ` · ${personName(aboveHolder)}` : ''}, in ${SETUP_REQUEST_HOURS_LEFT}h`]] as [string, React.ReactNode][])
@@ -1231,14 +1241,14 @@ export const MoveUpCaseView: React.FC<{
   const monthEndPassed = setup.goLive.monthEndPassed;
   const proposedAt = addMinutes(assignment.proposedAt, 45);
   const activity: { time: string; who: string; what: string }[] = [
-    { time: addMinutes(assignment.proposedAt, 38), who: personWithRole(assignment.decidedById ?? ''), what: `approved the ${entry.name} in "proposes only" (${assignment.id}).` },
-    { time: proposedAt, who: personWithRole(moveUp.proposedById), what: 'proposed moving it up from "proposes only".' },
+    { time: addMinutes(assignment.proposedAt, 38), who: setupPersonWithRole(setup, assignment.decidedById ?? ''), what: `approved the ${entry.name} in "proposes only" (${assignment.id}).` },
+    { time: proposedAt, who: setupPersonWithRole(setup, moveUp.proposedById), what: 'proposed moving it up from "proposes only".' },
   ];
   if (decided && moveUp.decidedById) {
     activity.push(
       approved
-        ? { time: `${MONTH_END_PASSED_DAY} 09:10`, who: personWithRole(moveUp.decidedById), what: `approved the move-up. The ${entry.name} acts within the ${roleName(assignment.roleId)} role's limits.` }
-        : { time: addMinutes(assignment.proposedAt, 52), who: personWithRole(moveUp.decidedById), what: `declined the move-up. Reason: ${moveUp.reason}` },
+        ? { time: `${MONTH_END_PASSED_DAY} 09:10`, who: setupPersonWithRole(setup, moveUp.decidedById), what: `approved the move-up. The ${entry.name} acts within the ${roleName(assignment.roleId)} role's limits.` }
+        : { time: addMinutes(assignment.proposedAt, 52), who: setupPersonWithRole(setup, moveUp.decidedById), what: `declined the move-up. Reason: ${moveUp.reason}` },
     );
   }
   const never = roleAbilities(setup, assignment.roleId).wont.map(lowerFirst);
@@ -1259,7 +1269,7 @@ export const MoveUpCaseView: React.FC<{
         <CaseMeta
           kind={`Move-up · ${moveUp.id}`}
           timer={decided || monthEndPassed ? null : requestTimerText(decider)}
-          raisedBy={`Proposed by ${personWithRole(moveUp.proposedById)}, owner of the ${roleName(assignment.roleId)} role`}
+          raisedBy={`Proposed by ${setupPersonWithRole(setup, moveUp.proposedById)}, owner of the ${roleName(assignment.roleId)} role`}
         />
       </div>
 
@@ -1331,7 +1341,7 @@ export const MoveUpCaseView: React.FC<{
                 },
               ]}
               reasonHint="required to decline"
-              recordedAs={`Recorded as ${personWithRole(personId)}.`}
+              recordedAs={`Recorded as ${setupPersonWithRole(setup, personId)}.`}
               onDecide={(id, reason) => {
                 const step = id === 'approve' ? approveMoveUp(setup, personId, moveUp.id) : declineMoveUp(setup, personId, moveUp.id, reason);
                 if (!step.ok) return step.reason;
@@ -1354,7 +1364,7 @@ export const MoveUpCaseView: React.FC<{
               </div>
               {moveUp.decidedById && (
                 <p className="mt-2 text-[13px]">
-                  By {personWithRole(moveUp.decidedById)}
+                  By {setupPersonWithRole(setup, moveUp.decidedById)}
                   {moveUp.reason ? `. Reason: ${moveUp.reason}` : '.'}
                 </p>
               )}
@@ -1373,7 +1383,7 @@ export const MoveUpCaseView: React.FC<{
             <Facts
               rows={[
                 ['Decides', <b className="font-semibold">{roleName(decider)} · {youDecide ? 'you' : deciderHolder ? personName(deciderHolder) : roleName(decider)}</b>],
-                ['Proposed by', `${personWithRole(moveUp.proposedById)}, who cannot decide it`],
+                ['Proposed by', `${setupPersonWithRole(setup, moveUp.proposedById)}, who cannot decide it`],
                 [
                   'Related',
                   <button type="button" onClick={() => onOpenCase(assignment.id)} className="font-semibold cursor-pointer" style={{ color: 'var(--wc-primary)' }}>

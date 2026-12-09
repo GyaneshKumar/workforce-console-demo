@@ -46,6 +46,8 @@ import {
   OWNERS_NAMED_IN_STAGE,
   SETUP_SPONSOR_ROLE_ID,
   setupActingRoleId,
+  routedUpAs,
+  accessRequestDeciderRoleId,
   setupHeldBy,
   setupRoleGaps,
   setupRoleHolderNames,
@@ -411,7 +413,50 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
   if (observers.length > 0 && state.goLive.carriedOutById) {
     items.push({ id: 'OBS-0001', kind: 'observe', inboxKind: 'request', stageId: 'go-live', question: 'Record your observation of go-live?', sentLine: `${setupPersonWithLabel(state, state.goLive.carriedOutById)} carried it out · Thu 11 Jun, ${GO_LIVE_TIMES.carriedOut}`, timer: null, record: null, deciderIds: observers, waitsOnRoleId: GO_LIVE_OBSERVER_ROLE_ID });
   }
-  return items;
+  return items.map((i) => withRoutedUpWhy(state, i));
+}
+
+/** The role an item's own sentence names ("You hold <role>"): the role that decides it when someone holds it. */
+function nominalRoleOf(item: SetupInboxItem): RoleId | null {
+  if (item.record?.decidingRoleId) return item.record.decidingRoleId;
+  switch (item.kind) {
+    case 'system-access':
+      return ERP_APPROVER_ROLE_ID;
+    case 'screening':
+      return SCREENING_APPROVER_ROLE_ID;
+    case 'people':
+      return item.roleId ? accessRequestDeciderRoleId(item.roleId) : item.waitsOnRoleId;
+    case 'dry-run':
+    case 'carry-out':
+      return GO_LIVE_CARRIER_ROLE_ID;
+    case 'observe':
+      return GO_LIVE_OBSERVER_ROLE_ID;
+    case 'data-report':
+    case 'policy':
+    case 'go-live':
+    case 'late-system':
+    case 'move-up':
+      return item.waitsOnRoleId;
+    default:
+      return null;
+  }
+}
+
+/**
+ * QA PR 17 (no holder, item 3): a decision routed up because nobody holds its role says why it
+ * came to this person, never "You hold <role>" for a role they do not hold. The Inbox row, the
+ * case page and its log read this line.
+ */
+export function routedUpLine(state: SetupState, nominalRoleId: RoleId): string | null {
+  const as = routedUpAs(state, nominalRoleId);
+  return as ? `The ${roleName(nominalRoleId)} role has no holder, so this comes to you as ${as}.` : null;
+}
+
+function withRoutedUpWhy(state: SetupState, item: SetupInboxItem): SetupInboxItem {
+  if (item.why || item.inboxKind === 'information') return item;
+  const nominal = nominalRoleOf(item);
+  const line = nominal ? routedUpLine(state, nominal) : null;
+  return line ? { ...item, why: line } : item;
 }
 
 /**

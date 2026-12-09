@@ -3,7 +3,7 @@ import { ChevronLeft } from 'lucide-react';
 import { ChipDot, SETUP_BUTTON, SetupStageHeader } from './SetupStageHeader';
 import { CaseMeta, muted } from './SetupCaseParts';
 import { ROLES_BY_ID } from '../../data/access/roles';
-import { stageLabel } from '../../access/wording';
+import { joinAnd, stageLabel, withVerb } from '../../access/wording';
 import { SCOPE_FROM_OPTIONS, scopeFromLabel, type ScopeFrom } from '../../access/groupMapping';
 import {
   accessRequestChecks,
@@ -21,11 +21,11 @@ import {
   ownRequestProgress,
   onIamPath,
   type OwnerEdit,
-  peopleRead,
+  byHandCandidates as byHandCandidatesOf,
   peopleRowState,
   peopleWithNoRole,
   personName,
-  personWithRole,
+  setupPersonWithRole,
   proposalChanges,
   proposalEditRefusal,
   proposeByHand,
@@ -54,7 +54,10 @@ import {
   removePersonFromRequest,
   peopleBoardRoleIds,
   proposedPeople,
+  byHandReason,
+  SETUP_BOOTSTRAP,
 } from '../../data/setupData';
+import { routedUpLine } from '../../domain/setupInbox';
 import type { RoleId, Scope } from '../../types/access';
 
 const roleName = (roleId: RoleId) => ROLES_BY_ID[roleId].name;
@@ -343,7 +346,7 @@ export const PeopleRequestView: React.FC<PeopleRequestViewProps> = ({ setup, per
   const ownerName = ownerText(setup, roleId);
   const candidates = owner && !iam ? exceptionCandidates(setup, roleId) : [];
   const byHandKeys = setup.people.byHand[roleId] ?? [];
-  const byHandCandidates = peopleRead(setup).filter((p) => !rows.some((r) => r.key === p.key));
+  const byHandCandidates = byHandCandidatesOf(setup).filter((p) => !rows.some((r) => r.key === p.key));
   const noRoleKeys = new Set(peopleWithNoRole(setup).map((p) => p.key));
   const heldElsewhere = (key: string): RoleId | null =>
     peopleBoardRoleIds().find((id) => id !== roleId && (setup.people.requests[id]?.status === 'approved' ? setup.people.requests[id]?.holders.some((h) => h.key === key) : proposedPeople(setup, id).some((p) => p.key === key))) ?? null;
@@ -379,13 +382,19 @@ export const PeopleRequestView: React.FC<PeopleRequestViewProps> = ({ setup, per
     <span className="wc-chip wc-chip-neutral whitespace-nowrap">Not sent</span>
   );
 
+  const byHandRows = rows.filter((r) => r.origin === 'by-hand');
+  const routedUp = routedUpLine(setup, accessRequestDeciderRoleId(roleId));
   const intro = owner
     ? iam
       ? `${setup.iam?.tool ?? 'The IAM tool'} sent ${plural(rows.length, 'person', 'people')} with this role, approved there. You own this role: acknowledge them, or report a wrong assignment. Nobody below has access until you acknowledge.`
-      : `The groups give a first proposal of ${plural(rows.filter((r) => r.origin !== 'exception').length, 'person', 'people')}. You own this role, so you decide. Change it where the groups are wrong. Nobody below has access until you approve.`
+      : `${
+          byHandRows.length > 0
+            ? `${byHandRows.length === rows.length ? '' : `The groups give a first proposal of ${plural(rows.length - byHandRows.length, 'person', 'people')}. `}${request ? personName(request.sentById) : 'The first administrator'} proposed ${joinAnd(byHandRows.map((r) => r.name))} by hand: ${byHandReason(setup, roleId, request?.sentById ?? SETUP_BOOTSTRAP.firstAdminId).replace(/^Proposed by hand by [^:]+: /, '')}. Once approved, it is held as an exception, labelled on People and access.`
+            : `The groups give a first proposal of ${plural(rows.filter((r) => r.origin !== 'exception').length, 'person', 'people')}.`
+        } ${routedUp ?? 'You own this role, so you decide.'} ${byHandRows.length === rows.length ? '' : 'Change it where the groups are wrong. '}Nobody below has access until you approve.`
     : approved
-      ? `Approved by ${request.decidedById ? personWithRole(request.decidedById) : ownerName}. These people can sign in, with the scope below.`
-      : `Proposed from ${roleSourceText(setup, roleId)}. The first administrator sends it; ${ownerName} decides. Nobody has access until then.`;
+      ? `Approved by ${request.decidedById ? setupPersonWithRole(setup, request.decidedById) : ownerName}. These people can sign in, with the scope below.`
+      : `Proposed from ${roleSourceText(setup, roleId)}. The first administrator sends it; ${withVerb(ownerName, 'decides', 'decide')}. Nobody has access until then.`;
 
   return (
     <div className="max-w-[1180px]">
@@ -400,7 +409,7 @@ export const PeopleRequestView: React.FC<PeopleRequestViewProps> = ({ setup, per
           <CaseMeta
             kind={`Access request · ${request.id}${request.round > 1 ? ` · round ${request.round}` : ''}`}
             timer={request.status === 'waiting' ? requestTimerText(accessRequestDeciderRoleId(roleId), { state: setup, concernedRoleId: roleId }) : null}
-            raisedBy={`Raised by ${personWithRole(request.sentById)}`}
+            raisedBy={`Raised by ${setupPersonWithRole(setup, request.sentById)}`}
           />
         )}
       </div>
@@ -833,7 +842,7 @@ export const PeopleRequestView: React.FC<PeopleRequestViewProps> = ({ setup, per
           {!owner && (rowState === 'not-sent' || ((rowState === 'no-group' || rowState === 'no-people') && rows.length > 0)) && (
             <div className="px-5 py-4 flex flex-wrap items-center justify-between gap-3" style={{ borderTop: '1px solid var(--wc-line)' }}>
               <p className="text-[13.5px]" style={muted}>
-                {sendRefusal ?? `${ownerName} decides. You cannot approve a request yourself.`}
+                {sendRefusal ?? `${withVerb(ownerName, 'decides', 'decide')}. You cannot approve a request yourself.`}
               </p>
               {!sendRefusal && (
                 <button type="button" onClick={() => step(sendAccessRequest(setup, personId, roleId))} className={`wc-btn-primary ${SETUP_BUTTON} cursor-pointer`}>

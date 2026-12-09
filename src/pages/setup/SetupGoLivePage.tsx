@@ -26,7 +26,7 @@ import {
   LogChainCheck,
   observeRefusal,
   personName,
-  personWithRole,
+  setupPersonWithRole,
   setupRoleHolderIds,
   runFirstCycle,
   SETUP_BOOTSTRAP,
@@ -87,8 +87,11 @@ const CheckItem: React.FC<{
       if (gap) {
         // IN-01: the owner of the role accepts the gap on the case in their Inbox; the chip opens it.
         const gapCase = setupItemFor(setup, 'gap', { roleId: gap });
+        // Kiran section 13: a gap that must be filled opens the "propose a holder by hand" request.
+        const fillCase = setupItemFor(setup, 'role-gap', { roleId: gap });
         if (gapCase) action = <SetupCaseChip item={gapCase} personId={personId} />;
-        else waitingNote = acceptGapRefusal(setup, personId, gap);
+        else if (fillCase) action = <SetupCaseChip item={fillCase} personId={personId} className="mt-2.5" />;
+        if (!gapCase) waitingNote = acceptGapRefusal(setup, personId, gap);
       }
     } else if (check.id === 'stop' || check.id === 'dry-run') {
       // IN-01: the stop test and the dry run are requests in the right person's Inbox; the chip opens the case.
@@ -259,7 +262,7 @@ export const SetupGoLivePage: React.FC<SetupGoLivePageProps> = ({ setup, personI
                 </dt>
                 <dd style={muted}>
                   {g.carriedOutById
-                    ? `${personWithRole(g.carriedOutById)} · ${dayOf(GO_LIVE_SIGN_DAY)}, ${GO_LIVE_TIMES.carriedOut}`
+                    ? `${setupPersonWithRole(setup, g.carriedOutById)} · ${dayOf(GO_LIVE_SIGN_DAY)}, ${GO_LIVE_TIMES.carriedOut}`
                     : `${carrierId ? `${personName(carrierId)} (${roleName(GO_LIVE_CARRIER_ROLE_ID)})` : roleName(GO_LIVE_CARRIER_ROLE_ID)}, who cannot sign`}
                 </dd>
               </div>
@@ -307,7 +310,7 @@ export const SetupGoLivePage: React.FC<SetupGoLivePageProps> = ({ setup, personI
                 {/* IN-01: each signer signs on the case GOL-0001, from their Inbox. */}
                 {signCase && <SetupCaseChip item={signCase} personId={personId} />}
                 <p id="sign-note" className="mt-2.5 text-[13px]" style={muted}>
-                  {signRefusal ?? `You sign on the case in your Inbox. Recorded as ${personWithRole(personId)}.`}
+                  {signRefusal ?? `You sign on the case in your Inbox. Recorded as ${setupPersonWithRole(setup, personId)}.`}
                 </p>
               </div>
             )}

@@ -2499,6 +2499,7 @@ export default function App() {
             onOpenEmployeeProfile={openEmployeeProfile}
             cases={cases}
             onOpenCase={openCasePage}
+            setup={setup.running ? setup : null}
           />
         );
       case 'governance':

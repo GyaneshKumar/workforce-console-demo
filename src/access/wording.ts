@@ -67,3 +67,8 @@ export function stagesPhrase(stages: readonly S2PStage[]): string {
 export function categoriesPhrase(categories: readonly string[]): string {
   return `the ${joinAnd(categories)} ${categories.length === 1 ? 'category' : 'categories'}`;
 }
+
+/** "Claire Bennett decides", "Claire Bennett and Grace Lindqvist decide": the verb agrees with a rendered list of people. */
+export function withVerb(subject: string, singular: string, plural: string): string {
+  return `${subject} ${/ and |\d+ others$/.test(subject) ? plural : singular}`;
+}
