@@ -6,11 +6,14 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 
-const script = readFileSync('gateway/odoo/setup.py');
+// Hosted demos set ODOO_ADMIN_PASSWORD so Odoo's default admin/admin login is replaced.
+// The hosted stack uses PG_PASSWORD from deploy/.env; locally the database password is 'odoo'.
+const adminPassword = process.env.ODOO_ADMIN_PASSWORD ?? '';
+const script = `ADMIN_PASSWORD = ${JSON.stringify(adminPassword)}\n${readFileSync('gateway/odoo/setup.py', 'utf8')}`;
 const run = spawnSync(
   'docker',
   ['compose', 'exec', '-T', 'odoo', 'odoo', 'shell', '-d', 'norvik', '--no-http',
-    '--db_host', 'odoo-db', '--db_user', 'odoo', '--db_password', 'odoo'],
+    '--db_host', 'odoo-db', '--db_user', 'odoo', '--db_password', process.env.PG_PASSWORD || 'odoo'],
   { input: script, encoding: 'utf8' },
 );
 if (run.status !== 0) {

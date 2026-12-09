@@ -22,6 +22,7 @@ import {
   TrendingUp,
   GitPullRequest,
   Lock,
+  Radio,
 } from 'lucide-react';
 import { ROUTE_PATHS, ROUTE_TITLES, PEOPLE } from '../data/mockData';
 import { findSetupStage, SetupStageId } from '../data/setupData';
@@ -77,6 +78,7 @@ const S2P_ITEMS: SubNavItem[] = [
   { id: 's2p-cases', label: 'Cases', icon: <FolderKanban size={ICON_SIZE} /> },
   { id: 's2p-employees', label: 'Digital employees', icon: <Bot size={ICON_SIZE} /> },
   { id: 's2p-brief', label: 'Brief', icon: <FileText size={ICON_SIZE} /> },
+  { id: 's2p-live', label: 'Live operations', icon: <Radio size={ICON_SIZE} /> },
 ];
 
 const OVERSIGHT_ITEMS: SubNavItem[] = [
@@ -106,6 +108,8 @@ function breadcrumbFor(route: RouteId, setupStageId?: SetupStageId | null): stri
       return [S2P_CRUMB, 'Cases'];
     case 's2p-employees':
       return [S2P_CRUMB, 'Digital employees'];
+    case 's2p-live':
+      return [S2P_CRUMB, 'Live operations'];
     case 's2p-brief':
       return [S2P_CRUMB, 'Brief'];
     case 's2p-ask':

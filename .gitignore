@@ -6,3 +6,6 @@ coverage/
 *.log
 .env*
 !.env.example
+.live/
+wc-switch-key.json
+deploy/allowed-emails.txt

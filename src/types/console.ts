@@ -23,6 +23,7 @@ export type RouteId =
   | 's2p-cases'
   | 's2p-employees'
   | 's2p-brief'
+  | 's2p-live'
   | 's2p-ask'
   | 'supervisor'
   | 'directory'

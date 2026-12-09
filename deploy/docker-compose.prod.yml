@@ -1,0 +1,117 @@
+# Hosted demo: one VM. Run from the repository root:
+#   docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env up -d
+# Only Caddy (ports 80 and 443) is public; the gateway's passphrase sign-in protects the console and Odoo. Fictional Norvik data only.
+name: norvik-demo
+services:
+  odoo-db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: odoo
+      POSTGRES_PASSWORD: ${PG_PASSWORD:?set PG_PASSWORD}
+    volumes:
+      - odoo-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U odoo"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  odoo-init:
+    image: odoo:19
+    depends_on:
+      odoo-db:
+        condition: service_healthy
+    environment:
+      HOST: odoo-db
+      USER: odoo
+      PASSWORD: ${PG_PASSWORD}
+    command:
+      - sh
+      - -c
+      - >-
+        python3 -c "import psycopg2,sys,os;
+        c=psycopg2.connect(host='odoo-db',user='odoo',password=os.environ['PASSWORD'],dbname='norvik');
+        cur=c.cursor(); cur.execute(\"select 1 from ir_module_module where name='account' and state='installed'\");
+        sys.exit(0 if cur.fetchone() else 1)" 2>/dev/null
+        && echo "norvik is already set up"
+        || odoo -d norvik --db_host odoo-db --db_user odoo --db_password "$$PASSWORD" -i purchase,stock,account --stop-after-init
+    volumes:
+      - odoo-data:/var/lib/odoo
+
+  odoo:
+    image: odoo:19
+    restart: unless-stopped
+    depends_on:
+      odoo-init:
+        condition: service_completed_successfully
+    environment:
+      HOST: odoo-db
+      USER: odoo
+      PASSWORD: ${PG_PASSWORD}
+    # proxy mode behind Caddy; the database manager page is off; one database only.
+    command: ["odoo", "-d", "norvik", "--db-filter", "^norvik$$", "--proxy-mode", "--no-database-list"]
+    ports:
+      - "127.0.0.1:8069:8069"   # for the seed scripts on the VM itself
+    volumes:
+      - odoo-data:/var/lib/odoo
+      - ../gateway/odoo:/mnt/gateway-odoo:ro
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request;urllib.request.urlopen('http://localhost:8069/web/health')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  gateway:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.gateway
+    restart: unless-stopped
+    depends_on:
+      odoo:
+        condition: service_healthy
+    env_file:
+      - ../.env.odoo
+    environment:
+      ODOO_URL: http://odoo:8069
+      ODOO_PUBLIC_URL: https://${ODOO_HOST}
+      SANDBOX_HOSTS: odoo
+      MCP_TOKEN: ${MCP_TOKEN:?set MCP_TOKEN}
+      # Passphrase sign-in, shared by the console and Odoo (cookie on the parent name).
+      DEMO_PASSPHRASE: ${DEMO_PASSPHRASE:?set DEMO_PASSPHRASE}
+      COOKIE_DOMAIN: ${BASE_HOST:?set BASE_HOST}
+      # OAuth for claude.ai: the person approves at /oauth/authorize, behind the passphrase.
+      OAUTH_ISSUER: https://${DEMO_HOST}
+      OAUTH_ALLOWED_EMAILS: ${OAUTH_ALLOWED_EMAILS:-}
+      OAUTH_STATE_PATH: /data/oauth.json
+      DEMO_RESET_CMD: npx tsx gateway/seed/demo-reset.ts reset
+      PGHOST: odoo-db
+      PGUSER: odoo
+      PGPASSWORD: ${PG_PASSWORD}
+    ports:
+      - "127.0.0.1:8787:8787"   # for the VM's own health signal (deploy/vm-health.sh)
+    volumes:
+      - live-state:/data
+
+  proxy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - gateway
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DEMO_HOST: ${DEMO_HOST:?set DEMO_HOST}
+      ODOO_HOST: ${ODOO_HOST:?set ODOO_HOST}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+
+volumes:
+  odoo-db-data:
+  odoo-data:
+  live-state:
+  caddy-data:
