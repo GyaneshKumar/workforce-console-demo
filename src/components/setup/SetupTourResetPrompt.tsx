@@ -8,13 +8,15 @@ interface SetupTourResetPromptProps {
   /** SU-07: set-up was left at this stage; the tour can continue from it. Null: start again only. */
   continueStage?: number | null;
   onContinue?: () => void;
+  /** QA no-holder 3: the new organisation has set-up progress that "Start again" would clear. */
+  hasProgress?: boolean;
 }
 
 /**
  * UI-14: the onboarding tour starts from an empty console, so starting it from a demo that has
  * already been used asks to reset first. Escape or Cancel leaves the demo as it is.
  */
-export const SetupTourResetPrompt: React.FC<SetupTourResetPromptProps> = ({ onResetAndStart, onCancel, continueStage = null, onContinue }) => {
+export const SetupTourResetPrompt: React.FC<SetupTourResetPromptProps> = ({ onResetAndStart, onCancel, continueStage = null, onContinue, hasProgress = false }) => {
   const canContinue = continueStage !== null && onContinue !== undefined;
   const cardRef = useRef<HTMLDivElement | null>(null);
   const primaryRef = useRef<HTMLButtonElement | null>(null);
@@ -63,12 +65,15 @@ export const SetupTourResetPrompt: React.FC<SetupTourResetPromptProps> = ({ onRe
         style={{ backgroundColor: 'var(--wc-card)', border: '1px solid var(--wc-line-strong)', boxShadow: 'var(--wc-shadow-hover)' }}
       >
         <h2 id="setup-tour-reset-title" className="font-display text-[20px] leading-snug" style={{ color: 'var(--wc-ink)' }}>
-          {canContinue ? `Continue from stage ${continueStage}?` : 'Reset the demo first?'}
+          {canContinue ? `Continue from stage ${continueStage}?` : hasProgress ? 'Start the set-up again?' : 'Reset the demo first?'}
         </h2>
         <p id="setup-tour-reset-body" className="mt-2 text-[14px] leading-relaxed" style={{ color: 'var(--wc-ink)' }}>
-          {canContinue && `Set-up stands at stage ${continueStage}, as it was left. Continue the tour from there, or start again. `}
-          Starting again empties the set-up and its log, then the tour starts as {personName(SETUP_BOOTSTRAP.firstAdminId)}, the
-          first administrator. Your live sample organisation is kept.
+          {canContinue &&
+            `Set-up stands at stage ${continueStage}, as it was left. Continue: the tour joins there and keeps every choice already made, saying where it skips or adapts a card. `}
+          {hasProgress
+            ? 'Start again clears the current set-up of the new organisation: every choice made so far, its requests and its log. '
+            : 'Starting again empties the set-up and its log. '}
+          Then the tour starts as {personName(SETUP_BOOTSTRAP.firstAdminId)}, the first administrator. Your live sample organisation is kept.
         </p>
         <div className="mt-4 flex flex-wrap items-center gap-2">
           {canContinue && (
@@ -88,7 +93,7 @@ export const SetupTourResetPrompt: React.FC<SetupTourResetPromptProps> = ({ onRe
             className={`inline-flex items-center gap-1.5 px-4 py-2 text-[13px] whitespace-nowrap cursor-pointer ${canContinue ? 'font-medium wc-btn-secondary' : 'font-semibold wc-btn-primary'}`}
           >
             <RotateCcw size={14} aria-hidden="true" />
-            {canContinue ? 'Start again' : 'Start set-up again'}
+            {canContinue || hasProgress ? 'Start again' : 'Start set-up again'}
           </button>
           <button
             type="button"

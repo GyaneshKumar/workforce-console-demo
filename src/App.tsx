@@ -85,6 +85,7 @@ import { SetupCasePage } from './pages/setup/SetupCasePage';
 import { isSetupCaseId, openSetupInboxItems, setupCasesFor, inboxWaitingCount, setupInboxCount, setupInboxFor, setupInformationFor, setupItemWith } from './domain/setupInbox';
 import { tourAllProgressText } from './data/setupTourProgress';
 import { isSetupTourMove, runSetupTourMove, tourActionDone, TOUR_DECISION_ACTIONS, setupTourAdaptedBody } from './data/setupTourMoves';
+import { setupHasProgress, setupTourContinueIndex as setupTourContinueIndexOf, setupTourStartChoice } from './data/setupTourStart';
 import { createTourWork, openCaseFromRow, runTourUiOps, saveUnsavedRows, setupInboxRow, unsavedRowSaves, waitFor, type TourWork } from './components/tourDriver';
 import { DigitalEmployeeJoiningPage } from './pages/setup/DigitalEmployeeJoiningPage';
 import { WelcomePage } from './pages/WelcomePage';
@@ -975,22 +976,9 @@ export default function App() {
     navigate('setup');
   };
 
-  /**
-   * SU-07: where the set-up tour picks up after it was left: the first step whose action is not
-   * done yet (from its Inbox row when it is a case), or null when set-up has not started or is done.
-   */
-  const setupTourContinueIndex = (): number | null => {
-    if (!setup.running || setup.stage === 0 || setup.goLive.carriedOutById) return null;
-    const track = TOUR_TRACKS.find((t) => t.id === 'new-organisation');
-    if (!track) return null;
-    const i = track.steps.findIndex((step) => {
-      const a = step.action;
-      if (!a || !(isSetupTourAction(a) || isSetupTourMove(a))) return false;
-      return !tourActionDone(setup, a, step.personaId ?? track.personaId, goLiveLogCheck);
-    });
-    if (i < 0) return null;
-    return track.steps[i].inbox?.at === 'case' && track.steps[i - 1]?.inbox?.at === 'inbox' ? i - 1 : i;
-  };
+  /** SU-07, QA no-holder 3 item 1: where the set-up tour picks up (setupTourStart.ts). */
+  const newOrgTrack = TOUR_TRACKS.find((t) => t.id === 'new-organisation');
+  const setupTourContinueIndex = (): number | null => (newOrgTrack ? setupTourContinueIndexOf(setup, newOrgTrack, goLiveLogCheck) : null);
 
   /** SU-07: "Continue from stage N": the tour opens where set-up stands, nothing reset. */
   const continueOnboardingTour = () => {
@@ -1037,7 +1025,9 @@ export default function App() {
       setTourMenuOpen(false);
       // K19: the set-up tour runs in the new organisation, created if needed.
       if (activeWorkspaceId === 'sample') askStartSetup('tour');
-      else if (setupTourContinueIndex() !== null) setSetupTourPromptOpen(true);
+      // QA no-holder 3, item 1: any set-up progress (by hand or by tour, any stage, live or not)
+      // asks first; nothing is reset until the person chooses "Start again".
+      else if (newOrgTrack && setupTourStartChoice(setup, newOrgTrack, goLiveLogCheck).kind === 'ask') setSetupTourPromptOpen(true);
       else startOnboardingTour();
       return;
     }
@@ -2752,7 +2742,8 @@ export default function App() {
 
       {setupTourPromptOpen && (
         <SetupTourResetPrompt
-          continueStage={setupTourContinueIndex() !== null ? setup.stage + 1 : null}
+          continueStage={newOrgTrack ? (() => { const c = setupTourStartChoice(setup, newOrgTrack, goLiveLogCheck); return c.kind === 'ask' ? c.continueStage : null; })() : null}
+          hasProgress={setupHasProgress(setup)}
           onContinue={continueOnboardingTour}
           onResetAndStart={startOnboardingTour}
           onCancel={() => setSetupTourPromptOpen(false)}

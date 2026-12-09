@@ -1604,7 +1604,9 @@ export const ROLES_STEP_LABELS: Readonly<Record<RolesStep, string>> = {
 
 /** The tour's choices in stage 2 (Kiran 9.4 story): keep the suggestions, drop the supplier portal group, find the North America buyers. */
 export function tourChooseGroups(state: SetupState): SetupState {
-  let next = keepSuggestedGroups(state);
+  // QA no-holder 3, item 1: a group the presenter left out by hand stays left out.
+  let next = state;
+  for (const id of suggestedGroupIds(state)) if (state.groups[id]?.keep !== false) next = setGroupKeep(next, id, true);
   next = setGroupKeep(next, NORVIK_STORY_GROUPS.supplierPortal, false);
   if (foundGroups(next).some((g) => g.id === NORVIK_STORY_GROUPS.foundBySearch)) next = setGroupKeep(next, NORVIK_STORY_GROUPS.foundBySearch, true);
   return next;
