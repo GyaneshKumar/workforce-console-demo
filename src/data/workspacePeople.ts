@@ -51,3 +51,12 @@ export function isConsolePerson(id: string): boolean {
 export function findPersonName(id: string): string {
   return findPerson(id)?.name ?? id;
 }
+
+/**
+ * QA PR18 t3 A: a person's name for a log line, an actor column or a case line. The list the
+ * caller passes first, then the workspace's people (`findPerson`: a persona or a directory-only
+ * employee approved into a role, such as Grace Lindqvist), so no screen prints a person's id.
+ */
+export function personNameIn(people: readonly { id: string; name: string }[], id: string): string {
+  return people.find((p) => p.id === id)?.name ?? findPersonName(id);
+}

@@ -12,6 +12,7 @@ import { ROLES_BY_ID } from '../data/access/roles';
 import { joinAnd } from '../access/wording';
 import {
   accessRequestRefusal,
+  SETUP_REQUEST_HOURS_LEFT,
   accessRequestRoleIds,
   acceptGapRefusal,
   agreeSnapshotRefusal,
@@ -80,6 +81,8 @@ import {
   type SetupState,
 } from '../data/setupData';
 import type { RoleId } from '../types/access';
+import { GO_LIVE_DAY_ISO } from '../data/firstDayCase';
+import { timeLeftLine } from '../data/s2pCases';
 import type { OperationalCase } from '../types/console';
 import { setupApprovalCase, type SetupApprovalKind } from './setupApproval';
 
@@ -129,23 +132,18 @@ export interface SetupInboxItem {
   noHolderOf?: RoleId;
 }
 
-const ISO_DAY: Readonly<Record<string, string>> = {
-  'Mon 1 Jun': '2026-06-01',
-  'Tue 2 Jun': '2026-06-02',
-  'Wed 3 Jun': '2026-06-03',
-  'Thu 4 Jun': '2026-06-04',
-  'Fri 5 Jun': '2026-06-05',
-  'Mon 8 Jun': '2026-06-08',
-  'Tue 9 Jun': '2026-06-09',
-  'Wed 10 Jun': '2026-06-10',
-  'Thu 11 Jun': '2026-06-11',
-  'Wed 1 Jul': '2026-07-01',
-  'Mon 27 Jul': '2026-07-27',
-};
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/** "Tue 2 Jun" and "11:20" as the ISO local time route() reads. */
+/**
+ * "Tue 2 Jun" and "11:20" as the ISO local time route() reads, in the set-up's year. QA PR18 t3 B:
+ * any day the set-up clock writes (the first day after go-live, Mon 15 Jun, too), never a fallback
+ * to the set-up's first day, which made a case raised after go-live read "Time limit passed".
+ */
 function isoAt(day: string, time: string): string {
-  return `${ISO_DAY[day] ?? '2026-06-01'}T${time}`;
+  const m = /^\w{3} (\d{1,2}) (\w{3})$/.exec(day.trim());
+  const month = m ? MONTHS.indexOf(m[2]) + 1 : 0;
+  if (!m || month === 0) throw new Error(`Not a set-up day: ${day}`);
+  return `${GO_LIVE_DAY_ISO.slice(0, 4)}-${String(month).padStart(2, '0')}-${m[1].padStart(2, '0')}T${time}`;
 }
 
 const roleName = (roleId: RoleId) => ROLES_BY_ID[roleId].name;
@@ -430,7 +428,20 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
     const admins = whoMay(state, (p) => p === ADMIN || setupRoleHolderIds(state, 'admin').includes(p));
     items.push({ id: `${NO_EXCEPTIONS_CHECK_ID}-INFO`, kind: 'no-exceptions-check', inboxKind: 'information', stageId: 'digital-employees', question: NO_EXCEPTIONS_CHECK_QUESTION, sentLine, timer: null, record: null, roleId: 'ap-lead', deciderIds: admins, waitsOnRoleId: unassigned.toRoleId, why: NO_EXCEPTIONS_CHECK_WHY });
   }
-  return items.map((i) => withRoutedUpWhy(state, i));
+  return items.map((i) => withRoutedUpWhy(state, withClockTimeLeft(state, i)));
+}
+
+/**
+ * QA PR18 t3 B: after go-live a set-up case counts down on the console's clock like any case.
+ * Its Inbox row reads the record's own time limit through the one formatter (`timeLeftLine`),
+ * as the Cases row does, so the two never disagree. During set-up the stage's request time stands.
+ */
+function withClockTimeLeft(state: SetupState, item: SetupInboxItem): SetupInboxItem {
+  if (!state.goLive.carriedOutById || !item.timer || !item.record) return item;
+  const left = timeLeftLine(item.record);
+  const preset = `${SETUP_REQUEST_HOURS_LEFT}h left`;
+  if (!left || !item.timer.startsWith(preset)) return item;
+  return { ...item, timer: `${left}${item.timer.slice(preset.length)}` };
 }
 
 /** Rohan 14.2: the request's id and what it says. */

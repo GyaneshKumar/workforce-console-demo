@@ -354,3 +354,77 @@ describe('QA PR18 hand-holder views items 3 and 4', () => {
     expect(waitingReceiptRequestCase(s, [...records, raised], MONTH_END_PASSED_CLOCK)).toBeNull();
   });
 });
+
+import { claim, decideCase, lifecycleLogEntries, outcomeIdsFor } from '../domain/caseLifecycle';
+import { welcomeAssignments } from './setup/welcome';
+
+describe('QA PR18 t3 A: a holder approved by hand is named on Logs, never by id', () => {
+  it('Grace Lindqvist (Controller, by hand) takes and decides S2P-0005: no log text or actor reads "grace-lindqvist"', () => {
+    const key = 'grace-lindqvist';
+    handKey = key;
+    const run = driveToGoLive('SG-Finance-Controllers', 'propose');
+    handKey = '';
+    const cycle = run.firstDay ? null : runFirstCycle(run.state);
+    const s = run.firstDay ?? (cycle && cycle.ok ? cycle.next : run.state);
+    applyLiveAccess(workspaceAssignments(s), []);
+    try {
+      const person = { id: key, borrowedAssignments: welcomeAssignments(s, key) };
+      const records = casesInView(firstDayCaseRecords(s), firstDayCaseRecords(s).map((c) => c.id));
+      const target = records.find((c) => c.id === 'S2P-0005');
+      expect(target).toBeTruthy();
+      const at = '2026-06-15T08:30';
+      const claimed = claim(records, 'S2P-0005', person, at, PEOPLE);
+      if (!claimed.ok) throw new Error(claimed.why);
+      const outcome = outcomeIdsFor(target!)[0];
+      const decided = decideCase(claimed.cases, 'S2P-0005', person, outcome, 'Checked with the facilities manager', at, PEOPLE);
+      if (!decided.ok) throw new Error(decided.why);
+      const entries = lifecycleLogEntries([...claimed.events, ...decided.events], decided.cases, PEOPLE, (id) => id, 'test');
+      expect(entries.length).toBeGreaterThan(1);
+      for (const e of entries) {
+        expect(e.event).not.toContain(key);
+        expect(e.actor).not.toContain(key);
+      }
+      const mine = entries.filter((e) => e.actorPersonId === key);
+      expect(mine.length).toBeGreaterThan(1);
+      for (const e of mine) expect(e.actor).toBe('Grace Lindqvist');
+      expect(entries.map((e) => e.event).join(' ')).toContain('Grace Lindqvist (Controller)');
+    } finally {
+      resetLiveAccess();
+    }
+  });
+});
+
+import { setupCasesFor, setupInboxFor } from '../domain/setupInbox';
+import { FIRST_DAY_CLOCK } from './firstDayCase';
+
+describe('QA PR18 t3 B: an assignment request raised after go-live reads the same time left in Inbox and Cases', () => {
+  for (const withClock of [true, false]) {
+    it(`Exceptions analyst set aside, proposed on the first day${withClock ? ' on the clock' : ' with no clock given'}: Inbox and Cases agree`, () => {
+      handKey = 'marta-nowak';
+      const run = driveToGoLive('SG-AP-Leads', 'not-now');
+      handKey = '';
+      const cycle = run.firstDay ? null : runFirstCycle(run.state);
+      let s = run.firstDay ?? (cycle && cycle.ok ? cycle.next : run.state);
+      setFirstDayClock(true);
+      try {
+        expect(demoNow()).toBe(FIRST_DAY_CLOCK);
+        const rec = setupRecommendations(s).find((r) => r.employeeId === 'emp-match-assistant')!;
+        const proposed = proposeAssignment(s, MORGAN, { employeeId: rec.employeeId, roleId: rec.roleId }, withClock ? demoNow() : undefined);
+        if (!proposed.ok) throw new Error(proposed.reason);
+        s = proposed.next;
+        const a = s.digital.assignments.at(-1)!;
+        if (withClock) expect(proposed.log.timestamp).toBe(`Mon 15 Jun · ${FIRST_DAY_CLOCK.slice(11)}`);
+        const owner = openSetupInboxItems(s).find((i) => i.id === a.id)!.deciderIds[0];
+        const inboxTimer = setupInboxFor(s, owner).find((i) => i.id === a.id)?.timer ?? '';
+        const casesRow = setupCasesFor(s, owner).find((c) => c.id === a.id);
+        const casesTimeLeft = casesRow ? timeLeftLine(casesRow) : null;
+        expect(casesTimeLeft).toMatch(/^\d+h left$/);
+        expect(inboxTimer.startsWith(`${casesTimeLeft},`) || inboxTimer === casesTimeLeft).toBe(true);
+        expect(inboxTimer).not.toContain('Time limit passed');
+        if (withClock) expect(casesTimeLeft).toBe('24h left');
+      } finally {
+        setFirstDayClock(false);
+      }
+    });
+  }
+});

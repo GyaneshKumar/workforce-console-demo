@@ -2350,7 +2350,7 @@ export default function App() {
         : [];
     const completionBody =
       stillWaiting.length > 0
-        ? `${activeTourTrack.completionBody} Still waiting: ${stillWaiting.map((i) => `${i.id}, "${i.question}", ${i.deciderIds.length > 0 ? `in ${setupItemWith(i)}'s Inbox` : `with ${setupItemWith(i)}`}`).join('; ')}.`
+        ? `${activeTourTrack.completionBody} Still waiting: ${stillWaiting.map((i) => `${i.deciderIds.length > 0 ? `in ${setupItemWith(i)}'s Inbox` : `with ${setupItemWith(i)}`}, ${i.question.replace(/^./, (c) => c.toLowerCase()).replace(/[?.]$/, '')}`).join('; ')}.`
         : activeTourTrack.completionBody;
     return { ...activeTourTrack, steps, completionBody };
   }, [activeTourTrack, viewCases, lifecycle.now, setup, goLiveLogCheck, tourStepIndex, allProgress]);
