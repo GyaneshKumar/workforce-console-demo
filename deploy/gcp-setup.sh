@@ -34,7 +34,7 @@ gcloud storage buckets add-iam-policy-binding "gs://$BUCKET" --member "serviceAc
 
 # The switch: create, start, stop and delete the demo VM and clean up billable leftovers. Nothing else.
 have g iam service-accounts describe "$WC_SA" || g iam service-accounts create wc-switch --display-name "Demo on/off switch"
-PERMS=$(paste -sd, <<'P'
+PERMS=$(paste -sd, - <<'P'
 compute.instances.create
 compute.instances.delete
 compute.instances.get

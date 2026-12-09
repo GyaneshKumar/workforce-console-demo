@@ -19,7 +19,7 @@ if ! command -v docker >/dev/null; then
   [ -n "$SUDO" ] && $SUDO usermod -aG docker "$USER" || true
 fi
 if ! command -v node >/dev/null || [ "$(node -p 'process.versions.node.split(".")[0]')" -lt 22 ]; then
-  curl -fsSL https://deb.nodesource.com/setup_22.x | $SUDO -E bash -
+  curl -fsSL https://deb.nodesource.com/setup_22.x | ${SUDO:+$SUDO -E} bash -
   $SUDO apt-get install -y -qq nodejs >/dev/null
 fi
 command -v bun >/dev/null || { curl -fsSL https://bun.sh/install | bash; export PATH="$HOME/.bun/bin:$PATH"; }
@@ -49,6 +49,8 @@ set -a; . "$ENV_FILE"; set +a
 bun install --frozen-lockfile
 export COMPOSE_FILE=deploy/docker-compose.prod.yml
 export ODOO_URL=http://localhost:8069
+# Pull images first, with retries, so one registry blip doesn't fail a fresh start.
+for i in 1 2 3; do docker compose pull --ignore-buildable -q && break; echo "Image pull failed (try $i), retrying." >&2; sleep 15; done
 if [ "${SKIP_BUILD:-}" = 1 ]; then echo 'Keeping the existing Odoo data (SKIP_BUILD=1).'; else npm run demo:build; fi
 
 # 4. Start everything. Caddy fetches HTTPS certificates on the first request to each name.
