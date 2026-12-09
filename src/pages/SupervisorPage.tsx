@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { findPerson } from '../data/workspacePeople';
 import { Activity, AlertTriangle, ArrowUpRight, CheckCircle2 } from 'lucide-react';
 import { DepartmentFilter, DepartmentFilterRow } from '../components/DepartmentFilterRow';
 import {
@@ -30,7 +31,7 @@ function incidentCaseLine(c: OperationalCase): string {
   const roleId = c.status === 'Needs a person' ? actingRoleOf(c) : null;
   if (!roleId) return caseScreenState(c, { people: PEOPLE }).text;
   const names = holdersOf(roleId)
-    .map((id) => PEOPLE.find((p) => p.id === id)?.name)
+    .map((id) => findPerson(id)?.name)
     .filter((n): n is string => Boolean(n));
   return `With ${names.length ? `${names.join(', ')} (${ROLES_BY_ID[roleId].name})` : ROLES_BY_ID[roleId].name}`;
 }

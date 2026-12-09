@@ -3,6 +3,7 @@
 // last test of each path, and the IAM path's publish and receive steps. It never holds a
 // certificate, secret or token, only vault references.
 
+import { findPerson } from '../workspacePeople';
 import { ROLE_ASSIGNMENTS } from '../access/assignments';
 import { ROLES, ROLES_BY_ID } from '../access/roles';
 import { PEOPLE } from '../mockData';
@@ -397,7 +398,7 @@ function scopeText(scope: Scope): string {
 }
 
 function nameOf(personId: string): string {
-  return PEOPLE.find((p) => p.id === personId)?.name ?? personId;
+  return findPerson(personId)?.name ?? personId;
 }
 
 function approverOf(roleId: RoleId, personId: string): string {

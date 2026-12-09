@@ -30,6 +30,7 @@ import {
   setupExceptionHoldings,
   type SetupExceptionHolding,
 } from '../data/setupData';
+import { findPerson } from '../data/workspacePeople';
 import { ROLES_BY_ID } from '../data/access/roles';
 import { PEOPLE } from '../data/mockData';
 import { joinAnd } from '../access/wording';
@@ -187,7 +188,7 @@ export function dayZeroView(page: DayZeroPageId, setup: SetupState, viewerId: st
   const current = SETUP_STAGES[Math.min(setup.stage, SETUP_STAGES.length - 1)];
   const ids = setupSignInIds(setup) ?? [];
   const people = ids.flatMap((id) => {
-    const p = PEOPLE.find((x) => x.id === id);
+    const p = findPerson(id);
     return p ? [{ id, name: p.name, line: setupPersonLine(setup, id) ?? 'Account in set-up' }] : [];
   });
   const viewer = people.find((p) => p.id === viewerId);
@@ -283,7 +284,7 @@ export function firstDayView(page: DayZeroPageId, setup: SetupState, viewerId: s
       .map((x) => ` · exception, ${ROLES_BY_ID[x.roleId].name}: ${x.line.replace(/^Exception · /, '')}`)
       .join('');
   const people = setup.accounts.flatMap((a) => {
-    const p = PEOPLE.find((x) => x.id === a.personId);
+    const p = findPerson(a.personId);
     return p ? [{ id: p.id, name: p.name, line: `${setupPersonLabel(setup, p.id)}${exceptionText((x) => x.personId === p.id)}` }] : [];
   });
   for (const x of exceptions) {
@@ -321,7 +322,7 @@ export function firstDayView(page: DayZeroPageId, setup: SetupState, viewerId: s
     listed.add(rec.employeeId);
     const needed = leftOut.filter((sys) => (catalogueEntry(rec.employeeId)?.needsSystemIds ?? []).some((n) => n === sys));
     const names = joinAnd(needed.map((sys) => connectableSystem(sys).system.name));
-    const admins = setupRoleHolderIds(setup, 'admin').map((id) => PEOPLE.find((p) => p.id === id)?.name ?? id);
+    const admins = setupRoleHolderIds(setup, 'admin').map((id) => findPerson(id)?.name ?? id);
     employees.push({
       id: rec.employeeId,
       name: catalogueEntry(rec.employeeId)?.name ?? rec.employeeId,

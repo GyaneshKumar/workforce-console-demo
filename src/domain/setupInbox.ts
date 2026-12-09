@@ -31,6 +31,7 @@ import {
   observeRefusal,
   noExceptionsCheckRequest,
   NO_EXCEPTIONS_CHECK_QUESTION,
+  NO_EXCEPTIONS_CHECK_REQUEST_ID,
   FIRST_CYCLE_SUMMARY_AT,
   FIRST_DAY_LOG_DAY,
   SCREENING_APPROVER_ROLE_ID,
@@ -433,7 +434,7 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
 }
 
 /** Rohan 14.2: the request's id and what it says. */
-export const NO_EXCEPTIONS_CHECK_ID = 'REQ-EXC-0001';
+export const NO_EXCEPTIONS_CHECK_ID = NO_EXCEPTIONS_CHECK_REQUEST_ID;
 const NO_EXCEPTIONS_CHECK_WHY =
   "The first cycle found invoices that did not match. No digital employee is assigned to check exceptions, so they stay in the AP team's worklist in the ERP, as before. The recommended digital employees screen lists the one that checks them.";
 
