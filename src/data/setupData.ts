@@ -1106,6 +1106,24 @@ export function topRoleByContractLine(state: SetupState): string | null {
   return `No group gives anyone the ${roleName(SETUP_SPONSOR_ROLE_ID)} role. ${personName(SETUP_BOOTSTRAP.sponsorId)}, the Sponsor, will hold it, as named in the contract.`;
 }
 
+/**
+ * QA PR 17 (no holder, item 3): when nobody holds `nominalRoleId`, the role a decision for it
+ * reaches, said as "the sponsor (CFO)" or "the CFO, the role above"; null when someone holds it.
+ */
+export function routedUpAs(state: SetupState, nominalRoleId: RoleId): string | null {
+  if (!state.running || state.stage < OWNERS_NAMED_IN_STAGE || setupRoleHolderIds(state, nominalRoleId).length > 0) return null;
+  const acting = setupActingRoleId(state, nominalRoleId);
+  if (acting === nominalRoleId) return null;
+  const sponsor = acting === SETUP_SPONSOR_ROLE_ID && setupRoleHolderIds(state, acting).includes(SETUP_BOOTSTRAP.sponsorId);
+  return sponsor ? `the sponsor (${roleName(acting)})` : ROLES_BY_ID[nominalRoleId].roleAboveId === acting ? `the ${roleName(acting)}, the role above` : `the ${roleName(acting)}, the first role above with a holder`;
+}
+
+/** The log's words for a decision routed up: ". The Controller role has no holder, so it came to Elena Marsh as the sponsor (CFO)", or "". */
+function routedUpLogNote(state: SetupState, nominalRoleId: RoleId, personId: string): string {
+  const as = routedUpAs(state, nominalRoleId);
+  return as ? `. The ${roleName(nominalRoleId)} role has no holder, so it came to ${personName(personId)} as ${as}` : '';
+}
+
 /** PR 17 item 1: who holds each role now in set-up, by name; route() reads it to send a decision past a role nobody holds. */
 export function setupHeldBy(state: SetupState): Partial<Record<RoleId, string[]>> {
   if (!state.running || state.stage < OWNERS_NAMED_IN_STAGE) return {};
@@ -1804,7 +1822,7 @@ export function approveErpAccess(state: SetupState, personId: string): SetupStep
     ok: true,
     next: { ...state, systems: { ...state.systems, erpApprovedById: personId } },
     log: {
-      event: `Connections approved by ${setupPersonWithRole(state, personId)}: ${joinAnd(sentSystemNames(state))}. Nothing is written to the ERP`,
+      event: `Connections approved by ${setupPersonWithRole(state, personId)}: ${joinAnd(sentSystemNames(state))}. Nothing is written to the ERP${routedUpLogNote(state, ERP_APPROVER_ROLE_ID, personId)}`,
       timestamp: `${SYSTEMS_LOG_DAY} · ${addMinutes(systemsTime(state), 30)}`,
     },
   };
@@ -2487,7 +2505,7 @@ export function agreeOpeningSnapshot(state: SetupState, personId: string): Setup
     ok: true,
     next: { ...approved.next, data: { ...approved.next.data, snapshotAgreedById: personId } },
     log: {
-      event: `${setupPersonWithRole(state, personId)} agreed the opening snapshot: ${figures}. Data in step stage approved`,
+      event: `${setupPersonWithRole(state, personId)} agreed the opening snapshot: ${figures}. Data in step stage approved${routedUpLogNote(state, 'controller', personId)}`,
       timestamp: `${DATA_LOG_DAY} · ${addMinutes(dataTime(state), 20)}`,
     },
   };
@@ -2927,7 +2945,7 @@ export function reviewPolicy(state: SetupState, personId: string): SetupStep {
     ok: true,
     next: { ...state, policy: { ...state.policy, reviewedById: personId } },
     log: {
-      event: `Approval policy version 1 reviewed by ${setupPersonWithRole(state, personId)} and sent to ${approver ? setupPersonWithRole(state, approver) : roleName(POLICY_CHAIN.approves)} for approval`,
+      event: `Approval policy version 1 reviewed by ${setupPersonWithRole(state, personId)} and sent to ${approver ? setupPersonWithRole(state, approver) : roleName(POLICY_CHAIN.approves)} for approval${routedUpLogNote(state, POLICY_CHAIN.reviews, personId)}`,
       timestamp: `${POLICY_LOG_DAY} · 15:10`,
     },
   };
@@ -3578,6 +3596,7 @@ export function setupRoleGapLines(state: SetupState, keepAdvice = 'keep a group 
     if (g.roleId === SETUP_SPONSOR_ROLE_ID && topRoleByContractLine(state)) return `${name} (${g.reason}): ${personName(SETUP_BOOTSTRAP.sponsorId)}, the Sponsor, will hold it, as named in the contract.`;
     const must = gapMustBeFilledReason(g.roleId);
     if (must) return `${name} (${g.reason}): must be filled before go-live, ${must.replace(/^Must be filled: /, '').replace(/\.$/, '')}. ${upperFirstText(keepAdvice)}, or after approval propose a holder by hand from the request in the first administrator's Inbox.`;
+    if (/directory has no group/.test(g.reason)) return `${name} (${g.reason}): the sponsor can accept the gap in stage 8.`;
     return `${name} (${g.reason}): ${keepAdvice}, or the sponsor can accept the gap in stage 8.`;
   });
 }
@@ -5488,7 +5507,7 @@ export function approveScreening(state: SetupState, personId: string): SetupStep
     ok: true,
     next: { ...state, digital: { ...state.digital, screeningApprovedById: personId } },
     log: {
-      event: `${SETUP_SYSTEMS[2].name} connection approved by ${setupPersonWithRole(state, personId)}, read only`,
+      event: `${SETUP_SYSTEMS[2].name} connection approved by ${setupPersonWithRole(state, personId)}, read only${routedUpLogNote(state, SCREENING_APPROVER_ROLE_ID, personId)}`,
       timestamp: `${DIGITAL_LOG_DAY} · 14:20`,
     },
   };

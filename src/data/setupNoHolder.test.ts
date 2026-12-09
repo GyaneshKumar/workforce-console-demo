@@ -190,7 +190,12 @@ describe('a role left without a holder at stage 2 (PR 17 item 1, Kiran section 1
   });
 
   it('without SG-Finance-Controllers, a holder proposed by hand is an exception approved by the CFO, and labelled', () => {
-    const { state } = driveToGoLive('SG-Finance-Controllers');
+    const { state, log } = driveToGoLive('SG-Finance-Controllers');
+    // The log line of a routed-up decision says why it came to this person, with their real roles.
+    const erp = log.find((e) => e.startsWith('Connections approved by'));
+    expect(erp).toContain('Connections approved by Elena Marsh (CFO)');
+    expect(erp).toContain('The Controller role has no holder, so it came to Elena Marsh as the sponsor (CFO)');
+    expect(log.some((e) => /Elena Marsh \([^)]*Controller/.test(e) && !e.includes('holds'))).toBe(false);
     const ex = setupExceptionHoldings(state).find((x) => x.roleId === 'controller');
     expect(ex?.reason).toMatch(/^Proposed by hand by Morgan Ellis: no kept group gives anyone the Controller role$/);
     expect(ex?.approvedById).toBe('elena-marsh');

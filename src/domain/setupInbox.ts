@@ -46,6 +46,7 @@ import {
   OWNERS_NAMED_IN_STAGE,
   SETUP_SPONSOR_ROLE_ID,
   setupActingRoleId,
+  routedUpAs,
   accessRequestDeciderRoleId,
   setupHeldBy,
   setupRoleGaps,
@@ -447,13 +448,8 @@ function nominalRoleOf(item: SetupInboxItem): RoleId | null {
  * case page and its log read this line.
  */
 export function routedUpLine(state: SetupState, nominalRoleId: RoleId): string | null {
-  if (!state.running || state.stage < 2 || setupRoleHolderIds(state, nominalRoleId).length > 0) return null;
-  const acting = setupActingRoleId(state, nominalRoleId);
-  if (acting === nominalRoleId) return null;
-  const sponsor = acting === SETUP_SPONSOR_ROLE_ID && setupRoleHolderIds(state, acting).includes(SETUP_BOOTSTRAP.sponsorId);
-  // Worded as route()'s no-holder line: the sponsor when the decision reaches the sponsor's role.
-  const as = sponsor ? `the sponsor (${roleName(acting)})` : ROLES_BY_ID[nominalRoleId].roleAboveId === acting ? `the ${roleName(acting)}, the role above` : `the ${roleName(acting)}, the first role above with a holder`;
-  return `The ${roleName(nominalRoleId)} role has no holder, so this comes to you as ${as}.`;
+  const as = routedUpAs(state, nominalRoleId);
+  return as ? `The ${roleName(nominalRoleId)} role has no holder, so this comes to you as ${as}.` : null;
 }
 
 function withRoutedUpWhy(state: SetupState, item: SetupInboxItem): SetupInboxItem {
