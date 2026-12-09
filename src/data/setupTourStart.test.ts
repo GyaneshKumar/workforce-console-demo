@@ -5,6 +5,7 @@ import {
   byHandCandidates,
   decideAccessRequest,
   decideAssignment,
+  declineRecommendation,
   firstCycleFigures,
   goLiveChecks,
   isSetupTourAction,
@@ -86,6 +87,13 @@ describe('the set-up tour from go-live onward reads from state (QA no-holder 3, 
     const live = statesAlongTheTour(null).at(-1)!;
     expect(live.goLive.carriedOutById).toBeTruthy();
     expect(setupTourTrackFromState(track, live).completionTitle).toBe(track.completionTitle);
+    // QA 4, item 2: the last card itself says the organisation is live.
+    const last = setupTourTrackFromState(track, live).steps.at(-1)!;
+    expect(last.body).toMatch(/Norvik Technologies is live for Invoice/);
+    const notLive = statesAlongTheTour('SG-AP-Leads').at(-1)!;
+    const blockedLast = setupTourTrackFromState(track, notLive).steps.at(-1)!;
+    expect(blockedLast.title).toBe('Not live yet');
+    expect(blockedLast.body).not.toMatch(/is live for/);
   });
 });
 
@@ -119,6 +127,36 @@ describe('a role filled after Digital employees closed (QA no-holder 3, item 2)'
     expect(d.ok).toBe(true);
     if (!d.ok) return;
     expect(lateRecommendations(d.next)).toEqual([]);
+  });
+
+  it("QA 4, item 3, QA's exact state: David Patel approved as AP lead by hand at stage 8; the Exceptions analyst is listed with Propose it and Not now, and go-live is not ready", () => {
+    let s = statesAlongTheTour('SG-AP-Leads').at(-1)!;
+    const candidate = byHandCandidates(s).find((c) => c.personId === 'david-patel')!;
+    const proposed = proposeHolderByHand(s, 'morgan-ellis', 'ap-lead', [candidate.key]);
+    if (!proposed.ok) throw new Error(proposed.reason);
+    const req = openSetupInboxItems(proposed.next).find((x) => x.kind === 'people' && x.roleId === 'ap-lead')!;
+    const approved = decideAccessRequest(proposed.next, req.id, req.deciderIds[0], 'approve', '');
+    if (!approved.ok) throw new Error(approved.reason);
+    s = approved.next;
+    // Nothing about who held which role when stage 7 closed is read: a state saved by an earlier build counts the same.
+    const digital = goLiveChecks(s, null).find((c) => c.id === 'digital')!;
+    expect(digital.status).toBe('open');
+    expect(digital.detail).toContain('Exceptions analyst is not assigned: propose it');
+    expect(goLiveChecks(s, null).every((c) => c.status === 'passed')).toBe(false);
+    const r = lateRecommendations(s).find((x) => x.name === 'Exceptions analyst')!;
+    // "Not now" needs a reason; with one it is logged and the check passes for this digital employee.
+    expect(declineRecommendation(s, 'morgan-ellis', r, '  ').ok).toBe(false);
+    const aside = declineRecommendation(s, 'morgan-ellis', r, 'Start with trade compliance only');
+    if (!aside.ok) throw new Error(aside.reason);
+    expect(aside.log.event).toContain('Reason: Start with trade compliance only');
+    expect(lateRecommendations(aside.next)).toEqual([]);
+    const after = goLiveChecks(aside.next, null).find((c) => c.id === 'digital')!;
+    expect(after.status).toBe('passed');
+    expect(after.detail).toContain('Exceptions analyst set aside ("Not now"): Start with trade compliance only');
+  });
+
+  it('in the default run no recommended digital employee is ever listed as not assigned', () => {
+    for (const s of statesAlongTheTour(null)) expect(lateRecommendations(s)).toEqual([]);
   });
 
   it('on the first day with no digital employee checking exceptions, every invoice read is accounted for', () => {

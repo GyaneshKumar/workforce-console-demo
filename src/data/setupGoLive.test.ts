@@ -11,6 +11,8 @@ import {
   completeDirectoryStage,
   runDirectorySync,
   completeDigitalStage,
+  declineRecommendation,
+  lateRecommendations,
   completePeopleStage,
   decideAccessRequest,
   decideAssignment,
@@ -86,7 +88,10 @@ function atGoLive(): SetupState {
   if (!rec) throw new Error('no recommendation');
   s = ok(proposeAssignment(s, ADMIN, rec));
   s = ok(decideAssignment(s, CONTROLLER, s.digital.assignments[0].id, 'approve', ''));
-  return ok(completeDigitalStage(s));
+  s = ok(completeDigitalStage(s));
+  // QA 4, item 3: this fixture assigns one digital employee only; any other recommended for Invoice is set aside with "Not now".
+  for (const r of lateRecommendations(s)) s = ok(declineRecommendation(s, ADMIN, r, 'One digital employee for the first stage'));
+  return s;
 }
 
 /** Every check passed or accepted, ready to sign. */

@@ -91,6 +91,10 @@ export function setupTourTrackFromState(track: TourTrackConfig, state: SetupStat
         };
       }
     }
+    // QA 4, item 2: once live, the last card itself says so (before go-live it says what blocks it, below).
+    if (live && i === track.steps.length - 1) {
+      next = { ...next, body: `${next.body} ${SETUP_ORGANISATION_NAME} is live for ${GO_LIVE_STAGE_NAME}: signed live by two people, and every set-up step is in this one record.` };
+    }
     if (!live && carryIndex >= 0 && i > carryIndex) {
       next = { ...next, title: 'Not live yet', targetLabel: 'Not live yet', body: `${blocks} This card shows the first day once go-live is carried out: open Readiness and go-live to finish it.` };
     }

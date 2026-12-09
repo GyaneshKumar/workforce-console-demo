@@ -86,7 +86,7 @@ import { isSetupCaseId, openSetupInboxItems, setupCasesFor, inboxWaitingCount, s
 import { tourAllProgressText } from './data/setupTourProgress';
 import { isSetupTourMove, runSetupTourMove, tourActionDone, TOUR_DECISION_ACTIONS, setupTourAdaptedBody } from './data/setupTourMoves';
 import { setupHasProgress, setupTourContinueIndex as setupTourContinueIndexOf, setupTourStartChoice, setupTourTrackFromState } from './data/setupTourStart';
-import { setupTourStepPlan } from './data/setupTourActor';
+import { setupTourCardBody, setupTourFailureLine, setupTourStepDoneFromState, setupTourStepPlan, type SetupTourStepPlan } from './data/setupTourActor';
 import { createTourWork, openCaseFromRow, runTourUiOps, saveUnsavedRows, setupInboxRow, unsavedRowSaves, waitFor, type TourWork } from './components/tourDriver';
 import { DigitalEmployeeJoiningPage } from './pages/setup/DigitalEmployeeJoiningPage';
 import { WelcomePage } from './pages/WelcomePage';
@@ -544,6 +544,8 @@ export default function App() {
   const [tourMenuOpen, setTourMenuOpen] = useState<boolean>(false);
   const [activeTourId, setActiveTourId] = useState<TourTrackId>('source-to-pay');
   const [tourStepIndex, setTourStepIndex] = useState<number>(0);
+  /** QA 4, item 1: the open set-up tour step's plan (who acts), resolved once when the step opens, before its move. */
+  const tourPlanRef = useRef<{ key: string; plan: SetupTourStepPlan } | null>(null);
   /** UI-14: starting the onboarding tour from a used demo asks to reset first. */
   const [setupTourPromptOpen, setSetupTourPromptOpen] = useState<boolean>(false);
   // K19: two workspaces, never mixed. The active one's state is the state above; the other is held here.
@@ -973,6 +975,7 @@ export default function App() {
     setDemoDrawerOpen(false);
     setSetupTourPromptOpen(false);
     setActiveTourId('new-organisation');
+    tourPlanRef.current = null;
     setTourStepIndex(0);
     setTourMenuOpen(false);
     setTourOpen(true);
@@ -1008,6 +1011,7 @@ export default function App() {
     const admin = PEOPLE.find((p) => p.id === track.personaId);
     if (admin) setCurrentUser(admin);
     setActiveTourId(track.id);
+    tourPlanRef.current = null;
     setTourStepIndex(0);
     setTourMenuOpen(false);
     setTourOpen(true);
@@ -1050,6 +1054,7 @@ export default function App() {
       setCurrentUser(targetPerson);
     }
     setActiveTourId(track.id);
+    tourPlanRef.current = null;
     setTourStepIndex(0);
     setTourMenuOpen(false);
     setTourOpen(true);
@@ -1201,7 +1206,7 @@ export default function App() {
     tourWorkRef.current = createTourWork(setTourWorking, () => {
       // A step that could not be finished in time: the card says so and the next Next skips it.
       tourSkipRef.current = tourIndexRef.current;
-      setDemoToast('The tour could not finish this step in time. Do it yourself, or press Next to skip it.');
+      setDemoToast(setupTourFailureLine('time'));
     });
   }
   const tourWork = tourWorkRef.current;
@@ -1224,11 +1229,25 @@ export default function App() {
    * QA no-holder 3 (tour stuck): who carries out a step. On the set-up tour it is read from the
    * workspace (the case's decider, the role's holder), not from the default cast.
    */
-  const tourStepPersonId = (step: TourStepOf, track: TourTrackConfig = activeTourTrack, state: SetupState = setup): string | undefined => {
+  const tourPlanAt = (index: number, track: TourTrackConfig = activeTourTrack, state: SetupState = setup): SetupTourStepPlan | null => {
+    const step = track.steps[index];
+    const named = step ? (step.personaId ?? track.personaId) : undefined;
+    if (track.id !== 'new-organisation' || !step || !named) return null;
+    // Resolved once per opening of the step: after its move the case is with the next decider,
+    // and a plan read again then would name the wrong person and look for a control already used.
+    const key = `${track.id}:${index}`;
+    if (tourPlanRef.current?.key === key) return tourPlanRef.current.plan;
+    const plan = setupTourStepPlan(state, step, named, goLiveLogCheck);
+    tourPlanRef.current = { key, plan };
+    return plan;
+  };
+  /** Who carries out the open step (`index`, by default the open one): the frozen plan's actor on the set-up tour. */
+  const tourStepPersonId = (step: TourStepOf, track: TourTrackConfig = activeTourTrack, state: SetupState = setup, index = tourStepIndex): string | undefined => {
     const named = step.personaId ?? track.personaId;
     if (track.id !== 'new-organisation' || !named) return named;
-    return setupTourStepPlan(state, step, named, goLiveLogCheck).actorId;
+    return tourPlanAt(index, track, state)?.actorId ?? named;
   };
+  const TOUR_FAILURE_LINES = new Set((['case', 'page', 'time'] as const).map(setupTourFailureLine));
   /** The step Next could not carry out: the card said so, and the next Next moves on. */
   const tourSkipRef = useRef(-1);
   const tourIndexRef = useRef(tourStepIndex);
@@ -1251,6 +1270,10 @@ export default function App() {
   const tourStepDone = (step: TourStepOf): boolean | null => {
     // The step's own person, so switching person by hand never makes another person's work look done.
     const person = tourStepPersonId(step) ?? currentUser.id;
+    // QA 4, item 1: on the set-up tour, done is read from state as the actor resolved before the move.
+    if (activeTourTrack.id === 'new-organisation' && !(step.inbox?.at === 'inbox' && !tourUsesFallback(step))) {
+      return setupTourStepDoneFromState(setup, step, person, goLiveLogCheck, tourPlanAt(tourStepIndex)?.caseAtStart ?? null);
+    }
     const actionDone = (action: TourStepAction) =>
       isSetupTourAction(action) || isSetupTourMove(action) ? tourActionDone(setup, action, person, goLiveLogCheck) : joinerActionDone(action);
     if (step.inbox) {
@@ -1278,11 +1301,15 @@ export default function App() {
     }
     const state = tourNextSetupRef.current ?? setup;
     tourNextSetupRef.current = null;
+    // A step opened (again) resolves its actor afresh, from the state it opens on.
+    tourPlanRef.current = null;
+    // A line saying Next could not finish the step before belongs to that step only.
+    setDemoToast((t) => (t && TOUR_FAILURE_LINES.has(t) ? null : t));
     setTourStepIndex(bounded);
     setDemoDrawerOpen(Boolean(steps[bounded]?.demoControlsOpen));
     if (bounded >= steps.length) return;
     const step = steps[bounded];
-    const stepPerson = PEOPLE.find((p) => p.id === tourStepPersonId(step, track, state));
+    const stepPerson = PEOPLE.find((p) => p.id === tourStepPersonId(step, track, state, bounded));
     if (stepPerson && stepPerson.id !== currentUser.id) {
       setCurrentUser(stepPerson);
       setDemoToast(`Now ${stepPerson.name}, ${setupInProgress(state) ? setupPersonLabel(state, stepPerson.id) : stepPerson.role}`);
@@ -1325,8 +1352,6 @@ export default function App() {
   };
 
   /** The step's person when someone else is signed in (switched by hand), else null. */
-  const setupTourPlanOf = (step: TourStepOf) =>
-    setupTourStepPlan(setup, step, step.personaId ?? activeTourTrack.personaId ?? currentUser.id, goLiveLogCheck);
   const tourPersonaAway = (step: TourStepOf | undefined) => {
     if (!step) return null;
     const id = tourStepPersonId(step);
@@ -1382,7 +1407,7 @@ export default function App() {
         if (why) {
           if (!cancelled()) {
             tourSkipRef.current = tourIndexRef.current;
-            setDemoToast(`The tour could not make this decision on the case page: ${why} Make it yourself, or press Next to skip it.`);
+            setDemoToast(setupTourFailureLine('case'));
           }
           return;
         }
@@ -1419,7 +1444,7 @@ export default function App() {
       const why = await runTourUiOps(step.uiOps, step.uiRoot ?? 'main', () => !tourWork.isCurrent(token));
       if (why && tourWork.isCurrent(token)) {
         tourSkipRef.current = tourIndexRef.current;
-        setDemoToast(`The tour could not do this step on the page: ${why} Do it yourself, or press Next to skip it.`);
+        setDemoToast(setupTourFailureLine('page'));
       }
     } finally {
       tourWork.finish(token);
@@ -1436,7 +1461,7 @@ export default function App() {
     // A Next while the tour is still carrying out this step is refused: Next shows "Working…".
     if (tourWork.line !== null) return;
     // QA no-holder 3: a step nobody can carry out now, or one Next could not, is skipped; the card said so.
-    if (activeTourTrack.id === 'new-organisation' && (tourSkipRef.current === tourStepIndex || setupTourPlanOf(leaving).skip)) {
+    if (activeTourTrack.id === 'new-organisation' && (tourSkipRef.current === tourStepIndex || tourPlanAt(tourStepIndex)?.skip)) {
       goToTourStep(nextIndex);
       return;
     }
@@ -2242,10 +2267,10 @@ export default function App() {
       .map((st, i) => {
         // QA item 2: a step whose default the presenter's earlier choice rules out says what the tour does instead.
         const adapted = activeTourTrack.id === 'new-organisation' ? setupTourAdaptedBody(setup, st.action, st.body) : null;
-        // QA no-holder 3: the open step says who carries it out when it is not the person it names, or that Next skips it.
-        const plan = activeTourTrack.id === 'new-organisation' && i === tourStepIndex && st.personaId ? setupTourStepPlan(setup, st, st.personaId, goLiveLogCheck) : null;
-        const body = adapted ?? st.body;
-        return plan?.note ? { ...st, body: `${plan.note} ${body}` } : adapted ? { ...st, body } : st;
+        // QA 4, items 1 and 4: the open step's text from its frozen plan, the same actor the footer names.
+        const plan = activeTourTrack.id === 'new-organisation' && i === tourStepIndex && st.personaId ? tourPlanAt(i) : null;
+        if (plan) return { ...st, body: setupTourCardBody(setup, st, plan) };
+        return adapted ? { ...st, body: adapted } : st;
       })
       .map((st, i) => (st.liveText ? { ...st, ...st.liveText(viewCases) } : i === tourStepIndex && allProgress ? { ...st, body: `${st.body} ${allProgress}${allProgress.endsWith("?") ? "" : "."}` } : st));
     const stillWaiting =

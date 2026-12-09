@@ -11,6 +11,8 @@ import {
   firstDayCaseRecords,
   firstDayDecisionsFor,
   completeDigitalStage,
+  declineRecommendation,
+  lateRecommendations,
   completePeopleStage,
   decideAccessRequest,
   decideAssignment,
@@ -114,6 +116,8 @@ function liveNewOrganisation(): SetupState {
   s = ok(proposeAssignment(s, MORGAN, rec));
   s = ok(decideAssignment(s, 'claire-bennett', s.digital.assignments[0].id, 'approve', ''));
   s = ok(completeDigitalStage(s));
+  // QA 4, item 3: this fixture assigns one digital employee only; any other recommended for Invoice is set aside with "Not now".
+  for (const r of lateRecommendations(s)) s = ok(declineRecommendation(s, MORGAN, r, 'One digital employee for the first stage'));
   s = ok(runDryRun(s, MORGAN));
   s = ok(runStopTest(s, 'elena-marsh'));
   s = ok(runStopTest(s, 'claire-bennett'));
