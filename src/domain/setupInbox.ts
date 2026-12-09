@@ -38,6 +38,7 @@ import {
   approveErpAccessRefusal,
   approveMappingRefusal,
   approvePolicyRefusal,
+  assignmentProposedDay,
   conflictChoiceRefusal,
   ERP_APPROVER_ROLE_ID,
   GO_LIVE_SIGNERS,
@@ -305,11 +306,11 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
       const record = setupApprovalCase({
         ...held,
         id: a.id, kind: 'agent-assignment', question, concernsRoleId: a.roleId, raisedBy: { kind: 'person', id: a.proposedById },
-        raisedByLabel: setupPersonWithLabel(state, a.proposedById), raiserRoleIds: ['admin'], raisedAt: isoAt('Tue 9 Jun', a.proposedAt),
+        raisedByLabel: setupPersonWithLabel(state, a.proposedById), raiserRoleIds: ['admin'], raisedAt: isoAt(assignmentProposedDay(a), a.proposedAt),
         stage: 'invoice', stageLine: 'Set-up stage 7 · Digital employees',
       });
       const decider = setupRequestDecider(state, a.roleId).roleId;
-      items.push({ id: a.id, kind: 'agent-assignment', inboxKind: 'decision', stageId: 'digital-employees', question, sentLine: `${setupPersonWithLabel(state, a.proposedById)} · Tue 9 Jun, ${a.proposedAt}`, timer: requestTimerText(decider, { state }), record, roleId: a.roleId, assignmentId: a.id, deciderIds: whoMay(state, (p) => decideAssignmentRefusal(state, p, a.id) === null), waitsOnRoleId: decider });
+      items.push({ id: a.id, kind: 'agent-assignment', inboxKind: 'decision', stageId: 'digital-employees', question, sentLine: `${setupPersonWithLabel(state, a.proposedById)} · ${assignmentProposedDay(a)}, ${a.proposedAt}`, timer: requestTimerText(decider, { state }), record, roleId: a.roleId, assignmentId: a.id, deciderIds: whoMay(state, (p) => decideAssignmentRefusal(state, p, a.id) === null), waitsOnRoleId: decider });
     }
     // QA: a proposal the owner sent back is a request in the Admin's Inbox, to change and propose again.
     if (a.status === 'sent-back' && state.stage === 6) {

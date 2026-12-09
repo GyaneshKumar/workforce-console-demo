@@ -4522,6 +4522,23 @@ export function completePeopleStage(state: SetupState): SetupStep {
 /* ---------- Stage 7: Digital employees (K17, Iris EO-03, mockups e3 and s7) ---------- */
 
 export const DIGITAL_LOG_DAY = 'Tue 9 Jun';
+
+const SHORT_WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
+
+/**
+ * QA PR17 tessa5 item 2: the day a set-up log entry is written, read from the set-up clock at the
+ * moment of writing ("Tue 9 Jun" in stage 7, "Wed 10 Jun" at go-live), never a fixed stage day.
+ */
+export function setupLogDay(state: Pick<SetupState, 'running' | 'stage' | 'goLive'>): string {
+  const d = new Date(`${setupClockIso(state)}T00:00:00Z`);
+  return `${SHORT_WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()} ${SHORT_MONTHS[d.getUTCMonth()]}`;
+}
+
+/** The day an assignment was proposed: the clock's day when it was written. */
+export function assignmentProposedDay(a: Pick<AssignmentCase, 'proposedDay'>): string {
+  return a.proposedDay ?? DIGITAL_LOG_DAY;
+}
 /** The digital employees stage's day, as an ISO date. */
 const DIGITAL_DAY_DATE = '2026-06-09';
 export const RECOMMENDED_AT = '15:50';
@@ -4891,6 +4908,8 @@ export interface AssignmentCase {
   actsWithinLimitsFor?: string[];
   /** QA PR16 2b: the ISO day it was approved, when that was after go-live (the late path). */
   approvedAfterGoLiveIso?: string;
+  /** QA PR17 tessa5 item 2: the set-up clock's day when it was proposed ("Wed 10 Jun" at go-live). Absent: stage 7's day. */
+  proposedDay?: string;
 }
 
 /**
@@ -5110,6 +5129,7 @@ export function proposeAssignment(state: SetupState, personId: string, proposal:
     inputsKey: rec.inputsKey,
     proposedById: personId,
     proposedAt,
+    proposedDay: setupLogDay(state),
     status: 'waiting',
     changes,
     shortfalls,
@@ -5124,7 +5144,7 @@ export function proposeAssignment(state: SetupState, personId: string, proposal:
     next: { ...state, digital: { ...state.digital, assignments: [...state.digital.assignments, assignment] } },
     log: {
       event: `${id}: ${setupPersonWithRole(state, personId)} proposed the ${entry.name} for the ${roleName(proposal.roleId)} role ${how}, in "proposes only", and sent it to ${holder ? setupPersonWithRole(state, holder) : roleName(decider)}, owner of the role${warn}`,
-      timestamp: `${DIGITAL_LOG_DAY} · ${proposedAt}`,
+      timestamp: `${setupLogDay(state)} · ${proposedAt}`,
     },
   };
 }
@@ -5152,7 +5172,7 @@ export function withdrawAssignment(state: SetupState, personId: string, caseId: 
     },
     log: {
       event: `${c.id}: ${setupPersonWithRole(state, personId)} withdrew the proposal of the ${name} for the ${roleName(c.roleId)} role. The owner's case is closed`,
-      timestamp: `${DIGITAL_LOG_DAY} · ${addMinutes(c.proposedAt, 2)}`,
+      timestamp: `${setupLogDay(state)} · ${addMinutes(c.proposedAt, 2)}`,
     },
   };
 }
@@ -5186,7 +5206,7 @@ export function declineRecommendation(
     },
     log: {
       event: `${setupPersonWithRole(state, personId)} chose "Not now" for the ${rec.name} under the ${rec.roleName} role. Reason: ${trimmed}`,
-      timestamp: `${DIGITAL_LOG_DAY} · 15:55`,
+      timestamp: `${setupLogDay(state)} · 15:55`,
     },
   };
 }
@@ -5250,7 +5270,7 @@ export function decideAssignment(
   return {
     ok: true,
     next: { ...state, digital: { ...state.digital, assignments, declined } },
-    log: { event, timestamp: `${DIGITAL_LOG_DAY} · ${addMinutes(c.proposedAt, 38)}` },
+    log: { event, timestamp: `${setupLogDay(state)} · ${addMinutes(c.proposedAt, 38)}` },
   };
 }
 
@@ -5271,7 +5291,7 @@ export function undoAssignmentDecision(state: SetupState, personId: string, case
         declined: state.digital.declined.filter((d) => !(d.employeeId === c.employeeId && d.inputsKey === c.inputsKey && d.byId === personId)),
       },
     },
-    log: { event: `${c.id}: ${setupPersonWithRole(state, personId)} undid the decision`, timestamp: `${DIGITAL_LOG_DAY} · ${addMinutes(c.proposedAt, 38)}` },
+    log: { event: `${c.id}: ${setupPersonWithRole(state, personId)} undid the decision`, timestamp: `${setupLogDay(state)} · ${addMinutes(c.proposedAt, 38)}` },
   };
 }
 
@@ -5625,7 +5645,7 @@ export function declineMoveUp(state: SetupState, personId: string, moveUpId: str
     },
     log: {
       event: `${moveUpId}: ${setupPersonWithRole(state, personId)} declined moving the ${name} up. It stays in "proposes only". Reason: ${trimmed}`,
-      timestamp: `${DIGITAL_LOG_DAY} · ${addMinutes(c.proposedAt, 52)}`,
+      timestamp: `${setupLogDay(state)} · ${addMinutes(c.proposedAt, 52)}`,
     },
   };
 }
