@@ -74,6 +74,7 @@ import {
   withdrawAssignmentRefusal,
 } from '../../data/setupData';
 import type { RoleId } from '../../types/access';
+import { modePhrase } from '../../data/digitalEmployeeSteps';
 import type { Recommendation } from '../../utils/recommendDigitalEmployees';
 
 interface SetupDigitalEmployeesPageProps {
@@ -941,7 +942,7 @@ export const AssignmentCaseView: React.FC<{
     activity.push({
       time: addMinutes(assignment.proposedAt, 45),
       who: personWithRole(assignment.moveUp.proposedById),
-      what: `proposed moving it up (${assignment.moveUp.id}), for the ${roleName(assignment.moveUp.decidingRoleId)} to decide after one month-end.`,
+      what: `proposed moving it up (${assignment.moveUp.id}). It goes to the ${roleName(assignment.moveUp.decidingRoleId)} to decide.`,
     });
   }
 
@@ -1129,11 +1130,19 @@ export const AssignmentCaseView: React.FC<{
                 ['Runs under', <b className="font-semibold">{rec.roleName}</b>],
                 ['Scope', `${joinAnd(stageNames)} ${stageNames.length === 1 ? 'stage' : 'stages'} · ${assignment.scope.label}`],
                 ['Cases go to', informed.length ? `The holders of ${rec.roleName}: ${joinAnd(informed)}` : `The holders of ${rec.roleName}`],
-                ['Mode', rec.maxMode === 'proposes-only' ? `Proposes only. ${PEOPLE_ONLY_REASON}` : 'Proposes only'],
+                [
+                  'Mode',
+                  rec.maxMode === 'proposes-only'
+                    ? `Proposes only. ${PEOPLE_ONLY_REASON}`
+                    : assignment.moveUp?.status === 'approved'
+                      ? modePhrase(assignment.employeeId, 'acts-within-limits', assignment.actsWithinLimitsFor)
+                      : 'Proposes only',
+                ],
                 ['Never', joinAnd(['Approve a case', ...roleAbilities(setup, assignment.roleId).wont.map(lowerFirst)])],
                 [
                   'To move it up',
-                  `${youOwn ? 'You propose' : `The ${roleName(owner)} proposes`}, the ${roleName(moveUpDecider)} approves, after one month-end`,
+                  // Access spec section 12: a holder of the role or of its owner role proposes.
+                  `${youOwn ? 'You propose, or' : `The ${roleName(owner)} or`} a holder of ${rec.roleName} proposes. The ${roleName(owner)} decides, or the ${roleName(moveUpDecider)} when the ${roleName(owner)} proposed. After a full month-end close and four to eight weeks in "proposes only"`,
                 ],
               ]}
             />

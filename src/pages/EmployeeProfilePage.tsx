@@ -19,6 +19,7 @@ import { PEOPLE } from '../data/mockData';
 import { ROLES_BY_ID } from '../data/access/roles';
 import { holdersOf } from '../access/can';
 import { DESIGNED_NOT_LIVE, describeAgentLimits } from '../access/agentAccess';
+import { modePhrase } from '../data/digitalEmployeeSteps';
 import { formatProcessLabel, pluralize } from '../utils/format';
 
 interface EmployeeProfilePageProps {
@@ -260,7 +261,7 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
           <div className="min-w-0">
             <dt className="wc-label">Mode</dt>
             <dd className="text-[15px] font-medium">
-              {isLive ? (profile.mode === 'acts-within-limits' ? 'Acts within its limits' : 'Proposes only') : DESIGNED_NOT_LIVE}
+              {isLive ? modePhrase(profile.id, profile.mode) : DESIGNED_NOT_LIVE}
             </dd>
           </div>
           <div className="min-w-0">

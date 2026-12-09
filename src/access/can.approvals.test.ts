@@ -129,9 +129,9 @@ describe('finding 8: approvals fail closed, and resource permissions need a reso
   });
 
   // Access spec section 10, R14 adds request.complete, which is about one request.
-  it('can() requires a resource for the eight resource permissions (compile error, and a runtime deny)', () => {
+  it('can() requires a resource for the nine resource permissions (compile error, and a runtime deny)', () => {
     expect([...RESOURCE_PERMISSIONS].sort()).toEqual(
-      ['agent.assign.approve', 'case.claim', 'case.decide', 'case.takeover', 'config.approve', 'people.approve', 'stop.agent', 'request.complete'].sort(),
+      ['agent.assign.approve', 'agent.moveup.propose', 'case.claim', 'case.decide', 'case.takeover', 'config.approve', 'people.approve', 'stop.agent', 'request.complete'].sort(),
     );
     // @ts-expect-error case.decide without a resource does not compile
     expect(can(elena, 'case.decide')).toEqual({ allowed: false, reason: RESOURCE_REQUIRED_REASON });
