@@ -324,3 +324,33 @@ describe('a holder approved by hand sees what the default holder sees (QA PR18 h
     });
   }
 });
+
+import { waitingReceiptRequestCase } from '../domain/firstDayCases';
+import { MONTH_END_PASSED_CLOCK, WAITING_FOR_RECEIPT_NOTE, firstCycleFigures } from './setupData';
+import { timeLeftLine } from './s2pCases';
+import { nextFreeCaseId } from '../utils/caseView';
+
+describe('QA PR18 hand-holder views items 3 and 4', () => {
+  it('time left never reads negative hours; new case ids follow S2P-000N', () => {
+    expect(timeLeftLine({ timeLimitAt: '2026-06-16T09:00' }, '2026-07-27T09:05')).toBe('Time limit passed');
+    expect(timeLeftLine({ timeLimitAt: '2026-06-16T09:00' }, '2026-06-16T08:00')).toBe('1h left');
+    expect(nextFreeCaseId([{ id: 'S2P-0005' }])).toBe('S2P-0006');
+  });
+  it('the 4 invoices waiting for a receipt say what happens, and two working days on one request goes to the Receiving clerk role (or the role above)', () => {
+    const run = driveToGoLive('SG-No-Such-Group', null);
+    const cycle = runFirstCycle(run.state);
+    const s = run.firstDay ?? (cycle.ok ? cycle.next : run.state);
+    const waiting = firstCycleFigures(s).find((f) => f.label === 'Waiting for a receipt');
+    expect(waiting?.value).toBe(4);
+    expect(waiting?.note).toBe(WAITING_FOR_RECEIPT_NOTE);
+    const records = firstDayCaseRecords(s);
+    expect(waitingReceiptRequestCase(s, records, '2026-06-15T10:00')).toBeNull();
+    const raised = waitingReceiptRequestCase(s, records, MONTH_END_PASSED_CLOCK);
+    if (!raised) throw new Error('the request was not raised');
+    expect(raised.id).toMatch(/^S2P-\d{4}$/);
+    const to = raised?.requests?.[0]?.toRoleId;
+    expect(to === 'receiving-clerk' || holderIds(s, 'receiving-clerk').length === 0).toBe(true);
+    expect(holderIds(s, to ?? 'receiving-clerk').length).toBeGreaterThan(0);
+    expect(waitingReceiptRequestCase(s, [...records, raised], MONTH_END_PASSED_CLOCK)).toBeNull();
+  });
+});

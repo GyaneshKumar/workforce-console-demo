@@ -6416,7 +6416,7 @@ export interface FirstDayFinding {
 type FirstDayFindingBase = Omit<FirstDayFinding, 'decidingRoleId' | 'actingRoleId' | 'runningUnderRoleId' | 'hoursLeft' | 'noHolderLine'>;
 
 /** The digital employee that checks invoice exceptions: the Exceptions analyst. */
-const EXCEPTIONS_EMPLOYEE_ID = 'emp-match-assistant';
+export const EXCEPTIONS_EMPLOYEE_ID = 'emp-match-assistant';
 const FC = FIRST_CYCLE;
 
 /** 14.1: the five findings of the first cycle, S2P-0001 to S2P-0005, the duplicate keeping S2P-0001. */
@@ -6699,6 +6699,9 @@ export function firstCycleSummary(
   };
 }
 
+/** Rohan 14.1: what happens to the invoices waiting for a receipt, said wherever their count is shown. */
+export const WAITING_FOR_RECEIPT_NOTE = `Checked again each cycle. If a receipt is still missing after two working days, they go to the ${ROLES_BY_ID['receiving-clerk'].name} role.`;
+
 /** One figure on the "First cycle" card, Home, Process flow, Brief and Ask: a count, or a dash with its note. */
 export interface FirstCycleFigure {
   label: string;
@@ -6726,7 +6729,7 @@ export function firstCycleFigures(state: SetupState, records: readonly Pick<Oper
   return [
     { label: 'Invoices read', value: s.read },
     { label: s.batchConfirmed ? 'Matched and confirmed' : 'Matched, waiting for one confirmation', value: s.matched.count },
-    { label: 'Waiting for a receipt', value: s.waiting.count },
+    { label: 'Waiting for a receipt', value: s.waiting.count, ...(s.waiting.count ? { note: WAITING_FOR_RECEIPT_NOTE } : {}) },
     { label: 'Raised one by one', value: s.raised.count },
     casesFigure,
     // [decide] "Written without a person": in "proposes only" nothing is written until a person decides.

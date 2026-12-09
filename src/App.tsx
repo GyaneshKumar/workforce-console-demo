@@ -108,7 +108,7 @@ import {
 } from './access/peopleChanges';
 import { DIRECTORY_SOURCE_NAME } from './data/access/directory';
 import { raiseRoleChangeRequest, welcomeAssignments } from './data/setup/welcome';
-import { decideFirstDayForTour, escalateFirstDay } from './domain/firstDayCases';
+import { decideFirstDayForTour, escalateFirstDay, WAITING_RECEIPT_REQUEST_ID, waitingReceiptRequestCase } from './domain/firstDayCases';
 import { lifecycleLogEntries } from './domain/caseLifecycle';
 import { applyFirstReviewOutcome, firstReviewRefusal, joiningChip, joiningRecord, raiseFirstReviews } from './data/setup/joining';
 import { OnboardingDemoContext, type OnboardingDemoControl } from './components/OnboardingDemoControls';
@@ -447,7 +447,7 @@ export default function App() {
   // INT-11: an access request or first review raised during the first day (the welcome page's "Ask
   // the owner", a joiner) is in the owner's Inbox at once, beside the first day's cases.
   const raisedSinceOpening = cases
-    .filter((c) => !OPENING_CASE_IDS.has(c.id) && (c.caseType === 'access-request' || c.caseType === 'agent-assignment'))
+    .filter((c) => !OPENING_CASE_IDS.has(c.id) && (c.caseType === 'access-request' || c.caseType === 'agent-assignment' || (c.requests ?? []).some((r) => r.id === WAITING_RECEIPT_REQUEST_ID)))
     .map((c) => c.id);
   // One mode for every daily page: a new organisation before go-live reads only the set-up state,
   // and after its go-live only what set-up created and what happened since (the first day).
@@ -2121,7 +2121,7 @@ export default function App() {
 
   /** A person of this workspace as the access rules read them, with the roles set-up gave them. */
   const workspacePerson = (personId: string) => {
-    const p = PEOPLE.find((x) => x.id === personId);
+    const p = findPerson(personId);
     return p ? { ...p, borrowedAssignments: welcomeAssignments(setup, personId) } : null;
   };
   const writeLifecycleEvents = (events: Parameters<typeof lifecycleLogEntries>[0], next: OperationalCase[], kind: string) => {
@@ -2135,7 +2135,9 @@ export default function App() {
    */
   const passFirstDayTimeLimits = (base: OperationalCase[]) => {
     const moved = escalateFirstDay(setup, base, MONTH_END_PASSED_CLOCK, PEOPLE);
-    setCases(moved.cases);
+    // Rohan 14.1: two working days on, the invoices still waiting for a receipt go to the Receiving clerk role.
+    const receipts = waitingReceiptRequestCase(setup, moved.cases, MONTH_END_PASSED_CLOCK);
+    setCases(receipts ? [...moved.cases, receipts] : moved.cases);
     writeLifecycleEvents(moved.events, moved.cases, 'first-day-limit');
   };
   /**
@@ -2164,7 +2166,8 @@ export default function App() {
     // Lead ruling (14.3 B): by hand nothing is decided for anyone; open first-day cases follow their time limits.
     const base = setup.goLive.firstCycleRan && !setup.goLive.monthEndPassed ? escalateFirstDay(setup, cases, MONTH_END_PASSED_CLOCK, PEOPLE) : { cases, events: [] };
     writeLifecycleEvents(base.events, base.cases, 'first-day-limit');
-    setCases([...base.cases, ...raised.records]);
+    const receipts = setup.goLive.firstCycleRan ? waitingReceiptRequestCase(setup, [...base.cases, ...raised.records], demoNow()) : null;
+    setCases([...base.cases, ...raised.records, ...(receipts ? [receipts] : [])]);
     for (const log of raised.logs) {
       appendChangeLog({ process: 'source-to-pay', department: 'Oversight', event: log.event, tab: 'Activity', timestamp: log.timestamp, actor: log.actor });
     }
