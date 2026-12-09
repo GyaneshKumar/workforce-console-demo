@@ -85,7 +85,7 @@ import { SetupCasePage } from './pages/setup/SetupCasePage';
 import { isSetupCaseId, openSetupInboxItems, setupCasesFor, inboxWaitingCount, setupInboxCount, setupInboxFor, setupInformationFor, setupItemWith } from './domain/setupInbox';
 import { tourAllProgressText } from './data/setupTourProgress';
 import { isSetupTourMove, runSetupTourMove, tourActionDone, TOUR_DECISION_ACTIONS, setupTourAdaptedBody } from './data/setupTourMoves';
-import { setupHasProgress, setupTourContinueIndex as setupTourContinueIndexOf, setupTourStartChoice } from './data/setupTourStart';
+import { setupHasProgress, setupTourContinueIndex as setupTourContinueIndexOf, setupTourStartChoice, setupTourTrackFromState } from './data/setupTourStart';
 import { createTourWork, openCaseFromRow, runTourUiOps, saveUnsavedRows, setupInboxRow, unsavedRowSaves, waitFor, type TourWork } from './components/tourDriver';
 import { DigitalEmployeeJoiningPage } from './pages/setup/DigitalEmployeeJoiningPage';
 import { WelcomePage } from './pages/WelcomePage';
@@ -570,10 +570,12 @@ export default function App() {
     }
   };
 
-  const activeTourTrack = useMemo(
+  const activeTourTrackBase = useMemo(
     () => TOUR_TRACKS.find((t) => t.id === activeTourId) ?? TOUR_TRACKS[0],
     [activeTourId]
   );
+  // QA no-holder 3, item 4: the set-up tour's cards from go-live onward read from the workspace.
+  const activeTourTrack = useMemo(() => setupTourTrackFromState(activeTourTrackBase, setup, goLiveLogCheck), [activeTourTrackBase, setup, goLiveLogCheck]);
 
   useEffect(() => {
     if (!demoToast) return;
@@ -2738,6 +2740,11 @@ export default function App() {
         onClose={handleCloseTour}
         // Iris, 8 Dec (tours and Logs): the CFO tour's closing card offers Back to Home and Take another tour.
         onBackToHome={handleTourBackToHome}
+        completionAction={
+          activeTourId === 'new-organisation' && setup.running && !setup.goLive.carriedOutById
+            ? { label: 'Open Readiness and go-live', onSelect: () => { setTourOpen(false); openSetupStage('go-live'); } }
+            : undefined
+        }
       />
 
       {setupTourPromptOpen && (

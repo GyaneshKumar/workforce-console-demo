@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { TOUR_TRACKS } from './mockData';
 import { isSetupTourAction, keptGroups, setGroupKeep, startSetup, type SetupState } from './setupData';
 import { isSetupTourMove, runTourStepAction } from './setupTourMoves';
-import { setupHasProgress, setupTourStartChoice } from './setupTourStart';
+import { setupHasProgress, setupTourStartChoice, setupTourTrackFromState } from './setupTourStart';
 
 // QA no-holder 3, item 1: starting the set-up tour never changes set-up state until the person
 // chooses, at every stage, with the default mapping and with a role left without a holder.
@@ -53,4 +53,22 @@ describe('starting the set-up tour asks first whenever set-up has progress (QA n
       for (const stage of reached) expect(stages.has(stage), `stage ${stage} reached`).toBe(true);
     });
   }
+});
+
+describe('the set-up tour from go-live onward reads from state (QA no-holder 3, item 4)', () => {
+  it('before go-live is carried out, the closing card and the first-day cards say what blocks it', () => {
+    for (const s of statesAlongTheTour('SG-AP-Leads')) {
+      if (s.goLive.carriedOutById || !s.running) continue;
+      const shown = setupTourTrackFromState(track, s);
+      expect(shown.completionTitle).not.toMatch(/is live for/);
+      expect(shown.completionBody).not.toMatch(/signed live by two people/);
+      const carry = shown.steps.findIndex((st) => st.action === 'setup-carry-out-go-live');
+      for (const st of shown.steps.slice(carry + 1)) expect(st.body).toMatch(/^Go-live (is blocked|has not been carried out)/);
+    }
+  });
+  it("once live, the closing card is the track's own", () => {
+    const live = statesAlongTheTour(null).at(-1)!;
+    expect(live.goLive.carriedOutById).toBeTruthy();
+    expect(setupTourTrackFromState(track, live).completionTitle).toBe(track.completionTitle);
+  });
 });
