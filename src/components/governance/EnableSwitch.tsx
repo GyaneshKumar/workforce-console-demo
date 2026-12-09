@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Lock } from 'lucide-react';
 import { useModalFocus } from '../useModalFocus';
-import { enableSwitchView, type EnablementControl } from '../../workspace/enabledEmployees';
+import { enableSwitchAnchor, enableSwitchView, type EnablementControl } from '../../workspace/enabledEmployees';
 
 export type { EnablementControl };
 
@@ -16,10 +16,10 @@ const FIELD_STYLE = { border: '1px solid var(--wc-line-strong)', backgroundColor
 const MUTED = { color: 'var(--wc-muted)' } as const;
 
 /** The switch itself: a button with role "switch". */
-const SwitchButton: React.FC<{ on: boolean; disabled: boolean; labelId: string; describedBy: string; onToggle: () => void }> = ({
+const SwitchButton: React.FC<{ on: boolean; disabled: boolean; name: string; describedBy: string; onToggle: () => void }> = ({
   on,
   disabled,
-  labelId,
+  name,
   describedBy,
   onToggle,
 }) => (
@@ -27,7 +27,7 @@ const SwitchButton: React.FC<{ on: boolean; disabled: boolean; labelId: string; 
     type="button"
     role="switch"
     aria-checked={on}
-    aria-labelledby={labelId}
+    aria-label={name}
     aria-describedby={describedBy}
     aria-disabled={disabled || undefined}
     onClick={() => {
@@ -303,21 +303,20 @@ export const EnableSwitch: React.FC<{
 }> = ({ control, employeeId, className = '', layout = 'stacked' }) => {
   const view = enableSwitchView(control.state, control.personId, employeeId);
   const [mode, setMode] = useState<'idle' | 'enabling' | 'disabling'>('idle');
-  const labelId = useId();
   const lineId = useId();
   const readOnly = !view.mayChange;
   return (
-    <div className={`min-w-0 ${className}`} data-enable-for-org={employeeId}>
+    <div id={enableSwitchAnchor(employeeId)} className={`min-w-0 ${className}`} data-enable-for-org={employeeId} style={{ scrollMarginTop: 96 }}>
       <div className={layout === 'bar' ? 'flex flex-wrap items-start gap-x-4 gap-y-1.5' : ''}>
       <div className="flex items-center gap-2.5 shrink-0">
         <SwitchButton
           on={view.on}
           disabled={readOnly || mode !== 'idle'}
-          labelId={labelId}
+          name={view.switchName}
           describedBy={lineId}
           onToggle={() => setMode(view.on ? 'disabling' : 'enabling')}
         />
-        <span id={labelId} className="text-[13.5px] font-semibold">
+        <span className="text-[13.5px] font-semibold" aria-hidden="true">
           {view.label}
         </span>
         {!view.designed && (

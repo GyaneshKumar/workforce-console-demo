@@ -31,6 +31,7 @@ import { useEditorChecks } from '../components/s2p/flowEditor/useEditorChecks';
 import type { FlowConnectedSystem } from '../data/flowObjects';
 import type { SetupState } from '../data/setupData';
 import type { WorkspaceId } from '../workspace/workspace';
+import { withEnablementStep } from '../workspace/enabledEmployees';
 import {
   S2P_MISSION,
   S2P_STAGE_STRIP_NOTE,
@@ -138,14 +139,23 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
   const held = heldForBankChange(cases);
   // D3: steps of the digital employees switched on in Demo controls are credited as live, proposes only.
   const switchedOn = switchedOnNames(cases);
+  // QA item 2: a step whose digital employee is disabled (or paused, or resumed in "proposes
+  // only") reads so in both views and the step panel; the published version is not edited.
   const { stages, allSteps } = useMemo(() => {
     const built = workflowsToS2PStages(workflows);
-    const view = (step: S2PStep) => withSwitchedOnStep(withHeldInvoices(step, held), switchedOn);
+    const view = (step: S2PStep) => withEnablementStep(setup, withSwitchedOnStep(withHeldInvoices(step, held), switchedOn));
+    const viewStage = (st: (typeof built.stages)[number]) => {
+      const steps = st.steps.map(view);
+      // A stage whose only working digital employee is off is done by hand.
+      const digital = steps.filter((x) => x.actorKind === 'digital' && x.live);
+      const allOff = digital.length > 0 && digital.every((x) => x.disabledLine);
+      return { ...st, steps, ...(allOff ? { resultBeforeRun: 'Manual today' } : {}) };
+    };
     return {
-      stages: built.stages.map((st) => ({ ...st, steps: st.steps.map(view) })),
+      stages: built.stages.map(viewStage),
       allSteps: built.allSteps.map(view),
     };
-  }, [workflows, held, switchedOn]);
+  }, [workflows, held, switchedOn, setup]);
 
   const [showWorkings, setShowWorkings] = useState<boolean>(false);
   const [viewMode, setViewMode] = useState<'By stage' | 'Whole map'>('By stage');
@@ -333,8 +343,13 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
     [workflows, selectedStageIndex]
   );
 
+  // The read-only canvas shows the enablement state on each step; the editor keeps the draft as it is.
+  const viewedStageWorkflow = useMemo(
+    () => (activeStageWorkflow ? { ...activeStageWorkflow, nodes: activeStageWorkflow.nodes.map((n) => withEnablementStep(setup, n)) } : activeStageWorkflow),
+    [activeStageWorkflow, setup]
+  );
   const displayedStageWorkflow =
-    isEditing && draftStage ? draftStage : activeStageWorkflow;
+    isEditing && draftStage ? draftStage : viewedStageWorkflow;
 
 
   const startCycleAnimation = undefined;

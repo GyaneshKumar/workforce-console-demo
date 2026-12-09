@@ -40,8 +40,8 @@ import {
 import { switchedOnIds } from '../domain/switchOn';
 import { setupApprovalCase } from '../domain/setupApproval';
 import { ALL_S2P_STAGES, type RoleId, type S2PStage } from '../types/access';
-import type { LogDraft, OperationalCase } from '../types/console';
-import { nextFreeCaseId } from '../utils/caseView';
+import type { DigitalEmployeeMode, LogDraft, OperationalCase } from '../types/console';
+import { FOR_INFORMATION_DECIDES, nextFreeCaseId } from '../utils/caseView';
 import { dayShort } from '../utils/dayLabel';
 import { sampleSetupReplay } from './replay';
 import { activityTime } from '../domain/caseLifecycle';
@@ -175,17 +175,123 @@ export function publishedStepsUsing(versions: readonly S2PWorkflowVersion[], emp
 /** Flows (stage workflows) among the steps. */
 const flowCount = (steps: readonly PublishedStepUse[]) => new Set(steps.map((s) => s.stageIndex)).size;
 
+/** The role a disabled (or paused) digital employee's steps fall back to: the role it ran under. */
+function byHandRoleId(setup: SetupState, employeeId: string): RoleId {
+  const paused = enablementOf(setup, employeeId)?.paused?.[0]?.roleId;
+  return paused ?? approvedAssignmentsOf(setup, employeeId)[0]?.roleId ?? getDigitalEmployeeProfile(employeeId)?.runsUnderRoleId ?? 'ap-lead';
+}
+
+/** Section 14.2: a step whose digital employee is enabled again and waits for its owner to resume it. */
+export const pausedStepLine = (role: string): string => `${PAUSED_WAS_DISABLED}. Done by ${role} by hand until its owner approves resuming it.`;
+
 /**
- * Section 14.3 point 6, for the flow view: the label of a step whose digital employee is disabled,
- * "Digital employee disabled. Done by AP lead by hand.", or null when it runs.
+ * Section 14.3 point 6, for every screen that shows a published step (the read-only Flow page in
+ * both views and the step panel): "Digital employee disabled. Done by AP lead by hand." while it
+ * is disabled, the paused line once enabled again until its owner approves resuming it, and null
+ * when it runs (back to normal only after a resume is approved).
  */
 export function disabledStepLabel(setup: SetupState, node: { performedBy?: string; digitalEmployee?: string }): string | null {
   if (node.performedBy !== 'Digital employee' || !node.digitalEmployee) return null;
   const profile = getDigitalEmployeeProfile(catalogueIdByName(node.digitalEmployee) ?? '');
   // A designed one on the flow is a planned step ("Designed, not live"), not a disabled one.
-  if (!profile || catalogueEntry(profile.id)?.status !== 'live' || isEnabledIn(setup, profile.id)) return null;
-  const roles = approvedAssignmentsOf(setup, profile.id).map((a) => a.roleId);
-  return disabledStepLine(roleName(roles[0] ?? profile.runsUnderRoleId));
+  if (!profile || catalogueEntry(profile.id)?.status !== 'live') return null;
+  const role = roleName(byHandRoleId(setup, profile.id));
+  if (!isEnabledIn(setup, profile.id)) return disabledStepLine(role);
+  return pausedAssignments(setup, profile.id).length > 0 ? pausedStepLine(role) : null;
+}
+
+/**
+ * QA item 3: the one mode every screen shows for a digital employee in this workspace (roster
+ * card, profile, flow, `EmployeeMode`) and the steps it acts on within limits. After a resume it is
+ * "proposes only" (section 14.2), whatever the job card or the replayed assignment says; getting
+ * back to acting within limits is a move-up approved on the resumed assignment.
+ */
+export function workspaceMode(
+  setup: EnablementSetup | undefined,
+  employeeId: string,
+  base: { mode: DigitalEmployeeMode; actsWithinLimitsFor?: readonly string[] },
+): { mode: DigitalEmployeeMode; actsWithinLimitsFor?: readonly string[] } {
+  if (!setup || !resumedInProposesOnly(setup, employeeId)) return base;
+  // In a set-up the resumed assignment is its own record: a move-up approved on it since counts.
+  const resumedIds = (enablementOf(setup, employeeId)?.paused ?? []).filter((p) => resumeStanding(setup, p) === 'resumed').map((p) => p.assignmentId);
+  const movedUp = setup.digital?.assignments.find((a) => resumedIds.includes(a.id) && a.status === 'approved' && a.moveUp?.status === 'approved' && a.actsWithinLimitsFor);
+  if (movedUp?.actsWithinLimitsFor) return { mode: 'acts-within-limits', actsWithinLimitsFor: movedUp.actsWithinLimitsFor };
+  return { mode: 'proposes-only' };
+}
+
+/** What a published step needs for `withEnablementStep`: a flow node or a whole-map step. */
+interface EnablementStepFields {
+  digitalEmployee?: string;
+  actorKind?: string;
+  performedBy?: string;
+  secondaryRole?: string;
+  authorityLabel?: 'May do alone' | 'Decision made here';
+  authorityDetail?: string;
+  disabledLine?: string;
+  disabledChip?: string;
+}
+
+/**
+ * QA items 2 and 3, for the read-only Flow page (By stage, Whole map, the step panel): a step done
+ * by a digital employee that is disabled reads "Digital employee disabled. Done by AP lead by
+ * hand." (paused once enabled again, until the owner approves the resume); one that resumed reads
+ * "proposes only". Back to normal only after a resume is approved and a move-up restores it.
+ */
+export function withEnablementStep<T extends EnablementStepFields>(setup: SetupState | undefined, step: T): T {
+  if (!setup || !step.digitalEmployee) return step;
+  const isDigital = step.actorKind === 'digital' || step.performedBy === 'Digital employee';
+  if (!isDigital) return step;
+  const label = disabledStepLabel(setup, { performedBy: 'Digital employee', digitalEmployee: step.digitalEmployee });
+  if (label) {
+    const id = catalogueIdByName(step.digitalEmployee) ?? '';
+    return {
+      ...step,
+      disabledLine: label,
+      disabledChip: isEnabledIn(setup, id) ? 'Paused' : 'Disabled',
+      secondaryRole: label,
+      authorityLabel: 'Decision made here',
+      authorityDetail: `A person in the role it ran under does this step by hand. Nothing runs until ${isEnabledIn(setup, id) ? 'its owner approves resuming it' : 'it is enabled again and its owner approves resuming it'}.`,
+    };
+  }
+  const id = catalogueIdByName(step.digitalEmployee);
+  if (id && resumedInProposesOnly(setup, id) && workspaceMode(setup, id, { mode: 'acts-within-limits' }).mode === 'proposes-only') {
+    return {
+      ...step,
+      secondaryRole: 'Digital employee · proposes only',
+      authorityLabel: 'Decision made here',
+      authorityDetail: 'Proposes only since it resumed: a person decides each case it prepares. A move-up approved by the role owner lets it act within limits again.',
+    };
+  }
+  return step;
+}
+
+/** How a catalogue digital employee stands for Home's stage strip and totals (QA item 1). */
+export interface EmployeeRunState {
+  name: string;
+  /** False while disabled, or enabled again and waiting for its owner to resume it. */
+  running: boolean;
+  /** "disabled" or "paused, was disabled", when it is not running. */
+  why?: string;
+  /** The role that does its steps by hand meanwhile: "AP lead". */
+  byHandRole?: string;
+  /** Running in "proposes only" since a resume. */
+  proposesOnly?: boolean;
+}
+
+/**
+ * QA item 1: the one source Home reads for its live-step counts and stage chips: each catalogue
+ * digital employee that is not running now, or runs in "proposes only" since a resume.
+ */
+export function employeeRunStates(setup: SetupState, employeeIds: readonly string[]): EmployeeRunState[] {
+  return employeeIds.flatMap((id): EmployeeRunState[] => {
+    const name = employeeName(id);
+    // A designed one nobody enabled has no live step to fall back from: nothing to say on Home.
+    if (catalogueEntry(id)?.status !== 'live' && !enablementOf(setup, id)) return [];
+    if (employeeRunRefusal(setup, id) !== null) {
+      return [{ name, running: false, why: isEnabledIn(setup, id) ? PAUSED_WAS_DISABLED.toLowerCase() : 'disabled', byHandRole: roleName(byHandRoleId(setup, id)) }];
+    }
+    return resumedInProposesOnly(setup, id) && workspaceMode(setup, id, { mode: 'acts-within-limits' }).mode === 'proposes-only' ? [{ name, running: true, proposesOnly: true }] : [];
+  });
 }
 
 function catalogueIdByName(name: string): string | undefined {
@@ -422,6 +528,8 @@ export function disableEmployee(state: EnablementState, actor: EnablementActor, 
         needsDecision: false,
         decidingRoleId: null,
         timeLimitAt: null,
+        decidesText: FOR_INFORMATION_DECIDES,
+        assignedTo: FOR_INFORMATION_DECIDES,
         forInformationOf: infoRoleId,
         proposedAction: 'Nothing to decide. Disabling takes effect at once; its work in progress is in the Inbox of the role it ran under as requests.',
         enablement: { employeeId, kind: 'disabled-notice', roleId: runsUnder },
@@ -629,13 +737,15 @@ export interface EnableSwitchView {
   org: string;
   /** "Enabled for Norvik". */
   label: string;
+  /** The switch's accessible name: "Enabled for Norvik, Exceptions analyst" (one switch per card). */
+  switchName: string;
   on: boolean;
   designed: boolean;
   /** "On: can be used in flows and proposed for roles." or "Off: cannot be added to a flow. N published steps use it." */
   line: string;
   /** "Paused, was disabled · resuming is with the owner of AP lead (S2P-6111)", or null. */
   stateLine: string | null;
-  /** Who set it, when and why: "Disabled by Morgan Ellis (Admin) at 10:42. Reason: …". */
+  /** Who set it, when and why: "Enabled since Tue 9 Jun · by Morgan Ellis (Admin) at 15:50. Reason: …". */
   lastChange: string | null;
   /** May this person turn it on (when off) or off (when on)? */
   mayChange: boolean;
@@ -667,11 +777,12 @@ export function enableSwitchView(state: EnablementState, personId: string, emplo
     name: employeeName(employeeId),
     org: ORGANISATION_SHORT_NAME,
     label: `Enabled for ${ORGANISATION_SHORT_NAME}`,
+    switchName: `Enabled for ${ORGANISATION_SHORT_NAME}, ${employeeName(employeeId)}`,
     on,
     designed,
     line: designed ? DESIGNED_CANNOT_ENABLE : on ? 'On: can be used in flows and proposed for roles.' : `Off: cannot be added to a flow. ${steps.length} published ${steps.length === 1 ? 'step uses' : 'steps use'} it.`,
     stateLine: assignmentEnablementLine(state.setup, employeeId),
-    lastChange: record ? `${record.enabled ? 'Enabled' : 'Disabled'} by ${by} on ${dayShort(record.at)} at ${record.at.slice(11, 16)}. Reason: ${record.reason}` : null,
+    lastChange: record ? `${record.enabled ? 'Enabled' : 'Disabled'} since ${dayShort(record.at)} · by ${by} at ${record.at.slice(11, 16)}. Reason: ${record.reason.trim().replace(/\.+$/, '')}.` : null,
     mayChange: access.allowed,
     readOnlyLine: access.allowed ? null : designed ? null : `${whoCanChangeLine(state.setup, employeeId, state.cases)}`,
     assigned: preview.assigned,
@@ -687,6 +798,9 @@ export function enableSwitchView(state: EnablementState, personId: string, emplo
     mayDeclineAsks: enableAccess(state.setup, personId).allowed,
   };
 }
+
+/** The element id of a digital employee's switch on the Digital employees page ("Enable" links go there). */
+export const enableSwitchAnchor = (employeeId: string): string => `enable-switch-${employeeId}`;
 
 /** What the switch needs: the open workspace's state, who is signed in, and the two actions. */
 export interface EnablementControl {

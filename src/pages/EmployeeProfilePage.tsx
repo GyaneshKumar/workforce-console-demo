@@ -23,7 +23,7 @@ import { holdersOf } from '../access/can';
 import { DESIGNED_NOT_LIVE, describeAgentLimits } from '../access/agentAccess';
 import { formatProcessLabel, pluralize } from '../utils/format';
 import { EnableSwitch, type EnablementControl } from '../components/governance/EnableSwitch';
-import { employeeRunRefusal } from '../workspace/enabledEmployees';
+import { employeeRunRefusal, workspaceMode } from '../workspace/enabledEmployees';
 import { isEnabledIn, notEnabledForLabel, PAUSED_WAS_DISABLED } from '../data/setup/enablement';
 
 interface EmployeeProfilePageProps {
@@ -85,7 +85,9 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
   const holders = holdersOf(profile.runsUnderRoleId)
     .map((id) => findPerson(id))
     .filter((p): p is PersonProfile => Boolean(p));
-  const limits = describeAgentLimits(profile);
+  // QA item 3: after a resume it is "proposes only" here too, from the one selector.
+  const mode = workspaceMode(enablement?.state.setup, profile.id, { mode: profile.mode }).mode;
+  const limits = describeAgentLimits({ ...profile, mode });
 
   return (
     <div className="space-y-5">
@@ -281,7 +283,7 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
             {isLive ? `It sees what the ${role.name} sees.` : `Once live, it would see what the ${role.name} sees.`}{' '}
             {!isLive
               ? 'It would prepare and propose; a person would decide every case it raises. It never approves a change or stops a digital employee.'
-              : profile.mode === 'acts-within-limits'
+              : mode === 'acts-within-limits'
               ? 'Within its limits it carries out its steps itself; every case it raises is decided by a person. It never approves a change or stops a digital employee.'
               : 'It prepares and proposes; a person decides every case it raises. It never approves a change or stops a digital employee.'}
           </p>
@@ -295,7 +297,7 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
             <dt className="wc-label">Mode</dt>
             <dd className="text-[15px] font-medium">
               {isLive ? (
-                <EmployeeMode employeeId={profile.id} mode={profile.mode} />
+                <EmployeeMode employeeId={profile.id} mode={mode} />
               ) : (
                 <span className="flex flex-col items-start gap-1">
                   <span>{DESIGNED_NOT_LIVE}</span>

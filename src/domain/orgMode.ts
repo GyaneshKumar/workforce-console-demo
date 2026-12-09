@@ -35,6 +35,8 @@ import { findPerson } from '../data/workspacePeople';
 import { ROLES_BY_ID } from '../data/access/roles';
 import { PEOPLE } from '../data/mockData';
 import { joinAnd } from '../access/wording';
+import { catalogueEmployeeIds, isEnabledIn, ORGANISATION_SHORT_NAME } from '../data/setup/enablement';
+import { getDigitalEmployeeProfile } from '../data/employeeRoster';
 import { GO_LIVE_DAY_ISO } from '../data/firstDayCase';
 import { dayShort } from '../utils/dayLabel';
 import { queueFor } from '../access/queue';
@@ -98,6 +100,11 @@ export interface DayZeroView {
   status: string;
   /** Why the page is empty, and which stage creates its content. */
   empty: string;
+  /**
+   * Digital employees only (Kiran 14.1, QA): what is enabled for the organisation, in plain words.
+   * "Nothing is enabled for Norvik yet. …" until an Admin enables one.
+   */
+  enabledLine?: string;
   /** The stage that creates the content, linked to Organisation. */
   createdIn: { stageId: SetupStageId; label: string };
   /** People who exist now (an account in set-up), with their set-up line. */
@@ -200,9 +207,23 @@ export function dayZeroView(page: DayZeroPageId, setup: SetupState, viewerId: st
     title: page === 'home' ? (firstName ? `Good morning, ${firstName}` : SETUP_ORGANISATION_NAME) : copy.title,
     status: `${SETUP_ORGANISATION_NAME} is in set-up: ${setup.stage} of ${SETUP_STAGES.length} stages approved. Next: stage ${current.number}, ${current.name}.`,
     empty: copy.empty,
+    ...(page === 's2p-employees' ? { enabledLine: enabledForOrganisationLine(setup) } : {}),
     createdIn: stageRef(copy.stage),
     people,
   };
+}
+
+/**
+ * Kiran 14.1: a new organisation starts with nothing enabled. The Digital employees page says so
+ * before and during set-up, and names the ones an Admin has enabled since.
+ */
+export function enabledForOrganisationLine(setup: Pick<SetupState, 'enabledEmployees'>): string {
+  const enabled = catalogueEmployeeIds().filter((id) => isEnabledIn(setup, id));
+  if (enabled.length === 0) {
+    return `Nothing is enabled for ${ORGANISATION_SHORT_NAME} yet. No digital employee can be proposed for a role or added to the process flow until an Admin enables it, in stage 7.`;
+  }
+  const names = enabled.map((id) => catalogueEntry(id)?.name ?? getDigitalEmployeeProfile(id)?.name ?? id);
+  return `Enabled for ${ORGANISATION_SHORT_NAME}: ${joinAnd(names)}. Every other digital employee is not enabled. Enabling grants nothing: a role owner still approves each assignment.`;
 }
 
 /** Logs in a new organisation: only what set-up wrote, never the seeded daily story. */

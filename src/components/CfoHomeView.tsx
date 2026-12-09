@@ -18,7 +18,9 @@ import {
   homeDigitalEmployees,
   homeStages,
   liveStepsOf,
+  stageNotRunningChips,
   suggestedNextStep,
+  type NotRunningInput,
   type HomeDigitalEmployee,
 } from '../data/cfoData';
 import { PEOPLE, ROUTE_PATHS } from '../data/mockData';
@@ -31,6 +33,8 @@ export interface S2PMoveSummary {
   name: S2PStageName;
   live: boolean;
   status: string;
+  /** QA item 1: "Exceptions analyst disabled · 5.1, 5.2 by hand", for each one that would run here and does not now. */
+  notRunning: string[];
 }
 
 const PRIORITY_EMPLOYEE_ORDER = [
@@ -62,7 +66,7 @@ function afterRunNote(stageIndex: number): string | null {
  * One card a stage for the Home of people other than the CFO. Which steps are live comes
  * from the step table in `s2pFlowData.ts`, so a person step is never credited as live.
  */
-export function buildS2PSixMoves(cycleRan: boolean, seedWeekHistory = false, cases: readonly OperationalCase[] = [], notRunning: readonly string[] = []): S2PMoveSummary[] {
+export function buildS2PSixMoves(cycleRan: boolean, seedWeekHistory = false, cases: readonly OperationalCase[] = [], notRunning: NotRunningInput = []): S2PMoveSummary[] {
   // Access spec section 14.3: a stage whose only digital employee is disabled reads "Manual today".
   const liveSteps = liveStepsOf(cases, notRunning);
   return S2P_STAGES.map((stage, i) => {
@@ -74,7 +78,7 @@ export function buildS2PSixMoves(cycleRan: boolean, seedWeekHistory = false, cas
       const note = afterRunNote(stage.index);
       status = cycleRan && note ? `${base} · ${note}` : seedWeekHistory ? `${base} · week active` : base;
     }
-    return { stageNumber: i + 1, name: S2P_STAGE_NAMES[i], live, status };
+    return { stageNumber: i + 1, name: S2P_STAGE_NAMES[i], live, status, notRunning: stageNotRunningChips(stage.index, cases, notRunning) };
   });
 }
 
@@ -130,7 +134,7 @@ interface CfoHomeViewProps {
   onOpenCase: (caseId: string) => void;
   onOpenEmployeeProfile: (employeeIdOrTitle: string) => void;
   /** Access spec section 14.3: names of digital employees that may not run now (disabled, or paused since). */
-  notRunningEmployees?: readonly string[];
+  notRunningEmployees?: NotRunningInput;
 }
 
 /**
@@ -267,6 +271,11 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
                   >
                     {stage.chip}
                   </span>
+                  {stage.notRunning.map((t) => (
+                    <span key={t} className="wc-chip wc-chip-amber mt-1" style={{ whiteSpace: 'normal', textAlign: 'center', height: 'auto', maxWidth: '100%' }} data-stage-not-running>
+                      {t}
+                    </span>
+                  ))}
                   {stage.waiting.map((w) => (
                     <span key={w.onWhom} className="mt-1 text-[13px] font-semibold leading-snug" style={{ color: 'var(--wc-accent-ink)' }}>
                       {w.text}

@@ -201,7 +201,8 @@ import {
 } from './workspace/workspace';
 import { dryRunRehearsalCases } from './workspace/rehearsal';
 import { loadWorkspaces, saveWorkspaces, type WorkspaceState } from './workspace/workspaceState';
-import { applyResumeDecision, disableEmployee, enablementControl, isDisabledForRequests, liftResumedStops, mayAskToEnable, notRunningEmployeeNames, switchOnThroughEnablement, TOUR_DISABLE } from './workspace/enabledEmployees';
+import { applyResumeDecision, disableEmployee, employeeRunStates, enablementControl, isDisabledForRequests, liftResumedStops, mayAskToEnable, switchOnThroughEnablement, TOUR_DISABLE } from './workspace/enabledEmployees';
+import { EnablementModeContext } from './components/EmployeeMode';
 import { catalogueEmployeeIds } from './data/setup/enablement';
 import { setupLogTab } from './workspace/changeHistory';
 import { emptyConnectors, initialConnectors, sampleConnectors, setupAccessMatrix, setupAssignedEmployeeIds, withSetupConnectors, type WorkspaceConnectors } from './workspace/connectors';
@@ -2505,7 +2506,7 @@ export default function App() {
             onNavigate={navigate}
             onOpenCase={openCasePage}
             onOpenEmployeeProfile={openEmployeeProfile}
-            notRunningEmployees={notRunningEmployeeNames(setup, catalogueEmployeeIds())}
+            notRunningEmployees={employeeRunStates(setup, catalogueEmployeeIds())}
           />
         );
       case 'inbox':
@@ -2902,7 +2903,7 @@ export default function App() {
         switchablePeople={switchablePeople}
         setupPersonLine={(person) => setupPersonLine(setup, person.id)}
       >
-        <SetupCaseOpener.Provider value={openSetupCase}>{renderPage()}</SetupCaseOpener.Provider>
+        <SetupCaseOpener.Provider value={openSetupCase}><EnablementModeContext.Provider value={setup}>{renderPage()}</EnablementModeContext.Provider></SetupCaseOpener.Provider>
       </Shell>
 
       <DemoDrawer
