@@ -160,6 +160,28 @@ export const SetupCasePage: React.FC<SetupCasePageProps> = ({ setup, personId, c
     );
   }
 
+  // Rohan 14.2: no digital employee checks invoice exceptions. The request links to the recommended digital employees.
+  if (item.kind === 'no-exceptions-check') {
+    const stage = findSetupStage('digital-employees');
+    return (
+      <div className="max-w-[880px]">
+        <BackToInbox onBack={onBackToInbox} />
+        <div className="mt-3">
+          <CaseMeta kind={`Request · ${item.id}`} timer={null} raisedBy={item.sentLine} />
+        </div>
+        <h1 className="mt-2 font-display text-[32px] leading-tight" style={{ color: 'var(--wc-ink)' }}>
+          {item.question}
+        </h1>
+        <p className="mt-2 text-[14px]">{item.why}</p>
+        {stage && (
+          <button type="button" onClick={() => onOpenStage(stage.id)} className="mt-4 wc-btn-primary px-4 py-2 text-[13.5px] font-semibold cursor-pointer">
+            Open the recommended digital employees
+          </button>
+        )}
+      </div>
+    );
+  }
+
   if (item.kind === 'role-gap' && item.roleId) {
     return <RoleGapView setup={setup} personId={personId} item={item} roleId={item.roleId} onStep={onStep} onBack={onBackToInbox} />;
   }
