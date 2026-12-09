@@ -3,12 +3,14 @@ import { ROLE_ASSIGNMENTS } from '../data/access/assignments';
 import { NORVIK_GROUP_MAPPING } from '../data/access/directory';
 import { ROLES } from '../data/access/roles';
 import { SOURCE_TO_PAY_ROSTER } from '../data/employeeRoster';
-import { catalogueEntry, setupMatchedGroups, setupRoleHolderIds } from '../data/setupData';
+import { FIRST_DAY_LOG_DAY, SETUP_TOUR_ALSO_EMPLOYEE_IDS, catalogueEntry, setupHolds, setupMatchedGroups, setupRoleHolderIds } from '../data/setupData';
 import { LOG_ENTRIES_BASE } from '../data/mockData';
 import { suggestGroups } from '../access/groupMapping';
 import { NORVIK_DIRECTORY } from '../data/setup/norvikDirectory';
-import { AFTER_GO_LIVE_DATES } from './afterGoLive';
-import { REPLAY_FOUND_BY_SEARCH, sampleJuneLogDrafts, sampleSetupReplay } from './replay';
+import { SAMPLE_HISTORY_DATES, SOURCE_STAGE_NAME, replayAfterGoLive } from './afterGoLive';
+import { isoFromDateLabel } from '../audit/ledger';
+import type { RoleId } from '../types/access';
+import { REPLAY_FOUND_BY_SEARCH, caseDecision, replaySetUpOnly, sampleJuneLogDrafts, sampleSetupReplay } from './replay';
 
 /**
  * K19 / OP-01 rule 2 (limited form): the sample organisation's Organisation pages come from the
@@ -16,7 +18,8 @@ import { REPLAY_FOUND_BY_SEARCH, sampleJuneLogDrafts, sampleSetupReplay } from '
  * here instead of changing the sample silently.
  */
 describe('The set-up replay with default choices equals the sample seed', () => {
-  const { state, logs, setUpLogCount } = sampleSetupReplay();
+  const { state, logs, actorIds, setUpLogCount, laterGoLives } = sampleSetupReplay();
+  const after = replayAfterGoLive(replaySetUpOnly().state);
 
   it('ends live, with June entries to start the sample log', () => {
     expect(state.goLive.carriedOutById).not.toBeNull();
@@ -51,18 +54,65 @@ describe('The set-up replay with default choices equals the sample seed', () => 
     expect(replayed).toEqual(seeded);
   });
 
-  it('the Onboarding specialist is assigned after go-live, approved by the Controller as owner of Supplier master lead, in the roster mode', () => {
-    const c = state.digital.assignments.find((a) => a.employeeId === 'emp-onboarding-assistant');
-    expect(c?.status).toBe('approved');
-    expect(c?.decidedById).toBe('claire-bennett');
-    expect(c?.moveUp?.status).toBe('approved');
-    expect(SOURCE_TO_PAY_ROSTER.find((p) => p.id === 'emp-onboarding-assistant')?.mode).toBe('acts-within-limits');
-    const after = logs.slice(setUpLogCount);
-    expect(after.map((l) => l.timestamp?.split(' · ')[0])).toEqual([
-      ...Array(4).fill(AFTER_GO_LIVE_DATES.onboardingAssignmentApproved),
-      ...Array(3).fill(AFTER_GO_LIVE_DATES.sourceGoLive),
-    ]);
-    expect(after.at(-1)?.event).toMatch(/carried out go-live for Source/);
+  it('digital employee modes: each live one in the catalogue is in the roster mode, through its move-up case', () => {
+    const replayed = state.digital.assignments
+      .filter((a) => a.status === 'approved')
+      .map((a) => `${a.employeeId} ${a.moveUp?.status === 'approved' ? 'acts-within-limits' : 'proposes-only'}`)
+      .sort();
+    const seeded = SOURCE_TO_PAY_ROSTER.filter((p) => p.state === 'Live' && p.runsUnderRoleId && catalogueEntry(p.id))
+      .map((p) => `${p.id} ${p.mode}`)
+      .sort();
+    expect(replayed).toEqual(seeded);
+  });
+
+  /** Rohan section 9: each dated event, its raiser's role and its decider's role. */
+  const D = SAMPLE_HISTORY_DATES;
+  const HISTORY: { caseOf: string; kind: 'assignment' | 'move-up'; day: string; raiserRoleId: RoleId; deciderRoleId: RoleId }[] = [
+    { caseOf: 'emp-match-assistant', kind: 'move-up', day: D.exceptionsMovedUp, raiserRoleId: 'ap-lead', deciderRoleId: 'controller' },
+    { caseOf: 'emp-trade-compliance-analyst', kind: 'assignment', day: D.tradeComplianceAssigned, raiserRoleId: 'admin', deciderRoleId: 'controller' },
+    { caseOf: 'emp-onboarding-assistant', kind: 'assignment', day: D.onboardingAssigned, raiserRoleId: 'admin', deciderRoleId: 'controller' },
+    { caseOf: 'emp-trade-compliance-analyst', kind: 'move-up', day: D.tradeComplianceMovedUp, raiserRoleId: 'trade-compliance-lead', deciderRoleId: 'controller' },
+    { caseOf: 'emp-onboarding-assistant', kind: 'move-up', day: D.onboardingMovedUp, raiserRoleId: 'supplier-master-lead', deciderRoleId: 'controller' },
+  ];
+
+  it.each(HISTORY)('$kind of $caseOf on $day: raised and decided by the roles of the history, who hold them on that date', (h) => {
+    const a = state.digital.assignments.find((x) => x.employeeId === h.caseOf && x.status === 'approved')!;
+    const c = h.kind === 'assignment' ? { id: a.id, by: a.proposedById, decidedById: a.decidedById } : { id: a.moveUp!.id, by: a.moveUp!.proposedById, decidedById: a.moveUp!.decidedById };
+    expect(caseDecision({ logs, actorIds }, c.id, c.decidedById)?.day).toBe(h.day);
+    const raisedAt = logs.findIndex((l, i) => actorIds[i] === c.by && l.event.startsWith(`${c.id}: `));
+    const decidedAt = logs.findIndex((l, i) => actorIds[i] === c.decidedById && l.event.startsWith(`${c.id}: `) && i > raisedAt);
+    expect(raisedAt).toBeGreaterThan(-1);
+    expect(decidedAt).toBeGreaterThan(raisedAt);
+    expect(logs[raisedAt].timestamp?.split(' · ')[0]).toBe(h.day);
+    // The replay's state as of each entry: the raiser and the decider hold their roles then.
+    const stepState = (i: number) => after.steps[i - setUpLogCount].state;
+    expect(setupHolds(stepState(raisedAt), c.by, h.raiserRoleId)).toBe(true);
+    expect(setupHolds(stepState(decidedAt), c.decidedById!, h.deciderRoleId)).toBe(true);
+    expect(c.decidedById).not.toBe(c.by);
+  });
+
+  it('the Exceptions analyst is assigned at set-up, which made Invoice live on the history\'s go-live day; Source goes live on its day, nothing else', () => {
+    expect(FIRST_DAY_LOG_DAY).toBe(D.invoiceGoLive);
+    const asg = state.digital.assignments.find((a) => a.employeeId === 'emp-match-assistant')!;
+    expect(logs.slice(0, setUpLogCount).some((l) => l.event.startsWith(`${asg.id}: `))).toBe(true);
+    expect(laterGoLives.map((r) => `${r.stage} ${r.day}`)).toEqual([`${SOURCE_STAGE_NAME} ${D.sourceGoLive}`]);
+    expect(laterGoLives[0].steps.map((s) => s.personId)).toEqual(['claire-bennett', 'elena-marsh', 'morgan-ellis']);
+    expect(logs.slice(setUpLogCount).filter((l) => /go-live for/.test(l.event))).toHaveLength(3);
+    expect(logs.slice(setUpLogCount).some((l) => l.timestamp?.startsWith(D.landedCostCheckOn) && /step 5\.4/.test(l.event))).toBe(true);
+  });
+
+  it('the set-up leaves the Trade compliance analyst and the move-up to the dated events; set-up itself is unchanged', () => {
+    const june = logs.slice(0, setUpLogCount);
+    expect(june.some((l) => /Trade compliance analyst/.test(l.event))).toBe(false);
+    expect(june.some((l) => /^MUP-/.test(l.event))).toBe(false);
+    expect(SETUP_TOUR_ALSO_EMPLOYEE_IDS).toContain('emp-trade-compliance-analyst');
+  });
+
+  it('the dates after go-live are in order', () => {
+    const days = logs.slice(setUpLogCount).map((l) => isoFromDateLabel(l.timestamp ?? '', '2026-06-01T00:00') ?? '');
+    expect(days.every(Boolean)).toBe(true);
+    expect([...days].sort()).toEqual(days);
+    expect(Object.values(D).map((d) => isoFromDateLabel(`${d} · 00:00`, '2026-06-01T00:00')).every((x, i, all) => i === 0 || (x ?? '') > (all[i - 1] ?? ''))).toBe(true);
   });
 
   it('the sample log chain starts with the June set-up entries, then the events after go-live, then the November story', () => {
@@ -72,7 +122,7 @@ describe('The set-up replay with default choices equals the sample seed', () => 
     const after = drafts.slice(setUpLogCount);
     expect(june.every((e) => (e.at ?? '').startsWith('2026-06') || (e.at ?? '').startsWith('2026-07'))).toBe(true);
     expect(after.length).toBeGreaterThan(0);
-    expect(after.every((e) => (e.at ?? '').startsWith('2026-09'))).toBe(true);
+    expect(after.every((e) => /^2026-(07|08|09|10)/.test(e.at ?? ''))).toBe(true);
     const latestJune = june.map((e) => e.at ?? '').sort().at(-1) ?? '';
     expect(after.every((e) => (e.at ?? '') > latestJune)).toBe(true);
     const afterAts = after.map((e) => e.at ?? '');
