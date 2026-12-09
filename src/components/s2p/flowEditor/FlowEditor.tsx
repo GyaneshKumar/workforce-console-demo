@@ -20,7 +20,7 @@ import { useEditorShellKeys } from './useCanvasKeyboard';
 import { FlowEmptyStage, FlowLoadFailed, FlowToast, announcementFor, type ToastState } from './FlowEditorStates';
 import { addNextItemsFor, moreItemsFor } from './AddNextMenu';
 import { useFlowChecksValue } from './flowChecksContext';
-import { CanvasInsetContext } from './editorContext';
+import { useEditorFocusScope, useNoTextSelectionWhileDragging } from './useEditorFocus';
 
 interface FlowEditorProps {
   editor: EditorStore;
@@ -108,8 +108,8 @@ function useNarrow(): boolean {
  * The flow editor (iris-ui-ux.md "Flow editor, 9 December 2026"; lead review of the room, 9
  * December): a full-window workspace. A slim top bar (stage name and version, toolbar, status,
  * "Discard draft", "Publish", "Close"); "Objects" docked left (264 px, or a 48 px icon rail); the
- * canvas takes everything else; "Properties" slides in from the right over the canvas while
- * something is selected, or stays when pinned. Edits go through `editor` (editorStore.ts); this
+ * canvas takes everything else; "Properties" slides in from the right while something is selected,
+ * or stays when pinned. The panels push the canvas, never cover it (polish round A). Edits go through `editor` (editorStore.ts); this
  * component holds only view preferences, the toast, the shortcut list and the live region.
  */
 export const FlowEditor: React.FC<FlowEditorProps> = (props) => {
@@ -233,10 +233,24 @@ const FlowEditorInner: React.FC<FlowEditorProps> = ({
     if (lastAction) setAnnouncement(announcementFor(lastAction));
   }, [lastAction]);
 
-  // "?" and "/" and the canvas's Tab order.
+  // "?" and "/" and the canvas's Tab order. Focus goes back where it was when the list closes
+  // (the canvas when it was nowhere in particular).
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const closeShortcuts = useCallback(() => setShortcutsOpen(false), []);
-  const toggleShortcuts = useCallback(() => setShortcutsOpen((v) => !v), []);
+  const shortcutsTriggerRef = useRef<HTMLElement | null>(null);
+  const closeShortcuts = useCallback(() => {
+    setShortcutsOpen(false);
+    const back = shortcutsTriggerRef.current;
+    window.requestAnimationFrame(() => {
+      if (back && back.isConnected && back !== document.body) back.focus({ preventScroll: true });
+      else canvasRef.current?.focus({ preventScroll: true });
+    });
+  }, []);
+  const toggleShortcuts = useCallback(() => {
+    setShortcutsOpen((open) => {
+      if (!open) shortcutsTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      return !open;
+    });
+  }, []);
   const objectsCollapsed = objectsRail && !forcePanelsOpen;
   const focusSearch = useCallback(() => {
     const find = () => canvasRef.current?.closest('.fe-root')?.querySelector<HTMLInputElement>('.fe-search input');
@@ -259,9 +273,10 @@ const FlowEditorInner: React.FC<FlowEditorProps> = ({
   const hasSelection = useEditorState(editor, (s) => s.selection.nodeIds.length + s.selection.connectorIds.length > 0);
   const propertiesOpen = !loadFailed && (hasSelection || prefs.propertiesPinned || Boolean(forcePanelsOpen));
   const panelW = useMedia(SMALL_QUERY) ? PROPERTIES_PANEL_W_SMALL : PROPERTIES_PANEL_W;
-  // Over the canvas, except while the tour holds it open beside the canvas.
-  const insetRight = propertiesOpen && !forcePanelsOpen ? panelW : 0;
   const rootRef = useRef<HTMLDivElement | null>(null);
+  // The full-window editor is the only thing Tab reaches; "Close" gives focus back to what opened it.
+  useEditorFocusScope(rootRef);
+  useNoTextSelectionWhileDragging(rootRef);
   useLayoutEffect(() => {
     rootRef.current?.style.setProperty('--fe-properties-w', `${panelW}px`);
   }, [panelW]);
@@ -285,8 +300,7 @@ const FlowEditorInner: React.FC<FlowEditorProps> = ({
 
   return (
     <FlowUiContext.Provider value={ui}>
-      <CanvasInsetContext.Provider value={insetRight}>
-      <div ref={rootRef} className={`fe-root fe-workspace ${insetRight ? 'has-properties' : ''}`}>
+      <div ref={rootRef} className={`fe-root fe-workspace ${propertiesOpen ? 'has-properties' : ''}`}>
         <header className="fe-topbar">
           {heading && <TopbarHeading heading={heading} editor={editor} />}
           <div className="fe-toolbar-wrap" inert={Boolean(loadFailed)}>
@@ -311,7 +325,7 @@ const FlowEditorInner: React.FC<FlowEditorProps> = ({
         ) : (
           <div className="fe-body">
             {/* Admin tour step 3 highlights "Objects" and the canvas together, not "Properties". */}
-            <div data-tour="tour-s2p-decision-props" className={`fe-work ${forcePanelsOpen ? 'is-beside-properties' : ''}`}>
+            <div data-tour="tour-s2p-decision-props" className="fe-work">
               <FlowObjectsPanel
                 groups={objectGroups ?? DEFAULT_OBJECT_GROUPS}
                 collapsed={objectsCollapsed}
@@ -367,7 +381,6 @@ const FlowEditorInner: React.FC<FlowEditorProps> = ({
         {preview}
         {shortcutsOpen && <ShortcutList onClose={closeShortcuts} />}
       </div>
-      </CanvasInsetContext.Provider>
     </FlowUiContext.Provider>
   );
 };

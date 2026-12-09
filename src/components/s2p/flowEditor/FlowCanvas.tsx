@@ -36,8 +36,9 @@ import { addConnector, connectVerdicts, outcomeForSide, sourceRefusal, type Verd
 import { attachSide, boxAt, sidePoint, SIDE_LIST, type Pt, type Side } from './connectorPath';
 import { ConnectorUiContext, createConnectorUi } from './connectorUi';
 import { CONNECT_MESSAGES } from '../../../data/flowConnectionRules';
-import { FlowEditorContext, useCanvasInsetRight, type FlowEditorContextValue } from './editorContext';
-import { openingViewport } from './openingView';
+import { FlowEditorContext, type FlowEditorContextValue } from './editorContext';
+import { minimapRect, openingViewport, overflowSides, panToReveal, type Rect as ViewRect } from './openingView';
+import { findFreeOffset, freeOffsetFor, isClear, notePlaced, peekPlaced, registerBoxMeasure, stageBoxRect, takePlaced } from './freeSlot';
 import { placeFloatingBar } from './floatingBarPlace';
 import { alignToNeighbours, GUIDE_THRESHOLD_PX, type Guide, type Rect } from './alignmentGuides';
 import { BOX_ESTIMATED_H, snapToGrid } from './boxGeometry';
@@ -486,26 +487,20 @@ export const FlowCanvas: React.FC<FlowCanvasProps> = ({
         return;
       }
       setAddNext(null);
-      editor.apply(`add ${item.name.charAt(0).toLowerCase()}${item.name.slice(1)}`, () => result.stage, {
+      // Never on top of a box: the nearest free slot, 48 px clear (freeSlot.ts).
+      let placed = result.stage;
+      const added = placed.nodes.find((n) => n.id === result.nodeId);
+      if (added) {
+        const free = freeOffsetFor([stageBoxRect(added)], placed, [added.id]);
+        if (free.dx || free.dy) placed = moveNodes(placed, { [added.id]: { x: added.x + free.dx, y: added.y + free.dy } });
+      }
+      const label = `add ${item.name.charAt(0).toLowerCase()}${item.name.slice(1)}`;
+      editor.apply(label, () => placed, {
+        coalesce: notePlaced(label, [result.nodeId]),
         select: { nodeIds: [result.nodeId], connectorIds: [] },
         editTitle: result.nodeId,
       });
-      // Bring the new box into view if it landed partly outside it.
-      window.requestAnimationFrame(() => {
-        const n = rf.getInternalNode(result.nodeId);
-        const el = canvasRef.current;
-        if (!n || !el) return;
-        const vp = rf.getViewport();
-        const b = internalBox(n);
-        const left = b.x * vp.zoom + vp.x;
-        const top = b.y * vp.zoom + vp.y;
-        const right = left + b.w * vp.zoom;
-        const bottom = top + b.h * vp.zoom;
-        const m = 24;
-        const dx = left < m ? m - left : right > el.clientWidth - m ? el.clientWidth - m - right : 0;
-        const dy = top < m ? m - top : bottom > el.clientHeight - m ? el.clientHeight - m - bottom : 0;
-        if (dx || dy) rf.setViewport({ x: vp.x + dx, y: vp.y + dy, zoom: vp.zoom }, { duration: 200 });
-      });
+      // FlowCanvas's reveal effect pans gently to it once it is measured.
     },
     [addNext, canvasRef, editor, rf, ui]
   );
@@ -550,8 +545,42 @@ export const FlowCanvas: React.FC<FlowCanvasProps> = ({
 
   useCanvasKeyboard({ editor, canvasRef, pointerRef });
 
-  // Opening view (lead review): fit the stage, never below 75%; else 75% on the Start.
-  const insetRight = useCanvasInsetRight();
+  // Placement (freeSlot.ts) reads what React Flow measured, so boxes with wrapped text keep clear.
+  useEffect(() => {
+    registerBoxMeasure((id) => {
+      const n = rf.getInternalNode(id);
+      const w = n?.measured?.width;
+      const h = n?.measured?.height;
+      return w && h ? { w, h } : null;
+    });
+    return () => registerBoxMeasure(null);
+  }, [rf]);
+
+  // New boxes, once measured: still within 48 px of a box (their text wrapped taller than
+  // estimated)? On to the nearest free slot, in the same undo step (freeSlot.ts notePlaced).
+  useEffect(() => {
+    const note = peekPlaced();
+    if (!note) return;
+    const stageNow = editor.getState().stage;
+    if (!note.ids.every((id) => stageNow.nodes.some((n) => n.id === id))) {
+      if (note.ids.some((id) => !stageNow.nodes.some((n) => n.id === id))) takePlaced();
+      return;
+    }
+    if (!note.ids.every((id) => rf.getInternalNode(id)?.measured?.height)) return;
+    takePlaced();
+    const ids = new Set(note.ids);
+    const mine = stageNow.nodes.filter((n) => ids.has(n.id));
+    const rects = mine.map(stageBoxRect);
+    const others = stageNow.nodes.filter((n) => !ids.has(n.id)).map(stageBoxRect);
+    if (isClear(rects, others)) return;
+    const o = findFreeOffset(rects, others);
+    if (!o.dx && !o.dy) return;
+    const positions = Object.fromEntries(mine.map((n) => [n.id, { x: n.x + o.dx, y: n.y + o.dy }]));
+    editor.apply(note.label, (s) => moveNodes(s, positions), { coalesce: note.key, animateMs: 160 });
+  }, [nodes, editor, rf]);
+
+  // Opening view (lead review; polish round A): fitted with 48 px padding when that is 75% or
+  // more, clear of the minimap; else 75% on the Start, with the minimap and an edge fade as cues.
   const nodesReady = useNodesInitialized();
   const openedRef = useRef(false);
   useEffect(() => {
@@ -563,12 +592,54 @@ export const FlowCanvas: React.FC<FlowCanvasProps> = ({
     const b = rf.getNodesBounds(list);
     const startNode = list.find((n) => n.data.node.isStageStart) ?? list.find((n) => n.data.node.objectKind === 'start') ?? null;
     const start = startNode ? nodeRect(startNode) : null;
-    void rf.setViewport(
-      openingViewport({ x: b.x, y: b.y, w: b.width, h: b.height }, start, el.clientWidth - insetRight, el.clientHeight)
-    );
-  }, [nodesReady, rf, canvasRef, insetRight]);
+    const frame = { w: el.clientWidth, h: el.clientHeight };
+    const avoid = el.querySelector('.fe-minimap') ? minimapRect(frame) : null;
+    void rf.setViewport(openingViewport({ x: b.x, y: b.y, w: b.width, h: b.height }, start, frame.w, frame.h, avoid));
+  }, [nodesReady, rf, canvasRef]);
 
-  // A box selected under the "Properties" panel (or past the right edge) slides into view once the pointer is up.
+  // Panels push the canvas (polish round A): when the canvas changes size (a panel opening or
+  // closing over 160 ms, the window), the canvas point under the pointer stays put, or the one at
+  // the centre when the pointer is not over the canvas. Runs every frame of the panel's slide.
+  const lastClientRef = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    const move = (e: PointerEvent) => {
+      lastClientRef.current = { x: e.clientX, y: e.clientY };
+    };
+    const leave = () => {
+      lastClientRef.current = null;
+    };
+    window.addEventListener('pointermove', move, { passive: true });
+    document.documentElement.addEventListener('pointerleave', leave);
+    return () => {
+      window.removeEventListener('pointermove', move);
+      document.documentElement.removeEventListener('pointerleave', leave);
+    };
+  }, []);
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el) return;
+    let prev = el.getBoundingClientRect();
+    const ro = new ResizeObserver(() => {
+      const now = el.getBoundingClientRect();
+      const was = prev;
+      prev = now;
+      if (!openedRef.current || (now.width === was.width && now.height === was.height && now.left === was.left && now.top === was.top)) return;
+      if (now.width < 1 || was.width < 1) return;
+      const vp = rf.getViewport();
+      const p = lastClientRef.current;
+      const overNow = p && p.x >= now.left && p.x <= now.right && p.y >= now.top && p.y <= now.bottom;
+      const overWas = p && p.x >= was.left && p.x <= was.right && p.y >= was.top && p.y <= was.bottom;
+      // Pointer kept: the same screen point; centre kept: the canvas's own centre.
+      const dx = overNow && overWas ? was.left - now.left : (now.width - was.width) / 2;
+      const dy = overNow && overWas ? was.top - now.top : (now.height - was.height) / 2;
+      if (dx || dy) void rf.setViewport({ x: vp.x + dx, y: vp.y + dy, zoom: vp.zoom });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [rf, canvasRef]);
+
+  // A selected box past the edge (the canvas got narrower as "Properties" slid in) slides into
+  // view once the pointer is up and the panel has finished; new boxes (paste, duplicate) too.
   const pointerDownRef = useRef(false);
   useEffect(() => {
     const up = () => {
@@ -581,9 +652,11 @@ export const FlowCanvas: React.FC<FlowCanvasProps> = ({
       window.removeEventListener('pointercancel', up, true);
     };
   }, []);
+  const lastAction = useEditorState(editor, (s) => s.lastAction);
   const selectedKey = selection.nodeIds.join('|');
   useEffect(() => {
     if (!selectedKey || !openedRef.current) return;
+    const added = lastAction?.kind === 'apply' && /^(paste|duplicate|copy|add|insert)\b/.test(lastAction.label);
     const reveal = () => {
       const el = canvasRef.current;
       if (!el) return;
@@ -593,20 +666,59 @@ export const FlowCanvas: React.FC<FlowCanvasProps> = ({
         .filter((n): n is NonNullable<typeof n> => Boolean(n));
       if (!list.length) return;
       const vp = rf.getViewport();
-      const left = Math.min(...list.map((n) => internalBox(n).x)) * vp.zoom + vp.x;
-      const right = Math.max(...list.map((n) => internalBox(n).x + internalBox(n).w)) * vp.zoom + vp.x;
-      const limit = el.clientWidth - insetRight - 24;
+      const frame = { w: el.clientWidth, h: el.clientHeight };
+      const boxes = list.map(internalBox);
+      const x0 = Math.min(...boxes.map((b) => b.x));
+      const y0 = Math.min(...boxes.map((b) => b.y));
+      const bounds: ViewRect = {
+        x: x0,
+        y: y0,
+        w: Math.max(...boxes.map((b) => b.x + b.w)) - x0,
+        h: Math.max(...boxes.map((b) => b.y + b.h)) - y0,
+      };
+      if (added) {
+        // Where the new boxes end up (after their settle), not where a glide has them now.
+        const ids = new Set(selectedKey.split('|'));
+        const rects = editor.getState().stage.nodes.filter((n) => ids.has(n.id)).map(stageBoxRect);
+        if (!rects.length) return;
+        const rx = Math.min(...rects.map((r) => r.x));
+        const ry = Math.min(...rects.map((r) => r.y));
+        const target: ViewRect = {
+          x: rx,
+          y: ry,
+          w: Math.max(...rects.map((r) => r.x + r.w)) - rx,
+          h: Math.max(...rects.map((r) => r.y + r.h)) - ry,
+        };
+        const avoid = el.querySelector('.fe-minimap') ? minimapRect(frame) : null;
+        const next = panToReveal(target, vp, frame, avoid, 24);
+        if (next !== vp) void rf.setViewport(next, { duration: 240, interpolate: 'linear' });
+        return;
+      }
+      const left = bounds.x * vp.zoom + vp.x;
+      const right = (bounds.x + bounds.w) * vp.zoom + vp.x;
+      const limit = frame.w - 24;
       if (right <= limit) return;
       const dx = Math.min(right - limit, Math.max(0, left - 24));
-      if (dx > 0) void rf.setViewport({ ...vp, x: vp.x - dx }, { duration: 160 });
+      if (dx > 0) void rf.setViewport({ ...vp, x: vp.x - dx }, { duration: 160, interpolate: 'linear' });
     };
+    // After the "Properties" slide (160 ms), so the canvas has its new width; new boxes after
+    // their measured settle too.
+    const later = () => window.setTimeout(reveal, added ? 320 : 180);
     if (pointerDownRef.current) {
-      window.addEventListener('pointerup', reveal, { once: true });
-      return () => window.removeEventListener('pointerup', reveal);
+      let t = 0;
+      const onUp = () => {
+        t = later();
+      };
+      window.addEventListener('pointerup', onUp, { once: true });
+      return () => {
+        window.removeEventListener('pointerup', onUp);
+        window.clearTimeout(t);
+      };
     }
-    const t = window.setTimeout(reveal, 0);
+    const t = later();
     return () => window.clearTimeout(t);
-  }, [selectedKey, insetRight, rf, canvasRef]);
+    // Runs when the selection changes; lastAction (same render) says why it changed.
+  }, [selectedKey, rf, canvasRef, editor]);
 
   const onPointerMove = useCallback(
     (e: React.PointerEvent) => {
@@ -634,6 +746,7 @@ export const FlowCanvas: React.FC<FlowCanvasProps> = ({
       <ConnectorUiContext.Provider value={ui}>
       <div
         ref={canvasRef}
+        tabIndex={-1}
         className={`fe-canvas ${tool === 'pan' ? 'is-pan-tool' : ''}`}
         onPointerMove={onPointerMove}
         onPointerDownCapture={() => {
@@ -709,7 +822,8 @@ export const FlowCanvas: React.FC<FlowCanvasProps> = ({
             onClose={closeAddNext}
           />
         )}
-        {showBar && <SelectionBar editor={editor} nodeIds={toolbarIds} insetRight={insetRight} />}
+        <EdgeFade />
+        {showBar && <SelectionBar editor={editor} nodeIds={toolbarIds} />}
         <ConnectorRefusalTip />
       </div>
       </ConnectorUiContext.Provider>
@@ -742,7 +856,7 @@ const GuideLines: React.FC<{ guides: Guide[]; zoom: number }> = ({ guides, zoom 
  * selection's bounding box with an 8 px gap, below it when there is no room, never over it
  * (floatingBarPlace.ts). Screen pixels, so it stays the same size at any zoom.
  */
-const SelectionBar: React.FC<{ editor: EditorStore; nodeIds: string[]; insetRight: number }> = ({ editor, nodeIds, insetRight }) => {
+const SelectionBar: React.FC<{ editor: EditorStore; nodeIds: string[] }> = ({ editor, nodeIds }) => {
   const key = nodeIds.join('|');
   const rect = useStore(
     useCallback(
@@ -780,7 +894,7 @@ const SelectionBar: React.FC<{ editor: EditorStore; nodeIds: string[]; insetRigh
   }, []);
   if (!rect) return null;
   const [x, y, w, h, vw, vh] = rect.split(',').map(Number);
-  const place = size ? placeFloatingBar({ x, y, w, h }, size, vw - insetRight, vh) : null;
+  const place = size ? placeFloatingBar({ x, y, w, h }, size, vw, vh) : null;
   return (
     <div
       ref={barRef}
@@ -797,5 +911,40 @@ const SelectionBar: React.FC<{ editor: EditorStore; nodeIds: string[]; insetRigh
       </button>
       <SelectionArrangeButtons editor={editor} />
     </div>
+  );
+};
+
+/**
+ * A soft fade on each edge of the canvas that has boxes beyond it (polish round A): with the
+ * minimap, the cue that more of the flow lies that way, so a box cut by the edge never looks
+ * like a mistake.
+ */
+const EdgeFade: React.FC = () => {
+  const flags = useStore(
+    useCallback((st) => {
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const n of st.nodeLookup.values()) {
+        if (n.id.startsWith(GHOST_PREFIX)) continue;
+        const { x, y } = n.internals.positionAbsolute;
+        minX = Math.min(minX, x);
+        minY = Math.min(minY, y);
+        maxX = Math.max(maxX, x + (n.measured?.width ?? 0));
+        maxY = Math.max(maxY, y + (n.measured?.height ?? 0));
+      }
+      if (!Number.isFinite(minX) || !st.width) return '';
+      const [x, y, zoom] = st.transform;
+      const o = overflowSides({ x: minX, y: minY, w: maxX - minX, h: maxY - minY }, { x, y, zoom }, { w: st.width, h: st.height });
+      return (['left', 'right', 'top', 'bottom'] as const).filter((k) => o[k]).join(' ');
+    }, [])
+  );
+  return (
+    <>
+      {(['left', 'right', 'top', 'bottom'] as const).map((side) => (
+        <div key={side} aria-hidden="true" className={`fe-edge-fade is-${side} ${flags.includes(side) ? 'is-on' : ''}`} />
+      ))}
+    </>
   );
 };

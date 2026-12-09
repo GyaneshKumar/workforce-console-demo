@@ -305,11 +305,6 @@
   min-width: 0;
   min-height: 0;
 }
-/* While the guided tour holds "Properties" open, the canvas stops at it, so step 3's highlight
-   ("Objects" and the canvas) does not take in "Properties". */
-.fe-work.is-beside-properties {
-  margin-right: var(--fe-properties-w);
-}
 
 .fe-panel-head {
   display: flex;
@@ -341,6 +336,7 @@
 .fe-objects {
   width: var(--fe-objects-w);
   flex-shrink: 0;
+  transition: width var(--fe-slide-ms) ease;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -527,28 +523,34 @@
   color: var(--wc-muted);
 }
 
-/* ---------- Properties: docked right, slides in over the canvas while something is selected ---------- */
+/* ---------- Properties: docked right while something is selected (or pinned) ----------
+ * Polish round A: the panels push the canvas, never cover it. "Properties" takes its width from
+ * the layout over 160 ms (its content keeps the full width, so it does not reflow while it
+ * slides); the canvas is the rest, and FlowCanvas keeps the point under the pointer or the
+ * centre still while it narrows. */
 .fe-properties {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
+  position: relative;
+  flex: none;
   z-index: 30;
-  width: var(--fe-properties-w);
+  width: 0;
+  height: 100%;
   display: flex;
   flex-direction: column;
-  min-width: 0;
+  overflow: hidden;
   background: var(--wc-card);
-  border-left: 1px solid var(--wc-line);
-  box-shadow: -10px 0 24px -12px rgba(20, 26, 42, 0.12);
-  transform: translateX(100%);
+  border-left: 0 solid var(--wc-line);
   visibility: hidden;
-  transition: transform var(--fe-slide-ms) ease, visibility 0s linear var(--fe-slide-ms);
+  transition: width var(--fe-slide-ms) ease, visibility 0s linear var(--fe-slide-ms);
 }
 .fe-properties.is-open {
-  transform: none;
+  width: var(--fe-properties-w);
+  border-left-width: 1px;
   visibility: visible;
-  transition: transform var(--fe-slide-ms) ease, visibility 0s;
+  transition: width var(--fe-slide-ms) ease, visibility 0s;
+}
+.fe-properties > * {
+  width: calc(var(--fe-properties-w) - 1px);
+  flex-shrink: 0;
 }
 .fe-properties-body {
   flex: 1;
@@ -573,6 +575,55 @@
   height: 100%;
   overflow: hidden;
   background: var(--wc-ground);
+}
+/* Focus parks on the canvas itself (after "?" or "Search objects"); the boxes show their own focus. */
+.fe-canvas:focus {
+  outline: none;
+}
+/* The cue that more of the flow lies past an edge: a soft fade of the ground colour. */
+.fe-edge-fade {
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+.fe-edge-fade.is-on {
+  opacity: 1;
+}
+.fe-edge-fade.is-left,
+.fe-edge-fade.is-right {
+  top: 0;
+  bottom: 0;
+  width: 72px;
+}
+.fe-edge-fade.is-top,
+.fe-edge-fade.is-bottom {
+  left: 0;
+  right: 0;
+  height: 40px;
+}
+.fe-edge-fade.is-left {
+  left: 0;
+  background: linear-gradient(to right, var(--wc-ground) 12%, transparent);
+}
+.fe-edge-fade.is-right {
+  right: 0;
+  background: linear-gradient(to left, var(--wc-ground) 12%, transparent);
+}
+.fe-edge-fade.is-top {
+  top: 0;
+  background: linear-gradient(to bottom, var(--wc-ground), transparent);
+}
+.fe-edge-fade.is-bottom {
+  bottom: 0;
+  background: linear-gradient(to top, var(--wc-ground), transparent);
+}
+/* No browser text selection while a pointer gesture is active in the editor (useEditorFocus.ts). */
+html.fe-no-select,
+html.fe-no-select * {
+  -webkit-user-select: none !important;
+  user-select: none !important;
 }
 .fe-markers {
   position: absolute;
@@ -610,10 +661,6 @@
   font-size: 9px;
   line-height: 14px;
   opacity: 0.5;
-  transition: right var(--fe-slide-ms) ease;
-}
-.fe-root.has-properties .fe-canvas .react-flow__panel.react-flow__attribution {
-  right: calc(var(--fe-properties-w) + 16px);
 }
 .fe-canvas .react-flow__attribution a {
   color: var(--wc-muted);
@@ -687,17 +734,19 @@
   min-width: 0;
 }
 .fe-box-kicker {
-  font-size: 11px;
+  /* Polish round A: read at 75 to 82%, so sizes are set for that (12 px is 9.8 px at 82%). */
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--wc-muted);
   overflow-wrap: anywhere;
 }
 .fe-box-title {
-  font-size: 14px;
+  /* At least 13 px on screen at 82%. */
+  font-size: 16px;
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 1.28;
   overflow-wrap: anywhere;
 }
 .fe-box-title-input {
@@ -716,7 +765,7 @@
   cursor: text;
 }
 .fe-box-subline {
-  font-size: 12.5px;
+  font-size: 13.5px;
   line-height: 1.35;
   color: var(--wc-muted);
   overflow-wrap: anywhere;
@@ -804,7 +853,7 @@
   align-items: center;
 }
 .fe-box-pill .fe-box-title {
-  font-size: 13.5px;
+  font-size: 15px;
 }
 .fe-box-pill.is-selected {
   box-shadow: 0 0 0 3px var(--wc-primary-soft), 0 0 0 4px var(--wc-primary);
@@ -1104,16 +1153,13 @@ body.fe-dragging-object * {
   background: transparent;
 }
 
-/* Minimap: 160 by 104, 16 px from the bottom right; it moves left with "Properties". */
-.fe-root.has-properties .fe-canvas .react-flow__panel.fe-minimap {
-  right: calc(var(--fe-properties-w) + 16px);
-}
+/* Minimap: 160 by 104, 16 px from the bottom right of the canvas (the panels push the canvas). */
 .fe-canvas .react-flow__panel.fe-minimap {
   --fe-mm-mask: rgba(246, 247, 249, 0.72);
   margin: 0;
   right: 16px;
   bottom: 16px;
-  transition: right var(--fe-slide-ms) ease;
+  z-index: 7;
   border: 1px solid var(--wc-line);
   border-radius: 10px;
   overflow: hidden;

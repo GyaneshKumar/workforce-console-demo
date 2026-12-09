@@ -21,7 +21,7 @@ import {
   useOptionalEditorState,
   type EditorStore,
 } from '../components/s2p/flowEditor/editorStore';
-import { draftPersistence, type DraftPersistence } from '../components/s2p/flowEditor/draftStorage';
+import { draftPersistence, editingMarker, markEditing, type DraftPersistence } from '../components/s2p/flowEditor/draftStorage';
 import { deleteObjects, patchConnector, patchNode } from '../components/s2p/flowEditor/stageOps';
 import { FlowChecks } from '../components/s2p/flowEditor/flowChecksContext';
 import { SelectionProperties } from '../components/s2p/flowEditor/FlowArrangeMenus';
@@ -85,6 +85,9 @@ interface SourceToPayFlowPageProps {
 function cloneSingleStage(stage: S2PStageWorkflow): S2PStageWorkflow {
   return JSON.parse(JSON.stringify(stage)) as S2PStageWorkflow;
 }
+
+/** The "editing" marker is read once per page load (draftStorage.ts markEditing). */
+let editingRestoreChecked = false;
 
 export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
   currentUser,
@@ -226,6 +229,8 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
       editorRef.current = store;
       persistenceRef.current = persistence;
       setEditor(store);
+      // A reload while editing comes back to this editor and its kept draft (not the tour's).
+      markEditing(workspaceId, keep ? stage.stageIndex : null);
       return store;
     },
     [workspaceId, latestVersion.version]
@@ -243,9 +248,34 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
     persistenceRef.current = null;
     setEditor(null);
     setDraftLoadFailed(false);
-  }, []);
+    markEditing(workspaceId, null);
+  }, [workspaceId]);
 
-  useEffect(() => () => editorRef.current?.dispose(), []);
+  useEffect(
+    () => () => {
+      editorRef.current?.dispose();
+      // Leaving the page (not a reload) ends the editing session.
+      if (editorRef.current) markEditing(workspaceId, null);
+    },
+    []
+  );
+
+  // Reload while editing: the first time the page mounts after loading, the editor reopens on the
+  // stage it was on, with its kept draft.
+  useEffect(() => {
+    if (editingRestoreChecked) return;
+    editingRestoreChecked = true;
+    const stageIndex = editingMarker(workspaceId);
+    const stage = stageIndex === null ? undefined : workflows.find((w) => w.stageIndex === stageIndex);
+    if (!stage || !canEditFlow || tourTargetId) {
+      if (stageIndex !== null) markEditing(workspaceId, null);
+      return;
+    }
+    setSelectedStageIndex(stage.stageIndex);
+    setViewMode('By stage');
+    openEditor(stage, true);
+    // Once, on the first mount.
+  }, []);
 
   // The editor fills the window: the page under it does not scroll, and comes back where it was.
   useEffect(() => {

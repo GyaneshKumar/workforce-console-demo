@@ -3,7 +3,8 @@ import type { EditorStore } from './editorStore';
 import type { BoxNode, ConnectorEdge } from './flowMapping';
 import { nodeRect } from './flowMapping';
 import { OBJECT_REFUSED_EVENT, type FlowObjectItem, type ObjectRefusedDetail } from './objectTypes';
-import { BOX_ESTIMATED_H, GAP_ACROSS, boxWidth, snapToGrid } from './boxGeometry';
+import { GAP_ACROSS, snapToGrid } from './boxGeometry';
+import { freeOffsetFor, notePlaced, rectsAt, stageBoxRect } from './freeSlot';
 import { addNodes, connect, createBlankNode, insertOnConnector } from './stageOps';
 import type { Rect } from './alignmentGuides';
 import type { S2PStageConnector, S2PStageNode, S2PStageWorkflow } from '../../../data/s2pStageWorkflows';
@@ -53,13 +54,19 @@ export function dropObject(
   const stage = editor.getState().stage;
   const x = snap ? snapToGrid(topLeft.x) : Math.round(topLeft.x);
   const y = snap ? snapToGrid(topLeft.y) : Math.round(topLeft.y);
-  const made = make(item, stage, { x, y });
+  let made = make(item, stage, { x, y });
   if (!made) return;
   if (made.nodes.length > 1) {
+    // A ready-made group never lands on a box: it moves to the nearest free slot (freeSlot.ts).
+    const free = freeOffsetFor(made.nodes.map(stageBoxRect), stage);
+    if (free.dx || free.dy) made = make(item, stage, { x: x + free.dx, y: y + free.dy }) ?? made;
+    const group = made;
     // A ready-made group: every box and connector in one step, all selected.
-    editor.apply(`add ${lowerFirst(item.name)}`, (s) => addNodes(s, made.nodes, made.connectors), {
-      select: { nodeIds: made.nodes.map((n) => n.id), connectorIds: made.connectors.map((c) => c.id) },
+    const label = `add ${lowerFirst(item.name)}`;
+    editor.apply(label, (s) => addNodes(s, group.nodes, group.connectors), {
+      select: { nodeIds: group.nodes.map((n) => n.id), connectorIds: group.connectors.map((c) => c.id) },
       animateMs: 120,
+      coalesce: notePlaced(label, group.nodes.map((n) => n.id)),
     });
     return;
   }
@@ -71,17 +78,6 @@ export function dropObject(
     return;
   }
   editor.apply(`add ${lowerFirst(item.name)}`, (s) => addNodes(s, [node]), { select, editTitle: node.id });
-}
-
-function overlaps(a: Rect, b: Rect): boolean {
-  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
-}
-
-/** Moves a spot down until it does not cover another box. */
-function freeSpot(spot: Rect, others: Rect[]): Rect {
-  const r = { ...spot };
-  for (let i = 0; i < 24 && others.some((o) => overlaps(r, o)); i += 1) r.y += 48;
-  return r;
 }
 
 /**
@@ -98,24 +94,34 @@ export function addObjectByClick(
   const { stage, selection, defaultRouting } = editor.getState();
   const probeMade = make(item, stage, { x: 0, y: 0 });
   if (!probeMade) return;
-  const w = item.readyMade ? 216 : boxWidth(probeMade.nodes[0]);
-  const others = rf.getNodes().filter((n) => !n.id.startsWith('ghost:')).map(nodeRect);
+  // The object's own layout at (0, 0): one box, or a ready-made group kept together.
+  const probeRects = rectsAt(probeMade.nodes, { x: 0, y: 0 });
+  const groupW = Math.max(...probeRects.map((r) => r.x + r.w));
+  const groupH = Math.max(...probeRects.map((r) => r.y + r.h));
+  const probeOrigin = { x: Math.min(...probeMade.nodes.map((n) => n.x)), y: Math.min(...probeMade.nodes.map((n) => n.y)) };
+  const entryProbe = probeMade.nodes.length > 1 ? entryNode(probeMade) : probeMade.nodes[0];
+  const entryRect = stageBoxRect(entryProbe);
   const anchorId = selection.nodeIds.length === 1 ? selection.nodeIds[0] : null;
   const anchor = anchorId ? rf.getNode(anchorId) : undefined;
-  let spot: Rect;
+  // Where the group's top-left corner should go: its first box right of the selected box, level
+  // with it; with nothing (or several) selected, the group centred in the view.
+  let wanted: { x: number; y: number };
   if (anchor) {
     const a = nodeRect(anchor);
-    spot = { x: a.x + a.w + GAP_ACROSS, y: a.y + (a.h - BOX_ESTIMATED_H) / 2, w, h: BOX_ESTIMATED_H };
+    const entryTop = entryRect.y - probeOrigin.y;
+    wanted = { x: a.x + a.w + GAP_ACROSS - (entryRect.x - probeOrigin.x), y: a.y + (a.h - entryRect.h) / 2 - entryTop };
   } else {
     const box = canvas?.getBoundingClientRect();
     const centre = box
       ? rf.screenToFlowPosition({ x: box.left + box.width / 2, y: box.top + box.height / 2 })
       : { x: 200, y: 120 };
-    spot = { x: centre.x - w / 2, y: centre.y - BOX_ESTIMATED_H / 2, w, h: BOX_ESTIMATED_H };
+    wanted = { x: centre.x - groupW / 2, y: centre.y - groupH / 2 };
   }
-  spot = freeSpot(spot, others);
-  const x = snap ? snapToGrid(spot.x) : Math.round(spot.x);
-  const y = snap ? snapToGrid(spot.y) : Math.round(spot.y);
+  // The nearest free slot, 48 px clear of every box (freeSlot.ts).
+  const free = freeOffsetFor(rectsAt(probeMade.nodes, wanted), stage);
+  const topLeft = { x: wanted.x + free.dx, y: wanted.y + free.dy };
+  const x = (snap ? snapToGrid(topLeft.x) : Math.round(topLeft.x)) - probeOrigin.x;
+  const y = (snap ? snapToGrid(topLeft.y) : Math.round(topLeft.y)) - probeOrigin.y;
   const made = make(item, stage, { x, y });
   if (!made) return;
   const node = made.nodes.length > 1 ? entryNode(made) : made.nodes[0];
@@ -123,7 +129,9 @@ export function addObjectByClick(
   if (anchorId) {
     next = connect(next, { sourceId: anchorId, targetId: node.id, routing: defaultRouting }).stage;
   }
-  editor.apply(`add ${lowerFirst(item.name)}`, () => next, {
+  const label = `add ${lowerFirst(item.name)}`;
+  editor.apply(label, () => next, {
+    coalesce: notePlaced(label, made.nodes.map((n) => n.id)),
     select:
       made.nodes.length > 1
         ? { nodeIds: made.nodes.map((n) => n.id), connectorIds: made.connectors.map((c) => c.id) }
@@ -131,15 +139,5 @@ export function addObjectByClick(
     editTitle: made.nodes.length > 1 ? undefined : node.id,
     animateMs: 120,
   });
-  // Bring the new box into view if it landed outside it.
-  window.requestAnimationFrame(() => {
-    const vp = rf.getViewport();
-    const el = canvas?.getBoundingClientRect();
-    if (!el) return;
-    const sx = x * vp.zoom + vp.x;
-    const sy = y * vp.zoom + vp.y;
-    if (sx < 0 || sy < 0 || sx + w * vp.zoom > el.width || sy + BOX_ESTIMATED_H * vp.zoom > el.height) {
-      rf.setCenter(x + w / 2, y + BOX_ESTIMATED_H / 2, { zoom: vp.zoom, duration: 240 });
-    }
-  });
+  // FlowCanvas pans gently to the new boxes once they are measured and settled.
 }
