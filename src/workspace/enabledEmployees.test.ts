@@ -234,7 +234,7 @@ describe('14.6: disable a live one with open work; the counts match the Inbox, t
     const david = { id: 'david-patel' };
     const requests = requestsFor(david, r.cases, AT).filter((x) => x.caseId === 'S2P-6106' && x.toRoleId === 'ap-lead');
     expect(requests).toHaveLength(preview.handedOver.length);
-    expect(requests[0].text).toMatch(/^Carry this out by hand: .+\. Exceptions analyst is disabled\.$/);
+    expect(requests[0].text).toMatch(/^Carry this out by hand: .+\. Exceptions analyst was disabled on Tue 17 Nov at 10:42\.$/);
     const davidInfo = queueFor(david, r.cases, AT).information.filter((c) => c.enablement?.kind === 'disabled-notice');
     expect(davidInfo).toHaveLength(1);
     expect(davidInfo[0].summary).toMatch(/Morgan Ellis \(Admin\) disabled the Exceptions analyst for Norvik at 10:42\. Reason: Matching errors under review\. 1 open case handed to AP lead, 2 steps in 1 flow now done by hand, 0 proposals withdrawn\./);

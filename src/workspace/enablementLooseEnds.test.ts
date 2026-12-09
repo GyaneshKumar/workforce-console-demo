@@ -121,7 +121,7 @@ describe('Kiran 14.3 points 4 and 5: work carried out by hand, and requests it r
 
   it('the handover request is marked as carrying out the disabled one\'s work', () => {
     expect(carryOut.toRoleId).toBe('ap-lead');
-    expect(carryOut.text).toMatch(/^Carry this out by hand: .*Exceptions analyst is disabled\.$/);
+    expect(carryOut.text).toMatch(/^Carry this out by hand: .*Exceptions analyst was disabled on [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2} at \d{2}:\d{2}\.$/);
     expect(isDisabled(EXCEPTIONS)).toBe(true);
   });
 

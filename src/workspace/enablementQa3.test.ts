@@ -169,8 +169,8 @@ describe('QA 3: after a resume the mode is "proposes only" everywhere, from one 
 describe('QA 4: information items are not cases to decide', () => {
   const notices = off.cases.filter((c) => c.enablement?.kind === 'disabled-notice');
 
-  it('S2P-6110 and S2P-6111 read "For your information" with nobody deciding, never "In progress" or "Controller"', () => {
-    expect(notices).toHaveLength(2);
+  it('the one notice, S2P-6110, reads "For your information" with nobody deciding, never "In progress" or "Controller"', () => {
+    expect(notices).toHaveLength(1);
     for (const c of notices) {
       expect(caseScreenState(c).text).toBe('For your information');
       expect(caseScreenState(c).state).toBe('Resolved');
@@ -193,5 +193,41 @@ describe('QA 5 and 8: wording', () => {
     expect(enabledForOrganisationLine(startSetup())).toMatch(/^Nothing is enabled for Norvik yet\./);
     expect(dayZeroView('s2p-employees', startSetup(), 'morgan-ellis').enabledLine).toMatch(/^Nothing is enabled for Norvik yet\./);
     expect(dayZeroView('inbox', startSetup(), 'morgan-ellis').enabledLine).toBeUndefined();
+  });
+});
+
+import { queueFor } from '../access/queue';
+import { applyLiveAccess, resetLiveAccess, seededAssignments } from '../access/liveAccess';
+
+describe('QA noor2 item 2: the disabled notice and the hand-over request after a resume', () => {
+  it('one notice per person: the Admin, the AP lead holder and the Controller (owner) each see it once', () => {
+    const notices = off.cases.filter((c) => c.enablement?.kind === 'disabled-notice');
+    expect(notices.map((c) => c.id)).toEqual(['S2P-6110']);
+    for (const id of ['morgan-ellis', 'david-patel', 'claire-bennett']) {
+      const seen = queueFor({ id }, off.cases, AT).information.filter((c) => c.enablement?.kind === 'disabled-notice');
+      expect(seen.map((c) => c.id), id).toEqual(['S2P-6110']);
+    }
+    expect(notices[0].summary).toMatch(/^Morgan Ellis \(Admin\) disabled the Exceptions analyst for Norvik at 10:42\. Reason: Matching rules under review\./);
+  });
+
+  it('a person who holds both the role it ran under and its owner role sees the notice once', () => {
+    const seeded = seededAssignments();
+    const controller = seeded.find((a) => a.roleId === 'controller')!;
+    expect(seeded.some((a) => a.personId === 'david-patel' && a.roleId === 'ap-lead')).toBe(true);
+    applyLiveAccess([...seeded, { ...controller, personId: 'david-patel' }], []);
+    try {
+      const seen = queueFor({ id: 'david-patel' }, off.cases, AT).information.filter((c) => c.enablement?.kind === 'disabled-notice');
+      expect(seen).toHaveLength(1);
+    } finally {
+      resetLiveAccess();
+    }
+  });
+
+  it('the hand-over request says when it was disabled, which stays true after it is enabled and resumed', () => {
+    const text = (cases: typeof off.cases) => cases.find((c) => c.id === 'S2P-6106')!.requests!.find((r) => r.carryOutFor === EXCEPTIONS)!.text;
+    expect(text(off.cases)).toMatch(/\. Exceptions analyst was disabled on Tue 17 Nov at 10:42\.$/);
+    expect(text(on.cases)).toBe(text(off.cases));
+    expect(text(on.cases)).not.toMatch(/is disabled/);
+    expect(resumed.stops.employees).not.toContain(EXCEPTIONS);
   });
 });

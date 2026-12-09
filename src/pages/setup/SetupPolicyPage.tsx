@@ -623,6 +623,24 @@ export const SetupPolicyPage: React.FC<SetupPolicyPageProps> = ({ setup, personI
                     </span>
                   )}
                 </div>
+                {/* QA noor2 item 3: from the start of the stage, before any row is confirmed, the version card says sending is blocked and where the gap is. */}
+                {chainBlock && !loadedById && (
+                  <p data-policy-gap-note className="mt-2.5 text-[13px] font-semibold" style={{ color: 'var(--wc-bad)' }}>
+                    Must be filled first: {roleName(chainBlock.roleId)}. Version 1 cannot be sent for review until the {roleName(chainBlock.roleId)} role has a holder.{' '}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const card = document.querySelector<HTMLElement>('[data-policy-gap]');
+                        card?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+                        card?.querySelector<HTMLElement>('button:not([disabled])')?.focus({ preventScroll: true });
+                      }}
+                      className="underline underline-offset-4 cursor-pointer"
+                      style={{ color: 'var(--wc-primary)' }}
+                    >
+                      Show the gap
+                    </button>
+                  </p>
+                )}
                 <dl className="mt-3 grid grid-cols-[100px_1fr] gap-x-2.5 gap-y-2 text-[13px]">
                   <dt style={muted}>Pre-filled from</dt>
                   <dd>The ERP's approval set-up, by document type and amount band</dd>
