@@ -181,7 +181,7 @@ export function runSetupTourMove(state: SetupState, move: SetupTourMove, personI
     }
     case 'setup-resend-sent-back': {
       const { roleId, scopeFrom } = SETUP_TOUR_SEND_BACK;
-      if (state.people.requests[roleId]?.status !== 'sent-back') return refuse('Nothing sent back.');
+      if (state.people.requests[roleId]?.status !== 'sent-back') return refuse('No owner asked for a change.');
       const changed = changeRoleScopeSource(state, personId, roleId, scopeFrom);
       return resendAccessRequest(changed.ok ? changed.next : state, personId, roleId);
     }

@@ -280,8 +280,9 @@ const LATER: AfterStep = { state: 'later' };
  * entry (caseView.test.ts checks it).
  */
 export const AFTER_OUTCOME: Record<string, readonly [AfterStep, AfterStep]> = {
-  // PR 17: the customs broker files the claim; the case is being carried out until the refund arrives.
-  'file-refund-claim': [LATER, LATER],
+  // Rohan 4.1: the analyst sends the post summary correction to the customs broker at the decision,
+  // so the claim is filed (step 4 done); the case is carried out until the refund arrives.
+  'file-refund-claim': [DONE, LATER],
   'accept-declared-origin': both(notNeeded(`${S2P_STORY.po4471.entrySummary.declaredOrigin} origin was accepted`)),
   'reject-bank-change': both(notNeeded('the change was rejected')),
   'reject-supplier': both(notNeeded('the supplier was rejected')),

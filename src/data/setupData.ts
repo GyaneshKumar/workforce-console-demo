@@ -4173,7 +4173,7 @@ export function sendAccessRequests(state: SetupState, personId: string): SetupSt
 
 /** "Propose again as it is", after a request came back: the same proposal, or with the Admin's changes. */
 export function resendAccessRequest(state: SetupState, personId: string, roleId: RoleId): SetupStep {
-  if (state.people.requests[roleId]?.status !== 'sent-back') return refuse('Only a request sent back can be proposed again.');
+  if (state.people.requests[roleId]?.status !== 'sent-back') return refuse('Only a request its owner asked to change can be proposed again.');
   return sendAccessRequest(state, personId, roleId);
 }
 
@@ -4324,7 +4324,7 @@ export function decideAccessRequest(
       ok: true,
       next: bumped(state, { requests: { ...state.people.requests, [roleId]: next } }),
       log: {
-        event: `${personWithRole(personId)} sent the ${roleName(roleId)} request back to ${personName(request.sentById)} on ${request.id}. Reason: ${trimmed.replace(/[.\s]+$/, '')}. Outcome: Nobody gets the ${roleName(roleId)} role yet. ${personName(request.sentById)} proposes it again or withdraws it.`,
+        event: `${personWithRole(personId)} asked ${personName(request.sentById)} to change the ${roleName(roleId)} request on ${request.id}. Reason: ${trimmed.replace(/[.\s]+$/, '')}. Outcome: Nobody gets the ${roleName(roleId)} role yet. ${personName(request.sentById)} proposes it again or withdraws it.`,
         timestamp: peopleTime(state),
       },
     };
@@ -5035,7 +5035,7 @@ export function proposeAssignment(state: SetupState, personId: string, proposal:
 export function withdrawAssignmentRefusal(state: SetupState, personId: string, caseId: string): string | null {
   const c = state.digital.assignments.find((a) => a.id === caseId);
   if (!c) return 'No such case.';
-  if (c.status !== 'waiting' && c.status !== 'sent-back') return 'Only a proposal that waits for the role owner, or one sent back, can be withdrawn.';
+  if (c.status !== 'waiting' && c.status !== 'sent-back') return 'Only a proposal that waits for the role owner, or one its owner asked to change, can be withdrawn.';
   if (!setupHolds(state, personId, 'admin')) return 'Only an Admin withdraws a proposal.';
   return null;
 }
@@ -5441,7 +5441,7 @@ export function completeDigitalRefusal(state: SetupState): string | null {
   if (assignments.some((a) => a.status === 'waiting')) return 'Waiting for the role owner to decide.';
   // QA: a proposal sent back waits for the Admin to propose it again or withdraw it.
   const sentBack = assignments.find((a) => a.status === 'sent-back' && latestAssignment(state, a.employeeId)?.id === a.id);
-  if (sentBack) return `${sentBack.id} was sent back and waits for the Admin: propose it again or withdraw it.`;
+  if (sentBack) return `${sentBack.id} waits on the Admin for a change: propose it again or withdraw it.`;
   if (!assignments.some((a) => a.status === 'approved')) return 'Nothing is assigned yet. A role owner approves at least one digital employee to continue.';
   return null;
 }
@@ -6353,7 +6353,7 @@ export function setupWaitingFor(state: SetupState, personId: string, log: LogCha
       const request = state.people.requests[roleId];
       if (request?.status === 'sent-back' && sendAccessRequestRefusal(state, personId, roleId) === null) {
         const owner = request.decidedById ? personName(request.decidedById) : roleName(accessRequestDeciderRoleId(roleId));
-        items.push({ id: request.id, title: `${owner} sent ${roleName(roleId)} back: change and propose again?`, stageId: 'people' });
+        items.push({ id: request.id, title: `${owner} asked for a change to ${roleName(roleId)}: change it and propose again?`, stageId: 'people' });
       }
     }
   }
@@ -6685,7 +6685,7 @@ export function runSetupTourAction(state: SetupState, action: SetupTourAction, l
         return [
           (s) => {
             const { roleId, scopeFrom } = SETUP_TOUR_SEND_BACK;
-            if (s.people.requests[roleId]?.status !== 'sent-back') return refuse('Nothing sent back.');
+            if (s.people.requests[roleId]?.status !== 'sent-back') return refuse('No owner asked for a change.');
             const admin = setupTourActorId(s, 'first-admin');
             const changed = changeRoleScopeSource(s, admin, roleId, scopeFrom);
             return resendAccessRequest(changed.ok ? changed.next : s, admin, roleId);

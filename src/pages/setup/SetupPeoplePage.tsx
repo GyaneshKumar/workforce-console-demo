@@ -296,7 +296,7 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
           label={figures.rolesApproved === 0 ? `with a set-up account can sign in; nobody approved yet (${figures.read} read)` : `people can sign in (${figures.read} read)`}
         />
         <Figure value={figures.waiting} label="requests waiting on an owner" tone={figures.waiting ? 'amber' : undefined} />
-        <Figure value={figures.sentBack} label={isAdmin ? 'sent back to you' : 'sent back'} tone={figures.sentBack ? 'bad' : undefined} />
+        <Figure value={figures.sentBack} label={isAdmin ? 'owners asked you to change' : 'asked to change'} tone={figures.sentBack ? 'bad' : undefined} />
         <Figure value={figures.noRole} label="people in kept groups with no role" />
       </div>
 

@@ -149,7 +149,7 @@ describe('receiveEvidence (for R7)', () => {
         {
           at: '14:10',
           actor: { kind: 'digital', employeeId: 'emp-trade-compliance-analyst', runningUnderRoleId: 'trade-compliance-lead' },
-          text: "received Tembusu's origin evidence and returned the case. The evidence supports Malaysia origin.",
+          text: "received Tembusu's origin evidence and put it on the case, which needs a decision again. The evidence supports Malaysia origin.",
         },
       ],
     });

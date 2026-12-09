@@ -1721,6 +1721,8 @@ export default function App() {
       ...(pending.callBack ? { callBack: pending.callBack } : {}),
     });
     if (!result || !result.ok) return;
+    // PR 17 QA: a notice about the case before the decision (the evidence arrived) is no longer true.
+    setDemoToast(null);
     // K9: only an approval applies a configuration change; a rejection leaves the version in use.
     if (pending.kind === 'carry-out' && target.configChange) applyApprovedConfigChange(target, pending.person, pending.roleId);
     // EO-05: the owner's case for a joiner or a widened scope decides the People and access request.

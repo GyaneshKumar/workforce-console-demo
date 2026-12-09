@@ -260,7 +260,7 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
       const owner = request.decidedById ? personName(request.decidedById) : roleName(setupRequestDecider(state, roleId).roleId);
       items.push({
         id: request.id, kind: 'sent-back', inboxKind: 'request', stageId: 'people',
-        question: `${owner} sent ${roleName(roleId)} back: change and propose again?`,
+        question: `${owner} asked for a change to ${roleName(roleId)}: change it and propose again?`,
         sentLine: `${request.decidedById ? setupPersonWithLabel(state, request.decidedById) : owner}${request.decidedAt ? ` · ${request.decidedAt}` : ''}`,
         timer: null, record: null, roleId,
         deciderIds: whoMay(state, (p) => sendAccessRequestRefusal(state, p, roleId) === null), waitsOnRoleId: 'admin',
@@ -314,7 +314,7 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
       const by = a.decidedById ? setupPersonWithLabel(state, a.decidedById) : roleName(setupRequestDecider(state, a.roleId).roleId);
       items.push({
         id: a.id, kind: 'agent-assignment', inboxKind: 'request', stageId: 'digital-employees',
-        question: `${a.decidedById ? personName(a.decidedById) : 'The owner'} sent the ${name} back: change and propose again?`,
+        question: `${a.decidedById ? personName(a.decidedById) : 'The owner'} asked for a change to the ${name}: change it and propose again?`,
         sentLine: by, timer: null, record: null, roleId: a.roleId, assignmentId: a.id,
         deciderIds: whoMay(state, (p) => p === ADMIN), waitsOnRoleId: 'admin',
         // Worded for the proposer: who sent it back and why, never as if the Admin owned the role.
@@ -545,7 +545,7 @@ export function setupWhyLine(item: SetupInboxItem): string {
     case 'people':
       return `You hold ${roleName(item.waitsOnRoleId ?? 'controller')}, which decides who holds the ${item.roleId ? roleName(item.roleId) : ''} role.`;
     case 'sent-back':
-      return 'You sent this request. Its owner sent it back to you with a reason.';
+      return 'You sent this request. Its owner asked you to change it, with a reason.';
     case 'gap':
       return `You own the ${item.roleId ? roleName(item.roleId) : ''} role, which nobody holds.`;
     case 'go-live':

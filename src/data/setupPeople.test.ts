@@ -184,7 +184,7 @@ describe('People (K16): the role owner edits, approves or sends back', () => {
     expect(peopleRowState(s, 'buyer')).toBe('sent-back');
     expect(s.people.requests.buyer?.reason).toBe('Scope buyers by category');
     expect(peopleFigures(s).sentBack).toBe(1);
-    expect(setupWaitingFor(s, MORGAN).some((i) => /Owen Carter sent Buyer back/.test(i.title))).toBe(true);
+    expect(setupWaitingFor(s, MORGAN).some((i) => /Owen Carter asked for a change to Buyer/.test(i.title))).toBe(true);
     const before = proposedPeople(s, 'buyer').find((p) => p.key === 'buyer-na-2')?.scope.categories;
     s = done(changeRoleScopeSource(s, MORGAN, 'buyer', 'category'));
     expect(proposedPeople(s, 'buyer').find((p) => p.key === 'buyer-na-2')?.scope.categories).not.toEqual(before);

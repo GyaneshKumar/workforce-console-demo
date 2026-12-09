@@ -394,7 +394,7 @@ const SEND_BACK_FOR_DOCUMENTS: OutcomeDef = {
   resultState: 'Sent back',
   activity: (actor, reason, at) => [
     { at, actor: ONBOARDING, text: `asked ${KESTREL.supplier} for what is missing. The first order keeps waiting.` },
-    { at, actor: person(actor), text: `sent the case back for documents: ${clause(reason)}.` },
+    { at, actor: person(actor), text: `asked for documents before deciding: ${clause(reason)}.` },
   ],
 };
 
@@ -464,7 +464,7 @@ const SEND_BACK_TO_BUYER: OutcomeDef = {
     {
       at,
       actor: person(actor),
-      text: `sent ${poOf(s).number} back to ${s.caseId === PO_4517.caseId ? poOf(s).backTo : BUYER} to change: ${clause(reason)}. Nothing is issued.`,
+      text: `asked ${s.caseId === PO_4517.caseId ? poOf(s).backTo : BUYER} to change ${poOf(s).number}: ${clause(reason)}. Nothing is issued.`,
     },
   ],
 };
@@ -522,7 +522,7 @@ const SEND_CLAIM_BACK: OutcomeDef = {
   availableWhen: () => ({ ok: true }),
   resultState: 'Sent back',
   activity: (actor, reason, at) => [
-    { at, actor: person(actor), text: `sent the case back to the Trade compliance analyst: ${clause(reason)}.` },
+    { at, actor: person(actor), text: `asked the Trade compliance analyst for a revised claim: ${clause(reason)}.` },
   ],
 };
 
@@ -727,10 +727,10 @@ export const SOURCING_RECOMMENDATION: CaseTypeDef = {
       buttonLabel: 'Send back for another quote',
       kind: 'send-back',
       reasonRequired: true,
-      sentence: () => 'The Sourcing analyst asks for one more quote and returns the case within five working days.',
+      sentence: () => 'The Sourcing analyst asks for one more quote and brings the case back within five working days.',
       availableWhen: () => ({ ok: true }),
       resultState: 'Sent back',
-      activity: (actor, reason, at) => [{ at, actor: person(actor), text: `sent the recommendation back for another quote: ${clause(reason)}.` }],
+      activity: (actor, reason, at) => [{ at, actor: person(actor), text: `asked for another quote: ${clause(reason)}.` }],
     },
     {
       id: 'reject-recommendation',
@@ -783,7 +783,7 @@ export const DRAFT_PO_CONFIRMATION: CaseTypeDef = {
       sentence: () => 'The drafts return to the Buying assistant with your note.',
       availableWhen: () => ({ ok: true }),
       resultState: 'Sent back',
-      activity: (actor, reason, at) => [{ at, actor: person(actor), text: `sent the drafts back to the Buying assistant: ${clause(reason)}. Nothing is issued.` }],
+      activity: (actor, reason, at) => [{ at, actor: person(actor), text: `asked the Buying assistant to change the drafts: ${clause(reason)}. Nothing is issued.` }],
     },
     {
       id: 'reject-drafts',
@@ -993,7 +993,7 @@ export const OUTCOME_ON_SCREEN: Record<string, OutcomeOnScreen> = {
   'reject-purchase-order': { what: 'purchase order rejected' },
   // Claim from the supplier (raised from S2P-6105)
   'claim-from-supplier': { what: `duty claimed from ${SUPPLIER}`, by: 'Exceptions analyst' },
-  'send-back-to-analyst': { what: 'claim sent back', waitingOn: { who: 'the Trade compliance analyst', what: 'a revised claim' } },
+  'send-back-to-analyst': { what: 'revised claim asked for', waitingOn: { who: 'the Trade compliance analyst', what: 'a revised claim' } },
   'do-not-claim': { what: `duty not claimed from ${SUPPLIER}` },
   // Duplicate invoice
   'confirm-duplicate': { what: 'duplicate confirmed' },
@@ -1138,7 +1138,7 @@ export function receiveEvidence(state: CaseState, atIso: string): EvidenceReceiv
       {
         at: atIso.slice(11, 16),
         actor: TRADE_ANALYST,
-        text: `received ${SUPPLIER}'s origin evidence and returned the case. The evidence supports ${CLAIMED_ORIGIN} origin.`,
+        text: `received ${SUPPLIER}'s origin evidence and put it on the case, which needs a decision again. The evidence supports ${CLAIMED_ORIGIN} origin.`,
       },
     ],
   };
