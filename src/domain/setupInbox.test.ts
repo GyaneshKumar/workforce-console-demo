@@ -103,7 +103,7 @@ describe('IN-01: set-up approvals are Inbox items', () => {
     expect(setupInboxCount(s, owner)).toBe(before - 1);
     const admin = setupInboxFor(s, MORGAN);
     expect(admin.map((i) => [i.kind, i.inboxKind])).toEqual([['sent-back', 'request']]);
-    expect(admin[0].question).toMatch(/sent Buyer back: change and propose again\?$/);
+    expect(admin[0].question).toMatch(/asked for a change to Buyer: change it and propose again\?$/);
   });
 
   it('stages 7 and 8, and after go-live: screening, assignment, dry run, stop test, signatures, carrying out, observing, first review and move-up', () => {

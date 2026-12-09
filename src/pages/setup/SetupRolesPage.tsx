@@ -39,6 +39,7 @@ import {
   sendConflictToDecider,
   sendMappingForApproval,
   sendMappingRefusal,
+  topRoleByContractLine,
   setGroupKeep,
   setGroupScope,
   setRolesStep,
@@ -48,7 +49,7 @@ import {
   setupMappedRoleIds,
   roleRequestDeciderSummary,
   setupRoleGaps,
-  setupRoleGapText,
+  setupRoleGapLines,
   setupPersonWithLabel,
   suggestedGroupIds,
   translateGroup,
@@ -911,8 +912,9 @@ const Translate: React.FC<{
           <p style={{ color: 'var(--wc-muted)' }}>
             {setupRoleGaps(setup).length === 0
               ? 'Every role in the role map has a holder.'
-              : `${setupRoleGapText(setup)}. Keep a group for each, or accept the gap in stage 8.`}
+              : null}
           </p>
+          {setupRoleGaps(setup).length > 0 && <GapLines lines={setupRoleGapLines(setup)} />}
         </Card>
         <div data-tour="tour-setup-conflict">
           <Card title="People who would hold conflicting roles" count={mapping.conflicts.length} tone="bad" next={mapping.conflicts.length > 0}>
@@ -923,6 +925,12 @@ const Translate: React.FC<{
                 <p style={{ color: 'var(--wc-muted)' }}>
                   Blocks sending. The sponsor, {personName(conflictDeciderId())}, decides; the first administrator cannot choose.
                 </p>
+                {cautionedConflictGroups(setup, mapping.conflicts).map(({ groupId, roleId, caution, people }) => (
+                  <p key={groupId} data-testid="conflict-from-caution" style={{ color: 'var(--wc-accent-ink)' }}>
+                    {groupId} gives {roleName(roleId)} to {people} people, and its suggestion was doubtful: {caution.replace(/^check: /, '')}. This conflict comes from that translation, not from a group left
+                    out. Choose &quot;People only, no role&quot; for {groupId} to remove it.
+                  </p>
+                ))}
                 {mapping.conflicts.map((x) => (
                   <ConflictCard key={x.key} setup={setup} personId={personId} conflict={x} onStep={onStep} />
                 ))}
@@ -1027,6 +1035,8 @@ const MappingFooter: React.FC<{
         ) : (
           <span style={{ color: 'var(--wc-muted)' }}>{mappingSummary(setup)}.</span>
         )}
+        {/* Kiran section 13: the top role is never empty; the sponsor holds it, as named in the contract. */}
+        {topRoleByContractLine(setup) && <span className="block mt-1 font-semibold">{topRoleByContractLine(setup)}</span>}
       </p>
       {mapping === 'draft' ? (
         <button
@@ -1159,8 +1169,9 @@ const IamRoles: React.FC<{
           <p style={{ color: 'var(--wc-muted)' }}>
             {setupRoleGaps(setup).length === 0
               ? 'Every role has a holder.'
-              : `${setupRoleGapText(setup)}. Request them in ${tool}, or accept the gap in stage 8.`}
+              : null}
           </p>
+          {setupRoleGaps(setup).length > 0 && <GapLines lines={setupRoleGapLines(setup, `request them in ${tool}`)} />}
         </Card>
         <Card title="Roles with a holder but no cover" count={mapping.noCover.length} tone="amber">
           <p style={{ color: 'var(--wc-muted)' }}>
@@ -1176,6 +1187,29 @@ const IamRoles: React.FC<{
 };
 
 /* ---------- Page ---------- */
+
+/**
+ * QA PR 17 (no holder, item 6): a conflict that arises because a group with a doubtful suggestion
+ * (the finance mail list) was translated to a role, said so, with the one change that removes it.
+ */
+function cautionedConflictGroups(setup: SetupState, conflicts: readonly { groupIds: readonly string[] }[]): { groupId: string; roleId: RoleId; caution: string; people: number }[] {
+  const ids = [...new Set(conflicts.flatMap((c) => c.groupIds))];
+  return ids.flatMap((groupId) => {
+    const sug = SETUP_GROUP_SUGGESTIONS[groupId];
+    const roleId = setup.groups[groupId]?.roleId;
+    if (!sug?.caution || !roleId || roleId !== sug.roleId) return [];
+    return [{ groupId, roleId, caution: sug.caution, people: setupMapping(setup).people.filter((p) => p.groupIds.includes(groupId)).length }];
+  });
+}
+
+/** Kiran section 13: one line per role gap, with what to do about it. */
+const GapLines: React.FC<{ lines: string[] }> = ({ lines }) => (
+  <ul className="mt-1 grid gap-1.5 list-disc pl-4" style={{ color: 'var(--wc-muted)' }}>
+    {lines.map((l) => (
+      <li key={l}>{l}</li>
+    ))}
+  </ul>
+);
 
 export const SetupRolesPage: React.FC<SetupRolesPageProps> = ({ setup, personId, statusOf, onStep, onOpenStage, onUpdate }) => {
   const editRefusal = mappingEditRefusal(setup, personId);

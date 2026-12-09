@@ -138,10 +138,22 @@ export interface TourWork {
   cancel(): void;
 }
 
-export function createTourWork(onChange: (line: string | null) => void): TourWork {
+/** No step is carried out for longer than this: then the work ends and Next is available again. */
+export const TOUR_WORK_LIMIT_MS = 15000;
+
+export function createTourWork(
+  onChange: (line: string | null) => void,
+  onTimeout: () => void = () => {},
+  limitMs = TOUR_WORK_LIMIT_MS,
+): TourWork {
   let token = 0;
   let line: string | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
   const set = (next: string | null) => {
+    if (timer !== null && next === null) {
+      clearTimeout(timer);
+      timer = null;
+    }
     if (next === line) return;
     line = next;
     onChange(next);
@@ -154,6 +166,14 @@ export function createTourWork(onChange: (line: string | null) => void): TourWor
       if (line !== null) return null;
       token += 1;
       set(what);
+      const mine = token;
+      timer = setTimeout(() => {
+        timer = null;
+        if (mine !== token || line === null) return;
+        token += 1;
+        set(null);
+        onTimeout();
+      }, limitMs);
       return token;
     },
     isCurrent(t) {

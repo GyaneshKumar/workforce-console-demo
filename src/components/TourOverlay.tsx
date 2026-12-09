@@ -15,6 +15,8 @@ interface TourOverlayProps {
    * (Iris, 8 December, tours and Logs; the same card for every tour).
    */
   onBackToHome: () => void;
+  /** QA no-holder 3, item 4: the closing card's own action, first (the set-up tour before go-live). */
+  completionAction?: { label: string; onSelect: () => void };
   /**
    * IN-01: the element a step highlights when the step itself cannot name it (the new row of an
    * Inbox item); null falls back to `targetId` and `targetHeadings`.
@@ -102,6 +104,7 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
   onPickAnotherTour,
   onClose,
   onBackToHome,
+  completionAction,
   resolveTarget,
 }) => {
   const resolveRef = useRef(resolveTarget);
@@ -492,11 +495,21 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
             </p>
 
             <div className="flex flex-wrap items-center gap-2 pt-1">
+              {completionAction && (
+                <button
+                  ref={primaryRef}
+                  type="button"
+                  onClick={completionAction.onSelect}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-semibold wc-btn-primary cursor-pointer whitespace-nowrap"
+                >
+                  {completionAction.label}
+                </button>
+              )}
               <button
-                ref={primaryRef}
+                ref={completionAction ? undefined : primaryRef}
                 type="button"
                 onClick={onBackToHome}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-semibold wc-btn-primary cursor-pointer whitespace-nowrap"
+                className={`inline-flex items-center gap-1.5 px-4 py-2 text-[13px] whitespace-nowrap cursor-pointer ${completionAction ? 'font-medium wc-btn-secondary' : 'font-semibold wc-btn-primary'}`}
               >
                 Back to Home
               </button>

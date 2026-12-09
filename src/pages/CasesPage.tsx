@@ -1,23 +1,26 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronRight, Search } from 'lucide-react';
-import { IN_PROGRESS_FILTER_STATUSES, TO_DECIDE_STATUS } from '../data/access/caseNames';
+import { TO_DECIDE_STATUS } from '../data/access/caseNames';
 import { PEOPLE } from '../data/mockData';
-import {
-  caseFilterCounts,
-  S2P_MORE_RESOLVED_IDS,
-  timeLeftHours,
-  timeLeftLabel,
-  type CaseFilterCounts,
-} from '../data/s2pCases';
+import { S2P_MORE_RESOLVED_IDS, timeLeftHours, timeLeftLabel } from '../data/s2pCases';
 import { money } from '../data/s2pStory';
-import type { CaseStatusName, S2PStage } from '../types/access';
+import type { S2PStage } from '../types/access';
 import { FlowId, OperationalCase, PersonProfile } from '../types/console';
-import { RETURNED_FILTER_HELP, decidesCell, isOwnCase, matchesSearch, questionSubline, stagesOf, stateCell } from '../utils/casesList';
+import { decidesCell, isOwnCase, matchesSearch, questionSubline, stagesOf, stateCell } from '../utils/casesList';
 import { casesVisibleTo } from '../utils/visibleCases';
+import {
+  SCREEN_STATES,
+  SCREEN_STATE_HELP,
+  SCREEN_TONE_CHIP,
+  SCREEN_TONE_DOT,
+  caseScreenState,
+  screenStateCounts,
+  type ScreenState,
+} from '../utils/caseView';
 
 // The Cases list (iris-ui-ux.md UI-05, cases.png; rohan-s2p-process.md section 3.4).
 // The list holds only cases the person may open (`casesVisibleTo`). Counts come from
-// `caseFilterCounts` over the same rows, after the stage and search filters, so each pill
+// `screenStateCounts` over the same rows, after the stage and search filters, so each pill
 // equals what that filter shows. The 57 resolved match exceptions sit behind the
 // "57 more resolved this week · Show all" footer and are counted in it.
 
@@ -34,31 +37,19 @@ interface CasesPageProps {
   rehearsalCases?: OperationalCase[] | null;
 }
 
-type StatusFilter = 'Needs a person' | 'In progress' | 'Sent back' | 'Returned' | 'Resolved' | 'All';
+type StatusFilter = ScreenState | 'All';
 
-const STATUS_FILTERS: { id: StatusFilter; count: keyof CaseFilterCounts }[] = [
-  { id: 'Needs a person', count: 'needsAPerson' },
-  { id: 'In progress', count: 'inProgress' },
-  { id: 'Sent back', count: 'sentBack' },
-  { id: 'Returned', count: 'returned' },
-  { id: 'Resolved', count: 'resolved' },
-  { id: 'All', count: 'all' },
-];
+// PR 17: the five states on screen, in the designer's order, then All.
+const STATUS_FILTERS: readonly StatusFilter[] = [...SCREEN_STATES, 'All'];
 
 const ALL_STAGES = 'all';
 
-function matchesStatus(status: CaseStatusName, filter: StatusFilter): boolean {
-  if (filter === 'All') return true;
-  if (filter === 'In progress') return IN_PROGRESS_FILTER_STATUSES.includes(status);
-  return status === filter;
-}
-
-/** Words for an empty filter: "Nothing is sent back right now." */
+/** Words for an empty filter. */
 const EMPTY_FILTER_TEXT: Record<StatusFilter, string> = {
   'Needs a person': 'No case is waiting on a person right now.',
+  'Waiting on others': 'No case is waiting on others right now.',
   'In progress': 'No case is in progress right now.',
-  'Sent back': 'No case has been sent back.',
-  Returned: 'No case has been returned.',
+  'Being carried out': 'No decision is being carried out right now.',
   Resolved: 'No case has been resolved this week.',
   All: 'There are no cases to show.',
 };
@@ -67,20 +58,6 @@ const PILL_STYLE: React.CSSProperties = {
   backgroundColor: 'var(--wc-card)',
   border: '1px solid var(--wc-line-strong)',
   color: 'var(--wc-ink)',
-};
-
-const CHIP_CLASS: Record<ReturnType<typeof stateCell>['tone'], string> = {
-  neutral: 'wc-chip wc-chip-neutral',
-  primary: 'wc-chip wc-chip-primary',
-  ok: 'wc-chip wc-chip-ok',
-  bad: 'wc-chip wc-chip-bad',
-};
-
-const DOT_CLASS: Record<ReturnType<typeof stateCell>['tone'], string> = {
-  neutral: 'wc-dot',
-  primary: 'wc-dot wc-dot-primary',
-  ok: 'wc-dot wc-dot-ok',
-  bad: 'wc-dot wc-dot-bad',
 };
 
 export const CasesPage: React.FC<CasesPageProps> = ({ rehearsalCases = null, flowId, currentUser, cases, setupCases, tourTargetId, onOpenCase }) => {
@@ -116,9 +93,9 @@ export const CasesPage: React.FC<CasesPageProps> = ({ rehearsalCases = null, flo
         .filter((c) => matchesSearch(c, query)),
     [listed, stageFilter, query]
   );
-  const counts = useMemo(() => caseFilterCounts(narrowed), [narrowed]);
+  const counts = useMemo(() => screenStateCounts(narrowed), [narrowed]);
 
-  const matching = narrowed.filter((c) => matchesStatus(c.status, statusFilter));
+  const matching = narrowed.filter((c) => statusFilter === 'All' || caseScreenState(c).state === statusFilter);
   const folded = matching.filter((c) => S2P_MORE_RESOLVED_IDS.has(c.id));
   const shown = showAllResolved ? matching : matching.filter((c) => !S2P_MORE_RESOLVED_IDS.has(c.id));
 
@@ -205,8 +182,8 @@ export const CasesPage: React.FC<CasesPageProps> = ({ rehearsalCases = null, flo
           )}
         </td>
         <td className="py-4 pr-2">
-          <span className={CHIP_CLASS[c.closedOutcome ? 'neutral' : state.tone]} style={{ whiteSpace: 'normal' }}>
-            {state.live && !c.closedOutcome && <span className={DOT_CLASS[state.tone]} aria-hidden="true" />}
+          <span className={SCREEN_TONE_CHIP[c.closedOutcome ? 'neutral' : state.tone]} style={{ whiteSpace: 'normal' }}>
+            {state.live && !c.closedOutcome && <span className={SCREEN_TONE_DOT[state.tone]} aria-hidden="true" />}
             {c.closedOutcome ?? state.label}
           </span>
         </td>
@@ -245,26 +222,27 @@ export const CasesPage: React.FC<CasesPageProps> = ({ rehearsalCases = null, flo
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="group" aria-label="Filter by state" className="flex flex-wrap items-center gap-2">
+        <div role="group" aria-label="Filter by state" className="flex flex-wrap items-center gap-1.5 xl:gap-2">
           {STATUS_FILTERS.map((f) => {
-            const active = statusFilter === f.id;
+            const active = statusFilter === f;
             return (
               <button
-                key={f.id}
+                key={f}
                 type="button"
                 aria-pressed={active}
-                title={f.id === 'Returned' ? RETURNED_FILTER_HELP : undefined}
-                onClick={() => setStatusFilter(f.id)}
-                className="px-3.5 py-1.5 text-[13.5px] font-semibold rounded-full cursor-pointer whitespace-nowrap"
+                data-tour={`cases-filter-${f.toLowerCase().replace(/\s+/g, '-')}`}
+                title={f === 'All' ? undefined : SCREEN_STATE_HELP[f]}
+                onClick={() => setStatusFilter(f)}
+                className="px-3 xl:px-3.5 py-1.5 text-[13px] xl:text-[13.5px] font-semibold rounded-full cursor-pointer whitespace-nowrap"
                 style={{
                   backgroundColor: active ? 'var(--wc-primary)' : 'var(--wc-card)',
                   color: active ? 'var(--wc-card)' : 'var(--wc-ink)',
                   border: `1px solid ${active ? 'var(--wc-primary)' : 'var(--wc-line-strong)'}`,
                 }}
               >
-                {f.id}
+                {f}
                 <span className="ml-2 tabular-nums font-medium" style={{ opacity: active ? 0.85 : 1, color: active ? undefined : 'var(--wc-muted)' }}>
-                  {counts[f.count]}
+                  {counts[f]}
                 </span>
               </button>
             );
@@ -275,7 +253,7 @@ export const CasesPage: React.FC<CasesPageProps> = ({ rehearsalCases = null, flo
               aria-pressed={rehearsalOn}
               onClick={() => setRehearsalOn((v) => !v)}
               data-testid="cases-rehearsal-filter"
-              className="px-3.5 py-1.5 text-[13.5px] font-semibold rounded-full cursor-pointer whitespace-nowrap"
+              className="px-3 xl:px-3.5 py-1.5 text-[13px] xl:text-[13.5px] font-semibold rounded-full cursor-pointer whitespace-nowrap"
               style={{
                 backgroundColor: rehearsalOn ? 'var(--wc-primary)' : 'var(--wc-card)',
                 color: rehearsalOn ? 'var(--wc-card)' : 'var(--wc-ink)',
@@ -313,9 +291,9 @@ export const CasesPage: React.FC<CasesPageProps> = ({ rehearsalCases = null, flo
         </div>
       </div>
 
-      {statusFilter === 'Returned' && (
-        <p className="text-[13.5px]" style={{ color: 'var(--wc-muted)' }} data-testid="cases-returned-help">
-          {RETURNED_FILTER_HELP}
+      {statusFilter !== 'All' && SCREEN_STATE_HELP[statusFilter] && (
+        <p className="text-[13.5px]" style={{ color: 'var(--wc-muted)' }} data-testid="cases-state-help">
+          {SCREEN_STATE_HELP[statusFilter]}
         </p>
       )}
 

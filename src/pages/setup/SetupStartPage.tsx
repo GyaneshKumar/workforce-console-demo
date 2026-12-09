@@ -4,6 +4,7 @@ import { SetupWaitingList } from '../../components/setup/SetupWaitingList';
 import { StageCircle } from '../../components/setup/StageRibbon';
 import { StageWhoActs } from '../../components/setup/StageWhoActs';
 import { RoleMap } from '../../components/setup/RoleMap';
+import { ExceptionHoldersCard } from '../../components/setup/ExceptionHoldersCard';
 import {
   GO_LIVE_STARTS,
   OWNERS_NAMED_IN_STAGE,
@@ -191,6 +192,7 @@ export const SetupStartPage: React.FC<SetupStartPageProps> = ({ setup, personId,
         <div className="grid gap-4">
           <SetupWaitingList items={setupWaitingFor(setup, personId)} onOpenStage={onOpenStage} />
           <WhoCanSignIn setup={setup} />
+          <ExceptionHoldersCard setup={setup} />
           <section className="wc-card wc-card-pad">
             <h3 className="wc-card-title">Where Norvik stands</h3>
             <dl className="mt-3 grid gap-2.5 text-[13px]">

@@ -31,7 +31,7 @@ import type { CaseRequest, CaseStatusName, RoleId } from '../types/access';
 export const REQUEST_DUE_HOURS = DEFAULT_TIME_LIMIT_HOURS;
 import type { CaseActivityLine, CaseActor } from '../types/caseDetail';
 import type { LogEntry, OperationalCase } from '../types/console';
-import { caseTypeState, raiseFollowOn, clockTime } from '../utils/caseView';
+import { caseScreenState, caseTypeState, raiseFollowOn, clockTime } from '../utils/caseView';
 import { decide, caseTypeDef, type CallBack, type DecideResult } from './decide';
 import { outcomeConsequence, outcomeDid, outcomeLine, type WordingContext } from './decisionWording';
 
@@ -192,8 +192,9 @@ export function takeOver(
 
 // ---- Decide (R6, K5, K6) ----
 
-// QA: each kind's Logs outcome is the state it leads to (Returned), never a generic "rejected".
-const LOG_OUTCOME: Record<string, LogEntry['outcome']> = { 'carry-out': 'Approved', 'send-back': 'Sent back', return: 'Returned' };
+// QA: each kind's Logs outcome is the state it leads to, never a generic "rejected"; PR 17: in the
+// five on-screen states (`caseScreenState`), never "Sent back" or "Returned".
+const LOG_OUTCOME: Record<'carry-out', LogEntry['outcome']> = { 'carry-out': 'Approved' };
 
 /**
  * The digital employee a case is about, for the Logs words: a first review names its own; a
@@ -326,7 +327,8 @@ export function decideCase(
       actor: personActor(person.id, gate.roleId),
       // The Outcome words are written once the follow-on case, if any, has its id (below).
       logEvent: '',
-      outcome: LOG_OUTCOME[result.outcome.kind],
+      // PR 17: a send-back or a return reads as the state the case is in now, in the words every screen uses.
+      outcome: result.outcome.kind === 'carry-out' ? LOG_OUTCOME['carry-out'] : caseScreenState(next).state,
     },
     // The case type's other lines (a digital employee carrying it out, an effect), oldest first.
     ...result.activity
@@ -469,7 +471,7 @@ export function advanceTo(
       events.push({
         caseId: c.id,
         atIso: back,
-        logEvent: `${c.id} came back to the ${role ? roleName(role) : 'deciding role'} after ${SENT_BACK_WORKING_DAYS} working days sent back. New time limit ${dayAndTime(limit)}.`,
+        logEvent: `${c.id} came back to the ${role ? roleName(role) : 'deciding role'} after ${SENT_BACK_WORKING_DAYS} working days waiting on others. New time limit ${dayAndTime(limit)}.`,
         outcome: 'Completed',
       });
     }

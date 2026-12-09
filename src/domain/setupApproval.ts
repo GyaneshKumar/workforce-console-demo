@@ -72,6 +72,23 @@ export interface SetupApprovalInput {
   summary?: string;
   /** The case's "Stage line": "Set-up stage 6 · People". */
   stageLine: string;
+  /**
+   * PR 17 item 1: during set-up, the names of who holds each role in the workspace. route() sends
+   * a decision whose role nobody holds to the role above, and at the top to the sponsor.
+   */
+  heldBy?: Partial<Record<RoleId, readonly string[]>>;
+  /** The sponsor's name, for "so this goes to the sponsor, Elena Marsh". */
+  sponsorName?: string;
+}
+
+/** "The CFO role has no holder, so this goes to the sponsor, Elena Marsh." */
+export function setupNoHolderLine(roleId: RoleId, toRoleId: RoleId, heldBy: Partial<Record<RoleId, readonly string[]>>, sponsorName?: string): string {
+  const names = heldBy[toRoleId] ?? [];
+  const who = names.length === 1 ? names[0] : names.length > 1 ? `${names[0]} and ${names.length - 1} other${names.length > 2 ? 's' : ''}` : '';
+  const to = toRoleId === SPONSOR_ROLE_ID && sponsorName && names.includes(sponsorName)
+    ? `the sponsor, ${sponsorName}`
+    : `the role above, the ${ROLES_BY_ID[toRoleId].name}${who ? ` (${who})` : ''}`;
+  return `The ${ROLES_BY_ID[roleId].name} role has no holder, so this goes to ${to}.`;
 }
 
 const OWNER_DECIDED: readonly CaseType[] = ['config-change', 'access-request', 'agent-assignment', 'agent-move-up', 'agent-incident'] satisfies readonly OwnerDecidedCaseType[];
@@ -99,6 +116,9 @@ export function setupApprovalCase(input: SetupApprovalInput): OperationalCase {
     ...(concernsRoleId ? { concernsRoleId } : {}),
     ...(input.raiserRoleIds ? { raiserRoleIds: input.raiserRoleIds } : {}),
     ...(input.beforeRolesExist ? { sponsorDecides: true } : {}),
+    ...(input.heldBy && !input.beforeRolesExist
+      ? { heldRoleIds: (Object.keys(input.heldBy) as RoleId[]).filter((r) => (input.heldBy?.[r]?.length ?? 0) > 0) }
+      : {}),
   });
   const decidingRoleId = routed.decidingRoleId;
   if (!decidingRoleId) throw new Error('A set-up approval is decided by a person');
@@ -131,7 +151,9 @@ export function setupApprovalCase(input: SetupApprovalInput): OperationalCase {
     decidingRoleId,
     ...(routed.secondApprover ? { secondApproval: { roleId: routed.secondApprover } } : {}),
     ...(routed.escalatedToRoleId ? { escalatedToRoleId: routed.escalatedToRoleId, escalatedBecause: 'no-holder' as const } : {}),
-    ...(routed.noHolderLine ? { noHolderLine: routed.noHolderLine } : {}),
+    ...(routed.noHolderLine
+      ? { noHolderLine: input.heldBy && routed.escalatedToRoleId ? setupNoHolderLine(decidingRoleId, routed.escalatedToRoleId, input.heldBy, input.sponsorName) : routed.noHolderLine }
+      : {}),
     ...(concernsRoleId ? { concernsRoleId } : {}),
     informedRoleIds: routed.informedRoleIds,
     decidesText,

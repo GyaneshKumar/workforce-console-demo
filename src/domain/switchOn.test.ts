@@ -183,7 +183,7 @@ describe('D2: outcomes, result states and reason rules', () => {
     expect(byId(ok(take(cases, 'S2P-6123', owen, 'approve-purchase-order', '')).cases, 'S2P-6123').status).toBe('Resolved');
     const back = byId(ok(take(cases, 'S2P-6123', owen, 'send-back-to-buyer', 'Split delivery.')).cases, 'S2P-6123');
     expect(back.status).toBe('Sent back');
-    expect(back.addedActivity?.some((l) => l.text.includes('PO-4517 back to the Buying assistant and Nadia Reyes'))).toBe(true);
+    expect(back.addedActivity?.some((l) => l.text.includes('asked the Buying assistant and Nadia Reyes to change PO-4517'))).toBe(true);
   });
 
   it('S2P-6124: Claire Bennett approves and it resolves with the section 7 Activity line; reject returns it', () => {

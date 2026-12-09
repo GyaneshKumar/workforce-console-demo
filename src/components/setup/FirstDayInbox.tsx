@@ -28,10 +28,10 @@ interface FirstDayInboxProps {
   /** "Switch to the Auditor": signs in as the Auditor and opens Logs. */
   onSwitchToAuditor: (() => void) | null;
   /** INT-11: other cases waiting for this person's decision, raised today (an "Ask the owner" request, a joiner). */
-  otherDecisions?: readonly { id: string; title: string; raised: string }[];
+  otherDecisions?: readonly { id: string; opens: string; title: string; raised: string }[];
   /** First-day cases a person has already decided (status Resolved), so the headline no longer says they wait. */
   decidedIds?: readonly string[];
-  /** Everything waiting for this person's decision, from the one selector the Inbox badge reads (`inboxWaitingCount`). */
+  /** Everything waiting for this person, from the one selector the Inbox badge reads (`firstDayInboxFor`): the rows listed here and in the set-up part below. */
   waitingCount: number;
 }
 
@@ -150,10 +150,10 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, d
                   <li key={c.id} data-inbox-row={c.id} className="px-6 py-4 flex flex-wrap items-start justify-between gap-3" style={{ boxShadow: 'inset 3px 0 0 var(--wc-accent)' }}>
                     <div className="min-w-0 flex-1 basis-[320px]">
                       <a
-                        href={`#/cases/${encodeURIComponent(c.id)}`}
+                        href={`#/cases/${encodeURIComponent(c.opens)}`}
                         onClick={(e) => {
                           e.preventDefault();
-                          onOpenCase(c.id);
+                          onOpenCase(c.opens);
                         }}
                         className="text-[16px] font-semibold hover:underline underline-offset-4"
                         style={{ color: 'var(--wc-ink)' }}
@@ -164,7 +164,7 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, d
                         {c.raised}
                       </p>
                     </div>
-                    <button type="button" onClick={() => onOpenCase(c.id)} className={`wc-btn-secondary ${SETUP_BUTTON} cursor-pointer`}>
+                    <button type="button" onClick={() => onOpenCase(c.opens)} className={`wc-btn-secondary ${SETUP_BUTTON} cursor-pointer`}>
                       Open the case
                     </button>
                   </li>

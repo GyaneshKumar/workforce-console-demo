@@ -230,9 +230,13 @@ describe('10.2 corrected by section 12: people-only actions apply per step', () 
   });
 
   it('screens read the mode per step', () => {
-    expect(modePhrase('emp-onboarding-assistant', 'acts-within-limits')).toBe('Acts within limits for its checks; activation and bank changes go to a person');
-    expect(modePhrase('emp-match-assistant', 'acts-within-limits')).toBe('Acts within limits');
-    expect(modePhrase('emp-payment-assistant', 'proposes-only')).toBe('Proposes only');
+    expect(modePhrase('emp-onboarding-assistant', 'acts-within-limits')).toBe(
+      'Acts within limits. Runs its checks itself. Always goes to a person: supplier activation and bank detail changes.',
+    );
+    expect(modePhrase('emp-match-assistant', 'acts-within-limits')).toBe('Acts within limits. Runs its steps itself. Always goes to a person: invoice match exceptions and possible duplicate invoices.');
+    expect(modePhrase('emp-payment-assistant', 'proposes-only')).toBe(
+      'Proposes only. It prepares and proposes; a person decides every case it raises. Always goes to a person: payment run release.',
+    );
   });
 
   it('a digital employee whose steps end elsewhere may be moved up; a stricter maxMode on the record wins', () => {

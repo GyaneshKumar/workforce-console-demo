@@ -33,9 +33,13 @@ const DUTY_CASE: CaseDetail = {
     `Duty paid ${po.dutyPayment.paidOn} ${po.dutyPayment.basis}`,
     po.lastFilingDate.text,
   ],
-  // QA PR16 2f: filed, the claim no longer waits on its last filing date; accepted, no claim is filed.
+  // PR 17: a chip must be true now. Claim back: the analyst files the claim at the decision
+  // (Rohan 4.1), so the chip reads "Waiting for refund"; waiting for evidence: unchanged; do not
+  // claim: no filing chip. ("Claim to be filed by <date>" would apply only between deciding and
+  // filing, which the story never shows.)
   businessDatesAfter: {
-    'file-refund-claim': [`Duty paid ${po.dutyPayment.paidOn} ${po.dutyPayment.basis}`, 'Refund claim filed'],
+    'file-refund-claim': [`Duty paid ${po.dutyPayment.paidOn} ${po.dutyPayment.basis}`, 'Waiting for refund'],
+    'wait-for-evidence': [`Duty paid ${po.dutyPayment.paidOn} ${po.dutyPayment.basis}`, po.lastFilingDate.text],
     'accept-declared-origin': [`Duty paid ${po.dutyPayment.paidOn} ${po.dutyPayment.basis}`],
   },
   laterSteps: [
@@ -173,8 +177,9 @@ const EXCEPTIONS_ACTOR = { kind: 'digital', employeeId: 'emp-match-assistant', r
 const BANK_CHANGE_CASE: CaseDetail = {
   facts: {},
   businessDates: ["Before Friday's run"],
-  // QA PR16 2f: decided, nothing waits on Friday's run; asked for a bank letter, it still does.
-  businessDatesAfter: { 'confirm-call-back-and-approve': [], 'approve-bank-change': [], 'reject-bank-change': [] },
+  // PR 17: "Before Friday's run" is a deadline for the decision: removed once decided. Waiting on
+  // the bank letter, the decision is still to come, so it stays.
+  businessDatesAfter: { 'ask-for-bank-letter': ["Before Friday's run"] },
   laterSteps: [
     { label: 'Second approval', detail: 'Controller' },
     { label: 'Bank details updated', detail: 'Invoices released to the next run' },
@@ -212,8 +217,13 @@ const BANK_CHANGE_CASE: CaseDetail = {
 const ACTIVATION_CASE: CaseDetail = {
   facts: { category: 'Semiconductors' },
   businessDates: ['First order waiting'],
-  // QA PR16 2f: activated, the first order can go ahead; rejected, it never will with this supplier. Sent back, it keeps waiting.
-  businessDatesAfter: { 'confirm-call-back-and-activate': ['First order can go ahead'], 'reject-supplier': [] },
+  // PR 17: activated, the first order is released; rejected, the requisition is still open and the
+  // award was reopened, so it needs another supplier (amber); waiting on others, it keeps waiting.
+  businessDatesAfter: {
+    'confirm-call-back-and-activate': ['First order released'],
+    'reject-supplier': [{ text: 'First order needs another supplier', tone: 'amber' }],
+    'send-back-for-documents': ['First order waiting'],
+  },
   laterSteps: [
     { label: 'Supplier active', detail: 'In the ERP' },
     { label: 'Open for orders', detail: `First order of ${money(kestrel.firstOrderAmount)} can go ahead` },
@@ -392,6 +402,10 @@ const usd2 = (v: number) => `$${v.toFixed(2)}`;
 const SOURCING_CASE: CaseDetail = {
   facts: {},
   businessDates: [`Agreement ends ${SW.sourcing.agreementEnds}`],
+  // PR 17: the agreement's end date stays true whatever is chosen.
+  businessDatesAfter: Object.fromEntries(
+    ['award', 'send-back-for-quote', 'reject-recommendation'].map((id) => [id, [`Agreement ends ${SW.sourcing.agreementEnds}`]]),
+  ),
   laterSteps: [
     { label: 'Price agreement drafted', detail: `${SW.sourcing.year}, at ${money(SW.sourcing.amount)} a year` },
     { label: 'Agreement signed', detail: `By you and ${SW.sourcing.supplier}` },
@@ -483,6 +497,8 @@ function paymentRunCase(bankChangeOpen: boolean): CaseDetail {
   return {
     facts: {},
     businessDates: [`Payment run ${p.runDate}`],
+    // PR 17: the run date stays true whatever is chosen (a rejected proposal is rebuilt for the same run).
+    businessDatesAfter: { 'approve-proposal': [`Payment run ${p.runDate}`], 'reject-proposal': [`Payment run ${p.runDate}`] },
     laterSteps: [
       { label: 'Payment file created', detail: 'By the system job, after release' },
       { label: 'Payments matched', detail: 'To the bank statement' },

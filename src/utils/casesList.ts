@@ -4,9 +4,7 @@ import { stageLabel } from '../access/wording';
 import type { AccessPerson } from '../access/can';
 import type { S2PStage } from '../types/access';
 import type { OperationalCase } from '../types/console';
-import { caseTypeDef, type OutcomeDef } from '../domain/decide';
-import { outcomeDid } from '../domain/decisionWording';
-import { getDigitalEmployeeProfile } from '../data/employeeRoster';
+import { caseScreenState, decidedOutcome, type ScreenState, type ScreenTone } from './caseView';
 
 // The Cases list (iris-ui-ux.md UI-05): the cell text of one row, search and the claim.
 // Visibility comes from `casesVisibleTo`; these helpers only word what the person may see.
@@ -48,88 +46,35 @@ export function decidesCell(c: OperationalCase, viewer: AccessPerson, people: re
   return { role: ROLES_BY_ID[roleId].name, person, second };
 }
 
-export type StateTone = 'neutral' | 'primary' | 'ok' | 'bad';
+export type StateTone = ScreenTone;
 
-/** The "State" cell: "Unclaimed", "Claimed by you", "Claimed by Owen Carter", or the status. */
+/**
+ * The "State" cell: "Unclaimed", "Claimed by you", "Decided: supplier rejected · closed", from
+ * `caseScreenState`, the one mapping every screen uses. `live` marks a cell that changed for the viewer.
+ */
 export function stateCell(
   c: OperationalCase,
   viewer: AccessPerson,
   people: readonly NamedPerson[],
-): { label: string; tone: StateTone; live: boolean } {
-  if (c.status === TO_DECIDE_STATUS) {
-    const claimer = c.claimedBy?.personId;
-    if (!claimer) return { label: 'Unclaimed', tone: 'neutral', live: false };
-    if (claimer === viewer.id) return { label: 'Claimed by you', tone: 'primary', live: true };
-    return { label: `Claimed by ${nameOf(claimer, people)}`, tone: 'neutral', live: false };
-  }
-  if (c.status === 'Resolved') return { label: 'Resolved', tone: 'ok', live: true };
-  if (c.status === 'Sent back') return { label: statusWords(c), tone: 'bad', live: false };
-  if (c.status === 'Returned') return { label: statusWords(c), tone: 'neutral', live: false };
-  return { label: c.status, tone: 'neutral', live: false };
+): { label: string; tone: StateTone; live: boolean; state: ScreenState } {
+  const s = caseScreenState(c, { viewerId: viewer.id, people });
+  const live = c.claimedBy?.personId === viewer.id && c.status === TO_DECIDE_STATUS ? true : s.state === 'Resolved' || s.state === 'Being carried out';
+  return { label: s.text, tone: s.tone, live, state: s.state };
 }
 
-/** "returns by Tue 24 Nov": the day a Sent back case returns (`returnsAt`). Null otherwise. */
+/** "back by Tue 24 Nov": the day a case waiting on others comes back (`returnsAt`). Null otherwise. */
 export function returnsByLabel(c: OperationalCase): string | null {
   if (c.status !== 'Sent back' || !c.returnsAt) return null;
   const day = new Date(`${c.returnsAt}:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
-  return `returns by ${day.replace(',', '')}`;
+  return `back by ${day.replace(',', '')}`;
 }
 
-/**
- * The state as people read it, everywhere a status shows (case page, Cases, Inbox, Home). A Sent
- * back case says what it waits for and its return day, in its case type's words (R6, section 4.1):
- * "Waiting for Tembusu's origin evidence · returns by Tue 24 Nov". Other states read as named.
- */
-export function statusWords(c: OperationalCase): string {
-  if (c.status === 'Returned') return returnedWords(c);
-  if (c.status !== 'Sent back') return c.status;
-  const waiting = caseTypeDef(c.caseType, { firstReview: Boolean(c.firstReview) })?.sentBackWaiting;
-  return [waiting ?? c.status, returnsByLabel(c)].filter(Boolean).join(' · ');
+/** The state as people read it, everywhere a status shows: `caseScreenState(c).text`. */
+export function statusWords(c: OperationalCase, people?: readonly NamedPerson[]): string {
+  return caseScreenState(c, { people }).text;
 }
 
-/**
- * The outcome a person chose on this case, while the case is still in the state it led to.
- * Undefined for a case no person has decided (or one that has since come back to decide).
- */
-export function decidedOutcome(c: Pick<OperationalCase, 'caseType' | 'status' | 'decidedOutcomeId' | 'firstReview'>): OutcomeDef | undefined {
-  if (!c.decidedOutcomeId) return undefined;
-  const outcome = caseTypeDef(c.caseType, { firstReview: Boolean(c.firstReview) })?.outcomes.find((o) => o.id === c.decidedOutcomeId);
-  return outcome && outcome.resultState === c.status ? outcome : undefined;
-}
-
-/** Who a Returned case goes back to: the digital employee that raised it, or the person. */
-function raisedByName(c: OperationalCase): string | undefined {
-  if (c.raisedBy?.kind === 'digital') {
-    const name = getDigitalEmployeeProfile(c.raisedBy.id)?.name ?? c.raisedByLabel;
-    return name ? `the ${name} to carry out` : undefined;
-  }
-  return c.raisedByLabel;
-}
-
-/**
- * Rohan 4.1 to 4.4, Kiran R6: "Returned" is the state of a case a person decided against what
- * was proposed; it goes back to whoever raised it to carry out the decision. On screen it reads
- * as the decision and where the case is now, never a bare "Returned":
- * "Decided: accepted China origin · back with the Trade compliance analyst to carry out".
- */
-export function returnedWords(c: OperationalCase): string {
-  const outcome = decidedOutcome(c);
-  const did = outcome ? outcomeDid(outcome) : 'not approved';
-  const back = raisedByName(c);
-  return back ? `Decided: ${did} · back with ${back}` : `Decided: ${did}`;
-}
-
-/** What the Returned filter means, under the filter pills. */
-export const RETURNED_FILTER_HELP =
-  'Returned: a person decided against what was proposed, and the case went back to whoever raised it to carry out the decision.';
-
-/** Under a Sent back case's state: "Waiting for ... · returns by Tue 24 Nov", or "Returns by Tue 24 Nov". */
-export function sentBackSubLine(c: OperationalCase, waiting?: string): string | undefined {
-  if (c.status !== 'Sent back') return undefined;
-  const by = returnsByLabel(c);
-  if (!by) return waiting;
-  return waiting ? `${waiting} · ${by}` : `R${by.slice(1)}`;
-}
+export { decidedOutcome };
 
 /** "Source and onboard 2.9 · raised by Onboarding specialist". */
 export function questionSubline(c: OperationalCase): string {

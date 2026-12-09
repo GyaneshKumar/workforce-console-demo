@@ -1,5 +1,7 @@
 import { GoLiveClosesCard } from '../../components/setup/GoLiveClosesCard';
-import React, { useContext, useState } from 'react';
+import { EmployeeMode } from '../../components/EmployeeMode';
+import React, { useContext, useId, useState } from 'react';
+import { withVerb } from '../../access/wording';
 import { SetupCaseOpener } from '../../components/setup/SetupCaseLink';
 import { AssignmentCaseView, MoveUpCaseView } from './SetupDigitalEmployeesPage';
 import { ChevronLeft } from 'lucide-react';
@@ -70,6 +72,11 @@ import {
   type SetupStageStatus,
   type SetupState,
   type SetupStep,
+  assignmentMode,
+  byHandCandidates,
+  proposalEditRefusal,
+  proposeHolderByHand,
+  setupRequestDecider,
 } from '../../data/setupData';
 import { findSetupInboxItem, setupItemWith, setupWhyLine, type SetupInboxItem } from '../../domain/setupInbox';
 import type { RoleId } from '../../types/access';
@@ -153,6 +160,10 @@ export const SetupCasePage: React.FC<SetupCasePageProps> = ({ setup, personId, c
     );
   }
 
+  if (item.kind === 'role-gap' && item.roleId) {
+    return <RoleGapView setup={setup} personId={personId} item={item} roleId={item.roleId} onStep={onStep} onBack={onBackToInbox} />;
+  }
+
   const mayDecide = item.deciderIds.includes(personId);
   const decide = (step: SetupStep): string | null => {
     if (!step.ok) {
@@ -182,8 +193,13 @@ export const SetupCasePage: React.FC<SetupCasePageProps> = ({ setup, personId, c
         </span>
       </div>
       <p className="mt-2 text-[14px]" style={muted}>
-        {mayDecide ? setupWhyLine(item) : `Read only: ${setupItemWith(item)} decides this case.`}
+        {mayDecide ? setupWhyLine(item) : `Read only: ${withVerb(setupItemWith(item), 'decides', 'decide')} this case.`}
       </p>
+      {item.record?.noHolderLine && !(mayDecide && item.why) && (
+        <p className="mt-1 text-[14px] font-semibold" style={{ color: 'var(--wc-ink)' }}>
+          {item.record.noHolderLine}
+        </p>
+      )}
 
       <div className="mt-5 grid gap-5 items-start xl:grid-cols-[minmax(0,1fr)_380px]">
         <section className="wc-card wc-card-pad min-w-0" aria-labelledby="setup-case-facts">
@@ -205,7 +221,7 @@ export const SetupCasePage: React.FC<SetupCasePageProps> = ({ setup, personId, c
           ) : (
             <section className="wc-card wc-card-pad">
               <h2 className="wc-card-title">Who decides</h2>
-              <p className="mt-2 text-[13.5px]">{refusalFor(setup, personId, item, logCheck) ?? `${setupItemWith(item)} decides.`}</p>
+              <p className="mt-2 text-[13.5px]">{refusalFor(setup, personId, item, logCheck) ?? `${withVerb(setupItemWith(item), 'decides', 'decide')}.`}</p>
             </section>
           )}
           {error && (
@@ -214,6 +230,127 @@ export const SetupCasePage: React.FC<SetupCasePageProps> = ({ setup, personId, c
             </p>
           )}
         </div>
+      </div>
+    </div>
+  );
+};
+
+/**
+ * PR 17 item 1 b and d: the "Nobody holds the <role> role" request to the Admin. It says what
+ * happened, why it matters and what to do, and offers "Propose a holder by hand", the stage 6
+ * people request for this one role, at any stage. It closes itself once the role has a holder.
+ */
+const RoleGapView: React.FC<{ setup: SetupState; personId: string; item: SetupInboxItem; roleId: RoleId; onStep: (step: SetupStep) => void; onBack: () => void }> = ({
+  setup,
+  personId,
+  item,
+  roleId,
+  onStep,
+  onBack,
+}) => {
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [query, setQuery] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const searchId = useId();
+  const mayAct = item.deciderIds.includes(personId);
+  const request = setup.people.requests[roleId];
+  const waiting = request?.status === 'waiting';
+  const owner = setupRequestDecider(setup, roleId);
+  const ownerText = `the ${roleName(owner.roleId)}${owner.names[0] ? `, ${owner.names[0]}` : ''}`;
+  const refusal = mayAct ? (waiting ? null : proposalEditRefusal(setup, personId, roleId)) : `Read only: ${withVerb(setupItemWith(item), "acts", "act")} on this request.`;
+  const q = query.trim().toLowerCase();
+  const candidates = byHandCandidates(setup).filter((c) => chosen.includes(c.key) || !q || `${c.name} ${c.jobTitle}`.toLowerCase().includes(q));
+  const send = () => {
+    const step = proposeHolderByHand(setup, personId, roleId, chosen);
+    if (!step.ok) {
+      setError(step.reason);
+      return;
+    }
+    setError(null);
+    onStep(step);
+  };
+  return (
+    <div className="max-w-[1180px]">
+      <BackToInbox onBack={onBack} />
+      <div className="mt-3">
+        <CaseMeta kind={`Request · ${item.id}`} timer={null} raisedBy={item.sentLine} />
+      </div>
+      <h1 className="mt-2 font-display text-[32px] leading-tight" style={{ color: 'var(--wc-ink)' }}>
+        {item.question}
+      </h1>
+      <p className="mt-2 text-[14px] max-w-[880px]">{item.why}</p>
+      <div className="mt-5 grid gap-5 items-start xl:grid-cols-[minmax(0,1fr)_380px]">
+        <section className="wc-card wc-card-pad min-w-0" aria-labelledby="role-gap-propose">
+          <h2 id="role-gap-propose" className="wc-card-title">
+            Propose a holder by hand
+          </h2>
+          {waiting ? (
+            <p className="mt-2 text-[13.5px]">
+              {request.id} is with {ownerText}, to approve. Nobody holds the role until then.
+            </p>
+          ) : refusal ? (
+            <p className="mt-2 text-[13.5px]" style={muted}>
+              {refusal}
+            </p>
+          ) : (
+            <>
+              <p className="mt-2 text-[13.5px]" style={muted}>
+                Choose who should hold the {roleName(roleId)} role. The request goes to {ownerText}, who approves it as in People. It is recorded as proposed by hand.
+              </p>
+              <label htmlFor={searchId} className="mt-3 block text-[13px] font-semibold">
+                Search employees in the kept groups
+              </label>
+              <input
+                id={searchId}
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Name or job title"
+                className="mt-1 w-full max-w-[360px] rounded-md border px-3 py-1.5 text-[13.5px]"
+                style={{ borderColor: 'var(--wc-line)' }}
+              />
+              <fieldset className="mt-3 grid gap-1.5 max-h-[320px] overflow-y-auto">
+                <legend className="sr-only">Employees read from the kept groups</legend>
+                {candidates.length === 0 && (
+                  <p className="text-[13px]" style={muted}>
+                    Nobody matches this search.
+                  </p>
+                )}
+                {candidates.map((c) => (
+                  <label key={c.key} className="flex items-center gap-2 text-[13.5px] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={chosen.includes(c.key)}
+                      onChange={(e) => setChosen((prev) => (e.target.checked ? [...prev, c.key] : prev.filter((k) => k !== c.key)))}
+                    />
+                    <span>
+                      {c.name}
+                      <span style={muted}> · {c.jobTitle}</span>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+              <button
+                type="button"
+                onClick={send}
+                disabled={chosen.length === 0}
+                className={`mt-3 ${chosen.length === 0 ? 'wc-btn-unavailable' : 'wc-btn-primary cursor-pointer'} ${SETUP_BUTTON}`}
+              >
+                Send to {owner.names[0] ?? `the ${roleName(owner.roleId)}`} for approval
+              </button>
+              {chosen.length === 0 && (
+                <p className="mt-1 text-[12.5px]" style={muted}>
+                  Choose at least one person.
+                </p>
+              )}
+            </>
+          )}
+          {error && (
+            <p role="alert" className="mt-2 text-[13px]" style={{ color: 'var(--wc-bad)' }}>
+              {error}
+            </p>
+          )}
+        </section>
       </div>
     </div>
   );
@@ -392,7 +529,7 @@ const CaseFacts: React.FC<{ setup: SetupState; item: SetupInboxItem }> = ({ setu
             ['Digital employee', catalogueEntry(a.employeeId)?.name ?? a.employeeId],
             ['Runs under', roleName(a.roleId)],
             ['Scope', a.scope.label],
-            ['Mode since go-live', 'Proposes only'],
+            ['Mode since go-live', <EmployeeMode employeeId={a.employeeId} {...assignmentMode(a)} />],
             ['A move up is decided by', roleName(moveUpDeciderRoleId(a.roleId))],
           ]}
         />

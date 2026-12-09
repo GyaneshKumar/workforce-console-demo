@@ -5,6 +5,8 @@ import { S2P_STORY } from '../data/s2pStory';
 import { NORVIK_US } from '../data/access/assignments';
 import { caseTypeLabel, withHolderNames, type NamedPerson } from '../data/s2pCases';
 import {
+  OUTCOME_ON_SCREEN,
+  caseTypeDef,
   decide,
   receiveEvidence,
   type CaseState,
@@ -228,7 +230,7 @@ export function canSubmitDecision(choice: DecisionChoice | null, reason: string)
 
 // ---- Step line ----
 
-/** 'not-needed': a later step the person's choice cancelled ("Not needed: the change was rejected"). */
+/** 'not-needed': a later step the person's choice cancelled ("Not needed · the change was rejected"). */
 export type StepState = 'done' | 'current' | 'later' | 'not-needed';
 
 export interface StepView {
@@ -266,7 +268,7 @@ export interface AfterStep {
   detail?: string;
 }
 
-const notNeeded = (why: string): AfterStep => ({ state: 'not-needed', detail: `Not needed: ${why}` });
+const notNeeded = (why: string): AfterStep => ({ state: 'not-needed', detail: `Not needed · ${why}` });
 const both = (step: AfterStep): readonly [AfterStep, AfterStep] => [step, step];
 const DONE: AfterStep = { state: 'done' };
 const LATER: AfterStep = { state: 'later' };
@@ -278,6 +280,9 @@ const LATER: AfterStep = { state: 'later' };
  * entry (caseView.test.ts checks it).
  */
 export const AFTER_OUTCOME: Record<string, readonly [AfterStep, AfterStep]> = {
+  // Rohan 4.1: the analyst sends the post summary correction to the customs broker at the decision,
+  // so the claim is filed (step 4 done); the case is carried out until the refund arrives.
+  'file-refund-claim': [DONE, LATER],
   'accept-declared-origin': both(notNeeded(`${S2P_STORY.po4471.entrySummary.declaredOrigin} origin was accepted`)),
   'reject-bank-change': both(notNeeded('the change was rejected')),
   'reject-supplier': both(notNeeded('the supplier was rejected')),
@@ -610,4 +615,142 @@ export function activityLogEntries(
       outcome: personOutcome,
     };
   });
+}
+
+// ---- The five case states on screen (iris-ui-ux.md, answers of 9 December 2026) ----
+
+/**
+ * The outcome a person chose on this case, while the case is still in the state it led to.
+ * Undefined for a case no person has decided (or one that has since come back to decide).
+ */
+export function decidedOutcome(c: Pick<OperationalCase, 'caseType' | 'status' | 'decidedOutcomeId' | 'firstReview'>): OutcomeDef | undefined {
+  if (!c.decidedOutcomeId) return undefined;
+  const outcome = caseTypeDef(c.caseType, { firstReview: Boolean(c.firstReview) })?.outcomes.find((o) => o.id === c.decidedOutcomeId);
+  return outcome && outcome.resultState === c.status ? outcome : undefined;
+}
+
+/** The five states a reader sees. The lifecycle's own names ("Sent back", "Returned") stay in code. */
+export type ScreenState = 'Needs a person' | 'Waiting on others' | 'In progress' | 'Being carried out' | 'Resolved';
+
+/** Filter order on Cases: the five states, then All. */
+export const SCREEN_STATES: readonly ScreenState[] = ['Needs a person', 'Waiting on others', 'In progress', 'Being carried out', 'Resolved'];
+
+/** Helper lines under the Cases filters. */
+export const SCREEN_STATE_HELP: Partial<Record<ScreenState, string>> = {
+  'Waiting on others': 'A person asked for something before deciding. The case comes back to them when it arrives, or on the date shown.',
+  'Being carried out': 'A person has decided. The work that follows is under way.',
+};
+
+/** amber: a person is needed; amber-soft: waiting on others, never red; primary-soft: being carried out. */
+export type ScreenTone = 'amber' | 'neutral' | 'amber-soft' | 'primary-soft' | 'ok';
+
+export const SCREEN_STATE_TONE: Record<ScreenState, ScreenTone> = {
+  'Needs a person': 'amber',
+  'In progress': 'neutral',
+  'Waiting on others': 'amber-soft',
+  'Being carried out': 'primary-soft',
+  Resolved: 'ok',
+};
+
+/** The chip class and dot class of each tone (shared classes in src/index.css). */
+export const SCREEN_TONE_CHIP: Record<ScreenTone, string> = {
+  amber: 'wc-chip wc-chip-amber',
+  neutral: 'wc-chip wc-chip-neutral',
+  'amber-soft': 'wc-chip wc-chip-amber-soft',
+  'primary-soft': 'wc-chip wc-chip-primary',
+  ok: 'wc-chip wc-chip-ok',
+};
+export const SCREEN_TONE_DOT: Record<ScreenTone, string> = {
+  amber: 'wc-dot wc-dot-amber',
+  neutral: 'wc-dot',
+  'amber-soft': 'wc-dot wc-dot-amber',
+  'primary-soft': 'wc-dot wc-dot-primary',
+  ok: 'wc-dot wc-dot-ok',
+};
+
+export interface CaseScreenState {
+  state: ScreenState;
+  /** "Unclaimed", "Decided: supplier rejected · closed", "Waiting on Kestrel Components for a bank call-back · back by Tue 24 Nov". */
+  text: string;
+  tone: ScreenTone;
+}
+
+/** True when a later step remains that the chosen outcome did not cancel. */
+export function laterStepRemains(outcomeId: string, status: CaseStatusName): boolean {
+  const after = AFTER_OUTCOME[outcomeId];
+  if (after) return after.some((s) => s.state === 'later' || s.state === 'current');
+  return status === 'In progress' || status === 'Waiting for refund';
+}
+
+/** "Tue 24 Nov" for an ISO local time. */
+function shortDay(iso: string): string {
+  return new Date(`${iso.slice(0, 16)}:00Z`)
+    .toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
+    .replace(',', '');
+}
+
+type ScreenStateCase = Pick<OperationalCase, 'status' | 'caseType' | 'decidedOutcomeId' | 'firstReview' | 'claimedBy' | 'returnsAt'>;
+
+/**
+ * THE mapping from the lifecycle's states to the five on screen, used by the case header, the
+ * Decision panel, the Cases row and filter, Inbox, Home, Brief and Ask. `viewerId` turns the
+ * viewer's own claim into "Claimed by you"; `people` names other claimers.
+ */
+export function caseScreenState(
+  c: ScreenStateCase,
+  opts: { viewerId?: string; people?: readonly NamedPerson[] } = {},
+): CaseScreenState {
+  const make = (state: ScreenState, text: string): CaseScreenState => ({ state, text, tone: SCREEN_STATE_TONE[state] });
+  if (c.status === 'Needs a person') {
+    const claimer = c.claimedBy?.personId;
+    if (!claimer) return make('Needs a person', 'Unclaimed');
+    if (claimer === opts.viewerId) return make('Needs a person', 'Claimed by you');
+    return make('Needs a person', `Claimed by ${opts.people?.find((p) => p.id === claimer)?.name ?? claimer}`);
+  }
+  const outcome = decidedOutcome(c);
+  if (c.status === 'Sent back') {
+    const waiting = outcome ? OUTCOME_ON_SCREEN[outcome.id]?.waitingOn : undefined;
+    const head = waiting ? `Waiting on ${waiting.who} for ${waiting.what}` : 'Waiting on others';
+    return make('Waiting on others', c.returnsAt ? `${head} · back by ${shortDay(c.returnsAt)}` : head);
+  }
+  // A decision the record does not name (a set-up request decided elsewhere): its type's own words.
+  const typeOutcome =
+    outcome ??
+    (c.status === 'Returned'
+      ? caseTypeDef(c.caseType, { firstReview: Boolean(c.firstReview) })?.outcomes.find((o) => o.kind === 'return')
+      : undefined);
+  if (typeOutcome) {
+    const words = OUTCOME_ON_SCREEN[typeOutcome.id];
+    const what = words?.what ?? 'not approved';
+    if (laterStepRemains(typeOutcome.id, c.status) && words?.by) {
+      return make('Being carried out', `Decided: ${what} · ${words.by} is carrying it out`);
+    }
+    return make('Resolved', `Decided: ${what} · closed`);
+  }
+  if (c.status === 'Waiting for refund') return make('Being carried out', 'Waiting for refund');
+  if (c.status === 'In progress') return make('In progress', 'In progress');
+  if (c.status === 'Returned') return make('Resolved', 'Decided: not approved · closed');
+  return make('Resolved', 'Resolved');
+}
+
+/** The Cases filter counts over the five states, and All. Unlisted history cases are left out. */
+export function screenStateCounts(cases: readonly (ScreenStateCase & Pick<OperationalCase, 'listed'>)[]): Record<ScreenState | 'All', number> {
+  const listed = cases.filter((c) => c.listed !== false);
+  const counts = { 'Needs a person': 0, 'Waiting on others': 0, 'In progress': 0, 'Being carried out': 0, Resolved: 0, All: listed.length };
+  for (const c of listed) counts[caseScreenState(c).state] += 1;
+  return counts;
+}
+
+/**
+ * PR 17: a header chip must be true now. Once a person has chosen an outcome, the chips are the
+ * case type's entry for that outcome (`businessDatesAfter`); with no entry, every chip is removed,
+ * so a chip naming a deadline for the decision goes once it is decided.
+ */
+export function businessDatesShown(
+  detail: Pick<CaseDetail, 'businessDates' | 'businessDatesAfter'> | undefined,
+  record: Pick<OperationalCase, 'caseType' | 'status' | 'decidedOutcomeId' | 'firstReview'>,
+): { text: string; tone: 'neutral' | 'amber' | 'ok' | 'bad' }[] {
+  const outcome = decidedOutcome(record);
+  const chips = outcome ? (detail?.businessDatesAfter?.[outcome.id] ?? []) : (detail?.businessDates ?? []);
+  return chips.map((c) => (typeof c === 'string' ? { text: c, tone: 'neutral' as const } : c));
 }

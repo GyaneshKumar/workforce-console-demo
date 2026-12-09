@@ -1,4 +1,8 @@
 import type React from 'react';
+import { EmployeeMode } from '../EmployeeMode';
+import { ROUTE_PATHS } from '../../data/mockData';
+import { SYSTEMS_LEFT_OUT_TITLE } from '../../data/setupData';
+import { focusConnectAnotherSystem } from './ConnectAnotherSystem';
 import type { FirstDayView } from '../../domain/orgMode';
 
 /**
@@ -84,6 +88,18 @@ export function FirstDayPage({
               <li key={e.id} className="text-[14px] flex flex-wrap items-center gap-2">
                 <span className="font-medium">{e.name}</span>
                 <span className={`wc-chip ${e.live ? 'wc-chip-ok' : 'wc-chip-neutral'}`}>{e.state}</span>
+                {e.connect ? (
+                  e.connect.mayConnect ? (
+                    <a href={ROUTE_PATHS.integrations} onClick={() => focusConnectAnotherSystem()} className="text-[13px] font-semibold underline" style={{ color: 'var(--wc-primary)' }}>
+                      Propose connecting {e.connect.names} in Integrations
+                    </a>
+                  ) : (
+                    <span className="text-[13px]" style={{ color: 'var(--wc-muted)' }}>
+                      {e.connect.who} can propose connecting {e.connect.names} in Integrations, under &quot;{SYSTEMS_LEFT_OUT_TITLE}&quot;.
+                    </span>
+                  )
+                ) : null}
+                {e.mode ? <EmployeeMode employeeId={e.id} mode={e.mode.mode} actsWithinLimitsFor={e.mode.actsWithinLimitsFor} className="basis-full" /> : null}
               </li>
             ))}
           </ul>

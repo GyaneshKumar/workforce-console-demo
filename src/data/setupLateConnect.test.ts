@@ -22,6 +22,8 @@ import {
   workspaceLiveEmployeeIds,
   connectableSystem,
   NOT_READY_CONNECT_LATER,
+  READY_WHEN_CONNECTED,
+  systemsLeftOut,
   type ConnectableSystemId,
   type SetupState,
 } from './setupData';
@@ -79,7 +81,7 @@ describe('QA connectors-fix2 item 1: every page-level selector reads the workspa
       return id ? workspaceEmployeeState(only, id).live : false;
     });
     expect(live).toEqual(['Exceptions analyst']);
-    expect(workspaceEmployeeState(only, TRADE)).toEqual({ live: false, label: 'Not ready: Customs broker feed is not connected' });
+    expect(workspaceEmployeeState(only, TRADE)).toEqual({ live: false, label: 'Ready when a system is connected: Customs broker feed' });
     const onboarding = catalogueIdNamed('Onboarding specialist')!;
     expect(workspaceEmployeeState(only, onboarding).live).toBe(false);
   });
@@ -183,5 +185,36 @@ describe('QA connectors-fix2 item 2: connect a left-out system later, through ap
     expect(sampleConnectors().systems.map((c) => c.id)).toEqual(connectorsBefore);
     expect(end.systems.late).toBeUndefined();
     expect(connectedSystemIds(startSetup())).toEqual([]);
+  });
+});
+
+describe('Iris 9 Dec point 7: "Systems left out at set-up"', () => {
+  it('nothing left out: no rows, so the section is hidden', () => {
+    expect(systemsLeftOut(walk([]))).toEqual([]);
+  });
+
+  it('left out: one row with why; it stays while the proposal waits; approved, it leaves and readiness is recomputed', () => {
+    const rows = systemsLeftOut(end);
+    expect(rows.map((r) => r.id)).toEqual([CUSTOMS]);
+    expect(rows[0].reason.length).toBeGreaterThan(0);
+    expect(notReadyLine(end, TRADE)).toBe(`${READY_WHEN_CONNECTED}: ${FEED.system.name}`);
+
+    const sent = ok(proposeLateConnection(end, MORGAN, CUSTOMS, FEED.example, 'read-only'));
+    expect(systemsLeftOut(sent).map((r) => r.id)).toEqual([CUSTOMS]);
+    expect(notReadyLine(sent, TRADE)).not.toBeNull();
+
+    const deciderId = setupRoleHolderIds(sent, approver())[0];
+    const declined = ok(decideLateConnection(sent, deciderId, 'SYS-0101', 'declined', 'Not this quarter'));
+    expect(systemsLeftOut(declined).map((r) => r.id)).toEqual([CUSTOMS]);
+    expect(lateConnectionRefusal(declined, MORGAN, CUSTOMS)).toBeNull();
+
+    const approved = ok(decideLateConnection(sent, deciderId, 'SYS-0101', 'approved'));
+    expect(systemsLeftOut(approved)).toEqual([]);
+    expect(connectedSystemIds(approved)).toContain(CUSTOMS);
+    expect(notReadyLine(approved, TRADE)).toBeNull();
+  });
+
+  it('the not-ready hint points at the section by its new name', () => {
+    expect(NOT_READY_CONNECT_LATER).toBe('Propose connecting it in Systems, under "Systems left out at set-up".');
   });
 });

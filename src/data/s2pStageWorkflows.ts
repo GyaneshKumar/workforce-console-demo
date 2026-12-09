@@ -164,19 +164,19 @@ const STEP_APPROVALS: Record<
     approvalLimit: 'By amount band',
     triggerCondition: 'every requisition, routed by amount band',
     escalateTo: 'Procurement operations lead',
-    onRejectPath: 'Return to Requester',
+    onRejectPath: 'Goes back to the requester',
   },
   '2.2': {
     approvalLimit: 'Category award',
     triggerCondition: 'a new supplier or a new price',
     escalateTo: 'Procurement operations lead',
-    onRejectPath: 'Return to Sourcing analyst',
+    onRejectPath: 'Goes back to the sourcing analyst',
   },
   '2.7': {
     approvalLimit: 'Supplier activation',
     triggerCondition: 'checks passed and bank verified by call-back',
     escalateTo: 'Controller',
-    onRejectPath: 'Send back for documents',
+    onRejectPath: 'Ask for documents',
   },
   '5.3': {
     approvalLimit: 'Match exceptions',
@@ -188,7 +188,7 @@ const STEP_APPROVALS: Record<
     approvalLimit: `CFO as second approver above ${money(1_000_000)}`,
     triggerCondition: 'every payment run',
     escalateTo: 'CFO',
-    onRejectPath: 'Return to AP lead',
+    onRejectPath: 'Goes back to the AP lead',
   },
 };
 

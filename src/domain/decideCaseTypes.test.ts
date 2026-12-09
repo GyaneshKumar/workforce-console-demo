@@ -209,7 +209,7 @@ describe('supplier activation (section 4.5)', () => {
       'activated Kestrel Components in the ERP. It can receive purchase orders and payments.',
     ]);
   });
-  it('Send back for documents: reason required, Sent back', () => {
+  it('Ask for documents: reason required, Sent back', () => {
     expect(decide(ACTIVATION, 'send-back-for-documents', RAFAEL, '', '11:30').ok).toBe(false);
     expect(decide(ACTIVATION, 'send-back-for-documents', RAFAEL, 'Insurance missing', '11:30')).toMatchObject({ ok: true, status: 'Sent back' });
   });
@@ -222,7 +222,7 @@ describe('supplier activation (section 4.5)', () => {
   it('offers the three outcomes of the table', () => {
     expect(caseTypeChoices(SUPPLIER_ACTIVATION, ACTIVATION).map((c) => c.label)).toEqual([
       'Confirm the call-back and activate',
-      'Send back for documents',
+      'Ask for documents',
       'Reject the supplier',
     ]);
   });
@@ -238,7 +238,7 @@ describe('purchase order above the buyer limit (section 4.6)', () => {
     expect(decide(PO, 'send-back-to-buyer', OWEN, '', '11:30').ok).toBe(false);
     const r = decide(PO, 'send-back-to-buyer', OWEN, 'Split the delivery', '11:30');
     expect(r.ok && r.status).toBe('Sent back');
-    expect(texts(r)).toEqual(['sent PO-4502 back to Nadia Reyes (Buyer) to change: Split the delivery. Nothing is issued.']);
+    expect(texts(r)).toEqual(['asked Nadia Reyes (Buyer) to change PO-4502: Split the delivery. Nothing is issued.']);
   });
   it('Reject the purchase order: reason required, Returned', () => {
     expect(decide(PO, 'reject-purchase-order', OWEN, '', '11:30').ok).toBe(false);

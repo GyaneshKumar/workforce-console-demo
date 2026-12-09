@@ -76,8 +76,11 @@ export interface CaseDetail {
   stageCheck?: string;
   /** Business date chips, e.g. "Duty paid Fri 20 Nov as declared". */
   businessDates?: string[];
-  /** The chips once a person has chosen an outcome (by outcome id); an outcome not listed keeps `businessDates`. */
-  businessDatesAfter?: Partial<Record<string, string[]>>;
+  /**
+   * PR 17: the chips once a person has chosen an outcome (by outcome id). An outcome not listed
+   * removes every chip. A chip is neutral unless it names its tone.
+   */
+  businessDatesAfter?: Partial<Record<string, (string | { text: string; tone: CaseChipTone })[]>>;
   /** Steps 4 and 5 of the step line, named by the case type. */
   laterSteps?: readonly [CaseStepLabel, CaseStepLabel];
   compared?: { note?: string; documents: CaseDocumentCard[] };

@@ -1,4 +1,5 @@
 import {
+  assignmentMode,
   catalogueEntry,
   digitalRowState,
   firstCycleFigures,
@@ -11,6 +12,10 @@ import {
   setupRecommendations,
   workingAssignments,
   notReadyLine,
+  systemsLeftOut,
+  connectableSystem,
+  lateConnectionRefusal,
+  setupRoleHolderIds,
   workspaceEmployeeState,
   liveSinceIso,
   SETUP_ORGANISATION_NAME,
@@ -20,8 +25,12 @@ import {
   setupSignInIds,
   type SetupStageId,
   type SetupState,
+  setupExceptionHoldings,
+  type SetupExceptionHolding,
 } from '../data/setupData';
+import { ROLES_BY_ID } from '../data/access/roles';
 import { PEOPLE } from '../data/mockData';
+import { joinAnd } from '../access/wording';
 import { GO_LIVE_DAY_ISO } from '../data/firstDayCase';
 import { dayShort } from '../utils/dayLabel';
 import { queueFor } from '../access/queue';
@@ -216,7 +225,16 @@ export interface FirstDayView {
   empty: string | null;
   people: { id: string; name: string; line: string }[];
   /** Every digital employee of set-up, with its state: live only when assigned in stage 7. */
-  employees: { id: string; name: string; state: string; live: boolean; lateAssigned?: boolean }[];
+  employees: {
+    id: string;
+    name: string;
+    state: string;
+    live: boolean;
+    lateAssigned?: boolean;
+    mode?: ReturnType<typeof assignmentMode>;
+    /** PR 17 item 3: waiting for a system left out at set-up; the viewer may propose connecting it, or who can. */
+    connect?: { names: string; mayConnect: boolean; who: string };
+  }[];
   /** Cases raised since go-live. */
   cases: { id: string; title: string; line: string }[];
   /** Figures since go-live: zero until the first cycle runs. */
@@ -247,13 +265,27 @@ export function firstDayView(page: DayZeroPageId, setup: SetupState, viewerId: s
   // The go-live day is one value, whatever day the set-up clock reads now.
   const goLiveDay = setupGoLiveDayLabel(setup) ?? FIRST_DAY_LABEL;
   const sections = FIRST_DAY_SECTIONS[page];
+  // Kiran section 13: a holding that is an exception (named in the contract, or proposed by hand)
+  // is labelled with its reason and who approved it; a holder with no console account is listed too.
+  const exceptions = setupExceptionHoldings(setup);
+  const exceptionText = (match: (x: SetupExceptionHolding) => boolean) =>
+    exceptions
+      .filter(match)
+      .map((x) => ` · exception, ${ROLES_BY_ID[x.roleId].name}: ${x.line.replace(/^Exception · /, '')}`)
+      .join('');
   const people = setup.accounts.flatMap((a) => {
     const p = PEOPLE.find((x) => x.id === a.personId);
-    return p ? [{ id: p.id, name: p.name, line: setupPersonLabel(setup, p.id) }] : [];
+    return p ? [{ id: p.id, name: p.name, line: `${setupPersonLabel(setup, p.id)}${exceptionText((x) => x.personId === p.id)}` }] : [];
   });
+  for (const x of exceptions) {
+    if (x.personId && people.some((p) => p.id === x.personId)) continue;
+    if (people.some((p) => p.id === x.key)) continue;
+    people.push({ id: x.key, name: x.name, line: `${ROLES_BY_ID[x.roleId].name}${exceptionText((y) => y.key === x.key)}` });
+  }
   const working = new Map(workingAssignments(setup).map((a) => [a.employeeId, a.roleId]));
+  const assignmentOf = new Map(workingAssignments(setup).map((a) => [a.employeeId, a]));
   // QA item 1: a daily page lists only the digital employees assigned in this workspace.
-  const employees = setupRecommendations(setup).filter((rec) => working.has(rec.employeeId)).map((rec) => {
+  const employees: FirstDayView['employees'] = setupRecommendations(setup).filter((rec) => working.has(rec.employeeId)).map((rec) => {
     const name = catalogueEntry(rec.employeeId)?.name ?? rec.employeeId;
     const roleId = working.get(rec.employeeId);
     // QA item 2: never live while a system it needs is not connected in this workspace.
@@ -263,10 +295,41 @@ export function firstDayView(page: DayZeroPageId, setup: SetupState, viewerId: s
     // QA PR16 2b: the day it actually went live, which is after go-live on the late path.
     const since = live ? liveSinceIso(setup, rec.employeeId) : null;
     const afterGoLive = since !== null && since > GO_LIVE_DAY_ISO;
-    const state = live ? (afterGoLive ? `Live since ${dayShort(since)}, proposes only` : 'Live since go-live, proposes only') : notReady ? notReady : digitalRowState(setup, rec).kind === 'designed' ? 'Designed, not assigned' : 'Not assigned';
+    const state = live ? (afterGoLive ? `Live since ${dayShort(since)}` : 'Live since go-live') : notReady ? notReady : digitalRowState(setup, rec).kind === 'designed' ? 'Designed, not assigned' : 'Not assigned';
     const lateAssigned = live && Boolean(setup.digital.assignments.find((a) => a.employeeId === rec.employeeId && a.status === 'approved')?.approvedAfterGoLiveIso);
-    return { id: rec.employeeId, name, state, live, lateAssigned };
+    // Iris 9 Dec point 6: the mode from this workspace's assignment, not the profile's seed mode.
+    const a = assignmentOf.get(rec.employeeId);
+    return { id: rec.employeeId, name, state, live, lateAssigned, ...(live && a ? { mode: assignmentMode(a) } : {}) };
   });
+  // PR 17 item 3: a digital employee recommended here that waits for a system left out at set-up
+  // is listed too, "Ready when a system is connected: <system>", as on Organisation.
+  const listed = new Set(employees.map((e) => e.id));
+  const leftOut = setup.systems.sentIds ? systemsLeftOut(setup).map((r) => r.id) : [];
+  for (const rec of setupRecommendations(setup)) {
+    if (listed.has(rec.employeeId) || rec.status !== 'live' || rec.group !== 'ready-when') continue;
+    const line = notReadyLine(setup, rec.employeeId, rec.roleId);
+    if (!line) continue;
+    listed.add(rec.employeeId);
+    const needed = leftOut.filter((sys) => (catalogueEntry(rec.employeeId)?.needsSystemIds ?? []).some((n) => n === sys));
+    const names = joinAnd(needed.map((sys) => connectableSystem(sys).system.name));
+    const admins = setupRoleHolderIds(setup, 'admin').map((id) => PEOPLE.find((p) => p.id === id)?.name ?? id);
+    employees.push({
+      id: rec.employeeId,
+      name: catalogueEntry(rec.employeeId)?.name ?? rec.employeeId,
+      state: line,
+      live: false,
+      lateAssigned: false,
+      ...(needed.length
+        ? {
+            connect: {
+              names,
+              mayConnect: needed.every((sys) => lateConnectionRefusal(setup, viewerId, sys) === null),
+              who: admins.length ? `${joinAnd(admins)} (Admin)` : 'The Admin',
+            },
+          }
+        : {}),
+    });
+  }
   const cases = firstDayCases(setup).map((c) => ({ id: c.id, title: c.question, line: `${c.kind} · raised ${goLiveDay}, ${c.raisedAt}` }));
   const figures = firstCycleFigures(setup);
   const shown = {

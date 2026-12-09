@@ -249,7 +249,7 @@ export const S2P_STAGES: S2PStage[] = [
       },
     ],
     backArrows: [
-      { id: 'b-1', fromStepId: '1.3', toStepId: '1.1', label: 'returned for clarification' },
+      { id: 'b-1', fromStepId: '1.3', toStepId: '1.1', label: 'asked for clarification' },
     ],
   },
   {
@@ -396,7 +396,7 @@ export const S2P_STAGES: S2PStage[] = [
         produces: 'Active supplier, bank verified by call-back',
         authorityLabel: 'Decision made here',
         authorityDetail: 'Supplier master lead decides.',
-        workings: 'No supplier can be paid before the call-back. A pack with gaps is sent back for documents.',
+        workings: 'No supplier can be paid before the call-back. A pack with gaps goes back to the supplier for documents.',
         countBeforeRun: '0 pending decisions',
         countAfterRun: '1 supplier waiting for activation',
         doneHeadline: '1 waiting',
@@ -446,7 +446,7 @@ export const S2P_STAGES: S2PStage[] = [
       },
     ],
     backArrows: [
-      { id: 'b-2', fromStepId: '2.7', toStepId: '2.3', label: 'sent back for documents' },
+      { id: 'b-2', fromStepId: '2.7', toStepId: '2.3', label: 'asked for documents' },
     ],
   },
   {
@@ -722,7 +722,7 @@ export const S2P_STAGES: S2PStage[] = [
       },
     ],
     backArrows: [
-      { id: 'b-6', fromStepId: '6.2', toStepId: '6.1', label: 'sent back for changes' },
+      { id: 'b-6', fromStepId: '6.2', toStepId: '6.1', label: 'asked for changes' },
     ],
   },
 ];

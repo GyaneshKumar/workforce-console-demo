@@ -1,7 +1,9 @@
 import React, { useMemo } from 'react';
+import { EmployeeMode } from '../../components/EmployeeMode';
 import { DIRECTORY_SOURCE_NAME, DIRECTORY_SYNC_SCHEDULE } from '../../data/access/directory';
 import { ROLES, ROLES_BY_ID } from '../../data/access/roles';
 import {
+  assignmentMode,
   catalogueEntry,
   foundGroups,
   GO_LIVE_STAGE_NAME,
@@ -16,7 +18,6 @@ import {
   setupRoleHolderIds,
 } from '../../data/setupData';
 import { caseDecision, sampleSetupReplay } from '../../workspace/replay';
-import { modePhrase } from '../../data/digitalEmployeeSteps';
 
 interface LiveOrganisationPageProps {
   organisationName: string;
@@ -134,8 +135,9 @@ export const LiveOrganisationPage: React.FC<LiveOrganisationPageProps> = ({ orga
             <li key={a.id}>
               <span className="font-medium">{catalogueEntry(a.employeeId)?.name ?? a.employeeId}</span>{' '}
               <span style={muted}>
-                · runs under {roleName(a.roleId)} · {a.moveUp?.status === 'approved' ? modePhrase(a.employeeId, 'acts-within-limits', a.actsWithinLimitsFor) : <>in &quot;proposes only&quot;</>}
+                · runs under {roleName(a.roleId)}
               </span>
+              <EmployeeMode employeeId={a.employeeId} {...assignmentMode(a)} className="flex mt-1" />
               <span className="block" style={muted}>
                 Assigned {a.approved ? a.approved.day.replace(/^\w+ /, '') : ''}: proposed by {personName(a.proposedById)}, approved by{' '}
                 {a.decidedById ? personWithRole(a.decidedById) : 'nobody'}

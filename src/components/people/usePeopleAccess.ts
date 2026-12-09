@@ -339,7 +339,7 @@ export function usePeopleAccess({ onReleaseClaims, toast, initial }: Options) {
         outcome === 'approve'
           ? `${who} approved ${req.id}: ${subject} holds ${roleName(req.roleId)} from now.${ended}${reason.trim() ? ` Reason: ${reason.trim()}` : ''}`
           : `${who} rejected ${req.id}: ${subject} is not given ${roleName(req.roleId)}. Reason: ${reason.trim()}`,
-        outcome === 'approve' ? 'Approved' : 'Returned',
+        outcome === 'approve' ? 'Approved' : 'Resolved',
       ),
     ]);
     toast(outcome === 'approve' ? `${subject} now holds ${roleName(req.roleId)}` : `${req.id} rejected`);

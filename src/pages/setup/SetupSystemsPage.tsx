@@ -15,7 +15,7 @@ import {
   ErpTestResult,
   leaveSystemOut,
   lateConnectionFor,
-  personWithRole,
+  setupPersonWithRole,
   sendSystemsForApproval,
   sendSystemsRefusal,
   SETUP_ERP_CONNECTION,
@@ -40,7 +40,7 @@ import {
 import { fetchGatewayConnectors, gatewayConfigured } from '../../integrations/gatewayClient';
 import { SetupCaseChip } from '../../components/setup/SetupCaseLink';
 import { setupItemFor } from '../../domain/setupInbox';
-import { ConnectAnotherSystem, focusConnectAnotherSystem } from '../../components/setup/ConnectAnotherSystem';
+import { SystemsLeftOut } from '../../components/setup/ConnectAnotherSystem';
 
 interface SetupSystemsPageProps {
   setup: SetupState;
@@ -394,13 +394,13 @@ export const SetupSystemsPage: React.FC<SetupSystemsPageProps> = ({ setup, perso
     if (!id) return system.approverRoleId ? systemApprovalText({ ...system, approvedOn: null }) : '';
     const c = systemConnection(setup, id);
     const late = lateDecision(id);
-    if (late?.status === 'approved' && late.decidedById) return `Approved by ${personWithRole(late.decidedById)} (${late.id})`;
+    if (late?.status === 'approved' && late.decidedById) return `Approved by ${setupPersonWithRole(setup, late.decidedById)} (${late.id})`;
     const open = lateConnectionFor(setup, id);
     const openItem = open ? setupItemFor(setup, 'late-system', { key: open.id }) : undefined;
     if (openItem) return <SetupCaseChip item={openItem} personId={personId} />;
     if (c?.leftOutReason) return <span style={muted}>Reason: {c.leftOutReason}</span>;
     if (sent && setup.systems.sentIds?.includes(id)) {
-      if (approvedById) return `Approved by ${personWithRole(approvedById)}`;
+      if (approvedById) return `Approved by ${setupPersonWithRole(setup, approvedById)}`;
       return approvalCase ? <SetupCaseChip item={approvalCase} personId={personId} /> : null;
     }
     return <span style={muted}>Asked once sent</span>;
@@ -414,22 +414,7 @@ export const SetupSystemsPage: React.FC<SetupSystemsPageProps> = ({ setup, perso
 
   return (
     <div className="max-w-[1180px]">
-      <SetupStageHeader caption={SETUP_TOUR_CAPTIONS.systems} statusOf={statusOf} title="Connect the systems">
-        {sent && mayManage ? (
-          <button type="button" onClick={focusConnectAnotherSystem} className={`wc-btn-secondary ${SETUP_BUTTON} cursor-pointer`}>
-            Connect another system
-          </button>
-        ) : (
-          <button type="button" disabled aria-describedby="setup-systems-add-why" className={`wc-btn-unavailable ${SETUP_BUTTON}`}>
-            Connect another system
-          </button>
-        )}
-      </SetupStageHeader>
-      {!(sent && mayManage) && (
-        <p id="setup-systems-add-why" className="mt-1.5 text-[13px] text-right" style={muted}>
-          {mayManage ? 'Connect each system below; once sent, another system is connected here.' : `Only ${joinOr(TESTER_ROLES.map((n) => `the ${n}`))} connects a system.`}
-        </p>
-      )}
+      <SetupStageHeader caption={SETUP_TOUR_CAPTIONS.systems} statusOf={statusOf} title="Connect the systems" />
 
       <div className="mt-[18px] grid gap-5 items-start xl:grid-cols-[minmax(0,1fr)_372px]">
         <section className="wc-card overflow-hidden min-w-0" aria-labelledby="setup-systems-table-title">
@@ -534,11 +519,6 @@ export const SetupSystemsPage: React.FC<SetupSystemsPageProps> = ({ setup, perso
         </div>
       </div>
 
-      {sent && (
-        <div className="mt-5">
-          <ConnectAnotherSystem setup={setup} personId={personId} onStep={onStep} />
-        </div>
-      )}
 
       <div className="mt-5 grid gap-4 items-start lg:grid-cols-3">
         {CONNECTABLE_SYSTEMS.map((spec) =>
@@ -551,6 +531,12 @@ export const SetupSystemsPage: React.FC<SetupSystemsPageProps> = ({ setup, perso
           ),
         )}
       </div>
+      {/* Iris 9 Dec point 7: after stage 3 is sent, at the bottom of the stage page. */}
+      {sent && (
+        <div className="mt-5">
+          <SystemsLeftOut setup={setup} personId={personId} onStep={onStep} placement="systems" />
+        </div>
+      )}
     </div>
   );
 };

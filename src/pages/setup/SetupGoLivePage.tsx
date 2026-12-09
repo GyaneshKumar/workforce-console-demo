@@ -9,6 +9,12 @@ import { NORVIK_US } from '../../data/access/assignments';
 import { ROLES_BY_ID } from '../../data/access/roles';
 import {
   acceptGapRefusal,
+  declineRecommendation,
+  declineRecommendationRefusal,
+  lateRecommendations,
+  proposeAssignment,
+  proposeRefusal,
+  gapMustBeFilledReason,
   carryOutRefusal,
   dryRunRefusal,
   findSetupStage,
@@ -26,7 +32,7 @@ import {
   LogChainCheck,
   observeRefusal,
   personName,
-  personWithRole,
+  setupPersonWithRole,
   setupRoleHolderIds,
   runFirstCycle,
   SETUP_BOOTSTRAP,
@@ -66,6 +72,94 @@ const STATUS_ICON: Record<GoLiveCheck['status'], { icon: React.ReactNode; style:
 
 
 /** One readiness check: mark, title, detail, then "See proof", "Gap accepted" or what the person can do now. */
+type LateRecommendation = ReturnType<typeof lateRecommendations>[number];
+
+/** QA 4, item 3: one recommended digital employee not assigned at go-live, with "Propose it" and "Not now" (reason required, logged). */
+const LateRecommendationRow: React.FC<{ setup: SetupState; personId: string; rec: LateRecommendation; onStep: (step: SetupStep) => void }> = ({
+  setup,
+  personId,
+  rec,
+  onStep,
+}) => {
+  const [asideOpen, setAsideOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  const reasonId = useId();
+  const waiting = setup.digital.assignments.find((a) => a.employeeId === rec.employeeId && a.status === 'waiting');
+  const item = waiting ? setupItemFor(setup, 'agent-assignment', { roleId: rec.roleId }) : undefined;
+  const proposal = { employeeId: rec.employeeId, roleId: rec.roleId };
+  const refusal = waiting ? null : proposeRefusal(setup, personId, proposal);
+  const asideRefusal = waiting ? null : declineRecommendationRefusal(setup, personId, rec);
+  return (
+    <li className="text-[13px] grid gap-2" style={{ color: 'var(--wc-ink)' }}>
+      <div className="flex flex-wrap items-center gap-2">
+        <span>
+          <span className="font-semibold">{rec.name}</span> is not assigned{waiting ? ': proposed, waiting for the role owner' : ''}.
+        </span>
+        {item ? (
+          <SetupCaseChip item={item} personId={personId} />
+        ) : (
+          <>
+            <button
+              type="button"
+              disabled={refusal !== null}
+              title={refusal ?? undefined}
+              onClick={() => onStep(proposeAssignment(setup, personId, proposal))}
+              className={`px-3 py-1.5 text-[12.5px] font-semibold whitespace-nowrap ${refusal ? 'wc-btn-unavailable' : 'wc-btn-primary cursor-pointer'}`}
+            >
+              Propose it
+            </button>
+            <button
+              type="button"
+              disabled={asideRefusal !== null}
+              title={asideRefusal ?? undefined}
+              aria-expanded={asideOpen}
+              onClick={() => setAsideOpen((o) => !o)}
+              className={`px-3 py-1.5 text-[12.5px] font-medium whitespace-nowrap ${asideRefusal ? 'wc-btn-unavailable' : 'wc-btn-secondary cursor-pointer'}`}
+            >
+              Not now
+            </button>
+          </>
+        )}
+        {(refusal ?? asideRefusal) && (
+          <span className="text-[12.5px]" style={muted}>
+            {refusal ?? asideRefusal}
+          </span>
+        )}
+      </div>
+      {asideOpen && !item && asideRefusal === null && (
+        <div className="grid gap-1.5 max-w-[520px]">
+          <label htmlFor={reasonId} className="text-[12.5px] font-semibold">
+            Reason · required
+          </label>
+          <textarea
+            id={reasonId}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            rows={2}
+            placeholder="Say why it is set aside, for the audit trail"
+            className="px-2.5 py-1.5 text-[13px] rounded-md border"
+            style={{ borderColor: 'var(--wc-line)' }}
+          />
+          <div>
+            <button
+              type="button"
+              disabled={!reason.trim()}
+              title={reason.trim() ? undefined : 'Give a reason first.'}
+              onClick={() => {
+                onStep(declineRecommendation(setup, personId, rec, reason));
+                setAsideOpen(false);
+              }}
+              className={`px-3 py-1.5 text-[12.5px] font-semibold whitespace-nowrap ${reason.trim() ? 'wc-btn-primary cursor-pointer' : 'wc-btn-unavailable'}`}
+            >
+              Set it aside
+            </button>
+          </div>
+        </div>
+      )}
+    </li>
+  );
+};
+
 const CheckItem: React.FC<{
   check: GoLiveCheck;
   setup: SetupState;
@@ -83,13 +177,61 @@ const CheckItem: React.FC<{
   let waitingNote: string | null = null;
   if (check.status === 'open') {
     if (check.id === 'roles') {
-      const gap = goLiveRoleGaps(setup).find((id) => !setup.goLive.acceptedGaps.some((a) => a.roleId === id));
-      if (gap) {
-        // IN-01: the owner of the role accepts the gap on the case in their Inbox; the chip opens it.
-        const gapCase = setupItemFor(setup, 'gap', { roleId: gap });
-        if (gapCase) action = <SetupCaseChip item={gapCase} personId={personId} />;
-        else waitingNote = acceptGapRefusal(setup, personId, gap);
+      // QA no-holder 3, item 3: every open gap at once, each with its own state and action.
+      const open = goLiveRoleGaps(setup).filter((id) => !setup.goLive.acceptedGaps.some((a) => a.roleId === id));
+      if (open.length > 0) {
+        action = (
+          <ul className="mt-2 grid gap-2" aria-label="Roles with no holder">
+            {open.map((gap) => {
+              // IN-01: the owner of the role accepts the gap on the case in their Inbox; the chip opens it.
+              const gapCase = setupItemFor(setup, 'gap', { roleId: gap });
+              // Kiran section 13: a gap that must be filled opens the "propose a holder by hand" request.
+              const fillCase = setupItemFor(setup, 'role-gap', { roleId: gap });
+              const must = gapMustBeFilledReason(gap);
+              const note = gapCase || must ? null : acceptGapRefusal(setup, personId, gap);
+              return (
+                <li key={gap} className="text-[13px]" style={{ color: 'var(--wc-ink)' }}>
+                  <span className="font-semibold">{roleName(gap)}</span> has no holder yet.{' '}
+                  <span className={`wc-chip ${must ? 'wc-chip-bad' : 'wc-chip-amber'}`}>{must ? 'Must be filled' : 'May be accepted'}</span>
+                  <span className="block mt-0.5" style={muted}>
+                    {must
+                      ? `${must.replace(/^Must be filled: the /, 'The ')} The first administrator proposes a holder by hand, and the owner of the role approves.`
+                      : 'Its owner accepts the gap with a reason, or the first administrator proposes a holder by hand.'}
+                  </span>
+                  <span className="mt-1 flex flex-wrap items-center gap-2">
+                    {!must && gapCase && (
+                      <>
+                        <span className="text-[12.5px] font-semibold">Accept the gap:</span>
+                        <SetupCaseChip item={gapCase} personId={personId} />
+                      </>
+                    )}
+                    {fillCase && (
+                      <>
+                        <span className="text-[12.5px] font-semibold">Fill it:</span>
+                        <SetupCaseChip item={fillCase} personId={personId} />
+                      </>
+                    )}
+                  </span>
+                  {note && (
+                    <span className="block mt-0.5 text-[12.5px]" style={muted}>
+                      {note}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        );
       }
+    } else if (check.id === 'digital' && lateRecommendations(setup).length > 0) {
+      // QA 4, item 3: each recommended, ready digital employee not assigned: Propose it, or Not now with a reason.
+      action = (
+        <ul className="mt-2 grid gap-2" aria-label="Recommended, not assigned">
+          {lateRecommendations(setup).map((r) => (
+            <LateRecommendationRow key={r.employeeId} setup={setup} personId={personId} rec={r} onStep={onStep} />
+          ))}
+        </ul>
+      );
     } else if (check.id === 'stop' || check.id === 'dry-run') {
       // IN-01: the stop test and the dry run are requests in the right person's Inbox; the chip opens the case.
       const item = setupItemFor(setup, check.id === 'stop' ? 'stop-test' : 'dry-run');
@@ -204,7 +346,7 @@ export const SetupGoLivePage: React.FC<SetupGoLivePageProps> = ({ setup, personI
 
   return (
     <div className="max-w-[1180px]">
-      <SetupStageHeader caption={SETUP_TOUR_CAPTIONS['go-live']} statusOf={statusOf} title={`Ready to go live for ${GO_LIVE_STAGE_NAME}`}>
+      <SetupStageHeader caption={SETUP_TOUR_CAPTIONS['go-live']} statusOf={statusOf} title={openCount > 0 && !g.carriedOutById ? `Not ready yet: ${openCount} ${openCount === 1 ? 'check' : 'checks'} open` : `Ready to go live for ${GO_LIVE_STAGE_NAME}`}>
         <span className="wc-chip wc-chip-ok">
           <ChipDot />
           {passed} passed
@@ -259,7 +401,7 @@ export const SetupGoLivePage: React.FC<SetupGoLivePageProps> = ({ setup, personI
                 </dt>
                 <dd style={muted}>
                   {g.carriedOutById
-                    ? `${personWithRole(g.carriedOutById)} · ${dayOf(GO_LIVE_SIGN_DAY)}, ${GO_LIVE_TIMES.carriedOut}`
+                    ? `${setupPersonWithRole(setup, g.carriedOutById)} · ${dayOf(GO_LIVE_SIGN_DAY)}, ${GO_LIVE_TIMES.carriedOut}`
                     : `${carrierId ? `${personName(carrierId)} (${roleName(GO_LIVE_CARRIER_ROLE_ID)})` : roleName(GO_LIVE_CARRIER_ROLE_ID)}, who cannot sign`}
                 </dd>
               </div>
@@ -307,7 +449,7 @@ export const SetupGoLivePage: React.FC<SetupGoLivePageProps> = ({ setup, personI
                 {/* IN-01: each signer signs on the case GOL-0001, from their Inbox. */}
                 {signCase && <SetupCaseChip item={signCase} personId={personId} />}
                 <p id="sign-note" className="mt-2.5 text-[13px]" style={muted}>
-                  {signRefusal ?? `You sign on the case in your Inbox. Recorded as ${personWithRole(personId)}.`}
+                  {signRefusal ?? `You sign on the case in your Inbox. Recorded as ${setupPersonWithRole(setup, personId)}.`}
                 </p>
               </div>
             )}

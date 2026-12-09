@@ -16,6 +16,8 @@ import { ConflictRulesTab, DigitalEmployeesTab, RolesTab, sourceToPayEmployees }
 import { scopeChips } from '../components/people/peopleFormat';
 import { directoryRecordOf, personNameOf, type PeopleAccess } from '../components/people/usePeopleAccess';
 import { handleTabListKeyDown } from '../utils/tabListKeys';
+import { ExceptionHoldersCard } from '../components/setup/ExceptionHoldersCard';
+import { setupExceptionHoldingOf, type SetupState } from '../data/setupData';
 
 const muted = { color: 'var(--wc-muted)' } as const;
 
@@ -31,6 +33,8 @@ interface Props {
   cases: readonly OperationalCase[];
   /** A waiting request is decided on its case in the approver's Inbox. */
   onOpenCase: (caseId: string) => void;
+  /** A new organisation's set-up: its exception holdings are listed and labelled (Kiran section 13). */
+  setup?: SetupState | null;
 }
 
 /** Everyone People and access lists: the directory first, then any console person not in it. */
@@ -45,7 +49,7 @@ function listedPersonIds(): string[] {
  * directory, with the access requests role owners decide. Tabs: People, Digital employees,
  * Roles, Conflict rules. Nothing here edits access directly: every change is a request.
  */
-export const PeopleAccessPage: React.FC<Props> = ({ viewer, access, initialPersonId, onClearInitialPersonId, onOpenEmployeeProfile, cases, onOpenCase }) => {
+export const PeopleAccessPage: React.FC<Props> = ({ viewer, access, initialPersonId, onClearInitialPersonId, onOpenEmployeeProfile, cases, onOpenCase, setup = null }) => {
   const { state } = access;
   const [tab, setTab] = useState<TabId>('people');
   const [query, setQuery] = useState('');
@@ -152,6 +156,8 @@ export const PeopleAccessPage: React.FC<Props> = ({ viewer, access, initialPerso
 
       <IdentityCard viewer={viewer} access={access} onSelectPerson={(id) => select(id)} />
 
+      {setup && <ExceptionHoldersCard setup={setup} />}
+
       <div role="tablist" onKeyDown={handleTabListKeyDown} aria-label="People and access" className="flex flex-wrap gap-6" style={{ borderBottom: '1px solid var(--wc-line)' }}>
         {tabs.map((t) => {
           const on = tab === t.id;
@@ -215,7 +221,7 @@ export const PeopleAccessPage: React.FC<Props> = ({ viewer, access, initialPerso
                               {r.assignments.map((a) => (
                                 <span key={a.roleId} className="wc-chip wc-chip-primary">
                                   {ROLES_BY_ID[a.roleId].name}
-                                  {a.source === 'exception' ? ' · exception' : ''}
+                                  {a.source === 'exception' || (setup && setupExceptionHoldingOf(setup, a.roleId, r.id)) ? ' · exception' : ''}
                                 </span>
                               ))}
                               {r.waiting.map((w) => (

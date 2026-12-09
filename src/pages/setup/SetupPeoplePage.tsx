@@ -36,7 +36,12 @@ import {
   type SetupStep,
   type SetupTourView,
   sendAccessRequests,
+  setupExceptionHoldingOf,
+  sponsorHoldsTopByContract,
+  SETUP_BOOTSTRAP,
+  SETUP_SPONSOR_ROLE_ID,
 } from '../../data/setupData';
+import { ExceptionHoldersCard } from '../../components/setup/ExceptionHoldersCard';
 import type { RoleId } from '../../types/access';
 
 interface SetupPeoplePageProps {
@@ -59,6 +64,9 @@ const controlStyle: React.CSSProperties = { border: '1px solid var(--wc-line-str
 
 /** The state chip of a role on the board (EO-01). */
 function stateChip(setup: SetupState, roleId: RoleId, state: PeopleRowState, forYou: boolean, isAdmin: boolean, gap: SetupRoleGap | null): { tone: string; text: string; note?: string } {
+  // Kiran section 13, amendment 2: the sponsor holds the top role as named in the contract.
+  const byContract = (state === 'no-group' || state === 'no-people') && sponsorHoldsTopByContract(setup) && roleId === SETUP_SPONSOR_ROLE_ID ? setupExceptionHoldingOf(setup, roleId, SETUP_BOOTSTRAP.sponsorId) : null;
+  if (byContract) return { tone: 'wc-chip-amber', text: `${byContract.name} · exception`, note: byContract.reason };
   if (gap && (state === 'no-group' || state === 'no-people')) return { tone: 'wc-chip-amber', text: 'Role gap', note: gap.reason };
   const request = setup.people.requests[roleId];
   switch (state) {
@@ -71,7 +79,7 @@ function stateChip(setup: SetupState, roleId: RoleId, state: PeopleRowState, for
       return { tone: 'wc-chip-ok', text: n ? `Approved · ${n} ${n === 1 ? 'change' : 'changes'}` : 'Approved' };
     }
     case 'sent-back':
-      return { tone: 'wc-chip-bad', text: isAdmin ? 'Sent back to you' : `Sent back to ${request ? personName(request.sentById) : 'the first administrator'}` };
+      return { tone: 'wc-chip-bad', text: isAdmin ? 'Back with you to change' : `Back with ${request ? personName(request.sentById) : 'the first administrator'} to change` };
     case 'no-group':
     case 'no-people':
       return { tone: 'wc-chip-neutral', text: 'No one proposed', note: 'not a gap: the process flow does not need it' };
@@ -296,7 +304,7 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
           label={figures.rolesApproved === 0 ? `with a set-up account can sign in; nobody approved yet (${figures.read} read)` : `people can sign in (${figures.read} read)`}
         />
         <Figure value={figures.waiting} label="requests waiting on an owner" tone={figures.waiting ? 'amber' : undefined} />
-        <Figure value={figures.sentBack} label={isAdmin ? 'sent back to you' : 'sent back'} tone={figures.sentBack ? 'bad' : undefined} />
+        <Figure value={figures.sentBack} label={isAdmin ? 'owners asked you to change' : 'asked to change'} tone={figures.sentBack ? 'bad' : undefined} />
         <Figure value={figures.noRole} label="people in kept groups with no role" />
       </div>
 
@@ -324,6 +332,7 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
               </thead>
               <tbody>
                 {boardRows.map(({ roleId: id, gap }) => {
+                  const topByContract = sponsorHoldsTopByContract(setup) && peopleRowState(setup, SETUP_SPONSOR_ROLE_ID) !== 'approved';
                   const state = peopleRowState(setup, id);
                   const mine = forYou.includes(id);
                   const chip = stateChip(setup, id, state, mine, isAdmin, gap);
@@ -352,6 +361,7 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
                     );
                   else if (state === 'approved') action = open(setup.people.requests[id]?.changes.length ? 'See changes' : 'Open');
                   else if (state === 'sent-back') action = open('Open');
+                  else if (topByContract && id === SETUP_SPONSOR_ROLE_ID) action = null;
                   else if (isAdmin && stageCurrent && !setup.iam && ids.includes(id)) action = open('Propose by hand');
                   else if (isAdmin && stageCurrent && !setup.iam && gap)
                     // Requester and Budget owner: no directory group gives them, so stage 6 has no request to fill by hand.
@@ -374,7 +384,7 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
                             roleName(id)
                           )}
                         </th>
-                        <td className="px-3 py-3">{ownerText(setup, id)}</td>
+                        <td className="px-3 py-3">{topByContract && id === SETUP_SPONSOR_ROLE_ID ? 'No second approver: named in the contract' : ownerText(setup, id)}</td>
                         <td className="px-3 py-3 tabular-nums text-right">{proposed}</td>
                         <td className="px-3 py-3 tabular-nums text-right">{approved ?? <span aria-label="none yet">-</span>}</td>
                         <td className="px-3 py-3">
@@ -414,6 +424,7 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
         </section>
 
         <div className="grid gap-5 min-w-0">
+          <ExceptionHoldersCard setup={setup} />
           <section className="wc-card wc-card-pad" aria-labelledby="close-title">
             <h2 id="close-title" className="wc-card-title">
               Before stage 6 can close

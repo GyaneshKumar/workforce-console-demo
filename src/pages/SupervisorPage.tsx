@@ -11,6 +11,7 @@ import { ROLES_BY_ID } from '../data/access/roles';
 import { holdersOf } from '../access/can';
 import { actingRoleOf } from '../access/decision';
 import { PEOPLE } from '../data/mockData';
+import { caseScreenState } from '../utils/caseView';
 import { formatProcessLabel, pluralize } from '../utils/format';
 
 interface SupervisorPageProps {
@@ -27,7 +28,7 @@ interface SupervisorPageProps {
 /** "With Claire Bennett (Controller)": who the incident case waits on now, or its state once decided. */
 function incidentCaseLine(c: OperationalCase): string {
   const roleId = c.status === 'Needs a person' ? actingRoleOf(c) : null;
-  if (!roleId) return c.status;
+  if (!roleId) return caseScreenState(c, { people: PEOPLE }).text;
   const names = holdersOf(roleId)
     .map((id) => PEOPLE.find((p) => p.id === id)?.name)
     .filter((n): n is string => Boolean(n));

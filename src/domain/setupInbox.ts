@@ -38,10 +38,21 @@ import {
   approveErpAccessRefusal,
   approveMappingRefusal,
   approvePolicyRefusal,
+  assignmentProposedDay,
   conflictChoiceRefusal,
   ERP_APPROVER_ROLE_ID,
   GO_LIVE_SIGNERS,
   goLiveRoleGaps,
+  gapMustBeFilledReason,
+  OWNERS_NAMED_IN_STAGE,
+  SETUP_SPONSOR_ROLE_ID,
+  setupActingRoleId,
+  routedUpAs,
+  accessRequestDeciderRoleId,
+  setupHeldBy,
+  setupRoleGaps,
+  setupRoleHolderNames,
+  setupRoleHolders,
   mappingSummary,
   personName,
   POLICY_CHAIN,
@@ -108,6 +119,8 @@ export interface SetupInboxItem {
   waitsOnRoleId: RoleId | null;
   /** A "why it came to you" line written for this item (a proposal sent back to its proposer). */
   why?: string;
+  /** PR 17 item 1: the role that would decide but has no holder, so the item went to `waitsOnRoleId`. */
+  noHolderOf?: RoleId;
 }
 
 const ISO_DAY: Readonly<Record<string, string>> = {
@@ -146,6 +159,8 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
   if (!state.running) return [];
   const items: SetupInboxItem[] = [];
   const adminLabel = setupPersonWithLabel(state, ADMIN);
+  // PR 17 item 1: route() reads who holds each role in this workspace, so a decision whose role nobody holds goes up.
+  const held = { heldBy: setupHeldBy(state), sponsorName: personName(SETUP_BOOTSTRAP.sponsorId) };
 
   // Stage 2: conflicts sent to the sponsor, then the mapping. No role has a holder yet.
   const conflicts = setupMapping(state).conflicts;
@@ -156,6 +171,7 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
     const id = `CON-${String(sentKeys.indexOf(c.key) + 1).padStart(4, '0')}`;
     const question = `Which of the two roles does ${c.name} keep?`;
     const record = setupApprovalCase({
+      ...held,
       id, kind: 'mapping-conflict', question, raisedBy: adminRaiser, raisedByLabel: adminLabel, raiserRoleIds: ['admin'],
       raisedAt: isoAt('Tue 2 Jun', '09:40'), beforeRolesExist: true, stageLine: 'Set-up stage 2 · Roles and scope',
       summary: `${c.name} would hold ${roleName(c.roleIds[0])} and ${roleName(c.roleIds[1])}: ${c.reason}`,
@@ -166,6 +182,7 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
     const id = 'MAP-0001';
     const question = 'Approve the roles, their owners and covers?';
     const record = setupApprovalCase({
+      ...held,
       id, kind: 'role-mapping', question, raisedBy: adminRaiser, raisedByLabel: adminLabel, raiserRoleIds: ['admin'],
       raisedAt: isoAt('Tue 2 Jun', '11:20'), beforeRolesExist: true, stageLine: 'Set-up stage 2 · Roles and scope', summary: mappingSummary(state),
     });
@@ -181,6 +198,7 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
     const question = names.length > 1 ? `Approve read access to ${joinAnd(names)}?` : `Approve read access to ${erp.name}?`;
     const at = state.systems.sentAt?.split(', ')[1] ?? systemsTime(state);
     const record = setupApprovalCase({
+      ...held,
       id, kind: 'system-access', question, concernsRoleId: 'ap-lead', raisedBy: adminRaiser, raisedByLabel: adminLabel, raiserRoleIds: ['admin'],
       raisedAt: isoAt('Wed 3 Jun', at), stage: 'invoice', stageLine: 'Set-up stage 3 · Systems',
       summary: `${sentSystemLines(state).join('; ')}. ${SETUP_ERP_CONNECTION.callsAllowed}. ${SETUP_ERP_CONNECTION.keys}.`,
@@ -195,6 +213,7 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
     const sentAt = state.data.reportSentAt?.split(', ')[1] ?? '08:30';
     const question = 'Accept the data as it is, with these gaps?';
     const record = setupApprovalCase({
+      ...held,
       id, kind: 'data-report', question, concernsRoleId: 'ap-lead', raisedBy: adminRaiser, raisedByLabel: adminLabel, raiserRoleIds: ['admin'],
       raisedAt: isoAt('Thu 4 Jun', sentAt), stage: 'invoice', stageLine: 'Set-up stage 4 · Data in step',
     });
@@ -208,6 +227,7 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
     const question = reviewed ? 'Approve approval policy version 1?' : 'Review approval policy version 1?';
     const loader = setupPersonWithLabel(state, state.policy.loadedById);
     const record = setupApprovalCase({
+      ...held,
       id, kind: 'policy', question, concernsRoleId: reviewed ? POLICY_CHAIN.reviews : 'ap-lead', raisedBy: { kind: 'person', id: state.policy.loadedById }, raisedByLabel: loader, raiserRoleIds: ['admin'],
       raisedAt: isoAt('Fri 5 Jun', reviewed ? '15:10' : '09:20'), stageLine: 'Set-up stage 5 · Process and policy',
     });
@@ -229,6 +249,7 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
     if (request.status === 'waiting') {
       const question = `Who holds the ${roleName(roleId)} role?`;
       const record = setupApprovalCase({
+        ...held,
         id: request.id, kind: 'people', question, concernsRoleId: roleId, raisedBy: { kind: 'person', id: request.sentById },
         raisedByLabel: setupPersonWithLabel(state, request.sentById), raiserRoleIds: ['admin'], raisedAt: isoAt(day, time), stageLine: 'Set-up stage 6 · People',
       });
@@ -242,7 +263,7 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
       const owner = request.decidedById ? personName(request.decidedById) : roleName(setupRequestDecider(state, roleId).roleId);
       items.push({
         id: request.id, kind: 'sent-back', inboxKind: 'request', stageId: 'people',
-        question: `${owner} sent ${roleName(roleId)} back: change and propose again?`,
+        question: `${owner} asked for a change to ${roleName(roleId)}: change it and propose again?`,
         sentLine: `${request.decidedById ? setupPersonWithLabel(state, request.decidedById) : owner}${request.decidedAt ? ` · ${request.decidedAt}` : ''}`,
         timer: null, record: null, roleId,
         deciderIds: whoMay(state, (p) => sendAccessRequestRefusal(state, p, roleId) === null), waitsOnRoleId: 'admin',
@@ -257,6 +278,7 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
     const id = 'SYS-0002';
     const question = `Approve read access to ${screening.name}?`;
     const record = setupApprovalCase({
+      ...held,
       id, kind: 'system-access', question, concernsRoleId: 'ap-lead', raisedBy: adminRaiser, raisedByLabel: adminLabel, raiserRoleIds: ['admin'],
       raisedAt: isoAt('Tue 9 Jun', sentAt), stage: 'invoice', stageLine: 'Set-up stage 7 · Digital employees',
       summary: `${screening.name} reads ${screening.reads.toLowerCase()}. Read only. Once approved, every recommendation that needs it is worked out again.`,
@@ -270,6 +292,7 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
     const question = `Approve the ${sys.name} connection, ${lateAccessLabel(l.access)}?`;
     const raiser = setupPersonWithLabel(state, l.raisedById);
     const record = setupApprovalCase({
+      ...held,
       id: l.id, kind: 'system-access', question, concernsRoleId: sys.approvedForRoleId ?? 'ap-lead', raisedBy: { kind: 'person', id: l.raisedById }, raisedByLabel: raiser, raiserRoleIds: ['admin'],
       raisedAt: l.raisedIso, stage: 'invoice', stageLine: lateStageLine(state),
       summary: `${sys.name} reads ${sys.reads.toLowerCase()}. ${lateAccessLabel(l.access).replace(/^./, (c) => c.toUpperCase())}, at ${l.form.address}, key held at ${l.form.keyRef}. Once approved, every digital employee that needs it is worked out again; none is assigned by this.`,
@@ -281,23 +304,24 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
     if (a.status === 'waiting') {
       const question = `Let the ${name} work under ${roleName(a.roleId)}?`;
       const record = setupApprovalCase({
+        ...held,
         id: a.id, kind: 'agent-assignment', question, concernsRoleId: a.roleId, raisedBy: { kind: 'person', id: a.proposedById },
-        raisedByLabel: setupPersonWithLabel(state, a.proposedById), raiserRoleIds: ['admin'], raisedAt: isoAt('Tue 9 Jun', a.proposedAt),
+        raisedByLabel: setupPersonWithLabel(state, a.proposedById), raiserRoleIds: ['admin'], raisedAt: isoAt(assignmentProposedDay(a), a.proposedAt),
         stage: 'invoice', stageLine: 'Set-up stage 7 · Digital employees',
       });
       const decider = setupRequestDecider(state, a.roleId).roleId;
-      items.push({ id: a.id, kind: 'agent-assignment', inboxKind: 'decision', stageId: 'digital-employees', question, sentLine: `${setupPersonWithLabel(state, a.proposedById)} · Tue 9 Jun, ${a.proposedAt}`, timer: requestTimerText(decider, { state }), record, roleId: a.roleId, assignmentId: a.id, deciderIds: whoMay(state, (p) => decideAssignmentRefusal(state, p, a.id) === null), waitsOnRoleId: decider });
+      items.push({ id: a.id, kind: 'agent-assignment', inboxKind: 'decision', stageId: 'digital-employees', question, sentLine: `${setupPersonWithLabel(state, a.proposedById)} · ${assignmentProposedDay(a)}, ${a.proposedAt}`, timer: requestTimerText(decider, { state }), record, roleId: a.roleId, assignmentId: a.id, deciderIds: whoMay(state, (p) => decideAssignmentRefusal(state, p, a.id) === null), waitsOnRoleId: decider });
     }
     // QA: a proposal the owner sent back is a request in the Admin's Inbox, to change and propose again.
     if (a.status === 'sent-back' && state.stage === 6) {
       const by = a.decidedById ? setupPersonWithLabel(state, a.decidedById) : roleName(setupRequestDecider(state, a.roleId).roleId);
       items.push({
         id: a.id, kind: 'agent-assignment', inboxKind: 'request', stageId: 'digital-employees',
-        question: `${a.decidedById ? personName(a.decidedById) : 'The owner'} sent the ${name} back: change and propose again?`,
+        question: `${a.decidedById ? personName(a.decidedById) : 'The owner'} asked for a change to the ${name}: change it and propose again?`,
         sentLine: by, timer: null, record: null, roleId: a.roleId, assignmentId: a.id,
         deciderIds: whoMay(state, (p) => p === ADMIN), waitsOnRoleId: 'admin',
         // Worded for the proposer: who sent it back and why, never as if the Admin owned the role.
-        why: `Sent back by ${a.decidedById ? personName(a.decidedById) : 'the owner'}${a.reason.trim() ? `: ${a.reason.trim()}` : ''}`,
+        why: `Asked to change by ${a.decidedById ? personName(a.decidedById) : 'the owner'}${a.reason.trim() ? `: ${a.reason.trim()}` : ''}`,
       });
     }
     // First review after one month-end in "proposes only": the owner of the role keeps it or proposes a move up.
@@ -343,9 +367,12 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
 
     for (const roleId of goLiveRoleGaps(state)) {
       if (state.goLive.acceptedGaps.some((a) => a.roleId === roleId)) continue;
+      // Kiran section 13: a gap that must be filled is not offered for acceptance; the role-gap request says how to fill it.
+      if (gapMustBeFilledReason(roleId)) continue;
       const id = `GAP-${String(goLiveRoleGaps(state).indexOf(roleId) + 1).padStart(4, '0')}`;
       const question = `Accept the ${roleName(roleId)} gap and go live without it?`;
       const record = setupApprovalCase({
+        ...held,
         id, kind: 'gap', question, concernsRoleId: roleId, raisedBy: adminRaiser, raisedByLabel: 'Go-live checklist', raiserRoleIds: ['admin'],
         raisedAt: isoAt('Wed 10 Jun', '10:00'), stage: 'invoice', stageLine: 'Set-up stage 8 · Go-live',
         summary: `Nobody holds ${roleName(roleId)}. Its owner can accept the gap with a reason; it is then shown as accepted on the go-live record, never as passed.`,
@@ -359,6 +386,7 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
       const second = Boolean(state.goLive.controllerSignedById);
       const question = second ? 'Sign go-live as second approver?' : 'Sign go-live?';
       const record = setupApprovalCase({
+        ...held,
         id, kind: 'go-live', question, raisedBy: adminRaiser, raisedByLabel: adminLabel, raiserRoleIds: ['admin'],
         raisedAt: isoAt('Thu 11 Jun', '09:00'), stage: 'invoice', stageLine: 'Set-up stage 8 · Go-live',
       });
@@ -370,43 +398,129 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
       items.push({ id: 'GOL-0002', kind: 'carry-out', inboxKind: 'request', stageId: 'go-live', question: 'Carry out the signed go-live?', sentLine: `${setupPersonWithLabel(state, state.goLive.cfoSignedById)} signed · Thu 11 Jun, ${GO_LIVE_TIMES.cfoSigned}`, timer: null, record: null, deciderIds: carriers, waitsOnRoleId: GO_LIVE_CARRIER_ROLE_ID });
     }
   }
+  // PR 17 item 1: an item whose role nobody holds waits on the role that acts for it (route()'s escalation).
+  const acted = items.map((i) => {
+    if (!i.waitsOnRoleId || i.waitsOnRoleId === 'admin' || state.stage < OWNERS_NAMED_IN_STAGE) return i;
+    const acting = setupActingRoleId(state, i.waitsOnRoleId);
+    const routedPast = i.record?.escalatedToRoleId && i.record.decidingRoleId ? i.record.decidingRoleId : undefined;
+    if (acting === i.waitsOnRoleId) return routedPast ? { ...i, noHolderOf: routedPast } : i;
+    return { ...i, waitsOnRoleId: acting, timer: i.timer ? requestTimerText(acting, { state, concernedRoleId: i.roleId ?? null }) : null, noHolderOf: i.waitsOnRoleId };
+  });
+  items.length = 0;
+  items.push(...acted);
   items.push(...roleGapItems(state, items));
   // After go-live: the Auditor records the observation.
   const observers = whoMay(state, (p) => observeRefusal(state, p) === null);
   if (observers.length > 0 && state.goLive.carriedOutById) {
     items.push({ id: 'OBS-0001', kind: 'observe', inboxKind: 'request', stageId: 'go-live', question: 'Record your observation of go-live?', sentLine: `${setupPersonWithLabel(state, state.goLive.carriedOutById)} carried it out · Thu 11 Jun, ${GO_LIVE_TIMES.carriedOut}`, timer: null, record: null, deciderIds: observers, waitsOnRoleId: GO_LIVE_OBSERVER_ROLE_ID });
   }
-  return items;
+  return items.map((i) => withRoutedUpWhy(state, i));
+}
+
+/** The role an item's own sentence names ("You hold <role>"): the role that decides it when someone holds it. */
+function nominalRoleOf(item: SetupInboxItem): RoleId | null {
+  if (item.record?.decidingRoleId) return item.record.decidingRoleId;
+  switch (item.kind) {
+    case 'system-access':
+      return ERP_APPROVER_ROLE_ID;
+    case 'screening':
+      return SCREENING_APPROVER_ROLE_ID;
+    case 'people':
+      return item.roleId ? accessRequestDeciderRoleId(item.roleId) : item.waitsOnRoleId;
+    case 'dry-run':
+    case 'carry-out':
+      return GO_LIVE_CARRIER_ROLE_ID;
+    case 'observe':
+      return GO_LIVE_OBSERVER_ROLE_ID;
+    case 'data-report':
+    case 'policy':
+    case 'go-live':
+    case 'late-system':
+    case 'move-up':
+      return item.waitsOnRoleId;
+    default:
+      return null;
+  }
 }
 
 /**
- * Kiran section 10.3 c: when an open item's time limit would pass a role nobody holds yet, that
- * role raises one request to the Admin, "Budget owner has no holder", so the gap itself is in an
- * Inbox. Derived: it goes once someone holds the role or nothing waits past it.
+ * QA PR 17 (no holder, item 3): a decision routed up because nobody holds its role says why it
+ * came to this person, never "You hold <role>" for a role they do not hold. The Inbox row, the
+ * case page and its log read this line.
+ */
+export function routedUpLine(state: SetupState, nominalRoleId: RoleId): string | null {
+  const as = routedUpAs(state, nominalRoleId);
+  return as ? `The ${roleName(nominalRoleId)} role has no holder, so this comes to you as ${as}.` : null;
+}
+
+function withRoutedUpWhy(state: SetupState, item: SetupInboxItem): SetupInboxItem {
+  if (item.why || item.inboxKind === 'information') return item;
+  const nominal = nominalRoleOf(item);
+  const line = nominal ? routedUpLine(state, nominal) : null;
+  return line ? { ...item, why: line } : item;
+}
+
+/**
+ * Kiran section 10.3 c and section 13, PR 17 item 1: each role nobody holds that something needs
+ * (an open item would go to it or past it, or go-live needs it filled) raises one request to the
+ * Admin. Derived: it closes itself once someone holds the role (the log records the approval).
  */
 function roleGapItems(state: SetupState, open: readonly SetupInboxItem[]): SetupInboxItem[] {
-  const gaps = new Map<RoleId, SetupInboxItem>();
+  if (state.stage < OWNERS_NAMED_IN_STAGE || state.goLive.carriedOutById) return [];
+  const gaps = new Map<RoleId, SetupInboxItem | null>();
   for (const item of open) {
+    if (item.noHolderOf && !gaps.has(item.noHolderOf)) gaps.set(item.noHolderOf, item);
     if (!item.timer || !item.waitsOnRoleId) continue;
     const { skipped } = setupEscalation(item.waitsOnRoleId, { state, concernedRoleId: item.roleId ?? null });
     for (const r of skipped) if (r !== item.roleId && !gaps.has(r)) gaps.set(r, item);
   }
+  // Roles that must be filled before go-live (they sign it, or alone decide its cases).
+  for (const r of GAP_ROLES_THAT_DECIDE) if (setupRoleHolders(state, r).length === 0 && !gaps.has(r)) gaps.set(r, null);
   const admins = whoMay(state, (p) => p === ADMIN || setupRoleHolderIds(state, 'admin').includes(p));
   if (admins.length === 0) return [];
-  return [...gaps].map(([roleId, from]) => ({
-    id: `REQ-GAP-${roleId}`,
-    kind: 'role-gap' as const,
-    inboxKind: 'request' as const,
-    stageId: from.stageId,
-    question: `${roleName(roleId)} has no holder`,
-    sentLine: `Raised by ${from.id}, whose time limit would pass ${roleName(roleId)}`,
-    timer: null,
-    record: null,
-    roleId,
-    deciderIds: admins,
-    waitsOnRoleId: 'admin',
-    why: `You hold Admin. ${from.id} would go past ${roleName(roleId)} because nobody holds it: propose a holder in People (stage 6), or the gap is listed for the sponsor at go-live.`,
-  }));
+  return [...gaps]
+    .filter(([roleId]) => setupRoleHolders(state, roleId).length === 0)
+    .map(([roleId, from]) => {
+      const acting = setupActingRoleId(state, roleId);
+      const actingNames = setupRoleHolderNames(state, acting);
+      const to = acting === SETUP_SPONSOR_ROLE_ID && actingNames.includes(personName(SETUP_BOOTSTRAP.sponsorId))
+        ? `the sponsor, ${personName(SETUP_BOOTSTRAP.sponsorId)}`
+        : `the role above, the ${roleName(acting)}${actingNames[0] ? ` (${actingNames[0]})` : ''}`;
+      const request = state.people.requests[roleId];
+      const proposed = request?.status === 'waiting';
+      return {
+        id: `REQ-GAP-${roleId}`,
+        kind: 'role-gap' as const,
+        inboxKind: 'request' as const,
+        stageId: from?.stageId ?? ('roles-and-scope' as const),
+        question: `Nobody holds the ${roleName(roleId)} role: give it a holder`,
+        sentLine: `Set-up check · ${from ? `found while ${from.id} was waiting` : 'needed before go-live'}`,
+        timer: null,
+        record: null,
+        roleId,
+        deciderIds: admins,
+        waitsOnRoleId: 'admin',
+        why: roleGapExplanation(state, roleId, to, proposed),
+      };
+    });
+}
+
+/** Roles whose gap stops go-live (Kiran section 13): checked at every stage so the Admin can fill them early. */
+const GAP_ROLES_THAT_DECIDE: readonly RoleId[] = (['controller', 'ap-lead'] as RoleId[]).filter((r) => gapMustBeFilledReason(r) !== null);
+
+/** PR 17 item 1 d: what happened, why it matters and what to do, for a first-time administrator. */
+export function roleGapExplanation(state: SetupState, roleId: RoleId, to: string, proposed: boolean): string {
+  const name = roleName(roleId);
+  const why = setupRoleGaps(state).find((g) => g.roleId === roleId)?.reason ?? 'no kept group gives it';
+  const block = gapMustBeFilledReason(roleId);
+  return [
+    `Nobody holds the ${name} role, because ${why}.`,
+    `Until someone does, decisions for the ${name} go to ${to}.`,
+    block ? `Go-live cannot be signed until it is filled (${block.replace(/^Must be filled: /, '').replace(/\.$/, '')}).` : 'At go-live the gap is listed for its owner to accept, or you fill it now.',
+    proposed
+      ? `A holder is proposed and waits for the role's owner. This request closes itself when they approve.`
+      : `Propose a holder by hand: the role's owner approves, as in People. This request closes itself when someone holds the role.`,
+  ].join(' ');
 }
 
 /** IN-01: the set-up items in `personId`'s Inbox that count: the decisions and requests they may act on now. */
@@ -477,7 +591,7 @@ export function setupWhyLine(item: SetupInboxItem): string {
     case 'people':
       return `You hold ${roleName(item.waitsOnRoleId ?? 'controller')}, which decides who holds the ${item.roleId ? roleName(item.roleId) : ''} role.`;
     case 'sent-back':
-      return 'You sent this request. Its owner sent it back to you with a reason.';
+      return 'You sent this request. Its owner asked you to change it, with a reason.';
     case 'gap':
       return `You own the ${item.roleId ? roleName(item.roleId) : ''} role, which nobody holds.`;
     case 'go-live':

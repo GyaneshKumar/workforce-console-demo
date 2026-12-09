@@ -1442,8 +1442,8 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
       },
       {
         stepNumber: 33,
-        title: 'An owner sends a request back',
-        body: 'Owen sends it back with his reason: Buyers work by category. Send it back yourself, or press Next. It goes to Morgan Ellis\'s Inbox.',
+        title: 'An owner asks for a change',
+        body: 'Owen asks for a change, with his reason: Buyers work by category. Press Send back to Morgan Ellis yourself, or press Next. It goes to Morgan Ellis\'s Inbox.',
         route: 'setup',
         personaId: 'owen-carter',
         inbox: { at: 'case', kind: 'people', roleId: 'buyer', ops: [{ click: 'Send back to' }, { fill: '@send-back-reason' }, { click: 'Send back', exact: true }] },
@@ -1454,7 +1454,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
       {
         stepNumber: 34,
         title: 'The request comes back to the first administrator',
-        body: 'Back to Morgan Ellis. The sent-back request is a new row in his Inbox, under Requests, and the Inbox count shows it. Open it from the row, or press Next: it opens with Owen Carter\'s reason.',
+        body: 'Back to Morgan Ellis. The request is a new row in his Inbox, under Requests, and the Inbox count shows it. Open it from the row, or press Next: it opens with Owen Carter\'s reason.',
         route: 'inbox',
         // QA: the sent-back request reopens from its Inbox row, as every case does.
         inbox: { at: 'inbox', kind: 'sent-back', roleId: 'buyer' },
@@ -1473,13 +1473,13 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
           ops: [{ select: 'category', within: '[role="note"]' }, { click: 'Apply the scope source' }, { click: 'Propose again' }],
         },
         targetId: 'tour-setup-request-decision',
-        targetLabel: 'Request · Buyer sent back',
+        targetLabel: 'Request · Buyer, asked to change',
         action: 'setup-resend-sent-back',
       },
       {
         stepNumber: 36,
         title: 'The role board after a request is proposed again',
-        body: 'Every role\'s request and its state on one page: Buyer is back with Owen Carter, the others wait on their owners. The figures count the rows.',
+        body: 'Every role\'s request and its state on one page: Buyer is with Owen Carter again, and the others are with their owners. The figures count the rows.',
         route: 'setup',
         setupStageId: 'people',
         setupView: 'list',

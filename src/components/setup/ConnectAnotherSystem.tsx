@@ -1,4 +1,5 @@
-import React, { useId, useState } from 'react';
+import React, { useContext, useId, useState } from 'react';
+import { ArrowRight } from 'lucide-react';
 import {
   connectableSystem,
   EMPTY_SYSTEM_FORM,
@@ -8,11 +9,10 @@ import {
   proposeLateConnection,
   setupRoleHolderIds,
   personName,
-  SETUP_SYSTEMS,
+  SYSTEMS_LEFT_OUT_TITLE,
   SYSTEM_ACCESS_LEVELS,
-  systemConnection,
   systemFormErrors,
-  systemsToConnectLater,
+  systemsLeftOut,
   type ConnectableSystemId,
   type SetupState,
   type SetupStep,
@@ -21,11 +21,11 @@ import {
 } from '../../data/setupData';
 import { ROLES_BY_ID } from '../../data/access/roles';
 import { setupItemFor } from '../../domain/setupInbox';
-import { SetupCaseChip } from './SetupCaseLink';
-import { SETUP_BUTTON } from './SetupStageHeader';
+import { SetupCaseOpener } from './SetupCaseLink';
+import { ChipDot, SETUP_BUTTON } from './SetupStageHeader';
 
 /** The id "Connect it in Systems" links to: the section receives focus. */
-export const CONNECT_ANOTHER_SYSTEM_ID = 'connect-another-system';
+export const CONNECT_ANOTHER_SYSTEM_ID = 'systems-left-out';
 
 const INPUT =
   'mt-1.5 w-full wc-control px-3 py-2 text-[14px] bg-[var(--wc-card)] focus:outline-2 focus:outline-offset-1 focus:outline-[var(--wc-primary)]';
@@ -140,17 +140,23 @@ const ConnectForm: React.FC<{
 };
 
 /**
- * QA connectors-fix2 item 2: after the Systems stage is sent, and after go-live, the Admin connects
- * a catalogue system this organisation has not connected. Same configuration and access as stage 3,
- * then its own case for the system's approver (Inbox, Cases, Logs). Approved: connected here only.
+ * Iris 9 Dec point 7 (was "Connect another system"): one row per system left out at set-up, with
+ * why. The Admin proposes connecting it, with the same configuration and access as stage 3; the
+ * system's owner approves it as its own case (Inbox, Cases, Logs). Once sent, the button becomes
+ * "Sent to <owner>'s Inbox · <time>", linking to the case. Approved, the system is connected and
+ * leaves this list. Nothing left out: the section is not shown.
  */
-export const ConnectAnotherSystem: React.FC<{
+export const SystemsLeftOut: React.FC<{
   setup: SetupState;
   personId: string;
   onStep: (step: SetupStep) => void;
-}> = ({ setup, personId, onStep }) => {
+  /** 'systems': the stage page during set-up, which adds that connecting later does not reopen stage 3. */
+  placement: 'integrations' | 'systems';
+}> = ({ setup, personId, onStep, placement }) => {
   const [open, setOpen] = useState<ConnectableSystemId | null>(null);
-  const ids = systemsToConnectLater(setup);
+  const openCase = useContext(SetupCaseOpener);
+  const rows = systemsLeftOut(setup);
+  if (rows.length === 0) return null;
   return (
     <section
       id={CONNECT_ANOTHER_SYSTEM_ID}
@@ -159,78 +165,85 @@ export const ConnectAnotherSystem: React.FC<{
       aria-labelledby={`${CONNECT_ANOTHER_SYSTEM_ID}-title`}
     >
       <h3 id={`${CONNECT_ANOTHER_SYSTEM_ID}-title`} className="wc-card-title">
-        Connect another system
+        {SYSTEMS_LEFT_OUT_TITLE}
       </h3>
-      {ids.length === 0 ? (
-        <p className="mt-1 text-[13.5px]" style={muted}>
-          {(() => {
-            // QA PR16 2a: only what can be connected here is connected; the planned systems are not.
-            const planned = SETUP_SYSTEMS.filter((s) => s.state === 'planned').map((s) => s.name);
-            return planned.length === 0
-              ? 'Every system in the catalogue is connected.'
-              : `Every system that can be connected now is connected. Not connected yet: ${planned.join('; ')}. These are planned for when later stages go live.`;
-          })()}
-        </p>
-      ) : (
-        <ul className="mt-2 grid gap-3">
-          {ids.map((id) => {
-            const spec = connectableSystem(id);
-            const waiting = lateConnectionFor(setup, id);
-            const item = waiting ? setupItemFor(setup, 'late-system', { key: waiting.id }) : undefined;
-            const refusal = lateConnectionRefusal(setup, personId, id);
-            const leftOut = systemConnection(setup, id)?.leftOutReason;
-            return (
-              <li key={id} className="pt-2" style={{ borderTop: '1px solid var(--wc-line)' }}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-[14px] font-semibold">{spec.system.name}</p>
-                    <p className="text-[13px]" style={muted}>
-                      Reads {spec.system.reads.toLowerCase()}. {leftOut ? `Left out in Systems. Reason: ${leftOut}` : 'Not connected.'}
-                    </p>
-                  </div>
-                  {waiting ? (
-                    item ? <SetupCaseChip item={item} personId={personId} /> : <span className="wc-chip wc-chip-amber">Sent for approval</span>
-                  ) : open !== id ? (
-                    <span className="text-right">
-                      <button
-                        type="button"
-                        disabled={Boolean(refusal)}
-                        aria-describedby={refusal ? `${CONNECT_ANOTHER_SYSTEM_ID}-${id}-why` : undefined}
-                        onClick={() => setOpen(id)}
-                        className={`${refusal ? 'wc-btn-unavailable' : 'wc-btn-secondary cursor-pointer'} ${SETUP_BUTTON}`}
-                      >
-                        Connect {spec.system.name}
-                      </button>
-                      {refusal && (
-                        <span id={`${CONNECT_ANOTHER_SYSTEM_ID}-${id}-why`} className="block mt-1 text-[13px]" style={muted}>
-                          {refusal}
-                        </span>
-                      )}
-                    </span>
-                  ) : null}
+      <ul className="mt-2 grid gap-3">
+        {rows.map(({ id, reason }) => {
+          const spec = connectableSystem(id);
+          const name = spec.system.name;
+          const waiting = lateConnectionFor(setup, id);
+          const item = waiting ? setupItemFor(setup, 'late-system', { key: waiting.id }) : undefined;
+          const refusal = lateConnectionRefusal(setup, personId, id);
+          const approver = lateSystemApproverRoleId(id);
+          const owner = setupRoleHolderIds(setup, approver)[0];
+          const ownerName = owner ? personName(owner) : `the ${ROLES_BY_ID[approver].name}`;
+          return (
+            <li key={id} className="pt-2" style={{ borderTop: '1px solid var(--wc-line)' }} data-testid={`left-out-${id}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-[14px] font-semibold">{name}</p>
+                  <p className="text-[13px]" style={muted}>
+                    Why it was left out: {reason}
+                  </p>
                 </div>
-                {open === id && !waiting && (
-                  <ConnectForm
-                    id={id}
-                    setup={setup}
-                    personId={personId}
-                    onCancel={() => setOpen(null)}
-                    onStep={(step) => {
-                      setOpen(null);
-                      onStep(step);
+                {waiting ? (
+                  <a
+                    href={item ? `#/setup/case/${encodeURIComponent(item.id)}` : undefined}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      if (item) openCase(item.id);
                     }}
-                  />
-                )}
-              </li>
-            );
-          })}
-        </ul>
+                    className="wc-chip wc-chip-amber no-underline hover:underline underline-offset-2 cursor-pointer"
+                  >
+                    <ChipDot />
+                    Sent to {ownerName}&apos;s Inbox · {waiting.raisedIso.slice(11, 16)}
+                    <ArrowRight size={12} aria-hidden="true" />
+                  </a>
+                ) : open !== id ? (
+                  <span className="text-right">
+                    <button
+                      type="button"
+                      disabled={Boolean(refusal)}
+                      aria-describedby={refusal ? `${CONNECT_ANOTHER_SYSTEM_ID}-${id}-why` : undefined}
+                      onClick={() => setOpen(id)}
+                      className={`${refusal ? 'wc-btn-unavailable' : 'wc-btn-secondary cursor-pointer'} ${SETUP_BUTTON}`}
+                    >
+                      Propose connecting {name}
+                    </button>
+                    {refusal && (
+                      <span id={`${CONNECT_ANOTHER_SYSTEM_ID}-${id}-why`} className="block mt-1 text-[13px]" style={muted}>
+                        {refusal}
+                      </span>
+                    )}
+                  </span>
+                ) : null}
+              </div>
+              {open === id && !waiting && (
+                <ConnectForm
+                  id={id}
+                  setup={setup}
+                  personId={personId}
+                  onCancel={() => setOpen(null)}
+                  onStep={(step) => {
+                    setOpen(null);
+                    onStep(step);
+                  }}
+                />
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {placement === 'systems' && (
+        <p className="mt-3 text-[13px]" style={muted}>
+          Connecting later does not reopen stage 3.
+        </p>
       )}
     </section>
   );
 };
 
-/** "Connect it in Systems": scrolls to and focuses the control once the page has rendered it. */
+/** "Propose connecting it": scrolls to and focuses the control once the page has rendered it. */
 export function focusConnectAnotherSystem(): void {
   window.setTimeout(() => {
     const el = document.getElementById(CONNECT_ANOTHER_SYSTEM_ID);

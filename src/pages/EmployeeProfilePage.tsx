@@ -1,4 +1,5 @@
 import React from 'react';
+import { EmployeeMode } from '../components/EmployeeMode';
 import {
   ArrowLeft,
   Ban,
@@ -19,7 +20,6 @@ import { PEOPLE } from '../data/mockData';
 import { ROLES_BY_ID } from '../data/access/roles';
 import { holdersOf } from '../access/can';
 import { DESIGNED_NOT_LIVE, describeAgentLimits } from '../access/agentAccess';
-import { modePhrase } from '../data/digitalEmployeeSteps';
 import { formatProcessLabel, pluralize } from '../utils/format';
 
 interface EmployeeProfilePageProps {
@@ -249,8 +249,13 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
             <span>Runs under {role.name}</span>
           </h3>
           <p className="text-[13px] mt-0.5" style={{ color: 'var(--wc-navy-muted)' }}>
-            It sees what the {role.name} sees. It prepares and proposes; it never decides a case, approves a change or
-            stops a digital employee.
+            {/* PR 17 item 2: worded per mode, so it never contradicts the mode line ("Runs its steps itself"). */}
+            {isLive ? `It sees what the ${role.name} sees.` : `Once live, it would see what the ${role.name} sees.`}{' '}
+            {!isLive
+              ? 'It would prepare and propose; a person would decide every case it raises. It never approves a change or stops a digital employee.'
+              : profile.mode === 'acts-within-limits'
+              ? 'Within its limits it carries out its steps itself; every case it raises is decided by a person. It never approves a change or stops a digital employee.'
+              : 'It prepares and proposes; a person decides every case it raises. It never approves a change or stops a digital employee.'}
           </p>
         </div>
         <dl className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-[13px]">
@@ -261,7 +266,14 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
           <div className="min-w-0">
             <dt className="wc-label">Mode</dt>
             <dd className="text-[15px] font-medium">
-              {isLive ? modePhrase(profile.id, profile.mode) : DESIGNED_NOT_LIVE}
+              {isLive ? (
+                <EmployeeMode employeeId={profile.id} mode={profile.mode} />
+              ) : (
+                <span className="flex flex-col items-start gap-1">
+                  <span>{DESIGNED_NOT_LIVE}</span>
+                  <EmployeeMode employeeId={profile.id} mode={profile.mode} designed />
+                </span>
+              )}
             </dd>
           </div>
           <div className="min-w-0">
@@ -482,14 +494,6 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
             </li>
           ))}
         </ul>
-        {profile.staysWithPeople?.map((action) => (
-          <p key={action} className="text-[15px] font-medium flex items-start gap-2.5">
-            <Lock size={16} className="shrink-0 mt-1" style={{ color: 'var(--wc-navy)' }} aria-hidden="true" />
-            <span className="leading-relaxed wc-wrap-anywhere">
-              Stays in proposes only for {action}: a person always decides.
-            </span>
-          </p>
-        ))}
       </section>
 
       {/* Section 8: Measures */}

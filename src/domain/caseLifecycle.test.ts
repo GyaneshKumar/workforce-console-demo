@@ -143,11 +143,11 @@ describe('K5: three outcomes with the statuses of R6, and the real actor in the 
     expect(r.events[0].logEvent).toBe('Owen Carter (Procurement operations lead) approved the purchase order on S2P-3102. Outcome: PO-4502 is issued to Corvane Electronics for $31,800.');
     expect(r.events[0].actor).toEqual({ kind: 'person', personId: 'owen-carter', roleId: 'procurement-operations-lead' });
   });
-  it('Reject: Returned, never resolved or approved', () => {
+  it('Reject: Returned in the lifecycle, Resolved on screen and in Logs, never approved', () => {
     const r = ok(decideCase(POST_CYCLE_CASES, 'S2P-3102', owen, 'reject-purchase-order', 'No agreed price.', NOW, PEOPLE));
     const c = byId(r.cases, 'S2P-3102');
     expect(c.status).toBe('Returned');
-    expect(r.events[0]).toMatchObject({ outcome: 'Returned', logEvent: 'Owen Carter (Procurement operations lead) rejected the purchase order on S2P-3102. Reason: No agreed price. Outcome: PO-4502 is cancelled and the requester is told.' });
+    expect(r.events[0]).toMatchObject({ outcome: 'Resolved', logEvent: 'Owen Carter (Procurement operations lead) rejected the purchase order on S2P-3102. Reason: No agreed price. Outcome: PO-4502 is cancelled and the requester is told.' });
   });
   it('Send back: Sent back with five working days, then back in the same role queue with a fresh limit', () => {
     const r = ok(decideCase(POST_CYCLE_CASES, 'S2P-3102', owen, 'send-back-to-buyer', 'Quote missing.', NOW, PEOPLE));
@@ -163,7 +163,7 @@ describe('K5: three outcomes with the statuses of R6, and the real actor in the 
     expect(returned.timeLimitAt).toBe('2026-11-25T11:30');
     expect(returned.escalatedToRoleId).toBeUndefined();
     expect(back.events.filter((e) => e.caseId === 'S2P-3102').map((e) => e.logEvent)).toEqual([
-      'S2P-3102 came back to the Procurement operations lead after 5 working days sent back. New time limit Wed 25 Nov 11:30.',
+      'S2P-3102 came back to the Procurement operations lead after 5 working days waiting on others. New time limit Wed 25 Nov 11:30.',
     ]);
     expect(casesToDecideFor(owen, back.cases).map((c) => c.id)).toContain('S2P-3102');
   });
