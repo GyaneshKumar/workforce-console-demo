@@ -25,6 +25,8 @@ interface FlowEditorProps {
   actions: React.ReactNode;
   /** The guided tour points at both panels: they open while it runs. */
   forcePanelsOpen?: boolean;
+  /** FE-06 "Ask to enable" in "Objects"; the link shows only when given. */
+  onAskToEnable?: (employeeId: string) => void;
 }
 
 interface EditorPrefs {
@@ -64,7 +66,7 @@ export const FlowEditor: React.FC<FlowEditorProps> = (props) => (
   </ReactFlowProvider>
 );
 
-const FlowEditorInner: React.FC<FlowEditorProps> = ({ editor, nodeErrors, objectGroups, properties, actions, forcePanelsOpen }) => {
+const FlowEditorInner: React.FC<FlowEditorProps> = ({ editor, nodeErrors, objectGroups, properties, actions, forcePanelsOpen, onAskToEnable }) => {
   const rf = useReactFlow<BoxNode, ConnectorEdge>();
   const [prefs, setPrefs] = useState<EditorPrefs>(loadPrefs);
   const updatePrefs = useCallback((patch: Partial<EditorPrefs>) => {
@@ -137,6 +139,7 @@ const FlowEditorInner: React.FC<FlowEditorProps> = ({ editor, nodeErrors, object
             onItemPointerDown={onItemPointerDown}
             onActivateItem={onActivateItem}
             suppressClick={suppressClick}
+            onAskToEnable={onAskToEnable}
           />
           <FlowCanvas
             editor={editor}
