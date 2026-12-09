@@ -50,7 +50,8 @@ export const HomePage: React.FC<HomePageProps> = ({
 }) => {
   const firstName = currentUser.name.split(' ')[0];
 
-  const scopedEmployees = employeeListsFor(cases).live;
+  // Access spec section 14.3: one disabled for the organisation, or paused since, is not working today.
+  const scopedEmployees = employeeListsFor(cases).live.filter((e) => !notRunningEmployees.includes(e.name));
   const scopedCases = cases.filter((c) => c.process === 'source-to-pay');
 
   // Same selectors as Inbox (the toDecide queue) and Cases (the cases the person may see), so

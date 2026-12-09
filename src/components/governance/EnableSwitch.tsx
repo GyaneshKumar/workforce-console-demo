@@ -130,7 +130,7 @@ const DisableDialog: React.FC<{
         aria-labelledby={titleId}
         tabIndex={-1}
         data-disable-dialog
-        className="wc-card w-full max-w-[560px] max-h-[90vh] overflow-y-auto p-5 sm:p-6"
+        className="wc-card w-full max-w-[560px] max-h-[90vh] overflow-y-auto p-5 sm:p-6 text-left"
       >
         <h2 id={titleId} className="font-display text-[20px] font-medium">
           Disable the {view.name} for {view.org}?

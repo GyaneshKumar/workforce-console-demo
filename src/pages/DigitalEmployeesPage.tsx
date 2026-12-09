@@ -196,7 +196,7 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
                     </span>
                   </span>
                   <EmployeeMode employeeId={emp.id} mode={emp.mode} />
-                  {enablement && <EnableSwitch control={enablement} employeeId={emp.id} className="lg:max-w-[260px] lg:text-right" />}
+                  {enablement && <EnableSwitch control={enablement} employeeId={emp.id} className="lg:max-w-[260px]" />}
                   <button
                     type="button"
                     onClick={() => onOpenEmployeeProfile(profileTarget)}

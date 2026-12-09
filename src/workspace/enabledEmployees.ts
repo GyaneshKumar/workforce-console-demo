@@ -38,6 +38,7 @@ import { setupApprovalCase } from '../domain/setupApproval';
 import { ALL_S2P_STAGES, type RoleId, type S2PStage } from '../types/access';
 import type { LogDraft, OperationalCase } from '../types/console';
 import { nextFreeCaseId } from '../utils/caseView';
+import { dayShort } from '../utils/dayLabel';
 import { sampleSetupReplay } from './replay';
 import type { WorkspaceId } from './workspace';
 
@@ -306,6 +307,16 @@ function stageOf(employeeId: string, steps: readonly PublishedStepUse[]): S2PSta
   return STAGE_BY_INDEX[Number(code.split('.')[0])] ?? 'invoice';
 }
 
+/**
+ * What it was due to carry out on a case, in words: the published step the case is at ("Three-way
+ * match: purchase order, receipt, invoice (step 5.2) on S2P-6106"), or the case's proposed action.
+ */
+function handOverAction(c: OperationalCase, steps: readonly PublishedStepUse[]): string {
+  const code = /(\d+\.\d+)/.exec(c.stageLine ?? '')?.[1];
+  const step = steps.find((s) => s.code === code);
+  return step ? `${step.title} (step ${step.code}) on ${c.id}` : `${c.proposedAction || c.title} on ${c.id}`;
+}
+
 /** "Mon 17 Nov · 10:42" from "2026-11-17T10:42". */
 function clockWords(at: string): string {
   return at.slice(11, 16);
@@ -353,7 +364,7 @@ export function disableEmployee(state: EnablementState, actor: EnablementActor, 
         {
           id: `${c.id}-DIS-${(c.requests ?? []).length + 1}`,
           toRoleId,
-          text: carryOutByHandText(c.proposedAction || c.title, name),
+          text: carryOutByHandText(handOverAction(c, preview.steps), name),
           raisedBy: { kind: 'person' as const, id: actor.id },
           raisedAt: at,
           dueAt,
@@ -538,7 +549,8 @@ export function resumedInProposesOnly(setup: Pick<SetupState, 'enabledEmployees'
 
 /** The state line under an assignment: "Paused, was disabled" until its owner approves resuming it. */
 export function assignmentEnablementLine(setup: Pick<SetupState, 'enabledEmployees'>, employeeId: string): string | null {
-  if (!isEnabledIn(setup, employeeId)) return (enablementOf(setup, employeeId)?.paused?.length ?? 0) > 0 ? `Disabled for ${ORGANISATION_SHORT_NAME}` : null;
+  // While disabled, the switch and the card's status already say so.
+  if (!isEnabledIn(setup, employeeId)) return null;
   const waiting = pausedAssignments(setup, employeeId);
   if (waiting.length === 0) return resumedInProposesOnly(setup, employeeId) ? 'Resumed in "proposes only"' : null;
   return `${PAUSED_WAS_DISABLED} · resuming is with the owner of ${joinAnd(waiting.map((p) => roleName(p.roleId)))}${waiting[0].resumeCaseId ? ` (${waiting.map((p) => p.resumeCaseId).join(', ')})` : ''}`;
@@ -590,7 +602,7 @@ export function enableSwitchView(state: EnablementState, personId: string, emplo
     designed,
     line: designed ? DESIGNED_CANNOT_ENABLE : on ? 'On: can be used in flows and proposed for roles.' : `Off: cannot be added to a flow. ${steps.length} published ${steps.length === 1 ? 'step uses' : 'steps use'} it.`,
     stateLine: assignmentEnablementLine(state.setup, employeeId),
-    lastChange: record ? `${record.enabled ? 'Enabled' : 'Disabled'} by ${by} on ${record.at.slice(0, 10)} at ${record.at.slice(11, 16)}. Reason: ${record.reason}` : null,
+    lastChange: record ? `${record.enabled ? 'Enabled' : 'Disabled'} by ${by} on ${dayShort(record.at)} at ${record.at.slice(11, 16)}. Reason: ${record.reason}` : null,
     mayChange: access.allowed,
     readOnlyLine: access.allowed ? null : designed ? null : `${whoCanChangeLine(state.setup, employeeId)}`,
     assigned: preview.assigned,
