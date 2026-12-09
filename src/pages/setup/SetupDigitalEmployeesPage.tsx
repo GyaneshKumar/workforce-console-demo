@@ -945,7 +945,8 @@ export const AssignmentCaseView: React.FC<{
             : `Owner of the ${rec.roleName} role${isDecider ? '' : ' decides'}`,
       state: decided ? 'done' : 'current',
     },
-    { label: 'Starts', detail: 'In "proposes only", at go-live', state: 'later' },
+    // QA PR18 item 2: proposed after the first cycle, it starts at the next cycle.
+    { label: 'Starts', detail: setup.goLive.firstCycleRan ? 'In "proposes only", from the next cycle' : 'In "proposes only", at go-live', state: 'later' },
     { label: 'Reviewed', detail: 'After one month-end', state: 'later' },
   ];
 
@@ -1084,7 +1085,7 @@ export const AssignmentCaseView: React.FC<{
                 {
                   id: 'approve',
                   label: 'Approve in "proposes only"',
-                  effect: `The ${rec.name} starts at go-live. It prepares and proposes. ${article(rec.roleName)} ${rec.roleName} decides every case.`,
+                  effect: `The ${rec.name} starts ${setup.goLive.firstCycleRan ? 'from the next cycle' : 'at go-live'}. It prepares and proposes. ${article(rec.roleName)} ${rec.roleName} decides every case.`,
                   reasonRequired: false,
                 },
                 {
