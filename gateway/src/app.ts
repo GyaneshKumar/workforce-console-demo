@@ -8,6 +8,7 @@ import { createLiveRouter } from './live/router.ts';
 import { createMcpRouter } from './mcp.ts';
 import { iapGuard, proxyEmailGuard } from './iap.ts';
 import { OAuthServer } from './oauth.ts';
+import { PassGate } from './passgate.ts';
 import type { LiveStore } from './live/store.ts';
 
 export const GATEWAY_VERSION = '0.1.0';
@@ -28,6 +29,11 @@ export function createApp(config: GatewayConfig, opts: { fetchImpl?: typeof fetc
   const open = /^\/(mcp|api\/health|\.well-known|oauth\/(token|register))(\/|$)/;
   if (config.iapAudience) {
     app.use(iapGuard(config.iapAudience, open, opts.fetchImpl));
+  } else if (config.passGate) {
+    app.set('trust proxy', 1); // behind Caddy: the client address is for rate-limiting sign-in attempts
+    const gate = new PassGate({ ...config.passGate, open, secure: !config.passGate.cookieDomain?.startsWith('localhost') });
+    app.use(gate.guard());
+    app.use(gate.router());
   } else if (config.authEmailHeader) {
     app.use(proxyEmailGuard(config.authEmailHeader, open));
   }

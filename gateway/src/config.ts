@@ -33,6 +33,8 @@ export interface GatewayConfig {
   iapAudience: string | null;
   /** Header in which the on-VM Google sign-in gate passes the signed-in email (e.g. x-auth-request-email). */
   authEmailHeader: string | null;
+  /** Passphrase sign-in (hosted demo with a changing address). On when DEMO_PASSPHRASE is set. */
+  passGate: { passphrase: string; cookieDomain: string | null; publicOrigin: string | null } | null;
   /** OAuth for /mcp (claude.ai custom connector). On when OAUTH_ISSUER (the public origin) is set. */
   oauth: { issuer: string; allowedEmails: string[]; devEmail: string | null; statePath: string | null; cimdHosts: string[] } | null;
 }
@@ -57,6 +59,9 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig 
     staticDir: env.STATIC_DIR || null,
     iapAudience: env.IAP_AUDIENCE || null,
     authEmailHeader: env.AUTH_EMAIL_HEADER || null,
+    passGate: env.DEMO_PASSPHRASE
+      ? { passphrase: env.DEMO_PASSPHRASE, cookieDomain: env.COOKIE_DOMAIN || null, publicOrigin: env.OAUTH_ISSUER || null }
+      : null,
     oauth: env.OAUTH_ISSUER
       ? {
           issuer: env.OAUTH_ISSUER,

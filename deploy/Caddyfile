@@ -1,35 +1,12 @@
-# The VM faces the internet directly: Caddy gets HTTPS certificates itself, and oauth2-proxy (Google
-# sign-in, named accounts only) gates the console, its API and Odoo. Claude's own calls (/mcp, OAuth
-# discovery, token, registration) skip the gate because Claude's servers can't sign in to Google;
-# /mcp checks its own OAuth tokens. /oauth/authorize stays behind the gate, so the person who connects
-# Claude is the Google account that signed in here.
-
-(google_signin) {
-	forward_auth oauth2-proxy:4180 {
-		uri /oauth2/auth
-		copy_headers X-Auth-Request-Email
-		@signin status 401
-		handle_response @signin {
-			redir * /oauth2/start?rd={scheme}://{host}{uri}
-		}
-	}
-}
+# The VM faces the internet directly with a new address on each START WC: Caddy gets HTTPS
+# certificates itself for the nip.io names. The gateway's passphrase sign-in protects the console and
+# its API; Odoo asks the gateway first (forward_auth). Claude's own calls (/mcp, OAuth discovery,
+# token, registration) are open at this layer because Claude's servers call them; /mcp checks its
+# own OAuth tokens, and /oauth/authorize sits behind the passphrase.
 
 {$DEMO_HOST} {
 	encode gzip
-	# Only the gate may say who is signed in.
-	request_header -X-Auth-Request-Email
-	@claude path /mcp /mcp/* /.well-known/* /oauth/token /oauth/register /api/health
-	handle @claude {
-		reverse_proxy gateway:8787
-	}
-	handle /oauth2/* {
-		reverse_proxy oauth2-proxy:4180
-	}
-	handle {
-		import google_signin
-		reverse_proxy gateway:8787
-	}
+	reverse_proxy gateway:8787
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options nosniff
@@ -40,16 +17,16 @@
 
 {$ODOO_HOST} {
 	encode gzip
-	request_header -X-Auth-Request-Email
 	# Odoo's database manager is never served, even to signed-in people.
 	@dbmanager path /web/database*
 	respond @dbmanager 404
-	handle /oauth2/* {
-		reverse_proxy oauth2-proxy:4180
+	forward_auth gateway:8787 {
+		uri /api/auth-check
+		@signin status 401
+		handle_response @signin {
+			redir * https://{$DEMO_HOST}/login?rd={scheme}://{host}{uri}
+		}
 	}
-	handle {
-		import google_signin
-		reverse_proxy odoo:8069
-	}
+	reverse_proxy odoo:8069
 	header -Server
 }
