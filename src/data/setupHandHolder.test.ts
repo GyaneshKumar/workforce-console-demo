@@ -55,6 +55,7 @@ import {
   setupHolds,
   setupRoleGapLines,
   sponsorHoldsTopByContract,
+  policyChainBlock,
 } from './setupData';
 import { ROLES } from './access/roles';
 import type { RoleId } from '../types/access';
@@ -103,7 +104,8 @@ function actOn(s: SetupState, item: SetupInboxItem): SetupStep | null {
     case 'carry-out':
       return carryOutGoLive(s, p);
     case 'role-gap': {
-      if (noHand || s.stage < handFromStage) return null;
+      // Kiran 14.7: when the policy stage stops for this role, the Admin fills it then, not at go-live.
+      if (noHand || (s.stage < handFromStage && policyChainBlock(s)?.roleId !== item.roleId)) return null;
       if (!item.roleId || s.people.requests[item.roleId]?.status === 'waiting') return null;
       // The first person read from the kept groups whose request its owner can approve (no conflict).
       for (const c of byHandCandidates(s)) {
@@ -201,7 +203,7 @@ describe('a holder approved by hand is a full holder everywhere (QA PR18 blocker
     ['SG-Finance-Controllers', 'controller', 'grace-lindqvist', 'Grace Lindqvist'],
     ['SG-AP-Leads', 'ap-lead', 'marta-nowak', 'Marta Nowak'],
   ] as const) {
-    it(`without ${group}, ${name} filled by hand at go-live signs, switches in, owns the first-day cases`, () => {
+    it(`without ${group}, ${name} filled by hand (Controller: when the policy stage stops; AP lead: at go-live) signs, switches in, owns the first-day cases`, () => {
       handKey = key;
       const run = driveToGoLive(group, 'propose');
       handKey = '';

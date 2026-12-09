@@ -2949,10 +2949,55 @@ export function loadPolicy(state: SetupState, personId: string, unsaved: readonl
   };
 }
 
+/** Kiran 14.7: why stage 5 stops, and what the first administrator does next. */
+export interface PolicyChainBlock {
+  /** The role to fill (the Controller when nobody holds it). */
+  roleId: RoleId;
+  /** "Policy needs a reviewer and a different approver. Nobody holds Controller." */
+  line: string;
+  /** What to do next, naming the request that fills the role. */
+  next: string;
+}
+
+/**
+ * Kiran 14.7 (R7): the approval policy is reviewed by one person and approved by another. route()
+ * reads the review and the approval as one two-step decision; when both steps resolve to the same
+ * person (nobody holds Controller, so the review would go to the CFO who approves) the stage stops
+ * and names the role to fill. Null when the chain has two different people, or before roles exist.
+ */
+export function policyChainBlock(state: SetupState): PolicyChainBlock | null {
+  if (!state.running || state.stage < OWNERS_NAMED_IN_STAGE || state.policy.approvedById) return null;
+  const heldBy = setupHeldBy(state);
+  const routed = route({
+    caseType: SETUP_POLICY_CASE_TYPE,
+    stage: 'need',
+    entity: NORVIK_US,
+    raisedAt: '2026-06-05T09:20',
+    raisedBy: { kind: 'person', id: SETUP_BOOTSTRAP.firstAdminId },
+    raiserRoleIds: [POLICY_CHAIN.loads],
+    concernsRoleId: POLICY_CHAIN.reviews,
+    reviewRoleId: POLICY_CHAIN.reviews,
+    heldRoleIds: ROLES.filter((r) => (heldBy[r.id]?.length ?? 0) > 0).map((r) => r.id),
+    heldBy,
+  });
+  const block = routed.twoStepBlock;
+  if (!block) return null;
+  return {
+    roleId: block.roleId,
+    line: `Policy needs a reviewer and a different approver. ${block.line}`,
+    next: `Give the ${roleName(block.roleId)} role a holder: propose one by hand from the request REQ-GAP-${block.roleId} in ${personName(SETUP_BOOTSTRAP.firstAdminId)}'s Inbox. The owner of the role approves, and the review then goes to the new holder.`,
+  };
+}
+
+/** The case type the policy's review and approval are routed as (a configuration change). */
+const SETUP_POLICY_CASE_TYPE: CaseType = 'config-change';
+
 /** Why `personId` may not review the policy now, or null. */
 export function reviewPolicyRefusal(state: SetupState, personId: string): string | null {
   if (!state.policy.loadedById) return 'The policy is reviewed once it is loaded.';
   if (state.policy.reviewedById) return 'The policy is reviewed.';
+  const block = policyChainBlock(state);
+  if (block) return `${block.line} ${block.next}`;
   return chainRefusal(state, personId, POLICY_CHAIN.reviews, 'reviews');
 }
 
@@ -2975,6 +3020,8 @@ export function approvePolicyRefusal(state: SetupState, personId: string): strin
   if (state.policy.approvedById) return 'Policy version 1 is approved.';
   if (!state.policy.reviewedById) return 'The policy is approved once the Controller has reviewed it.';
   if (state.policy.loadedById === personId) return 'The person who loaded the policy cannot approve it.';
+  // Kiran 14.7 (R7): the second step is never taken by the person who took the first.
+  if (state.policy.reviewedById === personId) return 'The person who reviewed the policy cannot approve it.';
   return chainRefusal(state, personId, POLICY_CHAIN.approves, 'approves');
 }
 
@@ -3620,6 +3667,8 @@ export function setupRoleGapLines(state: SetupState, keepAdvice = 'keep a group 
     const name = roleName(g.roleId);
     if (g.roleId === SETUP_SPONSOR_ROLE_ID && topRoleByContractLine(state)) return `${name} (${g.reason}): ${personName(SETUP_BOOTSTRAP.sponsorId)}, the sponsor, will hold it, as named in the contract.`;
     const must = gapMustBeFilledReason(g.roleId);
+    const early = mustBeFilledByPolicyStage(g.roleId);
+    if (early) return `${name} (${g.reason}): must be filled by ${early}. ${upperFirstText(keepAdvice)}, or after approval propose a holder by hand from the request in the first administrator's Inbox.`;
     if (must) return `${name} (${g.reason}): must be filled before go-live, ${must.replace(/^Must be filled: /, '').replace(/\.$/, '')}. ${upperFirstText(keepAdvice)}, or after approval propose a holder by hand from the request in the first administrator's Inbox.`;
     if (/directory has no group/.test(g.reason)) return `${name} (${g.reason}): the sponsor can accept the gap in stage 8.`;
     return `${name} (${g.reason}): ${keepAdvice}, or the sponsor can accept the gap in stage 8.`;
@@ -6330,6 +6379,17 @@ export function gapMustBeFilledReason(roleId: RoleId): string | null {
   if (roleId === GO_LIVE_SIGNERS.first || roleId === GO_LIVE_SIGNERS.second) return `Must be filled: the ${name} signs go-live.`;
   if (GO_LIVE_ONLY_DECIDERS.includes(roleId)) return `Must be filled: the ${name} is the only role that decides ${GO_LIVE_STAGE_NAME} cases.`;
   return null;
+}
+
+/**
+ * Kiran 14.7: the policy's reviewer is "Must be filled" from stage 5, not only at stage 8, because
+ * the review and the approval may not fall to one person. The words for stage 2, or null.
+ */
+export function mustBeFilledByPolicyStage(roleId: RoleId): string | null {
+  if (roleId !== POLICY_CHAIN.reviews) return null;
+  const n = SETUP_STAGES.findIndex((st) => st.id === 'process-and-policy') + 1;
+  const signs = roleId === GO_LIVE_SIGNERS.first || roleId === GO_LIVE_SIGNERS.second ? ' It also signs go-live' : '';
+  return `stage ${n}, Process and policy: the ${roleName(roleId)} reviews the approval policy and the ${roleName(POLICY_CHAIN.approves)} approves it, never one person both.${signs}`;
 }
 
 /** Roles that alone decide a case type of the stage going live (the AP lead for Invoice). */

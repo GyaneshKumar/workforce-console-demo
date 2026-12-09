@@ -58,6 +58,17 @@ export interface CaseFacts {
    * to the sponsor's role (`SPONSOR_ROLE_ID`), which set-up never leaves empty.
    */
   heldRoleIds?: readonly RoleId[];
+  /**
+   * Kiran 14.7: a two-step decision whose first step is a review by this role; the deciding role
+   * then approves (the approval policy: Controller reviews, CFO approves). Left out: the two steps,
+   * if any, are the deciding role and the second approver.
+   */
+  reviewRoleId?: RoleId;
+  /**
+   * Kiran 14.7: who holds each role now (names or ids), for the two-step check by person. Left out:
+   * the check compares roles only, so it blocks when both steps reach the same role.
+   */
+  heldBy?: Partial<Record<RoleId, readonly string[]>>;
 }
 
 /** The sponsor's role: the one role that owns itself (the CFO). */
@@ -87,6 +98,13 @@ export interface Routed {
   noHolderLine?: string;
   /** The authority row used; null when the case needs no decision. */
   authorityRow: AuthorityRow | null;
+  /** Kiran 14.7: the review step of a two-step decision, as given in the facts. */
+  reviewRoleId?: RoleId;
+  /**
+   * Kiran 14.7 (R7): set when both steps of a two-step decision resolve to the same person, so
+   * nobody may take either step until the named role is filled. `line`: "Nobody holds Controller."
+   */
+  twoStepBlock?: { roleId: RoleId; line: string };
 }
 
 /** Thrown when a case is routed that a digital employee decides within its own limit. */
@@ -210,6 +228,12 @@ export function route(facts: CaseFacts): Routed {
     escalatedToRoleId = above ?? (facts.heldRoleIds && decidingRoleId !== SPONSOR_ROLE_ID ? SPONSOR_ROLE_ID : undefined);
   }
   const informedRoleIds = informedFor(row, facts, [decidingRoleId, secondApprover, escalatedToRoleId]);
+  const steps: [RoleId, RoleId] | null = facts.reviewRoleId
+    ? [facts.reviewRoleId, decidingRoleId]
+    : secondApprover
+      ? [decidingRoleId, secondApprover]
+      : null;
+  const twoStepBlock = steps && !facts.sponsorDecides ? twoStepBlockFor(steps, row, facts) : undefined;
   return {
     decidingRoleId,
     ...(secondApprover ? { secondApprover } : {}),
@@ -221,7 +245,42 @@ export function route(facts: CaseFacts): Routed {
       ? { escalatedToRoleId, noHolderLine: `${noHolder}. Sent to ${ROLES_BY_ID[escalatedToRoleId].name}.` }
       : {}),
     authorityRow: authority,
+    ...(facts.reviewRoleId ? { reviewRoleId: facts.reviewRoleId } : {}),
+    ...(twoStepBlock ? { twoStepBlock } : {}),
   };
+}
+
+/** The role that takes a step of `roleId` for this case: the role itself when held, else as route() escalates. */
+function actingForStep(roleId: RoleId, row: RoutingRow, facts: CaseFacts): RoleId | null {
+  if (!noHolderFor(roleId, row, facts)) return roleId;
+  let above = escalationTarget(roleId);
+  while (above && noHolderFor(above, row, facts)) above = escalationTarget(above);
+  return above ?? (facts.heldRoleIds && roleId !== SPONSOR_ROLE_ID ? SPONSOR_ROLE_ID : null);
+}
+
+/**
+ * Kiran 14.7 and R7: a two-step decision never resolves both steps to one person. It blocks when
+ * both steps reach the same role, or (with `heldBy`) when no two different people can take them,
+ * and names the role to fill: the step whose role nobody holds, else the first step.
+ */
+function twoStepBlockFor([first, second]: [RoleId, RoleId], row: RoutingRow, facts: CaseFacts): { roleId: RoleId; line: string } | undefined {
+  const a = actingForStep(first, row, facts);
+  const b = actingForStep(second, row, facts);
+  if (!a || !b) return undefined;
+  const empty = a !== first ? first : b !== second ? second : first;
+  const line = (who: string) => ({ roleId: empty, line: who });
+  if (a === b) return line(`Nobody holds ${ROLES_BY_ID[empty].name}.`);
+  if (!facts.heldBy) return undefined;
+  const pa = facts.heldBy[a] ?? [];
+  const pb = facts.heldBy[b] ?? [];
+  if (pa.length === 0 || pb.length === 0) return undefined;
+  if (pa.some((x) => pb.some((y) => x !== y))) return undefined;
+  const person = pa[0];
+  return line(
+    a === first && b === second
+      ? `${person} holds both ${ROLES_BY_ID[first].name} and ${ROLES_BY_ID[second].name}: nobody else holds ${ROLES_BY_ID[empty].name}.`
+      : `Nobody holds ${ROLES_BY_ID[empty].name}.`,
+  );
 }
 
 /**
