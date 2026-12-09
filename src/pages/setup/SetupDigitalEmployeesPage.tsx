@@ -338,7 +338,7 @@ const RowState: React.FC<{
                 className={LINK}
                 style={LINK_STYLE}
               >
-                {setup.systems.sentIds ? 'Connect it in Systems' : 'Open Systems'}
+                {setup.systems.sentIds ? 'Propose connecting it in Systems' : 'Open Systems'}
               </button>
             )}
             {review('Propose anyway', false)}

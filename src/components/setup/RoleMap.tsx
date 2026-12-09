@@ -24,7 +24,8 @@ import {
   catalogueEntry,
   lateConnectionRefusal,
   setupRoleHolderIds,
-  systemsToConnectLater,
+  systemsLeftOut,
+  SYSTEMS_LEFT_OUT_TITLE,
   connectableSystem,
 } from '../../data/setupData';
 import { ROUTE_PATHS } from '../../data/mockData';
@@ -123,9 +124,9 @@ const DigitalEmployeeChip: React.FC<{ de: NonNullable<RoleMapStep['digitalEmploy
       {de.name}, under {de.roleId ? roleName(de.roleId) : 'no role'} · {state.live ? 'live' : lowerFirst(state.label)}
     </span>
   );
-  // QA PR16 2d: not ready for a system this organisation can still connect: a link to "Connect
-  // another system" for a person who may use it, and who can for everyone else.
-  const later = setup.running && setup.systems.sentIds && id ? systemsToConnectLater(setup) : [];
+  // QA PR16 2d, Iris 9 Dec point 7: not ready for a system left out at set-up: a link to "Systems
+  // left out at set-up" for a person who may use it, and who can for everyone else.
+  const later = setup.running && setup.systems.sentIds && id ? systemsLeftOut(setup).map((r) => r.id) : [];
   const needed = id ? later.filter((sys) => (catalogueEntry(id)?.needsSystemIds ?? []).some((n) => n === sys)) : [];
   if (state.live || needed.length === 0) return chip;
   const mayConnect = viewerId !== null && needed.every((sys) => lateConnectionRefusal(setup, viewerId, sys) === null);
@@ -135,7 +136,7 @@ const DigitalEmployeeChip: React.FC<{ de: NonNullable<RoleMapStep['digitalEmploy
       <span className="inline-flex flex-wrap items-center gap-1.5">
         {chip}
         <a href={ROUTE_PATHS.integrations} onClick={() => focusConnectAnotherSystem()} className="text-[13px] font-semibold underline" style={{ color: 'var(--wc-primary)' }}>
-          Connect {names} in Integrations
+          Propose connecting {names} in Integrations
         </a>
       </span>
     );
@@ -145,7 +146,7 @@ const DigitalEmployeeChip: React.FC<{ de: NonNullable<RoleMapStep['digitalEmploy
     <span className="inline-flex flex-wrap items-center gap-1.5">
       {chip}
       <span className="text-[13px]" style={{ color: 'var(--wc-muted)' }}>
-        {admins.length ? `${joinAnd(admins)} (Admin) can connect ${names}` : `The Admin can connect ${names}`} in Integrations, under "Connect another system".
+        {admins.length ? `${joinAnd(admins)} (Admin) can propose connecting ${names}` : `The Admin can propose connecting ${names}`} in Integrations, under &quot;{SYSTEMS_LEFT_OUT_TITLE}&quot;.
       </span>
     </span>
   );

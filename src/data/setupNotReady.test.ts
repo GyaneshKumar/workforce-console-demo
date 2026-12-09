@@ -55,19 +55,19 @@ describe('QA item 2: a digital employee whose system is not connected is never l
 
   it('the go-live checklist names it as not ready', () => {
     const check = goLiveChecks(end, null).find((x) => x.id === 'digital')!;
-    expect(check.detail).toMatch(/Trade compliance analyst not assigned\. Not ready: Customs broker feed is not connected/);
+    expect(check.detail).toMatch(/Trade compliance analyst not assigned\. Ready when a system is connected: Customs broker feed/);
   });
 
   it('the tour does not propose or assign the Trade compliance analyst', () => {
     expect(end.digital.assignments.some((a) => a.employeeId === TRADE)).toBe(false);
     expect(workingAssignments(end).map((a) => a.employeeId)).not.toContain(TRADE);
-    expect(notReadyLine(end, TRADE)).toBe('Not ready: Customs broker feed is not connected');
+    expect(notReadyLine(end, TRADE)).toBe('Ready when a system is connected: Customs broker feed');
   });
 
   it('the tour card says it skips it and why', () => {
     const i = track!.steps.findIndex((st) => st.action === 'setup-propose-tour-employee');
     const body = setupTourAdaptedBody(states[i], 'setup-propose-tour-employee', track!.steps[i].body) ?? '';
-    expect(body).toMatch(/skips the Trade compliance analyst \(not ready: Customs broker feed is not connected\)/);
+    expect(body).toMatch(/skips the Trade compliance analyst \(ready when a system is connected: Customs broker feed\)/);
     expect(body).not.toMatch(/Trade compliance analyst too/);
   });
 
@@ -88,7 +88,7 @@ describe('QA item 2: a digital employee whose system is not connected is never l
     const anyDecider = ['claire-bennett', 'david-patel', 'elena-marsh', 'ingrid-larsen'];
     const results = anyDecider.map((p) => decideAssignment(proposed.next, p, c.id, 'approve', ''));
     expect(results.every((r) => !r.ok)).toBe(true);
-    expect(results.some((r) => !r.ok && /Not ready: Customs broker feed is not connected/.test(r.reason))).toBe(true);
+    expect(results.some((r) => !r.ok && /Ready when a system is connected: Customs broker feed/.test(r.reason))).toBe(true);
     // A state that has it approved anyway (an older saved state): the go-live check names it and stays open.
     const forced: SetupState = {
       ...proposed.next,
@@ -96,9 +96,9 @@ describe('QA item 2: a digital employee whose system is not connected is never l
     };
     const check = goLiveChecks(forced, null).find((x) => x.id === 'digital')!;
     expect(check.status).toBe('open');
-    expect(check.detail).toMatch(/Not ready: Customs broker feed is not connected/);
+    expect(check.detail).toMatch(/Ready when a system is connected: Customs broker feed/);
     const row = firstDayView('home', forced, MORGAN).employees.find((e) => e.id === TRADE);
-    expect(row).toMatchObject({ live: false, state: 'Not ready: Customs broker feed is not connected' });
+    expect(row).toMatchObject({ live: false, state: 'Ready when a system is connected: Customs broker feed' });
   });
 });
 
