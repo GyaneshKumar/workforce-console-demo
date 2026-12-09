@@ -156,7 +156,7 @@ export function orderStageLine(cases: readonly OperationalCase[]): string {
   if (!po || !c || c.status === 'Needs a person') return storyLine;
   if (c.status === 'Resolved') return `${po} approved today`;
   if (c.status === 'Returned') return `${po} not approved today`;
-  if (c.status === 'Sent back') return `${po} sent back to the buyer`;
+  if (c.status === 'Sent back') return `${po} waiting on the buyer for changes`;
   return `${po} ${lowerFirst(c.status)}`;
 }
 

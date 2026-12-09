@@ -5,7 +5,7 @@ import { PEOPLE, POST_CYCLE_CASES } from '../data/mockData';
 import { caseFilterCounts, teamDecisionsFor } from '../data/s2pCases';
 import { decisionRowLine, waitingOn } from '../data/cfoData';
 import { advanceTo, decideCase } from '../domain/caseLifecycle';
-import { claimCase, decidesCell, matchesSearch, questionSubline, sentBackSubLine, stagesOf, stateCell } from './casesList';
+import { claimCase, decidesCell, matchesSearch, questionSubline, stagesOf, stateCell } from './casesList';
 import { demoDayChip, demoTodayLabel } from './demoClock';
 import { accessRowsFor, factsLine, getDecisionsForUser, inboxHeadline, informedCasesFor, raisedLine, waitingOnLabel } from './inboxDecisions';
 import { casesVisibleTo } from './visibleCases';
@@ -143,10 +143,8 @@ describe('QA fix round: return date and who decides now', () => {
     if (!r.ok) throw new Error(r.why);
     const c = r.cases.find((x) => x.id === 'S2P-3102')!;
     expect(c.returnsAt).toBe('2026-11-24T11:30');
-    expect(stateCell(c, owen, PEOPLE).label).toBe('Sent back · returns by Tue 24 Nov');
-    expect(sentBackSubLine(c)).toBe('Returns by Tue 24 Nov');
-    expect(sentBackSubLine(c, 'Waiting for the quote')).toBe('Waiting for the quote · returns by Tue 24 Nov');
-    expect(sentBackSubLine(caseById('S2P-6104'))).toBeUndefined();
+    expect(stateCell(c, owen, PEOPLE).label).toBe('Waiting on Nadia Reyes for changes to the purchase order · back by Tue 24 Nov');
+    expect(stateCell(c, owen, PEOPLE).tone).toBe('amber-soft');
   });
 
   it('after escalation, Inbox and Home name the Controller, and the day follows the demo clock', () => {

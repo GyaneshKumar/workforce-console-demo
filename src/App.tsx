@@ -1738,7 +1738,7 @@ export default function App() {
     const { kind, reason } = pending;
     const approved = kind === 'carry-out';
     const sentBack = kind === 'send-back';
-    const outcomeWord = approved ? 'Approved' : sentBack ? 'Sent back' : 'Rejected';
+    const outcomeWord = approved ? 'Approved' : sentBack ? 'Waiting on others' : 'Rejected';
     // The Logs sentence names the real person and the role they decided in (R8).
     const outcomeText = (result.events.find((e) => e.outcome !== 'Completed') ?? result.events[0])?.logEvent ?? outcomeWord;
     const proposalText = `${outcomeWord} ${target.id} as ${pending.roleName}: ${target.title}`;

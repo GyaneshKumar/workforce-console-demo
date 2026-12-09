@@ -960,6 +960,75 @@ const CASE_TYPES: Partial<Record<CaseType, CaseTypeDef>> = {
   'payment-run-release': PAYMENT_RUN_RELEASE,
 };
 
+/**
+ * PR 17 (iris-ui-ux.md, answers of 9 December 2026): how each outcome reads on screen once chosen.
+ * `what` is the lower-case noun phrase after "Decided: "; `by` names who carries out the work that
+ * follows while a later step remains (`caseScreenState` in src/utils/caseView.ts decides when);
+ * `waitingOn` is who was asked for what, for an outcome that waits on others before the decision.
+ * Every outcome of every case type has an entry (caseStates.test.ts checks it).
+ */
+export interface OutcomeOnScreen {
+  what: string;
+  by?: string;
+  waitingOn?: { who: string; what: string };
+}
+
+export const OUTCOME_ON_SCREEN: Record<string, OutcomeOnScreen> = {
+  // Duty refund claim (S2P-6105)
+  'file-refund-claim': { what: 'claim back the duty', by: 'Trade compliance analyst' },
+  'wait-for-evidence': { what: 'wait for origin evidence', waitingOn: { who: SUPPLIER, what: 'origin evidence' } },
+  'accept-declared-origin': { what: `${DECLARED_ORIGIN} origin accepted` },
+  // Bank detail change (S2P-6109)
+  'confirm-call-back-and-approve': { what: 'bank detail change approved' },
+  'approve-bank-change': { what: 'bank detail change approved' },
+  'ask-for-bank-letter': { what: 'bank letter asked for', waitingOn: { who: BANK.supplier, what: 'a bank letter' } },
+  'reject-bank-change': { what: 'bank detail change rejected' },
+  // Supplier activation (S2P-6104)
+  'confirm-call-back-and-activate': { what: 'supplier activated' },
+  'send-back-for-documents': { what: 'evidence asked for', waitingOn: { who: KESTREL.supplier, what: 'a bank call-back' } },
+  'reject-supplier': { what: 'supplier rejected' },
+  // Purchase order above the buyer's cap (S2P-3102)
+  'approve-purchase-order': { what: 'purchase order approved' },
+  'send-back-to-buyer': { what: 'changes asked for', waitingOn: { who: personName(PO_4502.buyerId), what: 'changes to the purchase order' } },
+  'reject-purchase-order': { what: 'purchase order rejected' },
+  // Claim from the supplier (raised from S2P-6105)
+  'claim-from-supplier': { what: `duty claimed from ${SUPPLIER}`, by: 'Exceptions analyst' },
+  'send-back-to-analyst': { what: 'claim sent back', waitingOn: { who: 'the Trade compliance analyst', what: 'a revised claim' } },
+  'do-not-claim': { what: `duty not claimed from ${SUPPLIER}` },
+  // Duplicate invoice
+  'confirm-duplicate': { what: 'duplicate confirmed' },
+  'not-a-duplicate': { what: 'invoice posted' },
+  // Workflow change
+  'approve-config-change': { what: 'workflow change approved' },
+  'reject-config-change': { what: 'workflow change rejected' },
+  // Digital employee paused (S2P-6103)
+  'resume-digital-employee': { what: 'digital employee resumed' },
+  'ask-for-a-fix': { what: 'fix asked for', waitingOn: { who: 'the Platform engineer', what: 'a fix' } },
+  'keep-paused': { what: 'kept paused' },
+  // Sourcing recommendation
+  award: { what: `work awarded to ${SOURCING.supplier}`, by: 'Sourcing analyst' },
+  'send-back-for-quote': { what: 'another quote asked for', waitingOn: { who: 'the Sourcing analyst', what: 'another quote' } },
+  'reject-recommendation': { what: 'recommendation rejected' },
+  // Draft purchase orders
+  'confirm-and-issue': { what: 'draft purchase orders issued' },
+  'send-back-to-change': { what: 'changes asked for', waitingOn: { who: 'the Buying assistant', what: 'changes to the drafts' } },
+  'reject-drafts': { what: 'draft purchase orders rejected' },
+  // Payment run release
+  'approve-proposal': { what: 'payment proposal approved', by: 'Payment file job' },
+  'reject-proposal': { what: 'payment proposal rejected', by: 'Payments & close analyst' },
+  // Set-up approvals
+  'approve-access-request': { what: 'access change approved' },
+  'reject-access-request': { what: 'access change rejected' },
+  'approve-agent-assignment': { what: 'digital employee assignment approved' },
+  'reject-agent-assignment': { what: 'digital employee assignment rejected' },
+  'approve-go-live': { what: 'go-live signed' },
+  'reject-go-live': { what: 'go-live rejected' },
+  // First review
+  'review-keep': { what: 'kept as it is' },
+  'review-pause': { what: 'paused' },
+  'review-move-up': { what: 'move up proposed' },
+};
+
 /** Every case type with its own outcomes. */
 export const CASE_TYPE_DEFS: readonly CaseTypeDef[] = Object.values(CASE_TYPES).filter((d): d is CaseTypeDef => Boolean(d));
 

@@ -11,8 +11,11 @@ import type { CaseActor, CaseChipTone, CaseRelatedRecord, RichText } from '../ty
 import type { OperationalCase, PersonProfile } from '../types/console';
 import type { CaseDetail } from '../types/caseDetail';
 import {
+  SCREEN_TONE_CHIP,
+  businessDatesShown,
   caseContext,
   caseDocuments,
+  caseScreenState,
   caseListOrder,
   caseTypeChoices,
   caseTypeState,
@@ -25,7 +28,7 @@ import {
   timeLeftText,
 } from '../utils/caseView';
 import { casesVisibleTo } from '../utils/visibleCases';
-import { decidedOutcome, sentBackSubLine, statusWords } from '../utils/casesList';
+import { decidedOutcome, statusWords } from '../utils/casesList';
 import { caseTypeDef } from '../domain/decide';
 import { ActivityList, type ActivityRow } from '../components/case/ActivityList';
 import { DecisionCard, type DecisionCardMode } from '../components/case/DecisionCard';
@@ -215,6 +218,7 @@ export const CasePage: React.FC<CasePageProps> = ({
   const severityTone = record.severity === 'High' ? 'wc-chip-bad' : record.severity === 'Medium' ? 'wc-chip-amber' : 'wc-chip-neutral';
   const roleAbove = currentRoleId ? ROLES_BY_ID[currentRoleId].roleAboveId : null;
   const waitingOnPerson = record.status === 'Needs a person';
+  const screen = caseScreenState(record, { viewerId: currentUser.id, people: PEOPLE });
   const hours = routed.timeLimitAt && waitingOnPerson ? hoursLeft(routed.timeLimitAt, now) : null;
 
   // ---- Step line ----
@@ -275,9 +279,9 @@ export const CasePage: React.FC<CasePageProps> = ({
     const who = lastPersonLine ? actorText(lastPersonLine.actor) : null;
     mode = {
       kind: 'closed',
-      // R6: a Sent back case reads as what it waits for, with its return day; no second line.
-      status: statusWords(record),
-      subLine: typeDef?.sentBackWaiting ? undefined : sentBackSubLine(record),
+      // PR 17: the one state mapping (caseScreenState): "Decided: supplier rejected · closed".
+      status: screen.text,
+      chipClass: SCREEN_TONE_CHIP[screen.tone],
       line:
         who && lastPersonLine
           ? `${who.actor} (${who.role}) ${lastPersonLine.text}`
@@ -453,10 +457,14 @@ export const CasePage: React.FC<CasePageProps> = ({
             {waitingOnPerson && record.firstApproval && currentRoleId && (
               <span className="wc-chip wc-chip-primary">Waiting on {roleName(currentRoleId)}</span>
             )}
-            {!waitingOnPerson && <span className="wc-chip wc-chip-neutral">{statusWords(record)}</span>}
+            {!waitingOnPerson && (
+              <span className={SCREEN_TONE_CHIP[screen.tone]} data-testid="case-state-chip">
+                {screen.text}
+              </span>
+            )}
             {businessDatesShown(detail, record).map((d) => (
-              <span key={d} className="wc-chip wc-chip-neutral">
-                {d}
+              <span key={d.text} className={`wc-chip wc-chip-${d.tone}`} data-testid="case-date-chip">
+                {d.text}
               </span>
             ))}
           </div>
@@ -781,9 +789,3 @@ export const CasePage: React.FC<CasePageProps> = ({
     </div>
   );
 };
-
-/** QA PR16 2f: the business date chips, true for the outcome a person chose, or as raised. */
-function businessDatesShown(detail: CaseDetail | undefined, record: OperationalCase): string[] {
-  const outcome = decidedOutcome(record);
-  return (outcome && detail?.businessDatesAfter?.[outcome.id]) ?? detail?.businessDates ?? [];
-}
