@@ -92,7 +92,7 @@ export function setupTourTrackFromState(track: TourTrackConfig, state: SetupStat
       }
     }
     if (!live && carryIndex >= 0 && i > carryIndex) {
-      next = { ...next, body: `${blocks} This card shows the first day once go-live is carried out: open Readiness and go-live to finish it.` };
+      next = { ...next, title: 'Not live yet', targetLabel: 'Not live yet', body: `${blocks} This card shows the first day once go-live is carried out: open Readiness and go-live to finish it.` };
     }
     return next;
   });
