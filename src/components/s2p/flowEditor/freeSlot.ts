@@ -102,16 +102,21 @@ export interface PendingSettle {
   key: string;
   label: string;
   ids: string[];
+  /**
+   * The new box sits between two connected boxes (makeRoom.ts): once measured, it makes room
+   * again instead of moving to a free slot. `at`: the point on the connector it is centred on.
+   */
+  room?: { fromId: string; toId?: string; at?: { x: number; y: number }; sourceGap?: number };
 }
 
 let pending: PendingSettle | null = null;
 let seq = 0;
 
 /** Notes boxes about to be placed; returns the `coalesce` key to give their editor.apply. */
-export function notePlaced(label: string, ids: string[]): string {
+export function notePlaced(label: string, ids: string[], room?: PendingSettle['room']): string {
   seq += 1;
   const key = `place:${seq}`;
-  pending = ids.length ? { key, label, ids } : null;
+  pending = ids.length ? { key, label, ids, ...(room ? { room } : {}) } : null;
   return key;
 }
 

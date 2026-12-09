@@ -96,16 +96,24 @@ function unchangedTarget(issue: FlowIssue, draft: S2PStageWorkflow, published: S
 /**
  * The rule list says some things twice: a decision with no arrow for "approved" also "leads
  * nowhere". The "leads nowhere" (V2) of a box that already has a missing-outcome error (V7) is
- * left out, so the chip counts each thing to do once (lead review, 9 December).
+ * left out, so the chip counts each thing to do once (lead review, 9 December). Likewise a box
+ * with no connector at all "is not connected" (V3) and does not also "lead nowhere" (V2):
+ * connecting it is one thing to do (fix round 3: one new box without a role showed 3 things).
  */
-export function withoutRepeats(issues: FlowIssue[]): FlowIssue[] {
+export function withoutRepeats(issues: FlowIssue[], workflow?: Pick<S2PStageWorkflow, 'connectors'>): FlowIssue[] {
   const missingOutcome = new Set(issues.filter((i) => i.ruleId === 'V7' && i.level === 'error' && i.nodeId).map((i) => i.nodeId));
-  return issues.filter((i) => !(i.ruleId === 'V2' && i.nodeId && missingOutcome.has(i.nodeId)));
+  const loose = new Set(
+    issues
+      .filter((i) => i.ruleId === 'V3' && i.level === 'error' && i.nodeId)
+      .map((i) => i.nodeId)
+      .filter((id) => workflow && !workflow.connectors.some((c) => c.sourceId === id || c.targetId === id))
+  );
+  return issues.filter((i) => !(i.ruleId === 'V2' && i.nodeId && (missingOutcome.has(i.nodeId) || loose.has(i.nodeId))));
 }
 
 /** The issues of one stage with the enablement problems folded in. */
 function stageIssues(workflow: S2PStageWorkflow, ctx: FlowChecksContext): { issues: FlowIssue[]; notEnabled: Map<string, { employeeId: string; name: string }> } {
-  const issues = withoutRepeats(checkFlow(workflow, ctx));
+  const issues = withoutRepeats(checkFlow(workflow, ctx), workflow);
   if (workflow.nodes.some((n) => n.objectId)) {
     const objects = new Map(allFlowObjects({ ...ctx, workflow }).map((o) => [o.id, o]));
     for (const node of workflow.nodes) {

@@ -164,3 +164,65 @@ export function panToReveal(rect: Rect, vp: Viewport, frame: Frame, avoid: Rect 
   }
   return dx || dy ? { x: vp.x + dx, y: vp.y + dy, zoom: vp.zoom } : vp;
 }
+
+// ---- Panels opening and closing (fix round 3) ---------------------------------------------------
+// "Properties" opening or closing and "Objects" collapsing change the canvas's size and place on
+// screen. Nothing on the canvas moves with them: the pan is compensated so every box stays at the
+// same screen position. Only when the selection ends up under a panel does the view pan, by the
+// least amount that brings it 24 px clear.
+
+/** The canvas element's place on screen (a DOMRect's left, top, width, height). */
+export interface ScreenFrame {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** The viewport that keeps every box at the same screen position after the canvas moved from `was` to `now`. */
+export function keepScreenPositions(vp: Viewport, was: ScreenFrame, now: ScreenFrame): Viewport {
+  const dx = was.left - now.left;
+  const dy = was.top - now.top;
+  return dx || dy ? { x: vp.x + dx, y: vp.y + dy, zoom: vp.zoom } : vp;
+}
+
+/** Which edges of the canvas came inwards: a panel now covers what was there. */
+export interface CoveredEdges {
+  left: boolean;
+  right: boolean;
+}
+
+export function coveredEdges(was: ScreenFrame, now: ScreenFrame): CoveredEdges {
+  return { left: now.left > was.left, right: now.left + now.width < was.left + was.width };
+}
+
+export const REVEAL_MARGIN_PX = 24;
+
+/**
+ * When a panel now covers part of `rect` (canvas units), the least horizontal pan that brings it
+ * `margin` px clear of the edge the panel came in from; null when no part of it is covered. Never pushes its other side out of view, unless
+ * it is wider than the canvas.
+ */
+export function panClearOfPanels(
+  rect: Rect,
+  vp: Viewport,
+  frame: Frame,
+  edges: CoveredEdges,
+  margin = REVEAL_MARGIN_PX
+): Viewport | null {
+  const s = toScreen(rect, vp);
+  let dx = 0;
+  // Only a selection a panel actually covers moves; one merely near the edge stays put.
+  if (edges.right && s.x + s.w > frame.w) {
+    dx = -Math.min(s.x + s.w - (frame.w - margin), Math.max(0, s.x - margin));
+    if (s.w > frame.w - margin * 2) dx = margin - s.x;
+  } else if (edges.left && s.x < 0) {
+    dx = Math.min(margin - s.x, Math.max(0, frame.w - margin - (s.x + s.w)));
+    if (s.w > frame.w - margin * 2) dx = margin - s.x;
+  }
+  dx = Math.round(dx);
+  return dx ? { x: vp.x + dx, y: vp.y, zoom: vp.zoom } : null;
+}
+
+/** 160 ms ease for the reveal pan. */
+export const easeInOutCubic = (t: number): number => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);

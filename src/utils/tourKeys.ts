@@ -41,3 +41,44 @@ export const ARROW_WIDGET_SELECTOR =
 export function tourChangesDemo(track: Pick<TourTrackConfig, 'steps'>): boolean {
   return track.steps.some((s) => s.action !== undefined);
 }
+
+/**
+ * Something open inside the page that owns its own Escape (fix round 3): a menu, a popover, a
+ * dialog other than the tour's card, an object or connector being dragged. While one is open,
+ * Escape closes it and stops there; the tour ends only on an Escape with nothing else open.
+ */
+export const INNER_LAYER_SELECTOR = [
+  '[role="menu"]',
+  '[role="listbox"]:not([data-always-open])',
+  '[role="dialog"]:not([data-tour-card]):not([data-tour-layer])',
+  '[role="alertdialog"]',
+  '[aria-modal="true"]:not([data-tour-layer])',
+  '.react-flow__connectionline',
+].join(', ');
+
+export function innerLayerOpen(doc: Pick<Document, 'querySelector' | 'body'>): boolean {
+  if (doc.body?.classList.contains('fe-dragging-object') || doc.body?.classList.contains('fe-connector-dragging')) return true;
+  return Boolean(doc.querySelector(INNER_LAYER_SELECTOR));
+}
+
+/**
+ * A step the person can do by hand moves the tour on when they do it (fix round 3): the screen
+ * says what was done (`tourDid`), and the open step that waits for it goes to the next card.
+ * Keyed by track id and step number.
+ */
+export const TOUR_DID_EVENT = 'wc-tour-did';
+export type TourDeed = 'flow-insert' | 'flow-connect' | 'flow-arrange';
+export const TOUR_STEP_DONE_ON: Readonly<Record<string, TourDeed>> = {
+  'admin-workflow:3': 'flow-insert',
+  'admin-workflow:4': 'flow-connect',
+  'admin-workflow:5': 'flow-arrange',
+};
+
+export function tourStepDoneOn(trackId: string, stepNumber: number): TourDeed | undefined {
+  return TOUR_STEP_DONE_ON[`${trackId}:${stepNumber}`];
+}
+
+export function tourDid(deed: TourDeed): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent<TourDeed>(TOUR_DID_EVENT, { detail: deed }));
+}
