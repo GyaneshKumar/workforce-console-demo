@@ -5866,7 +5866,7 @@ export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck
         : openGaps.length > 0
           ? openGaps.every((r) => gapMustBeFilledReason(r) !== null)
             ? `${roleWord(openGaps)} ${openGaps.length === 1 ? 'has' : 'have'} no holder yet. Must be filled before go-live: the first administrator proposes a holder by hand from the request in their Inbox, and the owner of the role approves`
-            : `${roleWord(openGaps)} ${openGaps.length === 1 ? 'has' : 'have'} no holder yet. The first administrator proposes a holder by hand, or the sponsor accepts a gap that may be accepted`
+            : `${roleWord(openGaps)} ${openGaps.length === 1 ? 'has' : 'have'} no holder yet. Each is listed below with what it needs: a gap that must be filled, or one its owner may accept`
           : g.acceptedGaps
               .map((a) => `${roleName(a.roleId)} has no holder yet. Gap accepted by ${setupPersonWithRole(state, a.byId)}. Reason: ${a.reason}`)
               .join('. '),
