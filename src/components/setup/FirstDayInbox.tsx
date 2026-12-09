@@ -19,6 +19,7 @@ import { muted } from './SetupCaseParts';
 import type { OperationalCase } from '../../types/console';
 import { timeLeftHours, timeLeftWords } from '../../data/s2pCases';
 import { waitingOnLabel } from '../../utils/inboxDecisions';
+import type { SinceGoLiveCase } from '../../domain/orgMode';
 
 interface FirstDayInboxProps {
   setup: SetupState;
@@ -46,6 +47,8 @@ interface FirstDayInboxProps {
   waitingCount: number;
   /** Every case record of the workspace, for the one first-cycle selector (the batch confirmed or not). */
   allRecords?: readonly OperationalCase[];
+  /** QA noor2 item 1: every case raised since go-live, from the list Home and Cases read (`sinceGoLiveCases`). */
+  sinceGoLive?: readonly SinceGoLiveCase[];
 }
 
 /** "23h left", or "Time limit passed", from the case record's own time limit on the demo clock. */
@@ -57,7 +60,7 @@ function firstDayTimeLeft(record: OperationalCase | undefined, routedHours: numb
 const article = (word: string) => (/^[AEIOU]/.test(word) ? 'an' : 'a');
 
 /** The Inbox on the first day live (Iris UI-13, o9a): the first case in the AP lead queue and the "First cycle" card. */
-export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, decisionIds, records = [], claimableIds = [], onTakeCase, onOpenCase, onSwitchToAuditor, otherDecisions = [], decidedIds = [], waitingCount, allRecords = [] }) => {
+export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, decisionIds, records = [], claimableIds = [], onTakeCase, onOpenCase, onSwitchToAuditor, otherDecisions = [], decidedIds = [], waitingCount, allRecords = [], sinceGoLive = [] }) => {
   const raised = firstDayCases(setup);
   const all = raised.filter((c) => !decidedIds.includes(c.id));
   const mine = all.filter((c) => decisionIds.includes(c.id));
@@ -77,11 +80,14 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, d
       : raised.length === 0
       ? 'No case was raised for a person.'
       : all.length === 0
-        ? `${raised.length === 1 ? 'The first case is' : `All ${raised.length} cases are`} decided.`
+        ? waitingCount > 0
+          ? `${waitingCount === 1 ? 'One case waits' : `${waitingCount} cases wait`} for you.`
+          : `${raised.length === 1 ? "The first cycle's case is" : `All ${raised.length} of the first cycle's cases are`} decided.`
         : mine.length > 0
           ? `${mine.length === 1 ? 'One case waits' : `${mine.length} cases wait`} for your decision.`
           : `${all.length === 1 ? 'One case is' : `${all.length} cases are`} waiting for ${queueText}.`;
   const claimedBy = setup.goLive.firstCaseClaimedById;
+  const later = sinceGoLive.filter((c) => !c.firstCycle);
 
   return (
     <div className="max-w-[1180px]">
@@ -91,6 +97,31 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, d
       <h1 className="font-display text-[34px] leading-tight mt-1.5" style={{ color: 'var(--wc-ink)' }}>
         {headline}
       </h1>
+      {/* QA noor2 item 1: Home, Cases and this page count the same cases since go-live; the later ones are named here. */}
+      {setup.goLive.firstCycleRan && later.length > 0 && (
+        <p className="mt-2 text-[14.5px]" data-since-go-live style={{ color: 'var(--wc-navy-muted)' }}>
+          {all.length === 0 && waitingCount > 0 ? `All ${raised.length} of the first cycle's cases are decided. ` : ''}
+          {later.length === 1 ? 'One more case since go-live' : `${later.length} more cases since go-live`}:{' '}
+          {later.map((c, i) => (
+            <React.Fragment key={c.id}>
+              {i > 0 ? '; ' : ''}
+              <a
+                href={`#/cases/${encodeURIComponent(c.id)}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  onOpenCase(c.id);
+                }}
+                className="font-medium underline underline-offset-4"
+                style={{ color: 'var(--wc-ink)' }}
+              >
+                {c.id} · {c.title}
+              </a>
+              {`, ${c.line.split(' · ').filter((part) => !part.startsWith('raised ')).join(', ').replace(/^\w/, (ch) => ch.toLowerCase())}`}
+            </React.Fragment>
+          ))}
+          .
+        </p>
+      )}
 
       <div className="mt-5 grid gap-5 items-start xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="grid gap-5 min-w-0">

@@ -28,6 +28,7 @@ import {
   stepLine,
   timeLeftText,
   checkRowsAfter,
+  isInformationItem,
 } from '../utils/caseView';
 import { casesVisibleTo } from '../utils/visibleCases';
 import { decidedOutcome, statusWords } from '../utils/casesList';
@@ -393,8 +394,15 @@ export const CasePage: React.FC<CasePageProps> = ({
       involved.push(['Claimed', 'Not claimed yet']);
     }
   }
-  if (routed.informedRoleIds.length > 0) {
-    involved.push(['Informed', routed.informedRoleIds.map((r) => roleWithHolders(r, holderIdsOf)).join('; ')]);
+  // QA noor2 item 2: a notice also informs the holders of the roles it is for (forInformationOf).
+  const informedRoles = [
+    ...new Set([
+      ...routed.informedRoleIds,
+      ...(record.forInformationOf === undefined ? [] : Array.isArray(record.forInformationOf) ? record.forInformationOf : [record.forInformationOf]),
+    ]),
+  ];
+  if (informedRoles.length > 0) {
+    involved.push(['Informed', informedRoles.map((r) => roleWithHolders(r, holderIdsOf)).join('; ')]);
   }
   if (roleAbove && hours !== null) {
     involved.push(['If no decision', `${roleWithHolders(roleAbove, holderIdsOf)}, in ${Math.max(0, hours)}h`]);
@@ -563,7 +571,8 @@ export const CasePage: React.FC<CasePageProps> = ({
 
           {!detail?.checks && !detail?.comparedPair && !detail?.panel && (
             <section className="wc-card wc-card-pad min-w-0">
-              <h2 className="wc-card-title">Why {proposer} proposes this</h2>
+              {/* QA noor2 item 2: a notice is not a proposal; its summary names who did what and why. */}
+              <h2 className="wc-card-title">{isInformationItem(record) ? 'What happened' : `Why ${proposer} proposes this`}</h2>
               <ol className="grid gap-2.5 mt-3 text-[14.5px]">
                 {(reasons?.items ?? [[record.summary]]).map((item, i) => (
                   <li key={i} className="flex items-start gap-3">

@@ -30,6 +30,7 @@ import {
   type SetupState,
   setupExceptionHoldings,
   type SetupExceptionHolding,
+  setupRoleHolderNames,
 } from '../data/setupData';
 import { findPerson } from '../data/workspacePeople';
 import { ROLES_BY_ID } from '../data/access/roles';
@@ -298,6 +299,8 @@ export function firstDayView(
   viewerId: string,
   /** The workspace's case records: the summary says once the batch is confirmed (14.3 point 3). */
   records: readonly Pick<OperationalCase, 'id' | 'decidedOutcomeId'>[] = [],
+  /** The cases the daily pages list (Inbox, Cases, the badges): the one source of "cases since go-live". */
+  sinceGoLive: readonly OperationalCase[] = [],
 ): FirstDayView {
   const date = setupDayLabel(setup);
   // The go-live day is one value, whatever day the set-up clock reads now.
@@ -368,7 +371,13 @@ export function firstDayView(
         : {}),
     });
   }
-  const cases = firstDayCases(setup).map((c) => ({ id: c.id, title: c.question, line: `${c.kind} · raised ${goLiveDay}, ${c.raisedAt}` }));
+  const since = sinceGoLiveCases(setup, sinceGoLive);
+  const cases = since.map(({ id, title, line }) => ({ id, title, line }));
+  const later = since.filter((c) => !c.firstCycle);
+  const firstCycleCount = since.length - later.length;
+  const laterWords = later.length
+    ? ` (${firstCycleCount} from the first cycle, then ${joinAnd(later.map((c) => `${c.id}, ${c.open ? 'still open' : 'done'}`))})`
+    : '';
   const figures = firstCycleFigures(setup, records);
   const summary = firstCycleSummary(setup, records);
   const shown = {
@@ -387,7 +396,7 @@ export function firstDayView(
     page,
     dateLabel: date,
     title: page === 'home' ? (viewer ? `Good morning, ${viewer.name.split(' ')[0]}` : SETUP_ORGANISATION_NAME) : PAGE_COPY[page].title,
-    status: `${SETUP_ORGANISATION_NAME} went live on ${goLiveDay}: ${liveCount} digital employee${liveCount === 1 ? '' : 's'} assigned in set-up${late}, ${cases.length} case${cases.length === 1 ? '' : 's'} raised since go-live.`,
+    status: `${SETUP_ORGANISATION_NAME} went live on ${goLiveDay}: ${liveCount} digital employee${liveCount === 1 ? '' : 's'} assigned in set-up${late}, ${cases.length} case${cases.length === 1 ? '' : 's'} raised since go-live${laterWords}.`,
     empty: hasContent ? null : `Nothing yet since go-live on ${goLiveDay}.`,
     ...shown,
     cycle: shown.figures.length > 0 ? summary : null,
@@ -408,4 +417,50 @@ export function firstDayView(
  */
 export function firstDayWaitingCount(person: AccessPerson, cases: readonly OperationalCase[]): number {
   return queueFor(person, cases).toDecide.length;
+}
+
+/** One case raised since go-live, as Home and the first-day Inbox list it. */
+export interface SinceGoLiveCase {
+  id: string;
+  title: string;
+  /** "Invoice exception · raised Monday 15 June, 08:12" or "Request to Receiving clerk (Tom Gallagher) · raised Wed 17 Jun, 08:18 by Exceptions analyst · still open". */
+  line: string;
+  /** One of the first cycle's cases (S2P-0001 to S2P-0005). */
+  firstCycle: boolean;
+  /** Something is still to be done on it by a person. */
+  open: boolean;
+}
+
+/**
+ * QA noor2 item 1: the cases raised since go-live, from the same case list Inbox, Cases and the
+ * badges read (the first cycle's cases, then anything raised later, such as the request to record
+ * the receipts still missing two working days on). Home counts these and the Inbox names the open ones.
+ */
+export function sinceGoLiveCases(setup: SetupState, cases: readonly OperationalCase[]): SinceGoLiveCase[] {
+  const goLiveDay = setupGoLiveDayLabel(setup) ?? FIRST_DAY_LABEL;
+  const firstDay = firstDayCases(setup);
+  const firstIds = new Set(firstDay.map((c) => c.id));
+  const recordOf = new Map(cases.map((c) => [c.id, c]));
+  const rows: SinceGoLiveCase[] = firstDay.map((c) => {
+    const r = recordOf.get(c.id);
+    return { id: c.id, title: c.question, line: `${c.kind} · raised ${goLiveDay}, ${c.raisedAt}`, firstCycle: true, open: !r || r.status === 'Needs a person' };
+  });
+  const later = cases
+    .filter((c) => !firstIds.has(c.id) && c.listed !== false && c.raisedAt)
+    .sort((a, b) => (a.raisedAt ?? '').localeCompare(b.raisedAt ?? ''));
+  for (const c of later) {
+    const at = c.raisedAt ?? '';
+    const raised = `raised ${dayShort(at)}, ${at.slice(11, 16)}${c.raisedByLabel ? ` by ${c.raisedByLabel}` : ''}`;
+    const openRequests = (c.requests ?? []).filter((r) => !r.done);
+    const open = c.status !== 'Resolved' && (c.needsDecision || openRequests.length > 0);
+    const request = c.needsDecision ? null : (openRequests[0] ?? c.requests?.[0] ?? null);
+    const what = request
+      ? (() => {
+          const holders = setupRoleHolderNames(setup, request.toRoleId);
+          return `Request to ${ROLES_BY_ID[request.toRoleId].name}${holders.length ? ` (${joinAnd(holders)})` : ''}`;
+        })()
+      : (c.type ?? 'Case');
+    rows.push({ id: c.id, title: c.title, line: `${what} · ${raised} · ${open ? 'still open' : 'done'}`, firstCycle: false, open });
+  }
+  return rows;
 }

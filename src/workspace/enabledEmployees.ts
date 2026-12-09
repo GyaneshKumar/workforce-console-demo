@@ -493,7 +493,7 @@ export function disableEmployee(state: EnablementState, actor: EnablementActor, 
         {
           id: `${c.id}-DIS-${(c.requests ?? []).length + 1}`,
           toRoleId,
-          text: carryOutByHandText(handOverAction(c, preview.steps), name),
+          text: carryOutByHandText(handOverAction(c, preview.steps), name, `${dayShort(at)} at ${clockWords(at)}`),
           raisedBy: { kind: 'person' as const, id: actor.id },
           raisedAt: at,
           dueAt,
@@ -505,37 +505,36 @@ export function disableEmployee(state: EnablementState, actor: EnablementActor, 
 
   // 7. Information for the holders of the role it ran under and that role's owner.
   const counts = `${plural(preview.handedOver.length, 'open case', 'open cases')} handed to ${joinAnd(preview.roleIds.map(roleName)) || roleName(runsUnder)}, ${plural(preview.steps.length, 'step', 'steps')} in ${plural(preview.flows, 'flow', 'flows')} now done by hand, ${plural(preview.proposalsWithdrawn, 'proposal', 'proposals')} withdrawn`;
-  // One item for the holders of the role it ran under, one for that role's owner (never counted).
-  for (const infoRoleId of [...new Set([runsUnder, ownerRoleId])]) {
-    const notice = setupApprovalCase({
-      id: nextFreeCaseId(cases),
-      kind: 'agent-assignment',
-      question: `${name} disabled for ${ORGANISATION_SHORT_NAME}`,
-      concernsRoleId: runsUnder,
-      raisedBy: { kind: 'person', id: actor.id },
-      raisedByLabel: who,
-      raiserRoleIds: ['admin'],
-      raisedAt: at,
-      stage: stageOf(employeeId, preview.steps),
-      stageLine: 'Digital employees · For your information',
-      summary: `${who} disabled the ${name} for ${ORGANISATION_SHORT_NAME} at ${clockWords(at)}. Reason: ${reason}. ${counts}.`,
-    });
-    cases = [
-      ...cases,
-      {
-        ...notice,
-        status: 'In progress',
-        needsDecision: false,
-        decidingRoleId: null,
-        timeLimitAt: null,
-        decidesText: FOR_INFORMATION_DECIDES,
-        assignedTo: FOR_INFORMATION_DECIDES,
-        forInformationOf: infoRoleId,
-        proposedAction: 'Nothing to decide. Disabling takes effect at once; its work in progress is in the Inbox of the role it ran under as requests.',
-        enablement: { employeeId, kind: 'disabled-notice', roleId: runsUnder },
-      },
-    ];
-  }
+  // QA noor2 item 2: one notice, never counted, for the holders of the role it ran under, that role's
+  // owner and the roles route() informs. A person who is in more than one of these sees it once.
+  const notice = setupApprovalCase({
+    id: nextFreeCaseId(cases),
+    kind: 'agent-assignment',
+    question: `${name} disabled for ${ORGANISATION_SHORT_NAME}`,
+    concernsRoleId: runsUnder,
+    raisedBy: { kind: 'person', id: actor.id },
+    raisedByLabel: who,
+    raiserRoleIds: ['admin'],
+    raisedAt: at,
+    stage: stageOf(employeeId, preview.steps),
+    stageLine: 'Digital employees · For your information',
+    summary: `${who} disabled the ${name} for ${ORGANISATION_SHORT_NAME} at ${clockWords(at)}. Reason: ${reason}. ${counts}.`,
+  });
+  cases = [
+    ...cases,
+    {
+      ...notice,
+      status: 'In progress',
+      needsDecision: false,
+      decidingRoleId: null,
+      timeLimitAt: null,
+      decidesText: FOR_INFORMATION_DECIDES,
+      assignedTo: FOR_INFORMATION_DECIDES,
+      forInformationOf: [...new Set([runsUnder, ownerRoleId])],
+      proposedAction: 'Nothing to decide. Disabling takes effect at once; its work in progress is in the Inbox of the role it ran under as requests.',
+      enablement: { employeeId, kind: 'disabled-notice', roleId: runsUnder },
+    },
+  ];
 
   // The record: disabled, with the assignments it had, paused until each owner approves resuming.
   const before = enablementOf(state.setup, employeeId);

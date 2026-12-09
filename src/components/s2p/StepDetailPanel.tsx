@@ -140,6 +140,8 @@ export const StepDetailPanel: React.FC<StepDetailPanelProps> = ({
             <span className="wc-badge-data">{actorKindLabel}</span>
           )}
 
+          {/* QA noor2 item 2: a disabled step shows one state, "Disabled", never "Ready" beside it. */}
+          {!(step.disabledLine && step.actorKind === 'digital') && (
           <span
             className="wc-badge"
             style={{ color: 'var(--wc-navy)' }}
@@ -158,6 +160,7 @@ export const StepDetailPanel: React.FC<StepDetailPanelProps> = ({
             {phase === 'blocked' && <Lock size={15} />}
             <span>{statusBadgeText}</span>
           </span>
+          )}
 
           <button
             type="button"

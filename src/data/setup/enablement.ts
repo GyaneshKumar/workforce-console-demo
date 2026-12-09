@@ -98,9 +98,12 @@ export const PAUSED_WAS_DISABLED = 'Paused, was disabled';
 export const DISABLED_CAUSE = 'disabled for the organisation';
 /** Section 14.3 point 6: a step of a published flow done by a disabled digital employee. */
 export const disabledStepLine = (roleName: string): string => `Digital employee disabled. Done by ${roleName} by hand.`;
-/** Section 14.3 point 4: the request to the role it ran under. */
-export const carryOutByHandText = (action: string, employeeName: string): string =>
-  `Carry this out by hand: ${action.replace(/\.\s*$/, '')}. ${employeeName} is disabled.`;
+/**
+ * Section 14.3 point 4: the request to the role it ran under. QA noor2 item 2: the text stays on the
+ * request after the digital employee is enabled again, so it says when it was disabled, which stays true.
+ */
+export const carryOutByHandText = (action: string, employeeName: string, disabledOn: string): string =>
+  `Carry this out by hand: ${action.replace(/\.\s*$/, '')}. ${employeeName} was disabled on ${disabledOn}.`;
 
 /** The refusal for anything the gate stops, at the domain level, with what would allow it. */
 export function notEnabledRefusal(employeeName: string, what: 'proposed' | 'approved' | 'moved up' | 'run' | 'added to a flow', org: string = ORGANISATION_SHORT_NAME): string {
