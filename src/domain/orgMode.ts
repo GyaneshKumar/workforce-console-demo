@@ -248,7 +248,8 @@ export function firstDayView(page: DayZeroPageId, setup: SetupState, viewerId: s
     return p ? [{ id: p.id, name: p.name, line: setupPersonLabel(setup, p.id) }] : [];
   });
   const working = new Map(workingAssignments(setup).map((a) => [a.employeeId, a.roleId]));
-  const employees = setupRecommendations(setup).map((rec) => {
+  // QA item 1: a daily page lists only the digital employees assigned in this workspace.
+  const employees = setupRecommendations(setup).filter((rec) => working.has(rec.employeeId)).map((rec) => {
     const name = catalogueEntry(rec.employeeId)?.name ?? rec.employeeId;
     const roleId = working.get(rec.employeeId);
     // QA item 2: never live while a system it needs is not connected in this workspace.

@@ -66,9 +66,10 @@ describe('QA item 2: a digital employee whose system is not connected is never l
     expect(body).not.toMatch(/Trade compliance analyst too/);
   });
 
-  it('the first day shows it as not ready, never live', () => {
-    const row = firstDayView('home', end, MORGAN).employees.find((e) => e.id === TRADE);
-    expect(row?.live).toBe(false);
+  it('the first day lists only the digital employees assigned, and it is not one of them', () => {
+    const view = firstDayView('home', end, MORGAN);
+    expect(view.employees.find((e) => e.id === TRADE)).toBeUndefined();
+    expect(view.employees.map((e) => e.id).sort()).toEqual(workingAssignments(end).map((a) => a.employeeId).sort());
   });
 
   it('proposed by hand anyway, the owner cannot approve it, and the go-live check stays open if it was', () => {
