@@ -22,7 +22,7 @@ import {
 } from '../access/route';
 import type { AccessPerson } from '../access/can';
 import { ROLES_BY_ID } from '../data/access/roles';
-import { getDigitalEmployeeProfile } from '../data/employeeRoster';
+import { DIGITAL_EMPLOYEES_ROSTER, getDigitalEmployeeProfile } from '../data/employeeRoster';
 import { S2P_STORY } from '../data/s2pStory';
 import { DEFAULT_TIME_LIMIT_HOURS } from '../data/access/routing';
 import type { CaseRequest, CaseStatusName, RoleId } from '../types/access';
@@ -33,7 +33,7 @@ import type { CaseActivityLine, CaseActor } from '../types/caseDetail';
 import type { LogEntry, OperationalCase } from '../types/console';
 import { caseTypeState, raiseFollowOn, clockTime } from '../utils/caseView';
 import { decide, caseTypeDef, type CallBack, type DecideResult } from './decide';
-import { outcomeDid, outcomeLine } from './decisionWording';
+import { outcomeConsequence, outcomeDid, outcomeLine, type WordingContext } from './decisionWording';
 
 export interface NamedPerson {
   id: string;
@@ -196,10 +196,28 @@ export function takeOver(
 const LOG_OUTCOME: Record<string, LogEntry['outcome']> = { 'carry-out': 'Approved', 'send-back': 'Sent back', return: 'Returned' };
 
 /**
- * The Logs sentence of a decision, saying what the person chose (R9 step 3):
- * "Priya Raman (Trade compliance lead) accepted China origin on S2P-6105. Outcome: Returned."
- * Outside the case's own row: "Decided by Elena Marsh (CFO), escalated from Trade compliance
- * lead: accepted China origin on S2P-6105. Outcome: Returned."
+ * The digital employee a case is about, for the Logs words: a first review names its own; a
+ * Supervisor incident the one digital employee running under the role concerned. [decide] The
+ * incident case does not store the employee, so with two under that role it stays unnamed.
+ */
+function wordingContext(c: OperationalCase): WordingContext {
+  const id =
+    c.firstReview?.employeeId ??
+    (c.caseType === 'agent-incident' && c.concernsRoleId
+      ? (() => {
+          const under = DIGITAL_EMPLOYEES_ROSTER.filter((e) => e.runsUnderRoleId === c.concernsRoleId);
+          return under.length === 1 ? under[0].id : undefined;
+        })()
+      : undefined);
+  const name = id ? getDigitalEmployeeProfile(id)?.name : undefined;
+  return name ? { employeeName: name } : {};
+}
+
+/**
+ * The Logs sentence of a decision, saying what the person chose and what it leads to (R9 step 3):
+ * "Priya Raman (Trade compliance lead) accepted China origin on S2P-6105. Reason: ... Outcome: The
+ * duty stays paid. ... Case S2P-6110 is raised: ..." Outside the case's own row: "Decided by Elena
+ * Marsh (CFO), escalated from Trade compliance lead: accepted China origin on S2P-6105. ..."
  */
 export function decisionLogEvent(input: {
   caseId: string;
@@ -207,12 +225,12 @@ export function decisionLogEvent(input: {
   /** What the person did, from `outcomeDid()`: "accepted China origin". */
   did: string;
   outside: OutsideOwnRow | null;
-  /** The state the case is left in; left out for a first approval (the case waits for the second). */
-  state?: CaseStatusName;
+  /** "Outcome: ..." from `outcomeLine()`; left out for a first approval (the case waits for the second). */
+  outcome?: string;
   reason: string;
 }): string {
   const why = input.reason.trim() ? ` Reason: ${clause(input.reason)}.` : '';
-  const end = input.state ? ` ${outcomeLine(input.state)}` : '';
+  const end = input.outcome ? ` ${input.outcome}` : '';
   const o = input.outside;
   if (!o) return `${input.who} ${input.did} on ${input.caseId}.${why}${end}`;
   const how =
@@ -258,7 +276,8 @@ export function decideCase(
   if (!decided.ok) return { ok: false, why: decided.why };
   const result = withoutStoppedEmployees(decided, inputs.isStopped);
   const who = named(person.id, gate.roleId, people);
-  const did = outcomeDid(result.outcome);
+  const ctx = wordingContext(target);
+  const did = outcomeDid(result.outcome, ctx);
   // R8: the call-back is kept on the case and written to Logs as its own line, before the decision.
   const withCallBack = (c: OperationalCase): OperationalCase =>
     result.callBack ? { ...c, callBack: { personId: person.id, roleId: gate.roleId, ...result.callBack } } : c;
@@ -305,7 +324,8 @@ export function decideCase(
       caseId,
       atIso: nowIso,
       actor: personActor(person.id, gate.roleId),
-      logEvent: decisionLogEvent({ caseId, who, did, outside: gate.outside, state: result.status, reason }),
+      // The Outcome words are written once the follow-on case, if any, has its id (below).
+      logEvent: '',
       outcome: LOG_OUTCOME[result.outcome.kind],
     },
     // The case type's other lines (a digital employee carrying it out, an effect), oldest first.
@@ -342,10 +362,16 @@ export function decideCase(
   }
   let all = update(cases, caseId, next);
   let followOnId: string | undefined;
+  const consequence = outcomeConsequence(result.outcome, state, ctx);
+  const decisionLine = (followOn?: { id: string; proposedAction: string }) =>
+    decisionLogEvent({ caseId, who, did, outside: gate.outside, outcome: outcomeLine(consequence, followOn), reason });
+  const decisionAt = callBackEvents.length;
+  events[decisionAt] = { ...events[decisionAt], logEvent: decisionLine() };
   if (result.followOn) {
     const raised = raiseFollowOn(all, caseId, result.followOn, nowIso, people, actor);
     all = raised.cases;
     followOnId = raised.followOn.id;
+    events[decisionAt] = { ...events[decisionAt], logEvent: decisionLine({ id: followOnId, proposedAction: result.followOn.proposedAction }) };
     events.push({
       caseId: followOnId,
       atIso: nowIso,
