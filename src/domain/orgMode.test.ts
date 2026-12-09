@@ -43,6 +43,7 @@ import { casesInView } from '../utils/casesInView';
 import { queueFor } from '../access/queue';
 import { workspacePillLabel } from '../workspace/workspace';
 import { ROLES_BY_ID } from '../data/access/roles';
+import { openSetupInboxItems, setupInboxFor } from './setupInbox';
 
 /** Everything a day-zero page shows, as one string. */
 const rendered = (v: ReturnType<typeof dayZeroView>) =>
@@ -250,5 +251,21 @@ describe('A set-up request never passes to the role it is trying to fill (Kiran 
     const cfo = requestTimerText(accessRequestDeciderRoleId('cfo'), { state: sent, concernedRoleId: 'cfo' });
     expect(cfo).toContain('stays with the sponsor, Elena Marsh');
     expect(cfo).toContain('This request is what fills the CFO role.');
+  });
+
+  it('a timer that says "a request goes to the Admin" has that request in the Admin\'s Inbox', () => {
+    // Stage 7: only people approved in stage 6 hold roles; none were approved here, so a request's
+    // time limit passes roles nobody holds.
+    const unheld: SetupState = { ...sent, stage: 6 };
+    const items = openSetupInboxItems(unheld);
+    const promised = new Set<string>();
+    for (const item of items) {
+      const m = item.timer?.match(/No one holds (.+?) yet: a request goes to the Admin\./);
+      if (m) for (const name of m[1].split(/, | and /)) promised.add(name);
+    }
+    expect(promised.size).toBeGreaterThan(0);
+    const morgan = setupInboxFor(unheld, MORGAN).filter((i) => i.kind === 'role-gap');
+    for (const name of promised) expect(morgan.map((i) => i.question)).toContain(`${name} has no holder`);
+    expect(morgan.every((i) => i.inboxKind === 'request')).toBe(true);
   });
 });

@@ -5,13 +5,12 @@
 import type { AccessPerson } from '../access/can';
 import { requestsFor } from '../access/requests';
 import { ROLES_BY_ID } from '../data/access/roles';
-import { getDigitalEmployeeProfile } from '../data/employeeRoster';
 import { DOCK_RECEIPT_REQUEST_ID } from '../data/s2pCases';
 import { S2P_STORY, money } from '../data/s2pStory';
 import type { CaseRequest, CaseStatusName, RoleId } from '../types/access';
 import type { CaseActivityLine, CaseActor } from '../types/caseDetail';
 import type { OperationalCase } from '../types/console';
-import { activityTime, type LifecycleEvent, type NamedPerson } from './caseLifecycle';
+import { activityLogEvent, activityTime, type LifecycleEvent, type NamedPerson } from './caseLifecycle';
 
 export type RequestOutcome = 'done' | 'cannot';
 
@@ -103,7 +102,6 @@ export function completeRequest(
   let status = target.status;
   const raiser = request.raisedBy;
   if (raiser.kind === 'digital') {
-    const name = getDigitalEmployeeProfile(raiser.id)?.name ?? 'The digital employee';
     const digital: CaseActor = { kind: 'digital', employeeId: raiser.id, runningUnderRoleId: raiser.runningUnderRoleId ?? roleId };
     const effect = outcome === 'done' ? wakeEffect(request) : null;
     const text = effect
@@ -117,7 +115,7 @@ export function completeRequest(
       caseId,
       atIso: nowIso,
       actor: digital,
-      logEvent: `${caseId} · ${name} ${text}`,
+      logEvent: activityLogEvent(caseId, { at, actor: digital, text }),
       outcome: 'Completed',
     });
   }

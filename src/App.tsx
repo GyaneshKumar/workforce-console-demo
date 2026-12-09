@@ -11,6 +11,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { usePendingDecision, type PendingDecision } from './components/case/usePendingDecision';
+import { PendingDecisionStrip } from './components/case/PendingDecisionStrip';
 import { useCaseLifecycle } from './components/case/useCaseLifecycle';
 import { dayAndTime } from './domain/caseLifecycle';
 import { DemoDrawer } from './components/DemoDrawer';
@@ -938,9 +939,9 @@ export default function App() {
       if (then === 'tour') setSetupTourPromptOpen(true);
       return;
     }
-    // The set-up tour creates the new organisation and says so on its first card.
-    if (then === 'tour') startOnboardingTour();
-    else setEmptyPromptFor(then);
+    // QA: the tour asks first too, so the workspace changes only once the person confirms;
+    // Cancel leaves them in the sample.
+    setEmptyPromptFor(then);
   };
 
   /** UI-14: the onboarding tour, from an empty console, as the Admin, on the stage list. */
@@ -1050,6 +1051,16 @@ export default function App() {
       navigate(track.steps[0].route);
     }
   };
+
+  // QA [decide]: the CFO tour puts the sample back as its completion card appears, so nothing
+  // behind the card still shows the tour's changes ("Four decisions" instead of five).
+  useEffect(() => {
+    if (!tourOpen || activeTourId !== 'source-to-pay' || !tourRestore) return;
+    if (tourStepIndex < activeTourTrack.steps.length) return;
+    restoreLiveSample(tourRestore);
+    setTourRestore(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tourOpen, activeTourId, tourStepIndex, tourRestore, activeTourTrack]);
 
   const handleCloseTour = () => {
     tourWork.cancel();
@@ -1719,7 +1730,7 @@ export default function App() {
     const sentBack = kind === 'send-back';
     const outcomeWord = approved ? 'Approved' : sentBack ? 'Sent back' : 'Rejected';
     // The Logs sentence names the real person and the role they decided in (R8).
-    const outcomeText = result.events[0]?.logEvent ?? outcomeWord;
+    const outcomeText = (result.events.find((e) => e.outcome !== 'Completed') ?? result.events[0])?.logEvent ?? outcomeWord;
     const proposalText = `${outcomeWord} ${target.id} as ${pending.roleName}: ${target.title}`;
 
     setInboxDecisions((prev) => [
@@ -2597,6 +2608,18 @@ export default function App() {
     })),
   ];
 
+  const toastView = (text: string, place: string) => (
+    <div
+      role="status"
+      aria-live="polite"
+      className={`${place} px-4 py-2.5 text-[13px] font-medium wc-card flex items-center gap-2`}
+      style={{ backgroundColor: 'var(--wc-navy)', color: 'var(--wc-card)', boxShadow: 'var(--wc-shadow-drawer)' }}
+    >
+      <span className="wc-dot wc-dot-sage" />
+      <span>{text}</span>
+    </div>
+  );
+
   return (
     <OnboardingDemoContext.Provider value={onboardingDemoControls}>
       <Shell
@@ -2632,7 +2655,13 @@ export default function App() {
         }
         dataPill={activeWorkspaceId === 'sample' ? 'Sample data' : null}
         topStrip={
-          firstOpenStrip && activeWorkspaceId === 'sample' ? (
+          <>
+          {/* QA: the toast takes its own line under the top bar, so it covers no content or control. */}
+          {demoToast && !demoDrawerOpen && !tourOpen ? toastView(demoToast, 'mb-3 w-fit max-w-full') : null}
+          {caseDecisions.pending && !tourOpen && !(currentRoute === 's2p-cases' && openCaseId === caseDecisions.pending.caseId) ? (
+            <PendingDecisionStrip pending={caseDecisions.pending} onUndo={caseDecisions.undo} />
+          ) : null}
+          {firstOpenStrip && activeWorkspaceId === 'sample' ? (
             <FirstOpenStrip
               onTakeTour={() => {
                 dismissFirstOpenStrip();
@@ -2648,7 +2677,8 @@ export default function App() {
               }}
               onDismiss={dismissFirstOpenStrip}
             />
-          ) : null
+          ) : null}
+          </>
         }
         switchablePeople={switchablePeople}
         setupPersonLine={(person) => setupPersonLine(setup, person.id)}
@@ -2683,7 +2713,8 @@ export default function App() {
         stepIndex={tourStepIndex}
         onStepChange={handleTourStepChange}
         working={tourOpen ? tourWorking : null}
-        notice={tourAwayNotice}
+        // QA: during a tour the toast is a line on the tour card, so it covers nothing and never moves the highlight.
+        notice={tourAwayNotice ?? (demoToast && !demoDrawerOpen ? demoToast : null)}
         resolveTarget={resolveTourTarget}
         onPickAnotherTour={handlePickAnotherTour}
         onClose={handleCloseTour}
@@ -2715,22 +2746,8 @@ export default function App() {
         <LeaveSetupTourPrompt onKeep={() => setLeaveSetupTourOpen(false)} onReturn={handleReturnToLive} />
       )}
 
-      {demoToast && (
-        <div
-          role="status"
-          aria-live="polite"
-          // QA: while a tour card is open the toast sits at the top, so it never covers the card's Next button.
-          className={`fixed ${tourOpen ? 'top-16' : 'bottom-5'} right-5 z-50 px-4 py-2.5 text-[13px] font-medium wc-card flex items-center gap-2`}
-          style={{
-            backgroundColor: 'var(--wc-navy)',
-            color: 'var(--wc-card)',
-            boxShadow: 'var(--wc-shadow-drawer)',
-          }}
-        >
-          <span className="wc-dot wc-dot-sage" />
-          <span>{demoToast}</span>
-        </div>
-      )}
+      {/* QA: with Demo controls open the toast sits left of the drawer, over the dimmed page only. */}
+      {demoToast && demoDrawerOpen && toastView(demoToast, 'fixed bottom-5 right-[420px] z-[60]')}
     </OnboardingDemoContext.Provider>
   );
 }

@@ -140,14 +140,14 @@ describe('K5: three outcomes with the statuses of R6, and the real actor in the 
   it('Approve the purchase order: Resolved (section 4.6); the log names Owen Carter and his role', () => {
     const r = ok(decideCase(POST_CYCLE_CASES, 'S2P-3102', owen, 'approve-purchase-order', '', NOW, PEOPLE));
     expect(byId(r.cases, 'S2P-3102').status).toBe('Resolved');
-    expect(r.events[0].logEvent).toBe('Owen Carter (Procurement operations lead) approved S2P-3102 (Approve the purchase order).');
+    expect(r.events[0].logEvent).toBe('Owen Carter (Procurement operations lead) approved the purchase order on S2P-3102. Outcome: Resolved.');
     expect(r.events[0].actor).toEqual({ kind: 'person', personId: 'owen-carter', roleId: 'procurement-operations-lead' });
   });
   it('Reject: Returned, never resolved or approved', () => {
     const r = ok(decideCase(POST_CYCLE_CASES, 'S2P-3102', owen, 'reject-purchase-order', 'No agreed price.', NOW, PEOPLE));
     const c = byId(r.cases, 'S2P-3102');
     expect(c.status).toBe('Returned');
-    expect(r.events[0]).toMatchObject({ outcome: 'Returned', logEvent: 'Owen Carter (Procurement operations lead) returned S2P-3102 (Reject the purchase order). Reason: No agreed price.' });
+    expect(r.events[0]).toMatchObject({ outcome: 'Returned', logEvent: 'Owen Carter (Procurement operations lead) rejected the purchase order on S2P-3102. Reason: No agreed price. Outcome: Returned.' });
   });
   it('Send back: Sent back with five working days, then back in the same role queue with a fresh limit', () => {
     const r = ok(decideCase(POST_CYCLE_CASES, 'S2P-3102', owen, 'send-back-to-buyer', 'Quote missing.', NOW, PEOPLE));
@@ -163,14 +163,14 @@ describe('K5: three outcomes with the statuses of R6, and the real actor in the 
     expect(returned.timeLimitAt).toBe('2026-11-25T11:30');
     expect(returned.escalatedToRoleId).toBeUndefined();
     expect(back.events.filter((e) => e.caseId === 'S2P-3102').map((e) => e.logEvent)).toEqual([
-      'S2P-3102 returned to the Procurement operations lead after 5 working days Sent back. New time limit Wed 25 Nov 11:30.',
+      'S2P-3102 came back to the Procurement operations lead after 5 working days sent back. New time limit Wed 25 Nov 11:30.',
     ]);
     expect(casesToDecideFor(owen, back.cases).map((c) => c.id)).toContain('S2P-3102');
   });
   it('the duty case writes its own choice in the log line', () => {
     const r = ok(decideCase(POST_CYCLE_CASES, 'S2P-6105', priya, 'wait-for-evidence', 'Chasing Tembusu.', NOW, PEOPLE));
     expect(r.events[0].logEvent).toBe(
-      'Priya Raman (Trade compliance lead) sent back S2P-6105 (Wait for evidence). Reason: Chasing Tembusu.',
+      'Priya Raman (Trade compliance lead) chose to wait for origin evidence on S2P-6105. Reason: Chasing Tembusu. Outcome: Sent back.',
     );
   });
   it('Logs rows name the person and the role, and never say that one acts for another', () => {
@@ -219,7 +219,7 @@ describe('K5, section 8 K6: take-over', () => {
     });
     const r = ok(decideCase(taken, 'S2P-3102', claire, 'approve-purchase-order', 'Price agreed in the contract.', NOW, PEOPLE));
     expect(r.events[0].logEvent).toBe(
-      'Decided by Claire Bennett (Controller), taken over from Procurement operations lead: approved S2P-3102 (Approve the purchase order). Reason: Price agreed in the contract.',
+      'Decided by Claire Bennett (Controller), taken over from Procurement operations lead: approved the purchase order on S2P-3102. Reason: Price agreed in the contract. Outcome: Resolved.',
     );
   });
   it('a cover holder must give a reason on Approve', () => {
@@ -254,7 +254,7 @@ describe('K6: time limit and escalation (demo clock)', () => {
     const claimed = ok(claim(escalated, 'S2P-6105', claire, '2026-11-18T11:30', PEOPLE)).cases;
     const r = ok(decideCase(claimed, 'S2P-6105', claire, 'wait-for-evidence', 'Evidence first.', '2026-11-18T11:30', PEOPLE));
     expect(r.events[0].logEvent).toBe(
-      'Decided by Claire Bennett (Controller), escalated from Trade compliance lead: sent back S2P-6105 (Wait for evidence). Reason: Evidence first.',
+      'Decided by Claire Bennett (Controller), escalated from Trade compliance lead: chose to wait for origin evidence on S2P-6105. Reason: Evidence first. Outcome: Sent back.',
     );
   });
   it('escalates again when the new role\'s limit passes, and stops at the CFO', () => {
@@ -290,7 +290,7 @@ describe('K6: second approver', () => {
     expect(c.claimedBy).toBeUndefined();
     expect(r.events.map((e) => e.logEvent)).toEqual([
       'Rafael Costa (Supplier master lead) confirmed a call-back with Dana Wu, accounts at 11:20 on S2P-6109.',
-      'Rafael Costa (Supplier master lead) gave the first approval on S2P-6109 (Confirm the call-back and approve). Second approver: Controller.',
+      'Rafael Costa (Supplier master lead) confirmed the call-back and approved the bank detail change on S2P-6109. First of two approvals. Second approver: Controller.',
     ]);
     expect(c.callBack).toEqual({ personId: 'rafael-costa', roleId: 'supplier-master-lead', spokeTo: 'Dana Wu, accounts', time: '11:20' });
     expect(casesToDecideFor(rafael, r.cases).map((x) => x.id)).not.toContain('S2P-6109');
@@ -315,7 +315,7 @@ describe('K6: second approver', () => {
       status: 'Resolved',
       secondApproval: { roleId: 'controller', personId: 'claire-bennett', at: '11:30' },
     });
-    expect(r.events[0].logEvent).toBe('Claire Bennett (Controller) approved S2P-6109 (Approve the change).');
+    expect(r.events[0].logEvent).toBe('Claire Bennett (Controller) approved the bank detail change on S2P-6109. Outcome: Resolved.');
   });
   it('a payment run of $400,000 asks for the CFO only with a first payment to a changed bank account', () => {
     const facts = {
@@ -333,17 +333,18 @@ describe('K6: second approver', () => {
 
 describe('decisionLogEvent', () => {
   it('reads as the acceptance examples', () => {
-    expect(decisionLogEvent({ caseId: 'S2P-6105', who: 'Priya Raman (Trade compliance lead)', verb: 'approved', outside: null, reason: '' })).toBe(
-      'Priya Raman (Trade compliance lead) approved S2P-6105.',
-    );
+    expect(
+      decisionLogEvent({ caseId: 'S2P-6105', who: 'Priya Raman (Trade compliance lead)', did: 'chose to file the refund claim', outside: null, state: 'Resolved', reason: '' }),
+    ).toBe('Priya Raman (Trade compliance lead) chose to file the refund claim on S2P-6105. Outcome: Resolved.');
     expect(
       decisionLogEvent({
         caseId: 'S2P-6105',
         who: 'Elena Marsh (CFO)',
-        verb: 'approved',
+        did: 'accepted China origin',
         outside: { because: 'time-limit', fromRoleId: 'trade-compliance-lead' },
-        reason: '',
+        state: 'Returned',
+        reason: 'Evidence supports China',
       }),
-    ).toBe('Decided by Elena Marsh (CFO), escalated from Trade compliance lead: approved S2P-6105.');
+    ).toBe('Decided by Elena Marsh (CFO), escalated from Trade compliance lead: accepted China origin on S2P-6105. Reason: Evidence supports China. Outcome: Returned.');
   });
 });
