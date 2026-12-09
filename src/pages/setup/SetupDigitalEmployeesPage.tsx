@@ -42,6 +42,7 @@ import {
   proposeAssignment,
   proposeMoveUpRefusal,
   proposeRefusal,
+  notReadyHelp,
   RECOMMENDED_AT,
   RECOMMENDED_ON,
   recommendSystems,
@@ -190,7 +191,8 @@ const RowState: React.FC<{
   onStep: (step: SetupStep) => void;
   onChoose: (roleId: RoleId, employeeId: string) => void;
   onOpenCase: (id: string) => void;
-}> = ({ rec, row, setup, personId, onStep, onChoose, onOpenCase }) => {
+  onOpenSystems: () => void;
+}> = ({ rec, row, setup, personId, onStep, onChoose, onOpenCase, onOpenSystems }) => {
   const review = (label: string, primary: boolean) => (
     <button
       type="button"
@@ -321,9 +323,17 @@ const RowState: React.FC<{
             >
               {reminded ? 'Reminder on · turn off' : 'Remind me when ready'}
             </button>
+            {/* QA item 2: the way to connect what is missing. The owner cannot approve it until then. */}
+            {rec.missingSystems.some((s) => s.id !== 'sanctions-screening') && (
+              <button type="button" onClick={onOpenSystems} className={LINK} style={LINK_STYLE}>
+                Open Systems
+              </button>
+            )}
             {review('Propose anyway', false)}
           </span>
-          <span style={muted}>{upperFirst(deciderName(setup, rec.roleId))} would see what is not connected</span>
+          <span style={muted}>
+            {notReadyHelp(setup, rec.employeeId, rec.roleId)} {upperFirst(deciderName(setup, rec.roleId))} cannot approve it until then.
+          </span>
         </>
       );
     }
@@ -354,7 +364,8 @@ const RecommendationRow: React.FC<{
   onStep: (step: SetupStep) => void;
   onChoose: (roleId: RoleId, employeeId: string) => void;
   onOpenCase: (id: string) => void;
-}> = ({ rec, setup, personId, onStep, onChoose, onOpenCase }) => {
+  onOpenSystems: () => void;
+}> = ({ rec, setup, personId, onStep, onChoose, onOpenCase, onOpenSystems }) => {
   const row = digitalRowState(setup, rec);
   const highlighted = row.kind === 'proposed';
   return (
@@ -378,7 +389,7 @@ const RecommendationRow: React.FC<{
         )}
       </div>
       <div className="flex flex-col items-start md:items-end gap-2 text-[13px] md:text-right">
-        <RowState rec={rec} row={row} setup={setup} personId={personId} onStep={onStep} onChoose={onChoose} onOpenCase={onOpenCase} />
+        <RowState rec={rec} row={row} setup={setup} personId={personId} onStep={onStep} onChoose={onChoose} onOpenCase={onOpenCase} onOpenSystems={onOpenSystems} />
       </div>
     </li>
   );
@@ -1469,6 +1480,7 @@ export const SetupDigitalEmployeesPage: React.FC<SetupDigitalEmployeesPageProps>
                           onStep={onStep}
                           onChoose={choose}
                           onOpenCase={openFromCase}
+                          onOpenSystems={() => onOpenStage('systems')}
                         />
                       ))}
                     </ul>

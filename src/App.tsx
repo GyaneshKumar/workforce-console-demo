@@ -84,7 +84,7 @@ import { SetupCaseOpener } from './components/setup/SetupCaseLink';
 import { SetupCasePage } from './pages/setup/SetupCasePage';
 import { isSetupCaseId, openSetupInboxItems, setupCasesFor, inboxWaitingCount, setupInboxCount, setupInboxFor, setupInformationFor, setupItemWith } from './domain/setupInbox';
 import { tourAllProgressText } from './data/setupTourProgress';
-import { isSetupTourMove, runSetupTourMove, tourActionDone, TOUR_DECISION_ACTIONS } from './data/setupTourMoves';
+import { isSetupTourMove, runSetupTourMove, tourActionDone, TOUR_DECISION_ACTIONS, setupTourAdaptedBody } from './data/setupTourMoves';
 import { createTourWork, openCaseFromRow, runTourUiOps, saveUnsavedRows, setupInboxRow, unsavedRowSaves, waitFor, type TourWork } from './components/tourDriver';
 import { DigitalEmployeeJoiningPage } from './pages/setup/DigitalEmployeeJoiningPage';
 import { WelcomePage } from './pages/WelcomePage';
@@ -2207,7 +2207,13 @@ export default function App() {
   if (allStart.key !== allKey || allOpen.length > allStart.total) setAllStart({ key: allKey, total: allOpen.length });
   const allProgress = allStep?.inbox?.all ? tourAllProgressText(setup, currentUser.id, allStep.inbox.kind, allOpen, allStart.total) : null;
   const tourTrackShown = useMemo(() => {
-    const steps = activeTourTrack.steps.map((st, i) => (st.liveText ? { ...st, ...st.liveText(viewCases) } : i === tourStepIndex && allProgress ? { ...st, body: `${st.body} ${allProgress}${allProgress.endsWith("?") ? "" : "."}` } : st));
+    const steps = activeTourTrack.steps
+      .map((st) => {
+        // QA item 2: a step whose default the presenter's earlier choice rules out says what the tour does instead.
+        const adapted = activeTourTrack.id === 'new-organisation' ? setupTourAdaptedBody(setup, st.action, st.body) : null;
+        return adapted ? { ...st, body: adapted } : st;
+      })
+      .map((st, i) => (st.liveText ? { ...st, ...st.liveText(viewCases) } : i === tourStepIndex && allProgress ? { ...st, body: `${st.body} ${allProgress}${allProgress.endsWith("?") ? "" : "."}` } : st));
     const stillWaiting =
       activeTourTrack.id === 'new-organisation'
         ? openSetupInboxItems(setup, goLiveLogCheck).filter((i) => i.inboxKind !== 'information')
