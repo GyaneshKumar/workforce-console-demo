@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { TOUR_TRACKS } from './mockData';
-import { isSetupTourAction, setGroupKeep, startSetup, type SetupState } from './setupData';
+import {
+  approvePolicy,
+  decideAccessRequest,
+  isSetupTourAction,
+  policyChainBlock,
+  proposeHolderByHand,
+  reviewPolicy,
+  reviewPolicyRefusal,
+  setGroupKeep,
+  startSetup,
+  type SetupState,
+} from './setupData';
+import { openSetupInboxItems } from '../domain/setupInbox';
 import { isSetupTourMove } from './setupTourMoves';
 import { setupTourStartChoice, setupTourTrackFromState } from './setupTourStart';
 import { carryOutSetupTourStep, setupTourCardBody, setupTourFailureLine, setupTourStepDoneFromState, setupTourStepPlan } from './setupTourActor';
@@ -61,6 +73,14 @@ function toStage(choice: Choice, n: number): SetupState | null {
 describe('set-up tour from "Continue from stage N" with a holder or system left out (tour stuck)', () => {
   for (const choice of CHOICES) {
     for (let n = 2; n <= 8; n += 1) {
+      // Kiran 14.7: without a Controller the tour cannot pass stage 5 (the policy needs a reviewer
+      // and a different approver), so "Continue from stage 6" and later are never offered.
+      if (choice.label === 'SG-Finance-Controllers left out' && n > 5) {
+        it(`${choice.label}: continue from stage ${n} is not offered, set-up stops at stage 5`, () => {
+          expect(toStage(choice, n)).toBeNull();
+        });
+        continue;
+      }
       it(`${choice.label}: continue from stage ${n} reaches a truthful end card`, () => {
         const start = toStage(choice, n);
         expect(start, `continue from stage ${n} is offered`).not.toBeNull();
@@ -97,16 +117,42 @@ describe('set-up tour from "Continue from stage N" with a holder or system left 
     }
   }
 
-  it('no Controller: the review (step 25) goes to Elena Marsh as stand-in, and step 27 is carried out as her', () => {
+  it('no Controller: the policy steps (24 to 27) are skipped with the gap and how to fill it; filled by hand, Grace Lindqvist reviews and Elena Marsh approves', () => {
     const choice = CHOICES[1];
     let s = startSetup();
     const at = (n: number) => base.steps.findIndex((st) => st.stepNumber === n);
-    for (let i = 0; i < at(25); i += 1) s = next(s, setupTourTrackFromState(base, s), i, choice);
-    const plan = setupTourStepPlan(s, base.steps[at(25)], base.steps[at(25)].personaId!, null);
-    expect(plan.actorId).toBe('elena-marsh');
-    expect(plan.note).toMatch(/^This step expects a Controller\. Nobody holds that role, so the case went to the .+, Elena Marsh\. Next carries it out as Elena Marsh\.$/);
-    for (let i = at(25); i <= at(27); i += 1) s = next(s, setupTourTrackFromState(base, s), i, choice);
-    expect(s.policy.approvedById).toBe('elena-marsh');
+    for (let i = 0; i < at(24); i += 1) s = next(s, setupTourTrackFromState(base, s), i, choice);
+    for (const n of [24, 25, 26, 27]) {
+      const st = base.steps[at(n)];
+      const plan = setupTourStepPlan(s, st, st.personaId!, null);
+      expect(plan.skip, `step ${n}`).toBe(true);
+      expect(setupTourCardBody(s, st, plan)).toBe(
+        "This step expects a Controller. It cannot be carried out in this workspace now. Policy needs a reviewer and a different approver. Nobody holds Controller. Give the Controller role a holder: propose one by hand from the request REQ-GAP-controller in Morgan Ellis's Inbox. The owner of the role approves, and the review then goes to the new holder. Next skips it.",
+      );
+      s = next(s, setupTourTrackFromState(base, s), at(n), choice);
+    }
+    expect(s.policy.reviewedById).toBeNull();
+    expect(s.policy.approvedById).toBeNull();
+    expect(reviewPolicyRefusal(s, 'elena-marsh')).toMatch(/^Policy needs a reviewer and a different approver\. Nobody holds Controller\./);
+    // Filled by hand: Morgan proposes Grace Lindqvist, Elena (owner of Controller) approves.
+    const proposed = proposeHolderByHand(s, 'morgan-ellis', 'controller', ['grace-lindqvist']);
+    if (!proposed.ok) throw new Error(proposed.reason);
+    const request = openSetupInboxItems(proposed.next).find((i) => i.kind === 'people' && i.roleId === 'controller')!;
+    expect(request.deciderIds).toEqual(['elena-marsh']);
+    const approved = decideAccessRequest(proposed.next, request.id, 'elena-marsh', 'approve', '');
+    if (!approved.ok) throw new Error(approved.reason);
+    s = approved.next;
+    expect(policyChainBlock(s)).toBeNull();
+    const review = openSetupInboxItems(s).find((i) => i.kind === 'policy')!;
+    expect(review.question).toBe('Review approval policy version 1?');
+    expect(review.deciderIds).toEqual(['grace-lindqvist']);
+    const reviewed = reviewPolicy(s, 'grace-lindqvist');
+    if (!reviewed.ok) throw new Error(reviewed.reason);
+    const approval = openSetupInboxItems(reviewed.next).find((i) => i.kind === 'policy')!;
+    expect(approval.deciderIds).toEqual(['elena-marsh']);
+    const done = approvePolicy(reviewed.next, 'elena-marsh');
+    if (!done.ok) throw new Error(done.reason);
+    expect([done.next.policy.reviewedById, done.next.policy.approvedById]).toEqual(['grace-lindqvist', 'elena-marsh']);
   });
 });
 

@@ -53,6 +53,7 @@ import {
   setupHolds,
   setupRoleGapLines,
   sponsorHoldsTopByContract,
+  policyChainBlock,
 } from './setupData';
 import { ROLES } from './access/roles';
 import type { RoleId } from '../types/access';
@@ -102,7 +103,8 @@ function actOn(s: SetupState, item: SetupInboxItem): SetupStep | null {
     case 'carry-out':
       return carryOutGoLive(s, p);
     case 'role-gap': {
-      if (noHand || s.stage < handFromStage) return null;
+      // Kiran 14.7: when the policy stage stops for this role, the Admin fills it then, not at go-live.
+      if (noHand || (s.stage < handFromStage && policyChainBlock(s)?.roleId !== item.roleId)) return null;
       if (!item.roleId || s.people.requests[item.roleId]?.status === 'waiting') return null;
       // The first person read from the kept groups whose request its owner can approve (no conflict).
       for (const c of byHandCandidates(s)) {
@@ -276,7 +278,6 @@ describe('a role left without a holder at stage 2 (PR 17 item 1, Kiran section 1
 
   for (const [group, roleId, must] of [
     ['SG-AP-Leads', 'ap-lead', 'Must be filled: the AP lead is the only role that decides Invoice cases.'],
-    ['SG-Finance-Controllers', 'controller', 'Must be filled: the Controller signs go-live.'],
   ] as const) {
     it(`without ${group} and no hand proposal, stage 8 says "Must be filled" with the request that fills it; filling it by hand unblocks go-live`, () => {
       noHand = true;
@@ -303,6 +304,32 @@ describe('a role left without a holder at stage 2 (PR 17 item 1, Kiran section 1
     });
   }
 
+  // Kiran 14.7: without a Controller the policy's review and approval would both fall to Elena
+  // Marsh, so the run stops at stage 5 with "Must be filled" and the request that fills it.
+  it('without SG-Finance-Controllers and no hand proposal, stage 5 stops with "Must be filled"; filling it by hand unblocks go-live', () => {
+    noHand = true;
+    let blocked: SetupState;
+    try {
+      blocked = driveToGoLive('SG-Finance-Controllers').state;
+    } finally {
+      noHand = false;
+    }
+    expect(blocked.stage).toBe(4);
+    expect(blocked.policy.loadedById).toBe(MORGAN);
+    expect(blocked.policy.reviewedById).toBeNull();
+    expect(policyChainBlock(blocked)?.line).toBe('Policy needs a reviewer and a different approver. Nobody holds Controller.');
+    expect(openSetupInboxItems(blocked).some((i) => i.kind === 'policy')).toBe(false);
+    const fill = openSetupInboxItems(blocked).find((i) => i.id === 'REQ-GAP-controller');
+    expect(fill?.deciderIds).toEqual([MORGAN]);
+    expect(fill?.stageId).toBe('process-and-policy');
+    expect(fill?.why).toMatch(/^Policy needs a reviewer and a different approver\. Nobody holds Controller\. /);
+    for (const item of openSetupInboxItems(blocked)) if (item.inboxKind !== 'information') expect(item.deciderIds.length, item.id).toBeGreaterThan(0);
+    const { state } = driveToGoLive('SG-Finance-Controllers');
+    expect(state.goLive.carriedOutById).toBeTruthy();
+    expect(setupExceptionHoldings(state).some((x) => x.roleId === 'controller')).toBe(true);
+    expect(state.policy.reviewedById).not.toBe(state.policy.approvedById);
+  });
+
   it('stage 2 never tells the Admin to accept a gap that must be filled', () => {
     for (const [group, name] of [['SG-Finance-Controllers', 'Controller'], ['SG-AP-Leads', 'AP lead']] as const) {
       let s = startSetup();
@@ -314,7 +341,8 @@ describe('a role left without a holder at stage 2 (PR 17 item 1, Kiran section 1
         if (r.ok) s = r.next;
       }
       const line = setupRoleGapLines(s).find((l) => l.startsWith(name));
-      expect(line, group).toContain('must be filled before go-live');
+      // Kiran 14.7: the Controller must be filled from stage 5, where it reviews the policy.
+      expect(line, group).toContain(name === 'Controller' ? 'must be filled by stage 5, Process and policy' : 'must be filled before go-live');
       expect(line).not.toContain('accept the gap');
     }
   });
