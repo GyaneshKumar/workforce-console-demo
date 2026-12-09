@@ -104,9 +104,9 @@ export const DigitalEmployeeTodayItem: React.FC<{
         <span className="min-w-0">
           Norvik S2P · {emp.role}
         </span>
-        <span className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
+        <span className="inline-flex items-center gap-1.5 min-w-0 text-right">
           {hasIssue && <span className="wc-dot wc-dot-brick" />}
-          <span>{emergencyStop ? 'Stopped' : emp.autonomy}</span>
+          <span>{emergencyStop ? 'Stopped' : (emp.modeText ?? emp.autonomy)}</span>
         </span>
       </div>
     </button>

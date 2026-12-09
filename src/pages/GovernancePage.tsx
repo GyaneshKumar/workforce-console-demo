@@ -110,11 +110,11 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({
                       {formatProcessLabel(emp.process)}
                     </td>
                     <td className="py-3 pr-4 min-w-[120px] whitespace-nowrap">{emp.department}</td>
-                    <td className="py-3 pr-4 min-w-[170px] whitespace-nowrap">
+                    <td className="py-3 pr-4 min-w-[170px] max-w-[300px]">
                       {emp.autonomy === 'Acts within its limits' ? (
                         <span className="wc-badge">
                           <span className="wc-dot wc-dot-sage" />
-                          <span>{emp.autonomy}</span>
+                          <span>{emp.modeText ?? emp.autonomy}</span>
                         </span>
                       ) : (
                         <span className="wc-badge-data">{emp.autonomy}</span>

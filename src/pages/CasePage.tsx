@@ -24,7 +24,7 @@ import {
   timeLeftText,
 } from '../utils/caseView';
 import { casesVisibleTo } from '../utils/visibleCases';
-import { sentBackSubLine, statusWords } from '../utils/casesList';
+import { decidedOutcome, sentBackSubLine, statusWords } from '../utils/casesList';
 import { caseTypeDef } from '../domain/decide';
 import { ActivityList, type ActivityRow } from '../components/case/ActivityList';
 import { DecisionCard, type DecisionCardMode } from '../components/case/DecisionCard';
@@ -230,6 +230,7 @@ export const CasePage: React.FC<CasePageProps> = ({
     decidingRoleId: currentRoleId,
     laterSteps: detail?.laterSteps,
     viewerDecides: can(currentUser, 'case.decide', resource).allowed,
+    decidedOutcomeId: decidedOutcome(record)?.id,
     ...(record.firstApproval ? { firstApprovalRoleId: record.firstApproval.roleId } : {}),
     ...(record.needsDecision === false ? { noDecisionLabel: detail?.panel?.title ?? 'No decision needed' } : {}),
   });

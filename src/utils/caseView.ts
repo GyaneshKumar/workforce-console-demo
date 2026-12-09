@@ -1,6 +1,7 @@
 import { WithinDigitalEmployeeLimitError, addHoursIso, route } from '../access/route';
 import { ROLES_BY_ID } from '../data/access/roles';
 import { getCaseDetail } from '../data/caseDetails';
+import { S2P_STORY } from '../data/s2pStory';
 import { NORVIK_US } from '../data/access/assignments';
 import { caseTypeLabel, withHolderNames, type NamedPerson } from '../data/s2pCases';
 import {
@@ -227,7 +228,8 @@ export function canSubmitDecision(choice: DecisionChoice | null, reason: string)
 
 // ---- Step line ----
 
-export type StepState = 'done' | 'current' | 'later';
+/** 'not-needed': a later step the person's choice cancelled ("Not needed: the change was rejected"). */
+export type StepState = 'done' | 'current' | 'later' | 'not-needed';
 
 export interface StepView {
   label: string;
@@ -257,6 +259,38 @@ export function stepStates(status: CaseStatusName, stepCount: 3 | 5): StepState[
   return states[status].slice(0, stepCount);
 }
 
+/** What one of a case's two later steps becomes after an outcome. */
+export interface AfterStep {
+  state: StepState;
+  label?: string;
+  detail?: string;
+}
+
+const notNeeded = (why: string): AfterStep => ({ state: 'not-needed', detail: `Not needed: ${why}` });
+const both = (step: AfterStep): readonly [AfterStep, AfterStep] => [step, step];
+const DONE: AfterStep = { state: 'done' };
+const LATER: AfterStep = { state: 'later' };
+
+/**
+ * QA: after a decision the step line shows only the steps that still apply given the choice.
+ * Outcomes left out take the states of the status they lead to (Resolved: all done; Sent back:
+ * still to come when the case returns). Every 'return' outcome on a case with later steps has an
+ * entry (caseView.test.ts checks it).
+ */
+export const AFTER_OUTCOME: Record<string, readonly [AfterStep, AfterStep]> = {
+  'accept-declared-origin': both(notNeeded(`${S2P_STORY.po4471.entrySummary.declaredOrigin} origin was accepted`)),
+  'reject-bank-change': both(notNeeded('the change was rejected')),
+  'reject-supplier': both(notNeeded('the supplier was rejected')),
+  'reject-purchase-order': [notNeeded('the purchase order was rejected'), DONE],
+  'confirm-duplicate': [{ state: 'done', label: 'Not posted', detail: 'A duplicate' }, DONE],
+  'not-a-duplicate': [{ state: 'done', label: 'Posted', detail: 'Into the next payment proposal' }, notNeeded('the invoice was posted')],
+  award: [DONE, LATER],
+  'reject-recommendation': both(notNeeded('the recommendation was rejected')),
+  'reject-drafts': both(notNeeded('the drafts were rejected')),
+  'approve-proposal': [DONE, LATER],
+  'reject-proposal': both({ state: 'later', detail: 'After the rebuilt proposal is approved' }),
+};
+
 /** The step line: Raised, Evidence gathered, Your decision, then the case type's two steps. */
 export function stepLine(input: {
   status: CaseStatusName;
@@ -276,6 +310,8 @@ export function stepLine(input: {
    * "Decision" and names who decides, never "Your decision".
    */
   viewerDecides?: boolean;
+  /** The outcome a person chose, while the case is in the state it led to (`decidedOutcome`). */
+  decidedOutcomeId?: string;
 }): StepView[] {
   const decider = input.firstApprovalRoleId ?? input.decidingRoleId;
   const steps: Omit<StepView, 'state'>[] = [
@@ -293,7 +329,14 @@ export function stepLine(input: {
     input.firstApprovalRoleId && input.status === 'Needs a person' && input.laterSteps
       ? (['done', 'done', 'done', 'current', 'later'] as StepState[])
       : stepStates(input.status, input.laterSteps ? 5 : 3);
-  return steps.map((s, i) => ({ ...s, state: states[i] }));
+  const decided = input.decidedOutcomeId !== undefined;
+  // A decided case: the decision step is done whatever state the case is in now (In progress).
+  if (decided && input.status !== 'Sent back') states[2] = 'done';
+  const after = input.decidedOutcomeId ? AFTER_OUTCOME[input.decidedOutcomeId] : undefined;
+  return steps.map((s, i) => {
+    const override = after && i >= 3 ? after[i - 3] : undefined;
+    return override ? { ...s, ...override } : { ...s, state: states[i] };
+  });
 }
 
 // ---- Case types with their own outcomes (prompt R6) ----

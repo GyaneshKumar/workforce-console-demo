@@ -183,7 +183,7 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
                     </span>
                   </span>
                   <span className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-                    {emp.autonomy}
+                    {emp.modeText ?? emp.autonomy}
                   </span>
                   <button
                     type="button"

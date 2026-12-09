@@ -84,20 +84,23 @@ export function useCaseLifecycle(input: {
       /** The tour's Next: take the case first when the person has not, in the same step. R8: the call-back fields. */
       options: { claimFirst?: boolean; callBack?: CallBack } = {},
     ) => {
+      // QA: a decision is stamped with the demo clock at the moment it is recorded (after the
+      // undo), never the time the page last rendered; its follow-on entries carry the same time.
+      const at = demoNow();
       let base: readonly OperationalCase[] = cases;
       const target = cases.find((c) => c.id === caseId);
       if (options.claimFirst && target && !target.claimedBy) {
-        const claimed = claim(cases, caseId, person, now, PEOPLE);
+        const claimed = claim(cases, caseId, person, at, PEOPLE);
         if (!commit(claimed, 'claim')) return null;
         base = claimed.cases;
       }
-      const result = decideCase(base, caseId, person, outcomeId, reason, now, PEOPLE, {
+      const result = decideCase(base, caseId, person, outcomeId, reason, at, PEOPLE, {
         ...(options.callBack ? { callBack: options.callBack } : {}),
         ...(isStopped ? { isStopped } : {}),
       });
       return commit(result, 'decision') ? result : null;
     },
-    [cases, now, commit, isStopped],
+    [cases, commit, isStopped],
   );
   /** K6 "Move time forward": the clock moves, then time limits and Sent back returns are applied. */
   const moveTimeForward = useCallback(
