@@ -4685,6 +4685,17 @@ export interface AssignmentCase {
   approvedAfterGoLiveIso?: string;
 }
 
+/**
+ * Iris 9 Dec point 6: a workspace assignment's mode, from its own record, never the profile's seed
+ * mode. "Acts within limits" for the steps `actsWithinLimitsFor` names once a move-up is approved;
+ * "proposes only" until then. Screens pass this to `modeView`.
+ */
+export function assignmentMode(a: Pick<AssignmentCase, 'moveUp' | 'actsWithinLimitsFor'>): { mode: 'acts-within-limits' | 'proposes-only'; actsWithinLimitsFor?: string[] } {
+  return a.moveUp?.status === 'approved' && a.actsWithinLimitsFor
+    ? { mode: 'acts-within-limits', actsWithinLimitsFor: a.actsWithinLimitsFor }
+    : { mode: 'proposes-only' };
+}
+
 /** What the Admin proposes: a digital employee, the role it runs under and its scope (default: the role's full scope). */
 export interface AssignmentProposal {
   employeeId: string;

@@ -1,4 +1,5 @@
 import React from 'react';
+import { EmployeeMode } from './EmployeeMode';
 import { countLabel } from '../utils/countLabel';
 import { ArrowRight, ChevronRight } from 'lucide-react';
 import {
@@ -106,7 +107,7 @@ export const DigitalEmployeeTodayItem: React.FC<{
         </span>
         <span className="inline-flex items-center gap-1.5 min-w-0 text-right">
           {hasIssue && <span className="wc-dot wc-dot-brick" />}
-          <span>{emergencyStop ? 'Stopped' : (emp.modeText ?? emp.autonomy)}</span>
+          <EmployeeMode employeeId={emp.id} mode={emp.mode} chipText={emergencyStop ? 'Stopped' : undefined} className="items-end text-right" />
         </span>
       </div>
     </button>

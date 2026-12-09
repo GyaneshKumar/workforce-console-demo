@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { EmployeeMode } from '../components/EmployeeMode';
 import { ShieldCheck } from 'lucide-react';
 import { DepartmentFilter, DepartmentFilterRow } from '../components/DepartmentFilterRow';
 import { FLOWS, PEOPLE } from '../data/mockData';
@@ -111,14 +112,7 @@ export const GovernancePage: React.FC<GovernancePageProps> = ({
                     </td>
                     <td className="py-3 pr-4 min-w-[120px] whitespace-nowrap">{emp.department}</td>
                     <td className="py-3 pr-4 min-w-[170px] max-w-[300px]">
-                      {emp.autonomy === 'Acts within its limits' ? (
-                        <span className="wc-badge">
-                          <span className="wc-dot wc-dot-sage" />
-                          <span>{emp.modeText ?? emp.autonomy}</span>
-                        </span>
-                      ) : (
-                        <span className="wc-badge-data">{emp.autonomy}</span>
-                      )}
+                      <EmployeeMode employeeId={emp.id} mode={emp.mode} />
                     </td>
                     <td className="py-3 pr-4 min-w-[240px] max-w-[300px]" title={emp.dailyLimit}>
                       <div className="line-clamp-2">{emp.dailyLimit}</div>

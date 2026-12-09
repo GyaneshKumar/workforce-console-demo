@@ -37,6 +37,8 @@ import {
   MOVE_UP_APPROVE_OPENS,
   moveUpDeciderRoleId,
   PEOPLE_ONLY_REASON,
+  STARTING_MODE,
+  assignmentMode,
   personName,
   personWithRole,
   proposalDifferences,
@@ -75,7 +77,7 @@ import {
   withdrawAssignmentRefusal,
 } from '../../data/setupData';
 import type { RoleId } from '../../types/access';
-import { modePhrase } from '../../data/digitalEmployeeSteps';
+import { EmployeeMode } from '../../components/EmployeeMode';
 import type { Recommendation } from '../../utils/recommendDigitalEmployees';
 
 interface SetupDigitalEmployeesPageProps {
@@ -797,7 +799,7 @@ const ProposalForm: React.FC<{
 
       <div className="mt-4 text-[13px] font-semibold">Starts in</div>
       <p className="mt-1.5 rounded-[8px] px-3 py-2 text-[13.5px]" style={{ backgroundColor: 'var(--wc-surface-subtle)', border: '1px solid var(--wc-line)' }}>
-        Proposes only
+        <EmployeeMode employeeId={rec.employeeId} mode={STARTING_MODE} />
       </p>
       <p className="mt-1 text-[12.5px]" style={muted}>
         {rec.maxMode === 'proposes-only'
@@ -1141,11 +1143,7 @@ export const AssignmentCaseView: React.FC<{
                 ['Cases go to', informed.length ? `The holders of ${rec.roleName}: ${joinAnd(informed)}` : `The holders of ${rec.roleName}`],
                 [
                   'Mode',
-                  rec.maxMode === 'proposes-only'
-                    ? `Proposes only. ${PEOPLE_ONLY_REASON}`
-                    : assignment.moveUp?.status === 'approved'
-                      ? modePhrase(assignment.employeeId, 'acts-within-limits', assignment.actsWithinLimitsFor)
-                      : 'Proposes only',
+                  <EmployeeMode employeeId={assignment.employeeId} {...assignmentMode(assignment)} />,
                 ],
                 ['Never', joinAnd(['Approve a case', ...roleAbilities(setup, assignment.roleId).wont.map(lowerFirst)])],
                 [

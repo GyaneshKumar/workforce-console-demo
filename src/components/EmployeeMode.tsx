@@ -1,0 +1,27 @@
+import React from 'react';
+import { modeView } from '../data/digitalEmployeeSteps';
+import type { DigitalEmployeeMode } from '../types/console';
+
+/**
+ * Iris, 9 Dec, point 6: one mode chip per digital employee, then a separate line for what always
+ * goes to a person. Every screen that shows a mode renders it through this, from `modeView`.
+ */
+export const EmployeeMode: React.FC<{
+  employeeId: string;
+  mode: DigitalEmployeeMode;
+  /** The workspace assignment's own record of what it acts on alone. */
+  actsWithinLimitsFor?: readonly string[];
+  /** Overrides the chip, e.g. "Stopped" while an emergency stop holds. */
+  chipText?: string;
+  className?: string;
+}> = ({ employeeId, mode, actsWithinLimitsFor, chipText, className }) => {
+  const v = modeView(employeeId, mode, actsWithinLimitsFor);
+  return (
+    <span className={`inline-flex flex-col items-start gap-1 min-w-0 ${className ?? ''}`} data-testid="employee-mode">
+      <span className={`wc-chip ${chipText ? 'wc-chip-bad' : v.chip === 'Acts within limits' ? 'wc-chip-primary' : 'wc-chip-neutral'}`}>{chipText ?? v.chip}</span>
+      <span className="text-[12.5px] leading-snug font-normal wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+        {v.line}
+      </span>
+    </span>
+  );
+};

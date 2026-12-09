@@ -1,4 +1,5 @@
 import React from 'react';
+import { EmployeeMode } from '../components/EmployeeMode';
 import {
   ArrowLeft,
   Ban,
@@ -19,7 +20,6 @@ import { PEOPLE } from '../data/mockData';
 import { ROLES_BY_ID } from '../data/access/roles';
 import { holdersOf } from '../access/can';
 import { DESIGNED_NOT_LIVE, describeAgentLimits } from '../access/agentAccess';
-import { modePhrase } from '../data/digitalEmployeeSteps';
 import { formatProcessLabel, pluralize } from '../utils/format';
 
 interface EmployeeProfilePageProps {
@@ -261,7 +261,7 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
           <div className="min-w-0">
             <dt className="wc-label">Mode</dt>
             <dd className="text-[15px] font-medium">
-              {isLive ? modePhrase(profile.id, profile.mode) : DESIGNED_NOT_LIVE}
+              {isLive ? <EmployeeMode employeeId={profile.id} mode={profile.mode} /> : DESIGNED_NOT_LIVE}
             </dd>
           </div>
           <div className="min-w-0">
@@ -482,14 +482,6 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
             </li>
           ))}
         </ul>
-        {profile.staysWithPeople?.map((action) => (
-          <p key={action} className="text-[15px] font-medium flex items-start gap-2.5">
-            <Lock size={16} className="shrink-0 mt-1" style={{ color: 'var(--wc-navy)' }} aria-hidden="true" />
-            <span className="leading-relaxed wc-wrap-anywhere">
-              Stays in proposes only for {action}: a person always decides.
-            </span>
-          </p>
-        ))}
       </section>
 
       {/* Section 8: Measures */}

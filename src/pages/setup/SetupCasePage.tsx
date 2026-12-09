@@ -1,4 +1,5 @@
 import { GoLiveClosesCard } from '../../components/setup/GoLiveClosesCard';
+import { EmployeeMode } from '../../components/EmployeeMode';
 import React, { useContext, useState } from 'react';
 import { SetupCaseOpener } from '../../components/setup/SetupCaseLink';
 import { AssignmentCaseView, MoveUpCaseView } from './SetupDigitalEmployeesPage';
@@ -70,6 +71,7 @@ import {
   type SetupStageStatus,
   type SetupState,
   type SetupStep,
+  assignmentMode,
 } from '../../data/setupData';
 import { findSetupInboxItem, setupItemWith, setupWhyLine, type SetupInboxItem } from '../../domain/setupInbox';
 import type { RoleId } from '../../types/access';
@@ -392,7 +394,7 @@ const CaseFacts: React.FC<{ setup: SetupState; item: SetupInboxItem }> = ({ setu
             ['Digital employee', catalogueEntry(a.employeeId)?.name ?? a.employeeId],
             ['Runs under', roleName(a.roleId)],
             ['Scope', a.scope.label],
-            ['Mode since go-live', 'Proposes only'],
+            ['Mode since go-live', <EmployeeMode employeeId={a.employeeId} {...assignmentMode(a)} />],
             ['A move up is decided by', roleName(moveUpDeciderRoleId(a.roleId))],
           ]}
         />
