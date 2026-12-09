@@ -70,6 +70,8 @@ interface SourceToPayFlowPageProps {
   onOpenCase: (caseId: string) => void;
   /** K19: the flow editor's draft is kept per workspace. */
   workspaceId?: WorkspaceId;
+  /** Iris FE-06 "Ask to enable" in "Objects"; given only to a person who may edit the flow and not enable. */
+  onAskToEnable?: (employeeId: string) => void;
 }
 
 function cloneSingleStage(stage: S2PStageWorkflow): S2PStageWorkflow {
@@ -88,6 +90,7 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
   cases,
   onOpenCase,
   workspaceId = 'sample',
+  onAskToEnable,
 }) => {
   // "Follow the part end to end" (R10): opened from Home by the address, closed here.
   const [partOpen, setPartOpen] = useState<boolean>(() => hashOpensPartTimeline(window.location.hash));
@@ -876,6 +879,7 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
               )}
 
               <FlowEditor
+                onAskToEnable={onAskToEnable}
                 editor={editor}
                 nodeErrors={validationErrors.nodeErrors}
                 forcePanelsOpen={Boolean(tourTargetId)}

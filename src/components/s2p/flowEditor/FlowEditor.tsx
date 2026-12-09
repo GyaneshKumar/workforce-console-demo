@@ -25,6 +25,8 @@ interface FlowEditorProps {
   actions: React.ReactNode;
   /** The guided tour points at both panels: they open while it runs. */
   forcePanelsOpen?: boolean;
+  /** Iris FE-06: "Ask to enable" on a "Not enabled for Norvik" item; left out when the person may not ask. */
+  onAskToEnable?: (employeeId: string) => void;
 }
 
 interface EditorPrefs {

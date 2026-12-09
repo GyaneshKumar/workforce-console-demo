@@ -5294,10 +5294,11 @@ export function proposeAssignment(state: SetupState, personId: string, proposal:
 export const SETUP_TOUR_ENABLE_REASON = 'Recommended for this role at set-up; enabled so it can be proposed to the role owner.';
 
 /** May `personId` enable digital employees here? Section 14.2: the Admin alone, with a reason. */
-export function enableEmployeeRefusal(state: SetupState, personId: string, employeeId: string): string | null {
+export function enableEmployeeRefusal(state: SetupState, personId: string, employeeId: string, liveNow = false): string | null {
   const entry = catalogueEntry(employeeId);
   if (!entry) return 'Not in the catalogue.';
-  if (entry.status === 'designed') return DESIGNED_CANNOT_ENABLE;
+  // `liveNow`: a designed one made live in this state (the Demo controls' switch-on).
+  if (entry.status === 'designed' && !liveNow) return DESIGNED_CANNOT_ENABLE;
   if (isEnabledIn(state, employeeId)) return `Already ${enabledForLabel().charAt(0).toLowerCase()}${enabledForLabel().slice(1)}.`;
   // Section 14.2 through can(): the Admin alone (during set-up, the roles set-up gives the person).
   const access = can(setupAccessPerson(state, personId), 'agent.enable');
@@ -5314,8 +5315,8 @@ function enablementTimestamp(state: SetupState, nowIso?: string): string {
  * person: enabling grants no access and starts nothing. The role owner still decides any assignment,
  * and a former assignment paused by a disable stays paused until its owner approves resuming it.
  */
-export function enableEmployee(state: SetupState, personId: string, employeeId: string, reason: string, nowIso?: string): SetupStep {
-  const refusal = enableEmployeeRefusal(state, personId, employeeId);
+export function enableEmployee(state: SetupState, personId: string, employeeId: string, reason: string, nowIso?: string, liveNow = false): SetupStep {
+  const refusal = enableEmployeeRefusal(state, personId, employeeId, liveNow);
   if (refusal) return refuse(refusal);
   const trimmed = reason.trim();
   if (!trimmed) return refuse('Give a reason to enable it.');
