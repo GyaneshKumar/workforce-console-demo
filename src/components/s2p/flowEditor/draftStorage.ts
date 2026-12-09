@@ -112,3 +112,29 @@ export function draftPersistence(workspaceId: WorkspaceId, stageIndex: number, b
 export function clearFlowDrafts(workspaceId: WorkspaceId, stageCount = 6): void {
   for (let i = 1; i <= stageCount; i += 1) draftPersistence(workspaceId, i, 0).clear();
 }
+
+// ---- "Editing" marker (polish round A): a reload while editing comes back to the editor ------
+
+const EDITING_KEY = 'wc_flow_editing_v1';
+
+/** Marks, for this browser tab only, that the editor is open on a stage. */
+export function markEditing(workspaceId: WorkspaceId, stageIndex: number | null): void {
+  try {
+    if (stageIndex === null) window.sessionStorage.removeItem(EDITING_KEY);
+    else window.sessionStorage.setItem(EDITING_KEY, JSON.stringify({ workspaceId, stageIndex }));
+  } catch {
+    // The marker is a convenience only.
+  }
+}
+
+/** The stage the editor was open on in this tab, when it was not closed (a reload). */
+export function editingMarker(workspaceId: WorkspaceId): number | null {
+  try {
+    const raw = window.sessionStorage.getItem(EDITING_KEY);
+    if (!raw) return null;
+    const m = JSON.parse(raw) as { workspaceId?: unknown; stageIndex?: unknown };
+    return m.workspaceId === workspaceId && typeof m.stageIndex === 'number' ? m.stageIndex : null;
+  } catch {
+    return null;
+  }
+}

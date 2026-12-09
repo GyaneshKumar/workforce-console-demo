@@ -17,6 +17,7 @@ import {
 } from './autoArrange';
 import { moveNodes } from './stageOps';
 import type { Rect } from './alignmentGuides';
+import { fitViewport, isInView, minimapRect } from './openingView';
 
 /**
  * FE-04 toolbar and floating-bar actions: auto arrange, tidy, align, space evenly, fit. Each is
@@ -75,7 +76,7 @@ export function arrangeAll(editor: EditorStore, rf: Flow, ui: FlowUi, dir: Arran
     return false;
   }
   ui.notify(`Arranged ${DIRECTION_WORDS[dir]}`, { undo: true });
-  window.setTimeout(() => fitEverything(rf), ARRANGE_GLIDE_MS + 20);
+  window.setTimeout(() => fitIfOffView(rf), ARRANGE_GLIDE_MS + 20);
   return true;
 }
 
@@ -88,6 +89,7 @@ export function tidySelection(editor: EditorStore, rf: Flow, ui: FlowUi): boolea
   const same = JSON.stringify(result.stage) === JSON.stringify(stage);
   const changed = editor.apply(`tidy ${what}`, () => (same ? stage : result.stage), { animateMs: ARRANGE_GLIDE_MS });
   ui.notify(changed ? `Tidied ${what}` : `${what.charAt(0).toUpperCase()}${what.slice(1)} already tidy`, { undo: changed });
+  if (changed) window.setTimeout(() => fitIfOffView(rf), ARRANGE_GLIDE_MS + 20);
   return changed;
 }
 
@@ -111,28 +113,51 @@ export function spaceSelection(editor: EditorStore, rf: Flow, axis: SpaceAxis): 
   });
 }
 
-/** Pixels at the right of the canvas covered by the open "Properties" panel (it slides over the canvas). */
-function coveredRight(): number {
-  if (document.querySelector('.fe-work.is-beside-properties')) return 0;
-  return document.querySelector<HTMLElement>('.fe-properties.is-open')?.offsetWidth ?? 0;
+/** The canvas on screen, its size, and where the minimap is when it is shown. */
+function canvasFrame(): { w: number; h: number; avoid: Rect | null } | null {
+  const el = document.querySelector<HTMLElement>('.fe-canvas');
+  if (!el || !el.clientWidth) return null;
+  const frame = { w: el.clientWidth, h: el.clientHeight };
+  return { ...frame, avoid: el.querySelector('.fe-minimap') ? minimapRect(frame) : null };
 }
 
-/** 48 px all round, and the open "Properties" panel's width more at the right. */
-function fitPadding(): Padding {
-  const right = coveredRight();
-  return right ? { top: '48px', bottom: '48px', left: '48px', right: `${right + 48}px` } : FIT_PADDING;
+function allBounds(rf: Flow): Rect | null {
+  const list = rf.getNodes().filter((n) => !n.id.startsWith(GHOST_PREFIX));
+  if (!list.length) return null;
+  const b = rf.getNodesBounds(list);
+  return { x: b.x, y: b.y, w: b.width, h: b.height };
 }
 
-/** "Fit everything" (Shift+1) and "Fit the selection" (Shift+2), 48 px padding, animated. */
+/**
+ * "Fit everything" (Shift+1): every box with 48 px padding, clear of the minimap. The panels push
+ * the canvas, so its size is what is visible. Animated.
+ */
 export function fitEverything(rf: Flow): void {
-  rf.fitView({ padding: fitPadding(), duration: FIT_DURATION_MS, maxZoom: 1 });
+  const frame = canvasFrame();
+  const bounds = allBounds(rf);
+  if (!frame || !bounds) {
+    rf.fitView({ padding: FIT_PADDING, duration: FIT_DURATION_MS, maxZoom: 1 });
+    return;
+  }
+  void rf.setViewport(fitViewport(bounds, frame, { pad: 48, minZoom: 0.25, maxZoom: 1, avoid: frame.avoid }), {
+    duration: FIT_DURATION_MS,
+  });
 }
 
+/** After auto arrange or tidy: fit only when a box would be off the view or under the minimap. */
+export function fitIfOffView(rf: Flow): void {
+  const frame = canvasFrame();
+  const bounds = allBounds(rf);
+  if (!frame || !bounds) return;
+  if (!isInView(bounds, rf.getViewport(), frame, frame.avoid, 8)) fitEverything(rf);
+}
+
+/** "Fit the selection" (Shift+2): 48 px padding, animated. */
 export function fitSelection(editor: EditorStore, rf: Flow): void {
   const ids = editor.getState().selection.nodeIds;
   if (!ids.length) {
     fitEverything(rf);
     return;
   }
-  rf.fitView({ padding: fitPadding(), duration: FIT_DURATION_MS, maxZoom: 1.5, nodes: ids.map((id) => ({ id })) });
+  rf.fitView({ padding: FIT_PADDING, duration: FIT_DURATION_MS, maxZoom: 1.5, nodes: ids.map((id) => ({ id })) });
 }

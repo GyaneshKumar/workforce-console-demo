@@ -37,6 +37,15 @@ export function useCanvasKeyboard({ editor, canvasRef, pointerRef }: Options): v
   const rf = useReactFlow<BoxNode, ConnectorEdge>();
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && e.target instanceof HTMLElement && e.target.closest('.fe-search')) {
+        // First Escape leaves "Search objects" (the panel clears and blurs it); focus goes to the
+        // canvas, so the next Escape clears the selection.
+        window.requestAnimationFrame(() => {
+          const active = document.activeElement;
+          if (!active || active === document.body) canvasRef.current?.focus({ preventScroll: true });
+        });
+        return;
+      }
       if (isTyping(e.target)) return;
       const target = e.target instanceof Node ? e.target : null;
       const root = canvasRef.current?.closest('.fe-root');
@@ -208,7 +217,9 @@ export function useEditorShellKeys({ editor, canvasRef, onToggleShortcuts, onSea
           const all = focusablesIn(document).filter((el) => !canvas.contains(el));
           const after = all.find((el) => canvas.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
           const before = [...all].reverse().find((el) => canvas.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING);
-          (e.shiftKey ? before : after)?.focus();
+          // The editor keeps Tab inside itself: past its last control, round to its first.
+          const scope = focusablesIn(root.closest('.fe-workspace-layer') ?? root).filter((el) => !canvas.contains(el));
+          (e.shiftKey ? before ?? scope[scope.length - 1] : after ?? scope[0])?.focus();
           return;
         }
         // Coming into the canvas from outside: start at the first box (or the last connector).
