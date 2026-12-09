@@ -16,7 +16,7 @@ import { getCaseDetail } from './caseDetails';
 import { caseTypeDef, OUTCOME_ON_SCREEN } from '../domain/decide';
 import { claim, decideCase } from '../domain/caseLifecycle';
 import { casesInView } from '../utils/casesInView';
-import { caseScreenState, stepLine, decidedOutcome } from '../utils/caseView';
+import { businessDatesShown, caseScreenState, checkRowsAfter, stepLine, decidedOutcome } from '../utils/caseView';
 import { queueFor } from '../access/queue';
 import { route } from '../access/route';
 import { NORVIK_US } from './access/assignments';
@@ -135,10 +135,28 @@ describe('every invoice of the first cycle is accounted for (14.1)', () => {
         const screen = caseScreenState(after, { viewerId: decider, people: PEOPLE });
         const words = OUTCOME_ON_SCREEN[o.id];
         if (o.kind === 'send-back') expect(screen.text.startsWith(`Waiting on ${words.waitingOn?.who} for ${words.waitingOn?.what}`)).toBe(true);
-        else expect(screen.text).toBe(`Decided: ${words.what} · closed`);
+        else if (words.next) {
+          // QA cycle fix 2: decided, payment still to come: "Being carried out", never "Paid, done".
+          expect(screen.state).toBe('Being carried out');
+          expect(screen.text).toBe(`Decided: ${words.what} · ${words.next}`);
+        } else expect(screen.text).toBe(`Decided: ${words.what} · closed`);
+        if (o.id === 'confirm-matched-batch') expect(screen.text).toBe('Decided: 33 matched invoices confirmed · Payments are scheduled on their due dates');
         expect(r.events.some((e) => e.logEvent.includes(id))).toBe(true);
         const steps = stepLine({ status: after.status, decidingRoleId: after.decidingRoleId, laterSteps: getCaseDetail(id)?.laterSteps, decidedOutcomeId: o.id });
         expect(steps).toHaveLength(5);
+        // No step reads done that has not happened: a paid step is done only when nothing remains.
+        const paid = steps.find((st) => st.label === 'Paid');
+        if (paid && words.next) expect(paid.state).toBe('later');
+        if (paid && o.kind === 'send-back') expect(paid.state).not.toBe('done');
+        if (o.kind === 'send-back') expect(steps[2].state).not.toBe('done');
+        else expect(steps[2].state).toBe('done');
+        expect(steps.some((st) => st.state === 'current')).toBe(false);
+        // Chips and checks rows are true for the outcome.
+        const detail = getCaseDetail(id);
+        const chips = businessDatesShown(detail, after);
+        if (o.id === 'confirm-matched-batch') expect(chips.map((c) => c.text)).toEqual(['Paid on their due dates']);
+        const rows = checkRowsAfter(detail?.checks?.rows ?? [], o.id).map((row) => row.text);
+        if (o.kind !== 'send-back' && o.kind !== 'return') expect(rows.some((t) => /Nothing is scheduled/.test(t))).toBe(false);
         // Someone else may not decide it.
         const other = welcomePerson(s2, decider === AP_LEAD ? CONTROLLER : AP_LEAD);
         const refused = decideCase(cases, id, other, o.id, 'A reason', NOW, PEOPLE, {});

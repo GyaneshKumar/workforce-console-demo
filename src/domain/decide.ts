@@ -1183,6 +1183,8 @@ const CASE_TYPES: Partial<Record<CaseType, CaseTypeDef>> = {
 export interface OutcomeOnScreen {
   what: string;
   by?: string;
+  /** What follows while a later step remains, in place of "<by> is carrying it out": "Payments are scheduled on their due dates". */
+  next?: string;
   waitingOn?: { who: string; what: string };
 }
 
@@ -1212,15 +1214,15 @@ export const OUTCOME_ON_SCREEN: Record<string, OutcomeOnScreen> = {
   'confirm-duplicate': { what: 'duplicate confirmed' },
   'not-a-duplicate': { what: 'invoice posted' },
   // First cycle after go-live (14.1)
-  'confirm-matched-batch': { what: `matched invoices confirmed for payment` },
+  'confirm-matched-batch': { what: `${BATCH.count} matched invoices confirmed`, next: 'Payments are scheduled on their due dates' },
   'send-back-matched-batch': { what: 'questioned invoices asked for', waitingOn: { who: 'the Exceptions analyst', what: 'the invoices you question' } },
-  'accept-price-difference': { what: 'price difference accepted' },
+  'accept-price-difference': { what: 'price difference accepted', next: 'Paid in the next payment proposal' },
   'ask-for-credit-note': { what: 'credit note asked for', waitingOn: { who: PRICE.supplier, what: 'a credit note' } },
   'reject-price-difference': { what: 'invoice rejected' },
-  'pay-for-received': { what: 'invoice paid for the quantity received' },
+  'pay-for-received': { what: 'quantity received to be paid', next: 'Paid in the next payment proposal' },
   'ask-receiving-to-check': { what: 'count check asked for', waitingOn: { who: RECEIVING_CLERK, what: 'a count check' } },
   'reject-short-receipt': { what: 'invoice rejected' },
-  'approve-without-po': { what: 'invoice approved without a purchase order' },
+  'approve-without-po': { what: 'invoice approved without a purchase order', next: 'Paid in the next payment proposal' },
   'ask-for-purchase-order': { what: 'purchase order asked for', waitingOn: { who: 'the requester', what: 'a purchase order' } },
   'reject-without-po': { what: 'invoice rejected' },
   // Workflow change

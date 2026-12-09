@@ -62,6 +62,11 @@ export interface CaseCheckRow {
   tone: CaseChipTone;
   /** The call-back row: once a person confirms the call-back, the page shows who and when instead. */
   callBack?: true;
+  /**
+   * QA cycle fix: what the row says once a person has chosen an outcome (by outcome id); null
+   * removes the row. A row with no entry for the outcome stays as it is.
+   */
+  after?: Partial<Record<string, { text: string; tone: CaseChipTone } | null>>;
 }
 
 /** R8: one of two invoices compared side by side (duplicate invoice). */

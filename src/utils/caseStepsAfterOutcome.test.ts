@@ -6,18 +6,19 @@ import { getCaseDetail } from '../data/caseDetails';
 import { S2P_SEEDED_CASES } from '../data/s2pCases';
 import { SWITCH_ON_CASES } from '../data/switchOnCases';
 import { FIRST_DAY_DUPLICATE } from '../data/firstDayCase';
-import { caseTypeDef } from '../domain/decide';
+import { caseTypeDef, FIRST_CYCLE_CASE_DEFS } from '../domain/decide';
 import { AFTER_OUTCOME, stepLine } from './caseView';
 import { decidedOutcome, statusWords } from './casesList';
 import type { OperationalCase } from '../types/console';
 
-const ids = [...S2P_SEEDED_CASES, ...SWITCH_ON_CASES].map((c) => c.id).concat(FIRST_DAY_DUPLICATE.caseId);
+// QA cycle fix 2: every first-cycle case (S2P-0001 to S2P-0005), each outcome.
+const ids = [...S2P_SEEDED_CASES, ...SWITCH_ON_CASES].map((c) => c.id).concat(FIRST_DAY_DUPLICATE.caseId, ...Object.keys(FIRST_CYCLE_CASE_DEFS));
 
 describe('steps after each outcome', () => {
   for (const id of ids) {
     const record = [...S2P_SEEDED_CASES, ...SWITCH_ON_CASES].find((c) => c.id === id);
     const detail = getCaseDetail(id, record);
-    const def = caseTypeDef(detail?.facts.caseType ?? record?.caseType);
+    const def = FIRST_CYCLE_CASE_DEFS[id] ?? caseTypeDef(detail?.facts.caseType ?? record?.caseType);
     if (!detail?.laterSteps || !def) continue;
     for (const outcome of def.outcomes) {
       it(`${id}: ${outcome.label}`, () => {

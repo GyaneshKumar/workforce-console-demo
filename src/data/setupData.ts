@@ -6524,6 +6524,8 @@ export const FIRST_DAY_TOUCHLESS = '0% · proposes only';
 export function firstCycleSummary(state: SetupState): FirstCycleSummary {
   const ran = state.goLive.firstCycleRan;
   const checked = exceptionsChecked(state);
+  const exceptionsAssignment = workingAssignments(state).find((a) => a.employeeId === EXCEPTIONS_EMPLOYEE_ID);
+  const exceptionsMode = exceptionsAssignment ? assignmentMode(exceptionsAssignment).mode : 'proposes-only';
   const cases = firstDayCases(state);
   const zero = { count: 0, amount: 0 };
   const matched = ran ? { count: FC.matched.count, amount: FC.matched.amount } : zero;
@@ -6550,8 +6552,10 @@ export function firstCycleSummary(state: SetupState): FirstCycleSummary {
     notMatchedLine: notMatched
       ? `${notMatched.count} invoices did not match. No digital employee is assigned to check exceptions, so they stay in the AP team's worklist in the ERP, as before.`
       : null,
-    touchless: ran ? FIRST_DAY_TOUCHLESS : 'Not run yet',
-    exceptions: checked ? 'Exceptions analyst · proposes only' : 'Manual today',
+    // QA cycle fix 5: one selector for the mode (assignmentMode, as the Digital employees list reads
+    // it). The first-day rate "0% · proposes only" is shown only while it is still true.
+    touchless: !ran ? 'Not run yet' : exceptionsMode === 'acts-within-limits' ? 'Not measured yet since the move-up' : FIRST_DAY_TOUCHLESS,
+    exceptions: !checked ? 'Manual today' : exceptionsMode === 'acts-within-limits' ? 'Exceptions analyst · acts within limits' : 'Exceptions analyst · proposes only',
   };
 }
 

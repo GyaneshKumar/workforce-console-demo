@@ -26,6 +26,7 @@ import {
   neighbours,
   stepLine,
   timeLeftText,
+  checkRowsAfter,
 } from '../utils/caseView';
 import { casesVisibleTo } from '../utils/visibleCases';
 import { decidedOutcome, statusWords } from '../utils/casesList';
@@ -532,7 +533,7 @@ export const CasePage: React.FC<CasePageProps> = ({
             <section className="wc-card wc-card-pad min-w-0">
               <h2 className="wc-card-title">{detail.checks.title}</h2>
               <ul className="grid gap-2 mt-3 text-[14.5px]">
-                {detail.checks.rows.map((row) => {
+                {checkRowsAfter(detail.checks.rows, decidedOutcome(record)?.id).map((row) => {
                   // R8: once a person confirms the call-back, its row says who and when, in green.
                   const done = row.callBack ? record.callBack : undefined;
                   const text = done
