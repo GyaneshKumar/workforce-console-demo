@@ -12,29 +12,35 @@ import {
   ViewportPortal,
   useReactFlow,
   useStore,
-  type Connection,
   type EdgeChange,
+  type FinalConnectionState,
+  type IsValidConnection,
   type NodeChange,
+  type OnConnectStart,
   type OnNodeDrag,
 } from '@xyflow/react';
-import type { S2PBoxSide } from '../../../data/s2pStageWorkflows';
 import { useEditorState, objectsPhrase, type EditorStore } from './editorStore';
 import {
   BoxDataCache,
   GHOST_PREFIX,
   nodeRect,
-  SIDES,
   stageToEdges,
   stageToNodes,
   type BoxNode,
   type ConnectorEdge,
 } from './flowMapping';
 import { FlowBoxNode } from './FlowBoxNode';
-import { FlowArrowMarkers, FlowConnectorEdge } from './FlowConnectorEdge';
+import { canvasBoxes, FlowArrowMarkers, FlowConnectorEdge, internalBox } from './FlowConnectorEdge';
+import { ConnectorDraftLine, ConnectorRefusalTip, PendingConnector } from './ConnectorDraftLine';
+import { AddNextMenu, placeNext, type AddNextItem, type AddNextRequest } from './AddNextMenu';
+import { addConnector, connectVerdicts, outcomeForSide, sourceRefusal, type Verdict } from './connectorOps';
+import { attachSide, boxAt, sidePoint, SIDE_LIST, type Pt, type Side } from './connectorPath';
+import { ConnectorUiContext, createConnectorUi } from './connectorUi';
+import { CONNECT_MESSAGES } from '../../../data/flowConnectionRules';
 import { FlowEditorContext, type FlowEditorContextValue } from './editorContext';
 import { alignToNeighbours, GUIDE_THRESHOLD_PX, type Guide, type Rect } from './alignmentGuides';
 import { BOX_ESTIMATED_H, snapToGrid } from './boxGeometry';
-import { connect, copyFragment, moveNodes, pasteFragment, patchNode } from './stageOps';
+import { copyFragment, moveNodes, pasteFragment, patchNode } from './stageOps';
 import { FIT_PADDING, useCanvasKeyboard } from './useCanvasKeyboard';
 import { deleteSelection, duplicateSelection } from './selectionActions';
 import { SelectionArrangeButtons } from './FlowArrangeMenus';
@@ -58,12 +64,41 @@ interface FlowCanvasProps {
   pointerRef: React.MutableRefObject<{ x: number; y: number } | null>;
   /** Drawn inside the canvas (the minimap, the empty stage, the toast): FlowEditor's. */
   children?: React.ReactNode;
+  /** FE-03 "Add next": the six most used objects. Default from src/data/flowObjects.ts. */
+  addNextItems?: AddNextItem[];
+  /** FE-03 "Add next", "More…": the objects it searches. Default: every object that can follow a connector. */
+  addNextMore?: AddNextItem[];
 }
 
 const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
 
-function asSide(handle: string | null | undefined): S2PBoxSide | undefined {
-  return SIDES.find((side) => side === handle);
+function asSide(handle: string | null | undefined): Side | undefined {
+  return SIDE_LIST.find((side) => side === handle);
+}
+
+/** A connector being drawn from a side dot. */
+interface DrawSession {
+  sourceId: string;
+  side: Side;
+  outcome?: string;
+  verdicts: Map<string, Verdict>;
+  startX: number;
+  startY: number;
+}
+
+interface AddNextState {
+  request: AddNextRequest;
+  /** Screen position relative to the canvas element. */
+  x: number;
+  y: number;
+}
+
+function clientPoint(event: MouseEvent | TouchEvent): { clientX: number; clientY: number } {
+  if ('changedTouches' in event && event.changedTouches.length) {
+    return { clientX: event.changedTouches[0].clientX, clientY: event.changedTouches[0].clientY };
+  }
+  const m = event as MouseEvent;
+  return { clientX: m.clientX, clientY: m.clientY };
 }
 
 interface DragSession {
@@ -88,6 +123,8 @@ export const FlowCanvas: React.FC<FlowCanvasProps> = ({
   canvasRef,
   pointerRef,
   children,
+  addNextItems,
+  addNextMore,
 }) => {
   const rf = useReactFlow<BoxNode, ConnectorEdge>();
   const stage = useEditorState(editor, (s) => s.stage);
@@ -321,29 +358,172 @@ export const FlowCanvas: React.FC<FlowCanvasProps> = ({
     [editor, setNodes, snap]
   );
 
-  const onConnect = useCallback(
-    (conn: Connection) => {
-      const current = editor.getState().stage;
-      const result = connect(current, {
-        sourceId: conn.source,
-        targetId: conn.target,
-        sourceSide: asSide(conn.sourceHandle),
-        targetSide: asSide(conn.targetHandle),
-        routing: defaultRouting,
-      });
-      if (!result.connectorId) return;
-      if (result.stage === current) {
-        editor.select({ nodeIds: [], connectorIds: [result.connectorId] });
+  // ---- FE-03: connectors drawn by hand -------------------------------------------------------
+  const [ui] = useState(createConnectorUi);
+  useEffect(() => {
+    ui.setCanvas(canvasRef.current);
+  }, [ui, canvasRef]);
+  const drawRef = useRef<DrawSession | null>(null);
+  const [addNext, setAddNext] = useState<AddNextState | null>(null);
+
+  const onConnectStart: OnConnectStart = useCallback(
+    (event, params) => {
+      const side = asSide(params.handleId);
+      const stageNow = editor.getState().stage;
+      const source = stageNow.nodes.find((n) => n.id === params.nodeId);
+      if (!params.nodeId || !side || !source) return;
+      const outcome = outcomeForSide(source, side);
+      const verdicts = connectVerdicts(stageNow, source.id, 'target', { outcome });
+      const { clientX, clientY } = clientPoint(event);
+      drawRef.current = { sourceId: source.id, side, outcome, verdicts, startX: clientX, startY: clientY };
+      setAddNext(null);
+      ui.clearRefusal();
+      ui.startDrag(source.id, verdicts);
+    },
+    [editor, ui]
+  );
+
+  const isValidConnection: IsValidConnection<ConnectorEdge> = useCallback(
+    (c) => Boolean(drawRef.current?.verdicts.get(c.target)?.ok),
+    []
+  );
+
+  const onConnectEnd = useCallback(
+    (event: MouseEvent | TouchEvent, state: FinalConnectionState) => {
+      const draw = drawRef.current;
+      drawRef.current = null;
+      ui.endDrag();
+      if (!draw) return;
+      const { clientX, clientY } = clientPoint(event);
+      // A press on a dot without a drag draws nothing.
+      if (Math.hypot(clientX - draw.startX, clientY - draw.startY) < 6) return;
+      // Released outside the canvas: the line is dropped.
+      const frame = canvasRef.current?.getBoundingClientRect();
+      if (frame && (clientX < frame.left || clientX > frame.right || clientY < frame.top || clientY > frame.bottom)) return;
+      const p = rf.screenToFlowPosition({ x: clientX, y: clientY });
+      const boxes = canvasBoxes((id) => rf.getInternalNode(id), rf.getNodes().map((n) => n.id));
+      let hitId: string | null = null;
+      let side: Side | null = null;
+      if (state.toNode && state.toHandle && state.toNode.id !== draw.sourceId) {
+        hitId = state.toNode.id;
+        side = asSide(state.toHandle.id) ?? null;
+      }
+      if (!hitId) {
+        const others = boxes.filter((b) => b.id !== draw.sourceId);
+        const hit = boxAt(others, p, 4 / rf.getZoom()) ?? boxAt(boxes, p, 0);
+        if (hit) {
+          hitId = hit.id;
+          const from = rf.getInternalNode(draw.sourceId);
+          side = attachSide(hit.box, p, from ? sidePoint(internalBox(from), draw.side) : null);
+        }
+      }
+      const stageNow = editor.getState().stage;
+      if (hitId && side) {
+        const verdict: Verdict | undefined =
+          hitId === draw.sourceId ? { ok: false, message: CONNECT_MESSAGES.self } : draw.verdicts.get(hitId);
+        if (!verdict) return;
+        if (!verdict.ok) {
+          ui.refuse(clientX, clientY, verdict.message);
+          return;
+        }
+        const result = addConnector(stageNow, {
+          sourceId: draw.sourceId,
+          targetId: hitId,
+          sourceSide: draw.side,
+          targetSide: side,
+          routing: editor.getState().defaultRouting,
+          verdict,
+        });
+        if (!result.connectorId) return;
+        const select = { nodeIds: [], connectorIds: [result.connectorId] };
+        if (result.stage === stageNow) {
+          editor.select(select);
+          return;
+        }
+        const a = stageNow.nodes.find((n) => n.id === draw.sourceId)?.title ?? '';
+        const b = stageNow.nodes.find((n) => n.id === hitId)?.title ?? '';
+        editor.apply(`connect "${a}" to "${b}"`, () => result.stage, { select });
         return;
       }
-      const a = current.nodes.find((n) => n.id === conn.source)?.title ?? '';
-      const b = current.nodes.find((n) => n.id === conn.target)?.title ?? '';
-      editor.apply(`connect "${a}" to "${b}"`, () => result.stage, {
-        select: { nodeIds: [], connectorIds: [result.connectorId] },
+      // Empty canvas: "Add next", unless the source can lead nowhere.
+      const source = stageNow.nodes.find((n) => n.id === draw.sourceId);
+      if (!source) return;
+      const refusal = sourceRefusal(stageNow, source, { outcome: draw.outcome });
+      if (refusal) {
+        ui.refuse(clientX, clientY, refusal);
+        return;
+      }
+      const internal = rf.getInternalNode(draw.sourceId);
+      if (!internal) return;
+      const box = canvasRef.current?.getBoundingClientRect();
+      setAddNext({
+        request: {
+          sourceId: draw.sourceId,
+          sourceSide: draw.side,
+          sourcePoint: sidePoint(internalBox(internal), draw.side),
+          outcome: draw.outcome,
+          at: p,
+          routing: editor.getState().defaultRouting,
+        },
+        x: clientX - (box?.left ?? 0),
+        y: clientY - (box?.top ?? 0),
       });
     },
-    [defaultRouting, editor]
+    [canvasRef, editor, rf, ui]
   );
+
+  const closeAddNext = useCallback(() => setAddNext(null), []);
+  const chooseAddNext = useCallback(
+    (item: AddNextItem) => {
+      if (!addNext) return;
+      const stageNow = editor.getState().stage;
+      const result = placeNext(stageNow, addNext.request, item);
+      if ('refused' in result) {
+        const box = canvasRef.current?.getBoundingClientRect();
+        ui.refuse((box?.left ?? 0) + addNext.x, (box?.top ?? 0) + addNext.y, result.refused);
+        setAddNext(null);
+        return;
+      }
+      setAddNext(null);
+      editor.apply(`add ${item.name.charAt(0).toLowerCase()}${item.name.slice(1)}`, () => result.stage, {
+        select: { nodeIds: [result.nodeId], connectorIds: [] },
+        editTitle: result.nodeId,
+      });
+      // Bring the new box into view if it landed partly outside it.
+      window.requestAnimationFrame(() => {
+        const n = rf.getInternalNode(result.nodeId);
+        const el = canvasRef.current;
+        if (!n || !el) return;
+        const vp = rf.getViewport();
+        const b = internalBox(n);
+        const left = b.x * vp.zoom + vp.x;
+        const top = b.y * vp.zoom + vp.y;
+        const right = left + b.w * vp.zoom;
+        const bottom = top + b.h * vp.zoom;
+        const m = 24;
+        const dx = left < m ? m - left : right > el.clientWidth - m ? el.clientWidth - m - right : 0;
+        const dy = top < m ? m - top : bottom > el.clientHeight - m ? el.clientHeight - m - bottom : 0;
+        if (dx || dy) rf.setViewport({ x: vp.x + dx, y: vp.y + dy, zoom: vp.zoom }, { duration: 200 });
+      });
+    },
+    [addNext, canvasRef, editor, rf, ui]
+  );
+
+  const onEdgeDoubleClick = useCallback(
+    (event: React.MouseEvent, edge: ConnectorEdge) => {
+      event.stopPropagation();
+      editor.select({ nodeIds: [], connectorIds: [edge.id] });
+      ui.editLabel(edge.id);
+    },
+    [editor, ui]
+  );
+
+  const pendingFrom: Pt | null = addNext?.request.sourcePoint ?? null;
+  const pendingAvoid = useMemo(() => {
+    if (!addNext) return [];
+    const n = rf.getInternalNode(addNext.request.sourceId);
+    return n ? [internalBox(n)] : [];
+  }, [addNext, rf]);
 
   const contextValue = useMemo<FlowEditorContextValue>(
     () => ({
@@ -392,6 +572,7 @@ export const FlowCanvas: React.FC<FlowCanvasProps> = ({
 
   return (
     <FlowEditorContext.Provider value={contextValue}>
+      <ConnectorUiContext.Provider value={ui}>
       <div
         ref={canvasRef}
         className={`fe-canvas ${tool === 'pan' ? 'is-pan-tool' : ''}`}
@@ -411,10 +592,13 @@ export const FlowCanvas: React.FC<FlowCanvasProps> = ({
           onNodeDragStart={onNodeDragStart}
           onNodeDragStop={onNodeDragStop}
           onNodeDoubleClick={onNodeDoubleClick}
-          onConnect={onConnect}
+          onConnectStart={onConnectStart}
+          onConnectEnd={onConnectEnd}
+          onEdgeDoubleClick={onEdgeDoubleClick}
+          connectionLineComponent={ConnectorDraftLine}
           connectionMode={ConnectionMode.Loose}
-          connectionRadius={28}
-          isValidConnection={(c) => c.source !== c.target}
+          connectionRadius={20}
+          isValidConnection={isValidConnection}
           minZoom={0.25}
           maxZoom={2}
           panOnDrag={tool === 'pan' ? true : [1]}
@@ -440,6 +624,15 @@ export const FlowCanvas: React.FC<FlowCanvasProps> = ({
           <ViewportPortal>
             <GuideLines guides={guides} zoom={zoom} />
           </ViewportPortal>
+          {addNext && pendingFrom && (
+            <PendingConnector
+              from={pendingFrom}
+              fromSide={addNext.request.sourceSide}
+              to={addNext.request.at}
+              routing={addNext.request.routing}
+              avoid={pendingAvoid}
+            />
+          )}
           <NodeToolbar nodeId={toolbarIds} isVisible={showBar} position={Position.Top} offset={14} className="fe-floating-bar">
             <button type="button" onClick={() => duplicateSelection(editor)}>
               Duplicate
@@ -452,7 +645,21 @@ export const FlowCanvas: React.FC<FlowCanvasProps> = ({
           {children}
           {/* EXTENSION POINT (FE-05, things to fix): red outlines come in through nodeErrors already. */}
         </ReactFlow>
+        {addNext && (
+          <AddNextMenu
+            stage={stage}
+            request={addNext.request}
+            x={addNext.x}
+            y={addNext.y}
+            items={addNextItems}
+            more={addNextMore}
+            onChoose={chooseAddNext}
+            onClose={closeAddNext}
+          />
+        )}
+        <ConnectorRefusalTip />
       </div>
+      </ConnectorUiContext.Provider>
     </FlowEditorContext.Provider>
   );
 };
