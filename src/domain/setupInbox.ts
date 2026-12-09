@@ -451,8 +451,8 @@ export function routedUpLine(state: SetupState, nominalRoleId: RoleId): string |
   const acting = setupActingRoleId(state, nominalRoleId);
   if (acting === nominalRoleId) return null;
   const sponsor = acting === SETUP_SPONSOR_ROLE_ID && setupRoleHolderIds(state, acting).includes(SETUP_BOOTSTRAP.sponsorId);
-  const as =
-    ROLES_BY_ID[nominalRoleId].roleAboveId === acting ? `the ${roleName(acting)}, the role above` : sponsor ? 'the sponsor' : `the ${roleName(acting)}, the first role above with a holder`;
+  // Worded as route()'s no-holder line: the sponsor when the decision reaches the sponsor's role.
+  const as = sponsor ? `the sponsor (${roleName(acting)})` : ROLES_BY_ID[nominalRoleId].roleAboveId === acting ? `the ${roleName(acting)}, the role above` : `the ${roleName(acting)}, the first role above with a holder`;
   return `The ${roleName(nominalRoleId)} role has no holder, so this comes to you as ${as}.`;
 }
 

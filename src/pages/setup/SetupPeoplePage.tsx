@@ -384,7 +384,7 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
                             roleName(id)
                           )}
                         </th>
-                        <td className="px-3 py-3">{topByContract && id === SETUP_SPONSOR_ROLE_ID ? 'Nobody: named in the contract' : ownerText(setup, id)}</td>
+                        <td className="px-3 py-3">{topByContract && id === SETUP_SPONSOR_ROLE_ID ? 'No second approver: named in the contract' : ownerText(setup, id)}</td>
                         <td className="px-3 py-3 tabular-nums text-right">{proposed}</td>
                         <td className="px-3 py-3 tabular-nums text-right">{approved ?? <span aria-label="none yet">-</span>}</td>
                         <td className="px-3 py-3">

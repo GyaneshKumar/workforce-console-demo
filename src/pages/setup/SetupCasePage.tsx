@@ -195,7 +195,7 @@ export const SetupCasePage: React.FC<SetupCasePageProps> = ({ setup, personId, c
       <p className="mt-2 text-[14px]" style={muted}>
         {mayDecide ? setupWhyLine(item) : `Read only: ${withVerb(setupItemWith(item), 'decides', 'decide')} this case.`}
       </p>
-      {item.record?.noHolderLine && (
+      {item.record?.noHolderLine && !(mayDecide && item.why) && (
         <p className="mt-1 text-[14px] font-semibold" style={{ color: 'var(--wc-ink)' }}>
           {item.record.noHolderLine}
         </p>
