@@ -115,13 +115,17 @@ describe('Admin tour', () => {
   });
 
   it('step 3 highlights the palette and the canvas together and keeps its caption (answer 6, 8 December)', () => {
-    const src = readFileSync(join(__dirname, '../pages/SourceToPayFlowPage.tsx'), 'utf8');
+    // The flow editor (9 December) draws "Objects", the canvas and "Properties"; the page opens it in edit mode.
+    const page = readFileSync(join(__dirname, '../pages/SourceToPayFlowPage.tsx'), 'utf8');
+    expect(page).toContain('<FlowEditor');
+    const src = readFileSync(join(__dirname, '../components/s2p/flowEditor/FlowEditor.tsx'), 'utf8');
     const at = src.indexOf('data-tour="tour-s2p-decision-props"');
     expect(at).toBeGreaterThan(-1);
-    const wrapped = src.slice(at, src.indexOf('</div>', src.indexOf('<S2PStageCanvas', at)));
-    expect(wrapped).toContain('<S2PEditorPalette');
-    expect(wrapped).toContain('<S2PStageCanvas');
-    expect(wrapped).not.toContain('<S2PEditorProperties');
+    const wrapped = src.slice(at, src.indexOf('</div>', src.indexOf('<FlowCanvas', at)));
+    expect(wrapped).toContain('<FlowObjectsPanel');
+    expect(wrapped).toContain('<FlowCanvas');
+    expect(wrapped).not.toContain('Properties');
+    expect(wrapped).not.toContain('{properties}');
     expect(admin.steps[2].title).toBe('Rules are conditions, not code');
   });
 });

@@ -13,9 +13,18 @@ import {
 import { PartTimeline } from '../components/s2p/PartTimeline';
 import { StepDetailPanel } from '../components/s2p/StepDetailPanel';
 import { WholeMapCanvas } from '../components/s2p/WholeMapCanvas';
-import { S2PEditorPalette } from '../components/s2p/editor/S2PEditorPalette';
 import { S2PEditorProperties } from '../components/s2p/editor/S2PEditorProperties';
 import { S2PStageCanvas } from '../components/s2p/editor/S2PStageCanvas';
+import { FlowEditor } from '../components/s2p/flowEditor/FlowEditor';
+import {
+  createEditorStore,
+  EMPTY_SELECTION,
+  useOptionalEditorState,
+  type EditorStore,
+} from '../components/s2p/flowEditor/editorStore';
+import { draftPersistence, type DraftPersistence } from '../components/s2p/flowEditor/draftStorage';
+import { deleteObjects, patchConnector, patchNode } from '../components/s2p/flowEditor/stageOps';
+import type { WorkspaceId } from '../workspace/workspace';
 import {
   S2P_MISSION,
   S2P_STAGE_STRIP_NOTE,
@@ -27,7 +36,6 @@ import {
 import {
   createDefaultS2PStageWorkflows,
   nodeToS2PStep,
-  S2PNodeKind,
   S2PStageConnector,
   S2PStageNode,
   S2PStageWorkflow,
@@ -60,106 +68,12 @@ interface SourceToPayFlowPageProps {
   /** Live cases, for the part timeline's open row (R10). */
   cases: OperationalCase[];
   onOpenCase: (caseId: string) => void;
+  /** K19: the flow editor's draft is kept per workspace. */
+  workspaceId?: WorkspaceId;
 }
 
 function cloneSingleStage(stage: S2PStageWorkflow): S2PStageWorkflow {
   return JSON.parse(JSON.stringify(stage)) as S2PStageWorkflow;
-}
-
-function createBlankNode(
-  kind: S2PNodeKind,
-  stage: S2PStageWorkflow,
-  x: number,
-  y: number
-): S2PStageNode {
-  const id = `node-${stage.stageIndex}-${Date.now().toString(36)}-${Math.random()
-    .toString(36)
-    .slice(2, 5)}`;
-  const nextNumber = stage.nodes.length + 1;
-  const code = `${stage.stageIndex}.${nextNumber}`;
-
-  if (kind === 'decision') {
-    return {
-      id,
-      code,
-      stageIndex: stage.stageIndex,
-      nodeKind: 'decision',
-      title: 'Check policy threshold?',
-      description: 'Route work based on invoice, variance, or supplier risk rule.',
-      owner: 'Owen Carter',
-      slaHours: 1,
-      x,
-      y,
-      live: true,
-      condition: {
-        field: 'Duty variance $',
-        operator: '>',
-        value: '$25',
-      },
-      yesLabel: 'Yes',
-      noLabel: 'No',
-    };
-  }
-
-  if (kind === 'approval') {
-    return {
-      id,
-      code,
-      stageIndex: stage.stageIndex,
-      nodeKind: 'approval',
-      title: 'Approve exception step',
-      description: 'Human approver reviews evidence and decides whether to proceed.',
-      owner: 'David Patel',
-      slaHours: 24,
-      x,
-      y,
-      live: false,
-      approver: '',
-      approvalLimit: '$25,000',
-      triggerCondition: 'Above automated threshold',
-      escalateTo: 'Claire Bennett',
-      escalateAfterHours: 24,
-      onRejectPath: 'Goes back to whoever raised it',
-      authorityLabel: 'Decision made here',
-    };
-  }
-
-  if (kind === 'invoke-digital') {
-    return {
-      id,
-      code,
-      stageIndex: stage.stageIndex,
-      nodeKind: 'invoke-digital',
-      title: 'Run digital employee check',
-      description: 'Digital employee executes automated validation and prepares a packet.',
-      owner: 'Priya Raman',
-      slaHours: 1,
-      x,
-      y,
-      live: true,
-      digitalEmployee: 'Trade compliance analyst',
-      action: 'Screen supplier',
-      onFailure: 'Escalate to Priya Raman (Trade compliance lead)',
-      authorityLabel: 'May do alone',
-    };
-  }
-
-  return {
-    id,
-    code,
-    stageIndex: stage.stageIndex,
-    nodeKind: 'process',
-    title: 'New process step',
-    description: 'Operational step in the Source to Pay stage.',
-    owner: 'Owen Carter',
-    slaHours: 4,
-    x,
-    y,
-    live: false,
-    performedBy: 'Person',
-    performerName: 'Owen Carter',
-    authorityLabel: 'May do alone',
-  };
 }
 
 export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
@@ -173,6 +87,7 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
   onOpenEmployeeProfile,
   cases,
   onOpenCase,
+  workspaceId = 'sample',
 }) => {
   // "Follow the part end to end" (R10): opened from Home by the address, closed here.
   const [partOpen, setPartOpen] = useState<boolean>(() => hashOpensPartTimeline(window.location.hash));
@@ -227,12 +142,15 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
   const [historyOpen, setHistoryOpen] = useState<boolean>(false);
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
 
-  // Inline Edit Mode state (Admin only, Source to Pay stage diagram)
-  const [isEditing, setIsEditing] = useState<boolean>(false);
-  const [draftStage, setDraftStage] = useState<S2PStageWorkflow | null>(null);
-  const [selectedEditNodeId, setSelectedEditNodeId] = useState<string | null>(null);
-  const [selectedEditConnectorId, setSelectedEditConnectorId] = useState<string | null>(null);
-  const [connectMode, setConnectMode] = useState<boolean>(false);
+  // Flow editor (Admin only): one store per open draft (flowEditor/editorStore.ts) holds the draft
+  // stage, the selection, undo and redo, and autosave. Null when the editor is closed.
+  const [editor, setEditor] = useState<EditorStore | null>(null);
+  const editorRef = useRef<EditorStore | null>(null);
+  const persistenceRef = useRef<DraftPersistence | null>(null);
+  const [discardAsk, setDiscardAsk] = useState<boolean>(false);
+  const isEditing = editor !== null;
+  const draftStage = useOptionalEditorState(editor, (s) => s.stage, null);
+  const editSelection = useOptionalEditorState(editor, (s) => s.selection, EMPTY_SELECTION);
   const [validationErrors, setValidationErrors] = useState<StageValidationErrors>({
     stageErrors: [],
     nodeErrors: {},
@@ -254,7 +172,6 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
   );
 
   const timersRef = useRef<number[]>([]);
-  const getCenterDropRef = useRef<((kind: S2PNodeKind) => { x: number; y: number }) | null>(null);
   const prevTourTargetRef = useRef<string | undefined>(undefined);
 
   const clearTimers = () => {
@@ -268,14 +185,49 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
     return () => clearTimers();
   }, []);
 
+  /**
+   * Opens the editor on a stage. A kept draft of that stage (same workspace, based on the latest
+   * published version) is resumed; the guided tour's draft is never kept.
+   */
+  const openEditor = useCallback(
+    (stage: S2PStageWorkflow, keep: boolean): EditorStore => {
+      editorRef.current?.dispose();
+      const persistence = keep ? draftPersistence(workspaceId, stage.stageIndex, latestVersion.version) : null;
+      const resumed = persistence?.load() ?? null;
+      const store = createEditorStore({
+        stage: resumed ? resumed.stage : cloneSingleStage(stage),
+        persistence,
+        resumedSavedAt: resumed?.savedAt ?? null,
+      });
+      editorRef.current = store;
+      persistenceRef.current = persistence;
+      setEditor(store);
+      setDiscardAsk(false);
+      return store;
+    },
+    [workspaceId, latestVersion.version]
+  );
+
+  /** Closes the editor. The kept draft stays unless `discard`. */
+  const closeEditor = useCallback((discard: boolean) => {
+    const store = editorRef.current;
+    if (store) {
+      if (discard) persistenceRef.current?.clear();
+      else store.flushSave();
+      store.dispose();
+    }
+    editorRef.current = null;
+    persistenceRef.current = null;
+    setEditor(null);
+    setDiscardAsk(false);
+  }, []);
+
+  useEffect(() => () => editorRef.current?.dispose(), []);
+
   // Automatically exit edit mode if user loses admin role
   useEffect(() => {
-    if (!canEditFlow && isEditing) {
-      setIsEditing(false);
-      setDraftStage(null);
-      setConnectMode(false);
-    }
-  }, [canEditFlow, isEditing]);
+    if (!canEditFlow && isEditing) closeEditor(false);
+  }, [canEditFlow, isEditing, closeEditor]);
 
   // Sync stage and edit mode with guided tours (Source to Pay & Admin: change a workflow)
   useEffect(() => {
@@ -290,11 +242,7 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
     ]);
 
     const exitDraftWithoutSaving = () => {
-      setIsEditing(false);
-      setDraftStage(null);
-      setSelectedEditNodeId(null);
-      setSelectedEditConnectorId(null);
-      setConnectMode(false);
+      if (editorRef.current) closeEditor(false);
       setValidationErrors({ stageErrors: [], nodeErrors: {} });
     };
 
@@ -305,12 +253,10 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
       setViewMode('By stage');
       setSelectedStep(null);
       setSavedBanner(null);
-      setConnectMode(false);
       setValidationErrors({ stageErrors: [], nodeErrors: {} });
-      setDraftStage((curr) => (isEditing && curr?.stageIndex === 6 ? curr : cloneSingleStage(stage6)));
-      setIsEditing(true);
-      setSelectedEditNodeId(nodeId);
-      setSelectedEditConnectorId(null);
+      const current = editorRef.current;
+      const store = current && current.getState().stage.stageIndex === 6 ? current : openEditor(stage6, false);
+      store.select({ nodeIds: [nodeId], connectorIds: [] });
     };
 
     if (tourTargetId === 'tour-s2p-stages') {
@@ -342,7 +288,7 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
       exitDraftWithoutSaving();
       setHistoryOpen(false);
     }
-  }, [tourTargetId, canEditFlow, workflows, isEditing]);
+  }, [tourTargetId, canEditFlow, workflows, openEditor, closeEditor]);
 
   // Sync if parent Demo controls triggers cycleRan or Reset demo, or workflows change
   useEffect(() => {
@@ -370,77 +316,10 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
     validationErrors.stageErrors.length > 0 ||
     Object.keys(validationErrors.nodeErrors).length > 0;
 
-  // Delete / Backspace keyboard support in edit mode
-  const handleDeleteNode = useCallback(
-    (nodeId: string) => {
-      setDraftStage((prev) => {
-        if (!prev) return prev;
-        const next: S2PStageWorkflow = {
-          ...prev,
-          nodes: prev.nodes.filter((n) => n.id !== nodeId),
-          connectors: prev.connectors.filter(
-            (c) => c.sourceId !== nodeId && c.targetId !== nodeId
-          ),
-        };
-        if (hasValidationErrors) {
-          setValidationErrors(validateStageWorkflow(next));
-        }
-        return next;
-      });
-      setSelectedEditNodeId((curr) => (curr === nodeId ? null : curr));
-    },
-    [hasValidationErrors]
-  );
-
-  const handleDeleteConnector = useCallback(
-    (connectorId: string) => {
-      setDraftStage((prev) => {
-        if (!prev) return prev;
-        const next: S2PStageWorkflow = {
-          ...prev,
-          connectors: prev.connectors.filter((c) => c.id !== connectorId),
-        };
-        if (hasValidationErrors) {
-          setValidationErrors(validateStageWorkflow(next));
-        }
-        return next;
-      });
-      setSelectedEditConnectorId((curr) => (curr === connectorId ? null : curr));
-    },
-    [hasValidationErrors]
-  );
-
+  // Validation runs again on every change once a publish has shown problems.
   useEffect(() => {
-    if (!isEditing) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Delete' && e.key !== 'Backspace') return;
-      const target = e.target as HTMLElement | null;
-      const tag = target?.tagName?.toLowerCase();
-      if (
-        tag === 'input' ||
-        tag === 'textarea' ||
-        tag === 'select' ||
-        target?.isContentEditable
-      ) {
-        return;
-      }
-      if (selectedEditNodeId) {
-        e.preventDefault();
-        handleDeleteNode(selectedEditNodeId);
-      } else if (selectedEditConnectorId) {
-        e.preventDefault();
-        handleDeleteConnector(selectedEditConnectorId);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [
-    isEditing,
-    selectedEditNodeId,
-    selectedEditConnectorId,
-    handleDeleteNode,
-    handleDeleteConnector,
-  ]);
+    if (draftStage && hasValidationErrors) setValidationErrors(validateStageWorkflow(draftStage));
+  }, [draftStage]);
 
   const startCycleAnimation = undefined;
   void startCycleAnimation;
@@ -479,38 +358,20 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
     if (!canEditFlow || !activeStageWorkflow) return;
     setViewMode('By stage');
     setSelectedStep(null);
-    setDraftStage(cloneSingleStage(activeStageWorkflow));
-    setSelectedEditNodeId(activeStageWorkflow.nodes[0]?.id ?? null);
-    setSelectedEditConnectorId(null);
-    setConnectMode(false);
     setValidationErrors({ stageErrors: [], nodeErrors: {} });
     setSavedBanner(null);
-    setIsEditing(true);
+    openEditor(activeStageWorkflow, true);
   };
 
-  const handleCancelEdit = () => {
-    setIsEditing(false);
-    setDraftStage(null);
-    setSelectedEditNodeId(null);
-    setSelectedEditConnectorId(null);
-    setConnectMode(false);
-    setValidationErrors({ stageErrors: [], nodeErrors: {} });
-  };
-
+  /** "Reset to default": the seeded stage, as one undoable step. */
   const handleResetStageToDefault = () => {
-    const defaultStage = createDefaultS2PStageWorkflows().find(
-      (s) => s.stageIndex === selectedStageIndex
-    );
-    if (!defaultStage) return;
-    setDraftStage(cloneSingleStage(defaultStage));
-    setSelectedEditNodeId(defaultStage.nodes[0]?.id ?? null);
-    setSelectedEditConnectorId(null);
-    setConnectMode(false);
-    setValidationErrors({ stageErrors: [], nodeErrors: {} });
+    const defaultStage = createDefaultS2PStageWorkflows().find((s) => s.stageIndex === selectedStageIndex);
+    if (!defaultStage || !editor) return;
+    editor.apply('reset to default', () => cloneSingleStage(defaultStage), { select: EMPTY_SELECTION, animateMs: 300 });
   };
 
   const handleSaveEdit = () => {
-    if (!draftStage) return;
+    if (!draftStage || !editor) return;
     const errors = validateStageWorkflow(draftStage);
     if (
       errors.stageErrors.length > 0 ||
@@ -518,159 +379,56 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
     ) {
       setValidationErrors(errors);
       const firstOffendingId = Object.keys(errors.nodeErrors)[0];
-      if (firstOffendingId) {
-        setSelectedEditNodeId(firstOffendingId);
-        setSelectedEditConnectorId(null);
-      }
+      if (firstOffendingId) editor.select({ nodeIds: [firstOffendingId], connectorIds: [] });
       return;
     }
 
     const saved = onSaveStageWorkflow(draftStage.stageIndex, draftStage);
     if (!saved) return;
-    setIsEditing(false);
-    setDraftStage(null);
-    setSelectedEditNodeId(null);
-    setSelectedEditConnectorId(null);
-    setConnectMode(false);
+    // Published (proposed): the draft and its history end here.
+    editor.clearHistory();
+    closeEditor(true);
     setValidationErrors({ stageErrors: [], nodeErrors: {} });
     setSavedBanner(saved.banner);
   };
 
-  const handleMoveNode = (nodeId: string, x: number, y: number) => {
-    setDraftStage((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        nodes: prev.nodes.map((n) => (n.id === nodeId ? { ...n, x, y } : n)),
-      };
-    });
-  };
+  const nodeTitle = (nodeId: string) => draftStage?.nodes.find((n) => n.id === nodeId)?.title ?? '';
 
+  // Properties panel edits: typing in one field is one undo step (consecutive edits merge).
   const handleUpdateNode = (nodeId: string, patch: Partial<S2PStageNode>) => {
-    setDraftStage((prev) => {
-      if (!prev) return prev;
-      const next: S2PStageWorkflow = {
-        ...prev,
-        nodes: prev.nodes.map((n) => (n.id === nodeId ? { ...n, ...patch } : n)),
-      };
-      if (hasValidationErrors) {
-        setValidationErrors(validateStageWorkflow(next));
-      }
-      return next;
+    const fields = Object.keys(patch).join(',');
+    const label = fields === 'title' ? `rename "${nodeTitle(nodeId)}"` : `edit "${nodeTitle(nodeId)}"`;
+    editor?.apply(label, (s) => patchNode(s, nodeId, patch), { coalesce: `node:${nodeId}:${fields}` });
+  };
+
+  const handleUpdateConnector = (connectorId: string, patch: Partial<S2PStageConnector>) => {
+    editor?.apply('edit connector', (s) => patchConnector(s, connectorId, patch), {
+      coalesce: `connector:${connectorId}:${Object.keys(patch).join(',')}`,
     });
   };
 
-  const handleUpdateConnector = (
-    connectorId: string,
-    patch: Partial<S2PStageConnector>
-  ) => {
-    setDraftStage((prev) => {
-      if (!prev) return prev;
-      const next: S2PStageWorkflow = {
-        ...prev,
-        connectors: prev.connectors.map((c) =>
-          c.id === connectorId ? { ...c, ...patch } : c
-        ),
-      };
-      if (hasValidationErrors) {
-        setValidationErrors(validateStageWorkflow(next));
-      }
-      return next;
-    });
+  const handleDeleteNode = (nodeId: string) => {
+    editor?.apply(`delete "${nodeTitle(nodeId)}"`, (s) => deleteObjects(s, [nodeId]), { select: EMPTY_SELECTION });
   };
 
-  const handleCreateConnector = (
-    sourceId: string,
-    targetId: string,
-    sourceBranch: 'out' | 'yes' | 'no'
-  ) => {
-    setDraftStage((prev) => {
-      if (!prev) return prev;
-      const existingSame = prev.connectors.find(
-        (c) =>
-          c.sourceId === sourceId &&
-          c.targetId === targetId &&
-          (c.sourceBranch ?? 'out') === sourceBranch
-      );
-      if (existingSame) {
-        setSelectedEditConnectorId(existingSame.id);
-        setSelectedEditNodeId(null);
-        return prev;
-      }
-
-      const sourceNode = prev.nodes.find((n) => n.id === sourceId);
-      const isDecision = sourceNode?.nodeKind === 'decision';
-      const defaultLabel =
-        sourceBranch === 'yes'
-          ? sourceNode?.yesLabel || 'Yes'
-          : sourceBranch === 'no'
-            ? sourceNode?.noLabel || 'No'
-            : '';
-
-      const newConn: S2PStageConnector = {
-        id: `conn-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
-        sourceId,
-        targetId,
-        sourceBranch,
-        label: defaultLabel,
-        dashed: false,
-      };
-
-      // For decision Yes/No outputs, replace any previous connector on that branch cleanly
-      const filteredConnectors = isDecision
-        ? prev.connectors.filter(
-            (c) => !(c.sourceId === sourceId && c.sourceBranch === sourceBranch)
-          )
-        : prev.connectors;
-
-      const next: S2PStageWorkflow = {
-        ...prev,
-        connectors: [...filteredConnectors, newConn],
-      };
-      if (hasValidationErrors) {
-        setValidationErrors(validateStageWorkflow(next));
-      }
-      setSelectedEditConnectorId(newConn.id);
-      setSelectedEditNodeId(null);
-      return next;
-    });
-  };
-
-  const handleAddNodeAt = (kind: S2PNodeKind, x?: number, y?: number) => {
-    if (!draftStage) return;
-    const centerFallback =
-      typeof x !== 'number' || typeof y !== 'number'
-        ? getCenterDropRef.current?.(kind) ?? { x: 200, y: 72 }
-        : { x, y };
-    const dropX = typeof x === 'number' ? x : centerFallback.x;
-    const dropY = typeof y === 'number' ? y : centerFallback.y;
-
-    const created = createBlankNode(kind, draftStage, dropX, dropY);
-    setDraftStage((prev) => {
-      if (!prev) return prev;
-      const next: S2PStageWorkflow = {
-        ...prev,
-        nodes: [...prev.nodes, created],
-      };
-      if (hasValidationErrors) {
-        setValidationErrors(validateStageWorkflow(next));
-      }
-      return next;
-    });
-    setSelectedEditNodeId(created.id);
-    setSelectedEditConnectorId(null);
+  const handleDeleteConnector = (connectorId: string) => {
+    editor?.apply('delete connector', (s) => deleteObjects(s, [], [connectorId]), { select: EMPTY_SELECTION });
   };
 
   const selectedEditNode = useMemo(
     () =>
-      draftStage?.nodes.find((n) => n.id === selectedEditNodeId) ?? null,
-    [draftStage, selectedEditNodeId]
+      editSelection.nodeIds.length === 1
+        ? draftStage?.nodes.find((n) => n.id === editSelection.nodeIds[0]) ?? null
+        : null,
+    [draftStage, editSelection]
   );
 
   const selectedEditConnector = useMemo(
     () =>
-      draftStage?.connectors.find((c) => c.id === selectedEditConnectorId) ?? null,
-    [draftStage, selectedEditConnectorId]
+      editSelection.nodeIds.length === 0 && editSelection.connectorIds.length === 1
+        ? draftStage?.connectors.find((c) => c.id === editSelection.connectorIds[0]) ?? null
+        : null,
+    [draftStage, editSelection]
   );
 
   return (
@@ -1034,71 +792,51 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
 
       {/* Main Diagram Area: Inline Editor / View-Only Stage Canvas OR Whole map */}
       {viewMode === 'By stage' && displayedStageWorkflow ? (
-        <section className="wc-card overflow-hidden">
-          {isEditing && draftStage ? (
-            <>
-              {/* Edit Mode Toolbar */}
-              <div
-                className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3"
-                style={{
-                  backgroundColor: 'var(--wc-surface-subtle)',
-                  borderBottom: '1px solid var(--wc-border)',
-                }}
-              >
-                <div className="space-y-0.5 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="wc-badge text-[12px]">
-                      <span className="wc-dot wc-dot-tan" />
-                      <span>Edit mode</span>
-                    </span>
-                    <h3 className="font-display text-[19px] font-medium">
-                      Stage {draftStage.stageIndex}: {draftStage.name}
-                    </h3>
-                  </div>
-                  <p className="text-[12px]" style={{ color: 'var(--wc-navy-muted)' }}>
-                    Drag nodes to reposition, drag from an output handle to an input handle to connect, or select any element to edit its properties.
+        <section className={isEditing ? '' : 'wc-card overflow-hidden'}>
+          {isEditing && editor && draftStage ? (
+            <div className="space-y-4">
+              {/* Editor header: what is being edited, and that nothing changes until it is published */}
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div className="space-y-1 min-w-0">
+                  <h2 className="text-[24px] font-semibold leading-tight" style={{ letterSpacing: '-0.01em' }}>
+                    Edit the {draftStage.name} stage
+                  </h2>
+                  <p className="text-[13px]" style={{ color: 'var(--wc-navy-muted)' }}>
+                    Stage {draftStage.stageIndex} of 6 · Version {latestVersion.version} in use · Nothing changes for anyone until you publish.
                   </p>
                 </div>
-
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={handleResetStageToDefault}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-medium wc-btn-outline cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-2 py-2 text-[13px] font-medium cursor-pointer whitespace-nowrap"
+                    style={{ color: 'var(--wc-navy-muted)' }}
+                    title="Replace the draft with the stage as first set up. Undo brings it back."
                   >
-                    <RotateCcw size={15} />
+                    <RotateCcw size={14} />
                     <span>Reset to default</span>
                   </button>
                   <button
                     type="button"
-                    onClick={handleCancelEdit}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-medium wc-btn-outline cursor-pointer whitespace-nowrap"
+                    onClick={() => setHistoryOpen((prev) => !prev)}
+                    aria-expanded={historyOpen}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-[13px] font-medium wc-btn-outline cursor-pointer whitespace-nowrap"
+                  >
+                    <History size={15} />
+                    <span>Version history ({workflowVersions.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeEditor(false);
+                      setValidationErrors({ stageErrors: [], nodeErrors: {} });
+                    }}
+                    title="Close the editor. The draft stays saved."
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-[13px] font-medium wc-btn-outline cursor-pointer whitespace-nowrap"
                   >
                     <X size={15} />
-                    <span>Cancel</span>
+                    <span>Close</span>
                   </button>
-                  <span
-                    data-tour="tour-s2p-save-version"
-                    className="inline-flex flex-wrap items-center gap-2"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setHistoryOpen((prev) => !prev)}
-                      aria-expanded={historyOpen}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 text-[13px] font-medium wc-btn-outline cursor-pointer whitespace-nowrap"
-                    >
-                      <History size={15} />
-                      <span>Version history ({workflowVersions.length})</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleSaveEdit}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-medium wc-btn-primary cursor-pointer whitespace-nowrap"
-                    >
-                      <Save size={15} />
-                      <span>Save</span>
-                    </button>
-                  </span>
                 </div>
               </div>
 
@@ -1106,16 +844,16 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
               {hasValidationErrors && (
                 <div
                   role="alert"
-                  className="px-5 py-3 flex flex-col gap-1.5"
+                  className="px-4 py-3 flex flex-col gap-1.5 wc-control"
                   style={{
                     backgroundColor: 'var(--wc-bad-soft)',
-                    borderBottom: '1px solid var(--wc-brick)',
+                    border: '1px solid var(--wc-brick)',
                     color: 'var(--wc-navy)',
                   }}
                 >
                   <div className="flex items-center gap-2 text-[13px] font-semibold">
                     <AlertCircle size={15} style={{ color: 'var(--wc-brick)' }} />
-                    <span>Cannot save workflow yet. Fix the following issues:</span>
+                    <span>Cannot publish yet. Fix the following:</span>
                   </div>
                   <ul className="pl-6 list-disc text-[12px] space-y-0.5">
                     {Object.entries(validationErrors.nodeErrors).map(([nodeId, errs]) => {
@@ -1124,10 +862,7 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
                         <li key={nodeId}>
                           <button
                             type="button"
-                            onClick={() => {
-                              setSelectedEditNodeId(nodeId);
-                              setSelectedEditConnectorId(null);
-                            }}
+                            onClick={() => editor.select({ nodeIds: [nodeId], connectorIds: [] })}
                             className="font-medium underline underline-offset-2 cursor-pointer text-left"
                           >
                             {n ? `${n.code} ${n.title}` : nodeId}
@@ -1140,64 +875,84 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
                 </div>
               )}
 
-              {/* 3-Pane Editor Layout */}
-              {/* Properties sit beside the canvas from xl; below that they go under it, so the canvas keeps
-                  the card's width at 1024 (UI-15: steps were out of view in a 180px canvas). */}
-              <div className="flex flex-col xl:flex-row min-h-[540px]">
-                {/* Admin tour step 3 highlights the palette and the canvas, not the properties panel */}
-                <div
-                  data-tour="tour-s2p-decision-props"
-                  className="flex-1 flex flex-col lg:flex-row min-w-0"
-                >
-                  <S2PEditorPalette
-                    connectMode={connectMode}
-                    onToggleConnectMode={() => setConnectMode((prev) => !prev)}
-                    onQuickAddNode={(kind) => handleAddNodeAt(kind)}
-                  />
-
-                  <S2PStageCanvas
+              <FlowEditor
+                editor={editor}
+                nodeErrors={validationErrors.nodeErrors}
+                forcePanelsOpen={Boolean(tourTargetId)}
+                actions={
+                  <>
+                    {discardAsk ? (
+                      <span
+                        role="group"
+                        aria-label="Discard this draft?"
+                        className="inline-flex flex-wrap items-center gap-2 px-3 py-1.5 wc-control"
+                        style={{ border: '1px solid var(--wc-border-strong)', backgroundColor: 'var(--wc-card)' }}
+                      >
+                        <span className="text-[13px]">Discard this draft? The published version stays as it is.</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            closeEditor(true);
+                            setValidationErrors({ stageErrors: [], nodeErrors: {} });
+                          }}
+                          className="px-3 py-1 text-[13px] font-medium wc-btn-primary cursor-pointer"
+                        >
+                          Discard
+                        </button>
+                        <button
+                          type="button"
+                          autoFocus
+                          onClick={() => setDiscardAsk(false)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Escape') setDiscardAsk(false);
+                          }}
+                          className="px-3 py-1 text-[13px] font-medium wc-btn-outline cursor-pointer"
+                        >
+                          Keep editing
+                        </button>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setDiscardAsk(true)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-medium wc-btn-outline cursor-pointer whitespace-nowrap"
+                      >
+                        <span>Discard draft</span>
+                      </button>
+                    )}
+                    <span
+                      data-tour="tour-s2p-save-version"
+                      className="inline-flex flex-wrap items-center gap-2"
+                    >
+                      <button
+                        type="button"
+                        onClick={handleSaveEdit}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-[13px] font-medium wc-btn-primary cursor-pointer whitespace-nowrap"
+                      >
+                        <Save size={15} />
+                        <span>Publish</span>
+                      </button>
+                    </span>
+                  </>
+                }
+                properties={
+                  <S2PEditorProperties
                     stage={draftStage}
-                    isEditing={true}
-                    showWorkings={false}
-                    stepPhases={stepPhases}
-                    selectedViewNodeId={null}
-                    selectedEditNodeId={selectedEditNodeId}
-                    selectedEditConnectorId={selectedEditConnectorId}
-                    nodeErrors={validationErrors.nodeErrors}
-                    connectMode={connectMode}
+                    selectedNode={selectedEditNode}
+                    selectedConnector={selectedEditConnector}
+                    selectedCount={editSelection.nodeIds.length || editSelection.connectorIds.length}
+                    selectedNodeErrors={
+                      selectedEditNode ? validationErrors.nodeErrors[selectedEditNode.id] ?? [] : []
+                    }
                     tourTargetId={tourTargetId}
-                    getCenterDropRef={getCenterDropRef}
-                    onSelectViewNode={() => {}}
-                    onSelectEditNode={(nodeId) => {
-                      setSelectedEditNodeId(nodeId);
-                      if (nodeId) setSelectedEditConnectorId(null);
-                    }}
-                    onSelectEditConnector={(connId) => {
-                      setSelectedEditConnectorId(connId);
-                      if (connId) setSelectedEditNodeId(null);
-                    }}
-                    onMoveNode={handleMoveNode}
+                    onUpdateNode={handleUpdateNode}
                     onDeleteNode={handleDeleteNode}
-                    onCreateConnector={handleCreateConnector}
-                    onDropPaletteNode={(kind, x, y) => handleAddNodeAt(kind, x, y)}
+                    onUpdateConnector={handleUpdateConnector}
+                    onDeleteConnector={handleDeleteConnector}
                   />
-                </div>
-
-                <S2PEditorProperties
-                  stage={draftStage}
-                  selectedNode={selectedEditNode}
-                  selectedConnector={selectedEditConnector}
-                  selectedNodeErrors={
-                    selectedEditNode ? validationErrors.nodeErrors[selectedEditNode.id] ?? [] : []
-                  }
-                  tourTargetId={tourTargetId}
-                  onUpdateNode={handleUpdateNode}
-                  onDeleteNode={handleDeleteNode}
-                  onUpdateConnector={handleUpdateConnector}
-                  onDeleteConnector={handleDeleteConnector}
-                />
-              </div>
-            </>
+                }
+              />
+            </div>
           ) : (
             <div className="p-6 space-y-5">
               {/* View Mode Stage Header */}

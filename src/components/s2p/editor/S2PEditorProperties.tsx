@@ -16,6 +16,8 @@ interface S2PEditorPropertiesProps {
   selectedNode: S2PStageNode | null;
   selectedConnector: S2PStageConnector | null;
   selectedNodeErrors: string[];
+  /** Boxes and connectors selected on the canvas; several show "4 objects selected". */
+  selectedCount?: number;
   tourTargetId?: string;
   onUpdateNode: (nodeId: string, patch: Partial<S2PStageNode>) => void;
   onDeleteNode: (nodeId: string) => void;
@@ -62,6 +64,7 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
   selectedNode,
   selectedConnector,
   selectedNodeErrors,
+  selectedCount = 0,
   tourTargetId,
   onUpdateNode,
   onDeleteNode,
@@ -97,11 +100,8 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
     <aside
       ref={asideRef}
       aria-label="Node and connector properties"
-      className="w-full xl:w-[316px] shrink-0 p-4 space-y-4 border-t xl:border-t-0 xl:border-l overflow-y-auto max-h-[580px]"
-      style={{
-        backgroundColor: 'var(--wc-card)',
-        borderColor: 'var(--wc-border)',
-      }}
+      className="w-full px-4 pb-4 space-y-4"
+      style={{ backgroundColor: 'var(--wc-card)' }}
     >
       {/* NODE SELECTED */}
       {selectedNode && (
@@ -181,6 +181,27 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
               style={inputStyle}
             />
           </label>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={Boolean(selectedNode.compact)}
+            onClick={() => onUpdateNode(selectedNode.id, { compact: !selectedNode.compact })}
+            className="w-full flex items-center justify-between p-2.5 text-[12.5px] font-medium wc-btn-outline cursor-pointer"
+          >
+            <span>Compact</span>
+            <span className="sr-only">{selectedNode.compact ? 'On: the box shows its title only' : 'Off'}</span>
+            <span
+              aria-hidden="true"
+              className="w-9 h-5 rounded-full p-0.5 flex items-center transition-colors"
+              style={{
+                backgroundColor: selectedNode.compact ? 'var(--wc-primary)' : 'var(--wc-border-strong)',
+                justifyContent: selectedNode.compact ? 'flex-end' : 'flex-start',
+              }}
+            >
+              <span className="w-4 h-4 rounded-full" style={{ backgroundColor: 'var(--wc-card)' }} />
+            </span>
+          </button>
 
           <div className="grid grid-cols-3 gap-2">
             <label className="col-span-2 block space-y-1 text-[12.5px]">
@@ -823,15 +844,26 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
         </div>
       )}
 
+      {/* SEVERAL SELECTED */}
+      {!selectedNode && !selectedConnector && selectedCount > 1 && (
+        <div className="space-y-2">
+          <h3 className="font-display text-[17px] font-medium">{selectedCount} objects selected</h3>
+          <p className="text-[13px] leading-relaxed" style={{ color: 'var(--wc-navy-muted)' }}>
+            Drag any of them to move them together. Duplicate or delete them from the bar above the selection, or press Delete.
+          </p>
+          {/* EXTENSION POINT (FE-04): the align and arrange actions for a multiple selection go here. */}
+        </div>
+      )}
+
       {/* NOTHING SELECTED */}
-      {!selectedNode && !selectedConnector && (
+      {!selectedNode && !selectedConnector && selectedCount <= 1 && (
         <div className="space-y-3">
           <div
             className="pb-2.5"
             style={{ borderBottom: '1px solid var(--wc-border)' }}
           >
             <div className="text-[12px] font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
-              Properties
+              This stage
             </div>
             <h3 className="font-display text-[17px] font-medium">
               Stage {stage.stageIndex} · {stage.name}
@@ -839,7 +871,7 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
           </div>
 
           <p className="text-[13px] leading-relaxed" style={{ color: 'var(--wc-navy-muted)' }}>
-            Select any box, diamond, or connector on the canvas to edit its properties, owner, SLA, conditions, or escalation rules.
+            Select a box or a connector on the canvas to edit its owner, service level, conditions or escalation.
           </p>
 
           <div className="grid grid-cols-2 gap-2.5">
@@ -865,9 +897,9 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
             <div className="font-medium" style={{ color: 'var(--wc-navy)' }}>
               Quick tips
             </div>
-            <div>• Drag boxes to reposition them on the stage canvas.</div>
-            <div>• Drag from a right/bottom output dot to a left input dot to connect.</div>
-            <div>• Press Delete or Backspace to remove a selected node or connector.</div>
+            <div>• Drag an object from the left onto the canvas, or click it to add it.</div>
+            <div>• Drag from a dot on any side of a box to another box to connect them.</div>
+            <div>• Drag on empty canvas to select several. Ctrl+Z undoes, Delete removes.</div>
           </div>
         </div>
       )}

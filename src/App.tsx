@@ -65,6 +65,7 @@ import { InboxPage } from './pages/InboxPage';
 import { IntegrationsPage, IntegrationsTabId } from './pages/IntegrationsPage';
 import { LogsPage, type LogChainResult } from './pages/LogsPage';
 import { SourceToPayFlowPage } from './pages/SourceToPayFlowPage';
+import { clearFlowDrafts } from './components/s2p/flowEditor/draftStorage';
 import { withHistoryCase } from './data/s2pPartTimeline';
 import { SupervisorPage } from './pages/SupervisorPage';
 import { SetupDirectoryPage } from './pages/setup/SetupDirectoryPage';
@@ -1648,6 +1649,7 @@ export default function App() {
     try {
       localStorage.removeItem(S2P_VERSIONS_STORAGE_KEY);
       localStorage.removeItem(S2P_LIMITS_CHANGED_KEY);
+      clearFlowDrafts('sample');
     } catch {
       // Ignore storage removal errors
     }
@@ -2546,6 +2548,7 @@ export default function App() {
             onOpenEmployeeProfile={openEmployeeProfile}
             cases={cases}
             onOpenCase={openCasePage}
+            workspaceId={activeWorkspaceId}
           />
         );
       case 's2p-cases':
