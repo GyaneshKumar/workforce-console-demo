@@ -87,8 +87,11 @@ const CheckItem: React.FC<{
       if (gap) {
         // IN-01: the owner of the role accepts the gap on the case in their Inbox; the chip opens it.
         const gapCase = setupItemFor(setup, 'gap', { roleId: gap });
+        // Kiran section 13: a gap that must be filled opens the "propose a holder by hand" request.
+        const fillCase = setupItemFor(setup, 'role-gap', { roleId: gap });
         if (gapCase) action = <SetupCaseChip item={gapCase} personId={personId} />;
-        else waitingNote = acceptGapRefusal(setup, personId, gap);
+        else if (fillCase) action = <SetupCaseChip item={fillCase} personId={personId} className="mt-2.5" />;
+        if (!gapCase) waitingNote = acceptGapRefusal(setup, personId, gap);
       }
     } else if (check.id === 'stop' || check.id === 'dry-run') {
       // IN-01: the stop test and the dry run are requests in the right person's Inbox; the chip opens the case.

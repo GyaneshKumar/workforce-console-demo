@@ -925,6 +925,12 @@ const Translate: React.FC<{
                 <p style={{ color: 'var(--wc-muted)' }}>
                   Blocks sending. The sponsor, {personName(conflictDeciderId())}, decides; the first administrator cannot choose.
                 </p>
+                {cautionedConflictGroups(setup, mapping.conflicts).map(({ groupId, roleId, caution, people }) => (
+                  <p key={groupId} data-testid="conflict-from-caution" style={{ color: 'var(--wc-accent-ink)' }}>
+                    {groupId} gives {roleName(roleId)} to {people} people, and its suggestion was doubtful: {caution.replace(/^check: /, '')}. This conflict comes from that translation, not from a group left
+                    out. Choose &quot;People only, no role&quot; for {groupId} to remove it.
+                  </p>
+                ))}
                 {mapping.conflicts.map((x) => (
                   <ConflictCard key={x.key} setup={setup} personId={personId} conflict={x} onStep={onStep} />
                 ))}
@@ -1181,6 +1187,20 @@ const IamRoles: React.FC<{
 };
 
 /* ---------- Page ---------- */
+
+/**
+ * QA PR 17 (no holder, item 6): a conflict that arises because a group with a doubtful suggestion
+ * (the finance mail list) was translated to a role, said so, with the one change that removes it.
+ */
+function cautionedConflictGroups(setup: SetupState, conflicts: readonly { groupIds: readonly string[] }[]): { groupId: string; roleId: RoleId; caution: string; people: number }[] {
+  const ids = [...new Set(conflicts.flatMap((c) => c.groupIds))];
+  return ids.flatMap((groupId) => {
+    const sug = SETUP_GROUP_SUGGESTIONS[groupId];
+    const roleId = setup.groups[groupId]?.roleId;
+    if (!sug?.caution || !roleId || roleId !== sug.roleId) return [];
+    return [{ groupId, roleId, caution: sug.caution, people: setupMapping(setup).people.filter((p) => p.groupIds.includes(groupId)).length }];
+  });
+}
 
 /** Kiran section 13: one line per role gap, with what to do about it. */
 const GapLines: React.FC<{ lines: string[] }> = ({ lines }) => (

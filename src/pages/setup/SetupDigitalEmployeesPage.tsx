@@ -362,6 +362,15 @@ const RowState: React.FC<{
         <>
           <span className="wc-chip wc-chip-neutral">Not recommended</span>
           {review('Review anyway', false)}
+          {/* QA PR 17 (no holder, item 4): a role with no holder says how it gets one. */}
+          {setup.running && setupRoleHolderIds(setup, rec.roleId).length === 0 && setupItemFor(setup, 'role-gap', { roleId: rec.roleId }) && (
+            <>
+              <span style={muted}>
+                Nobody holds {roleName(rec.roleId)}. The first administrator proposes a holder by hand; once the owner approves, this becomes ready to propose.
+              </span>
+              <SetupCaseChip item={setupItemFor(setup, 'role-gap', { roleId: rec.roleId })} personId={personId} />
+            </>
+          )}
         </>
       );
     case 'designed':
