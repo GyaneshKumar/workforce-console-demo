@@ -2342,7 +2342,7 @@ export default function App() {
       );
     }
     if (firstDayOn && isFirstDayViewPage(currentRoute)) {
-      return <FirstDayPage view={firstDayView(currentRoute, setup, currentUser.id)} onOpenCase={openCasePage} onOpenInbox={() => navigate('inbox')} />;
+      return <FirstDayPage view={firstDayView(currentRoute, setup, currentUser.id, cases)} onOpenCase={openCasePage} onOpenInbox={() => navigate('inbox')} />;
     }
     if (!dayZero || !isDayZeroPage(currentRoute)) return null;
     if (currentRoute === 's2p-cases' && !openCaseId && setupCaseRows.length > 0) {
@@ -2428,6 +2428,7 @@ export default function App() {
                 .map((c) => c.id)}
               waitingCount={waitingCount}
               decidedIds={cases.filter((c) => c.status !== 'Needs a person').map((c) => c.id)}
+              allRecords={cases}
               otherDecisions={[
                 ...(firstDayInbox?.otherDecisions ?? []).map((c) => ({ id: c.id, opens: c.id, title: c.title, raised: raisedLine(c) })),
                 ...(firstDayInbox?.requests ?? []).flatMap((r) => (r.caseId ? [{ id: r.id, opens: r.caseId, title: r.text, raised: requestSentLine(r) }] : [])),

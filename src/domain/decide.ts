@@ -1184,7 +1184,7 @@ const CASE_TYPES: Partial<Record<CaseType, CaseTypeDef>> = {
 export interface OutcomeOnScreen {
   what: string;
   by?: string;
-  /** What follows while a later step remains, in place of "<by> is carrying it out": "Payments are scheduled on their due dates". */
+  /** What follows while a later step remains, in place of "<by> is carrying it out": "Scheduled · paid on their due dates" (Rohan 14.3 point 4). */
   next?: string;
   waitingOn?: { who: string; what: string };
 }
@@ -1215,7 +1215,7 @@ export const OUTCOME_ON_SCREEN: Record<string, OutcomeOnScreen> = {
   'confirm-duplicate': { what: 'duplicate confirmed' },
   'not-a-duplicate': { what: 'invoice posted' },
   // First cycle after go-live (14.1)
-  'confirm-matched-batch': { what: `${BATCH.count} matched invoices confirmed`, next: 'Payments are scheduled on their due dates' },
+  'confirm-matched-batch': { what: `${BATCH.count} matched invoices confirmed`, next: 'Scheduled · paid on their due dates' },
   'send-back-matched-batch': { what: 'questioned invoices asked for', waitingOn: { who: 'the Exceptions analyst', what: 'the invoices you question' } },
   'accept-price-difference': { what: 'price difference accepted', next: 'Paid in the next payment proposal' },
   'ask-for-credit-note': { what: 'credit note asked for', waitingOn: { who: PRICE.supplier, what: 'a credit note' } },

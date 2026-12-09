@@ -6539,7 +6539,7 @@ export function exceptionsCheckedFromNextCycle(state: SetupState): boolean {
 export const NO_EXCEPTIONS_CHECK_REQUEST_ID = 'REQ-EXC-0001';
 
 /**
- * THE one selector of what the first cycle did (14.1, 14.2), read by the Inbox's "First cycle"
+ * THE one selector of what the first cycle did (14.1, 14.2, 14.3), read by the Inbox's "First cycle"
  * card, Home, Process flow, Brief and Ask. Zero and "not run yet" until the first cycle runs: no
  * page shows a result the user did not cause. Every invoice read is accounted for.
  */
@@ -6551,43 +6551,72 @@ export interface FirstCycleSummary {
   matched: { count: number; amount: number };
   /** Match the purchase order; the receipt is not recorded yet. No case yet. */
   waiting: { count: number; amount: number };
-  /** Invoices raised to a person besides the batch (duplicate, exceptions, without a purchase order). */
+  /** Invoices raised to a person one by one besides the batch (duplicate, exceptions, without a purchase order). */
   raised: { count: number; amount: number };
-  /** 14.2: invoices not matched while no digital employee checks exceptions (they stay in the ERP worklist). */
+  /** 14.2 and 14.3: invoices left in the AP team's ERP worklist while no digital employee checks exceptions. */
   notMatched: { count: number; amount: number } | null;
   /** Cases raised for a person. */
   cases: number;
-  /** "41 invoices read · 33 matched · 4 waiting for a receipt · 4 raised to a person". */
+  /** 14.3 point 3: "4 single invoices and 1 batch of 33 matched invoices"; null with no batch. */
+  casesNote: string | null;
+  /** True once a person confirmed the batch of matched invoices. */
+  batchConfirmed: boolean;
+  /** 14.3: "41 invoices read · 33 matched, waiting for one confirmation · ..."; the short form with no digital employee assigned. */
   line: string;
-  /** 14.2: "8 invoices did not match. No digital employee is assigned ..."; null otherwise. */
+  /** 14.3 point 1: "33 invoices matched in the ERP. 8 need attention ..."; null otherwise. */
   notMatchedLine: string | null;
-  /** 14.1: what a first-day touchless rate reads. */
+  /** 14.1: what a first-day touchless rate reads; a dash with no digital employee assigned (14.3 point 2). */
   touchless: string;
+  /** Beside the touchless rate: "No digital employee assigned" when nobody checks exceptions, else null. */
+  touchlessNote: string | null;
   /** What the Invoice stage shows for exceptions: "Manual today" when nobody checks them. */
   exceptions: string;
 }
 
 /** 14.1: a first-day touchless rate, wherever one is shown. */
 export const FIRST_DAY_TOUCHLESS = '0% · proposes only';
+/** 14.3 point 2: a figure no digital employee produced reads as a dash. [decide] An en dash, as em-dashes are banned in copy. */
+export const NO_FIGURE = '–';
+export const NO_EXCEPTIONS_EMPLOYEE = 'No digital employee assigned';
 
-export function firstCycleSummary(state: SetupState): FirstCycleSummary {
+/** The outcome that confirms the batch of matched invoices. */
+export const CONFIRM_BATCH_OUTCOME_ID = 'confirm-matched-batch';
+
+/** 14.3 point 1: the 8 left in the ERP worklist, by group (4 waiting, 2 not matched, 1 likely duplicate, 1 without a purchase order). */
+function worklistGroups(): string {
+  const notMatched = [FC.priceDifference, FC.shortReceipt].length;
+  return `${FC.waiting.count} wait for a receipt, ${notMatched} did not match, ${FC.duplicate.count} is a likely duplicate and 1 has no purchase order`;
+}
+
+export function firstCycleSummary(
+  state: SetupState,
+  /** The workspace's case records, to know whether the batch was confirmed (14.3 point 3). */
+  records: readonly Pick<OperationalCase, 'id' | 'decidedOutcomeId'>[] = [],
+): FirstCycleSummary {
   const ran = state.goLive.firstCycleRan;
   const checked = exceptionsChecked(state);
+  const fromNext = exceptionsCheckedFromNextCycle(state);
   const exceptionsAssignment = workingAssignments(state).find((a) => a.employeeId === EXCEPTIONS_EMPLOYEE_ID);
   const exceptionsMode = exceptionsAssignment ? assignmentMode(exceptionsAssignment).mode : 'proposes-only';
   const cases = firstDayCases(state);
   const zero = { count: 0, amount: 0 };
   const matched = ran ? { count: FC.matched.count, amount: FC.matched.amount } : zero;
   const raisedCases = cases.filter((c) => c.id !== FC.matched.caseId);
+  const hasBatch = cases.some((c) => c.id === FC.matched.caseId);
   const raised = ran && checked ? { count: raisedCases.reduce((n, c) => n + c.invoices, 0), amount: raisedCases.reduce((n, c) => n + c.amount, 0) } : zero;
   const waiting = ran && checked ? { count: FC.waiting.count, amount: FC.waiting.amount } : zero;
   const notMatched = ran && !checked ? { count: FIRST_CYCLE_NOT_MATCHED, amount: FC.total - FC.matched.amount } : null;
   const read = ran ? FC.read : 0;
+  const batchConfirmed = hasBatch && records.some((r) => r.id === FC.matched.caseId && r.decidedOutcomeId === CONFIRM_BATCH_OUTCOME_ID);
+  // [decide] Once confirmed, "33 matched and confirmed" (14.3 point 3 asks only that the line stays true).
+  const matchedText = batchConfirmed ? `${matched.count} matched and confirmed` : `${matched.count} matched, waiting for one confirmation`;
   const line = !ran
     ? 'The first cycle has not run yet: 0 invoices read.'
     : notMatched
-      ? `${read} invoices read · ${matched.count} matched · ${notMatched.count} did not match, manual today`
-      : `${read} invoices read · ${matched.count} matched · ${waiting.count} waiting for a receipt · ${raised.count} raised to a person`;
+      ? fromNext
+        ? `${matched.count} matched in the ERP · ${notMatched.count} in the AP team's ERP worklist · the Exceptions analyst starts at the next cycle`
+        : `${matched.count} matched in the ERP · ${notMatched.count} in the AP team's ERP worklist · no digital employee assigned`
+      : `${read} invoices read · ${matchedText} · ${waiting.count} waiting for a receipt · ${raised.count} raised one by one`;
   return {
     ran,
     read,
@@ -6597,40 +6626,58 @@ export function firstCycleSummary(state: SetupState): FirstCycleSummary {
     raised,
     notMatched,
     cases: cases.length,
+    casesNote: hasBatch ? `${raisedCases.length} single invoice${raisedCases.length === 1 ? '' : 's'} and 1 batch of ${FC.matched.count} matched invoices` : null,
+    batchConfirmed,
     line,
     notMatchedLine: notMatched
-      ? exceptionsCheckedFromNextCycle(state)
-        ? `${notMatched.count} invoices did not match. They stay in the AP team's worklist in the ERP today; the Exceptions analyst, approved after this cycle, checks exceptions from the next cycle.`
-        : `${notMatched.count} invoices did not match. No digital employee is assigned to check exceptions, so they stay in the AP team's worklist in the ERP, as before.`
+      ? fromNext
+        ? `${matched.count} invoices matched in the ERP. ${notMatched.count} need attention and stay in the AP team's worklist in the ERP today: ${worklistGroups()}. The Exceptions analyst, approved after this cycle, checks them from the next cycle.`
+        : `${matched.count} invoices matched in the ERP. ${notMatched.count} need attention and stay in the AP team's worklist in the ERP, as before: ${worklistGroups()}. No digital employee is assigned to check them.`
       : null,
     // One selector for the mode (assignmentMode, as the Digital employees list reads it). The first-day
-    // rate "0% · proposes only" is shown only while it is still true.
-    touchless: !ran ? 'Not run yet' : exceptionsMode === 'acts-within-limits' ? 'Not measured yet since the move-up' : FIRST_DAY_TOUCHLESS,
+    // rate "0% · proposes only" is shown only while it is still true; a dash with no digital employee (14.3 point 2).
+    touchless: !ran ? 'Not run yet' : notMatched ? NO_FIGURE : exceptionsMode === 'acts-within-limits' ? 'Not measured yet since the move-up' : FIRST_DAY_TOUCHLESS,
+    touchlessNote: ran && notMatched ? (fromNext ? 'The Exceptions analyst starts at the next cycle' : NO_EXCEPTIONS_EMPLOYEE) : null,
     exceptions: checked
       ? exceptionsMode === 'acts-within-limits' ? 'Exceptions analyst · acts within limits' : 'Exceptions analyst · proposes only'
-      : exceptionsCheckedFromNextCycle(state)
+      : fromNext
         ? 'Manual today · the Exceptions analyst starts at the next cycle'
         : 'Manual today',
   };
+}
+
+/** One figure on the "First cycle" card, Home, Process flow, Brief and Ask: a count, or a dash with its note. */
+export interface FirstCycleFigure {
+  label: string;
+  value: number | string;
+  note?: string;
 }
 
 /**
  * What the first cycle did, as figures on the "First cycle" card, Home, Process flow, Brief and
  * Ask, from `firstCycleSummary`. Zero until the first cycle runs. Placeholder figures (D5).
  */
-export function firstCycleFigures(state: SetupState): { label: string; value: number }[] {
-  const s = firstCycleSummary(state);
+export function firstCycleFigures(state: SetupState, records: readonly Pick<OperationalCase, 'id' | 'decidedOutcomeId'>[] = []): FirstCycleFigure[] {
+  const s = firstCycleSummary(state, records);
+  const casesFigure: FirstCycleFigure = { label: 'Cases raised for a person', value: s.cases, ...(s.casesNote ? { note: s.casesNote } : {}) };
+  if (s.notMatched) {
+    // 14.3 point 2: the ERP's own three-way match matched them; no digital employee is credited.
+    return [
+      { label: 'Invoices read', value: s.read },
+      { label: 'Matched in the ERP', value: s.matched.count },
+      { label: "In the AP team's ERP worklist", value: s.notMatched.count },
+      { label: 'Matched without a person', value: NO_FIGURE, note: s.touchlessNote ?? NO_EXCEPTIONS_EMPLOYEE },
+      casesFigure,
+    ];
+  }
   return [
     { label: 'Invoices read', value: s.read },
-    { label: 'Matched', value: s.matched.count },
-    ...(s.notMatched
-      ? [{ label: 'Did not match, manual today', value: s.notMatched.count }]
-      : [
-          { label: 'Waiting for a receipt', value: s.waiting.count },
-          { label: 'Raised to a person', value: s.raised.count },
-        ]),
-    { label: 'Cases raised for a person', value: s.cases },
-    { label: 'Written to any system', value: 0 },
+    { label: s.batchConfirmed ? 'Matched and confirmed' : 'Matched, waiting for one confirmation', value: s.matched.count },
+    { label: 'Waiting for a receipt', value: s.waiting.count },
+    { label: 'Raised one by one', value: s.raised.count },
+    casesFigure,
+    // [decide] "Written without a person": in "proposes only" nothing is written until a person decides.
+    { label: 'Written without a person', value: 0 },
   ];
 }
 

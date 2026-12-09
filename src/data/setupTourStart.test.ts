@@ -165,7 +165,7 @@ describe('a role filled after Digital employees closed (QA no-holder 3, item 2)'
     const f = Object.fromEntries(firstCycleFigures(without).map((x) => [x.label, x.value]));
     if (!s.goLive.firstCycleRan) return;
     // 14.2: 33 matched plus 8 that did not match, left in the ERP worklist; no case is raised.
-    expect(f['Matched'] + f['Did not match, manual today']).toBe(f['Invoices read']);
+    expect(Number(f['Matched in the ERP']) + Number(f["In the AP team's ERP worklist"])).toBe(f['Invoices read']);
     expect(f['Cases raised for a person']).toBe(0);
   });
 });

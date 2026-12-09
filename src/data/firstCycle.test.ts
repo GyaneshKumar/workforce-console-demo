@@ -50,11 +50,21 @@ describe('every invoice of the first cycle is accounted for (14.1)', () => {
     expect(f.matched.count + f.waiting.count + f.raised.count).toBe(41);
     expect(f.matched.amount + f.waiting.amount + f.raised.amount).toBe(146_810);
     expect(f.amount).toBe(146_810);
-    expect(f.line).toBe('41 invoices read · 33 matched · 4 waiting for a receipt · 4 raised to a person');
+    expect(f.line).toBe('41 invoices read · 33 matched, waiting for one confirmation · 4 waiting for a receipt · 4 raised one by one');
     expect(f.touchless).toBe('0% · proposes only');
     const figures = Object.fromEntries(firstCycleFigures(s).map((x) => [x.label, x.value]));
-    expect(figures['Matched'] + figures['Waiting for a receipt'] + figures['Raised to a person']).toBe(figures['Invoices read']);
+    expect(Number(figures['Matched, waiting for one confirmation']) + Number(figures['Waiting for a receipt']) + Number(figures['Raised one by one'])).toBe(figures['Invoices read']);
+    // 14.3 point 3: invoices and cases are different counts; 4 + 1 = 5 cases.
     expect(figures['Cases raised for a person']).toBe(5);
+    expect(firstCycleFigures(s).find((x) => x.label === 'Cases raised for a person')?.note).toBe('4 single invoices and 1 batch of 33 matched invoices');
+  });
+
+  it('stays true once the batch is confirmed (14.3 point 3)', () => {
+    const confirmed = firstCycleSummary(s, [{ id: 'S2P-0002', decidedOutcomeId: 'confirm-matched-batch' }]);
+    expect(confirmed.line).toBe('41 invoices read · 33 matched and confirmed · 4 waiting for a receipt · 4 raised one by one');
+    expect(firstCycleFigures(s, [{ id: 'S2P-0002', decidedOutcomeId: 'confirm-matched-batch' }]).map((x) => x.label)).toContain('Matched and confirmed');
+    // Sent back is not a confirmation.
+    expect(firstCycleSummary(s, [{ id: 'S2P-0002', decidedOutcomeId: 'send-back-matched-batch' }]).batchConfirmed).toBe(false);
   });
 
   it('is zero and not run yet before the first cycle', () => {
@@ -140,7 +150,7 @@ describe('every invoice of the first cycle is accounted for (14.1)', () => {
           expect(screen.state).toBe('Being carried out');
           expect(screen.text).toBe(`Decided: ${words.what} · ${words.next}`);
         } else expect(screen.text).toBe(`Decided: ${words.what} · closed`);
-        if (o.id === 'confirm-matched-batch') expect(screen.text).toBe('Decided: 33 matched invoices confirmed · Payments are scheduled on their due dates');
+        if (o.id === 'confirm-matched-batch') expect(screen.text).toBe('Decided: 33 matched invoices confirmed · Scheduled · paid on their due dates');
         expect(r.events.some((e) => e.logEvent.includes(id))).toBe(true);
         const steps = stepLine({ status: after.status, decidingRoleId: after.decidingRoleId, laterSteps: getCaseDetail(id)?.laterSteps, decidedOutcomeId: o.id });
         expect(steps).toHaveLength(5);

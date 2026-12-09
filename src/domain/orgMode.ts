@@ -5,6 +5,7 @@ import {
   firstCycleFigures,
   firstCycleSummary,
   type FirstCycleSummary,
+  type FirstCycleFigure,
   firstDayCases,
   setupClockLabel,
   setupDayLabel,
@@ -241,14 +242,14 @@ export interface FirstDayView {
   /** Cases raised since go-live. */
   cases: { id: string; title: string; line: string }[];
   /** Figures since go-live: zero until the first cycle runs. */
-  figures: { label: string; value: number }[];
+  figures: FirstCycleFigure[];
   /**
    * Rohan 14.1 and 14.2: the first cycle's summary line, from the one selector (`firstCycleSummary`),
    * on Home, Flow, Brief and Ask; null where the page shows no figures.
    */
   cycle: FirstCycleSummary | null;
   /** Home: the Invoice stage, with what checks exceptions ("Manual today" when nobody does, 14.2). */
-  invoiceStage: { label: string; value: string }[] | null;
+  invoiceStage: { label: string; value: string; note?: string }[] | null;
 }
 
 /** Which first-day content each page shows. */
@@ -270,7 +271,13 @@ const FIRST_DAY_SECTIONS: Record<DayZeroPageId, { people?: boolean; employees?: 
   'people-changes': {},
 };
 
-export function firstDayView(page: DayZeroPageId, setup: SetupState, viewerId: string): FirstDayView {
+export function firstDayView(
+  page: DayZeroPageId,
+  setup: SetupState,
+  viewerId: string,
+  /** The workspace's case records: the summary says once the batch is confirmed (14.3 point 3). */
+  records: readonly Pick<OperationalCase, 'id' | 'decidedOutcomeId'>[] = [],
+): FirstDayView {
   const date = setupDayLabel(setup);
   // The go-live day is one value, whatever day the set-up clock reads now.
   const goLiveDay = setupGoLiveDayLabel(setup) ?? FIRST_DAY_LABEL;
@@ -341,8 +348,8 @@ export function firstDayView(page: DayZeroPageId, setup: SetupState, viewerId: s
     });
   }
   const cases = firstDayCases(setup).map((c) => ({ id: c.id, title: c.question, line: `${c.kind} · raised ${goLiveDay}, ${c.raisedAt}` }));
-  const figures = firstCycleFigures(setup);
-  const summary = firstCycleSummary(setup);
+  const figures = firstCycleFigures(setup, records);
+  const summary = firstCycleSummary(setup, records);
   const shown = {
     people: sections.people ? people : [],
     employees: sections.employees ? employees : [],
@@ -368,7 +375,7 @@ export function firstDayView(page: DayZeroPageId, setup: SetupState, viewerId: s
         ? [
             { label: 'Invoice stage', value: summary.ran ? 'Live since go-live, first cycle run' : 'Live since go-live, first cycle not run yet' },
             { label: 'Exceptions', value: summary.exceptions },
-            { label: 'Touchless rate', value: summary.touchless },
+            { label: 'Touchless rate', value: summary.touchless, ...(summary.touchlessNote ? { note: summary.touchlessNote } : {}) },
           ]
         : null,
   };
