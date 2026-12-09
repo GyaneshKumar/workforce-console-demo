@@ -63,6 +63,15 @@ describe('auto arrange: walking the flow', () => {
   });
 });
 
+describe('auto arrange: labels stay readable', () => {
+  it('left to right, a labelled connector gets room for its label between the boxes', () => {
+    const { stage, sizes } = tangled();
+    stage.connectors = stage.connectors.map((c) => (c.id === 'c2' ? { ...c, label: 'captured invoice' } : c));
+    const { stage: out } = arrangeStage(stage, sizes, 'LR');
+    expect(at(out, 'D').x - (at(out, 'A').x + sizes.A.w)).toBeGreaterThanOrEqual(ARRANGE_GAP_ACROSS * 2);
+  });
+});
+
 describe('auto arrange: left to right', () => {
   const { stage, sizes } = tangled();
   const { stage: out, moved } = arrangeStage(stage, sizes, 'LR');

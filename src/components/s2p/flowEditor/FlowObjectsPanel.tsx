@@ -245,11 +245,15 @@ export const FlowObjectsPanel: React.FC<FlowObjectsPanelProps> = ({
 
   if (collapsed) {
     return (
-      <aside aria-label="Objects" data-tour="tour-s2p-editor-palette" className="fe-objects is-collapsed">
-        <button type="button" className="fe-icon-btn" onClick={onToggleCollapsed} title="Show objects" aria-label="Show objects">
-          <ChevronsRight size={16} />
-        </button>
-      </aside>
+      <ObjectsRail
+        groups={groups}
+        onExpand={onToggleCollapsed}
+        onItemPointerDown={onItemPointerDown}
+        onActivateItem={onActivateItem}
+        suppressClick={suppressClick}
+        refusal={refusal}
+        onCloseRefusal={() => setRefusal(null)}
+      />
     );
   }
 
@@ -417,12 +421,87 @@ export const FlowObjectsPanel: React.FC<FlowObjectsPanelProps> = ({
   );
 };
 
+/**
+ * "Objects" collapsed (lead review, 9 December): a 48 px rail, one icon per object that can be
+ * added, grouped as in the list, each with its name as a tooltip. Icons drag onto the canvas or
+ * click to add, as the rows do. The top button opens the full list.
+ */
+const ObjectsRail: React.FC<{
+  groups: FlowObjectGroup[];
+  onExpand: () => void;
+  onItemPointerDown: (item: FlowObjectItem, e: React.PointerEvent) => void;
+  onActivateItem: (item: FlowObjectItem) => void;
+  suppressClick: React.MutableRefObject<boolean>;
+  refusal: string | null;
+  onCloseRefusal: () => void;
+}> = ({ groups, onExpand, onItemPointerDown, onActivateItem, suppressClick, refusal, onCloseRefusal }) => {
+  const [tip, setTip] = useState<{ text: string; top: number; left: number } | null>(null);
+  const railRef = useRef<HTMLElement>(null);
+  const showTip = (text: string, el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    setTip({ text, top: r.top + r.height / 2, left: r.right + 10 });
+  };
+  const hideTip = () => setTip(null);
+  const tipProps = (text: string) => ({
+    onPointerEnter: (e: React.PointerEvent<HTMLElement>) => showTip(text, e.currentTarget),
+    onPointerLeave: hideTip,
+    onFocus: (e: React.FocusEvent<HTMLElement>) => showTip(text, e.currentTarget),
+    onBlur: hideTip,
+  });
+  const visible = groups.filter((g) => g.items.length > 0);
+  return (
+    <aside ref={railRef} aria-label="Objects" data-tour="tour-s2p-editor-palette" className="fe-objects is-collapsed">
+      <button type="button" className="fe-icon-btn fe-rail-expand" onClick={onExpand} aria-label="Show objects" {...tipProps('Show objects')}>
+        <ChevronsRight size={16} />
+      </button>
+      <div className="fe-rail-list" onScroll={hideTip}>
+        {visible.map((group) => (
+          <div key={group.id} className="fe-rail-group" role="group" aria-label={group.title}>
+            {group.items.map((item) => {
+              const tone = GROUP_TONE[group.id] ?? 'ink';
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`fe-rail-item fe-obj-icon fe-obj-tone-${tone} ${item.initials ? 'is-avatar' : ''}`}
+                  aria-label={`${item.name}: ${bare(item.line)}`}
+                  onPointerDown={(e) => {
+                    hideTip();
+                    onItemPointerDown(item, e);
+                  }}
+                  onClick={() => {
+                    if (suppressClick.current) return;
+                    onActivateItem(item);
+                  }}
+                  {...tipProps(item.name)}
+                >
+                  <ItemIcon item={item} />
+                </button>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+      {tip && (
+        <div className="fe-rail-tip" role="tooltip" style={{ top: tip.top, left: tip.left }}>
+          {tip.text}
+        </div>
+      )}
+      <div className="sr-only" role="status">
+        {refusal ?? ''}
+      </div>
+      {refusal && <RefusalToast message={refusal} onClose={onCloseRefusal} anchor={railRef.current} />}
+    </aside>
+  );
+};
+
 /** A refused drop, said at the foot of the canvas where the eye is (or of the list when no canvas). */
 const RefusalToast: React.FC<{ message: string; onClose: () => void; anchor: HTMLElement | null }> = ({ message, onClose, anchor }) => {
-  const canvas = anchor?.closest('.fe-root')?.querySelector<HTMLElement>('.fe-canvas') ?? null;
+  const canvas = (anchor?.closest('.fe-root') ?? document).querySelector<HTMLElement>('.fe-canvas');
   const rect = canvas?.getBoundingClientRect();
+  // Bottom left of the canvas, where the toasts are: clear of the minimap at the bottom right.
   const style: React.CSSProperties = rect
-    ? { left: rect.left + rect.width / 2, top: Math.min(rect.bottom, window.innerHeight) - 16 }
+    ? { left: rect.left + 16, top: Math.min(rect.bottom, window.innerHeight) - 16, transform: 'translate(0, -100%)' }
     : { left: '50%', bottom: 24 };
   return createPortal(
     <div className="fe-obj-refusal" style={style} aria-hidden="true">

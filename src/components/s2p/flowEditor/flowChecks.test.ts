@@ -54,6 +54,17 @@ describe('runFlowChecks: things to fix', () => {
     expect(runFlowChecks(draft, published(1), ctxFor(sampleSetup())).blocking).toEqual([]);
   });
 
+  it('counts a decision with no outgoing arrows once per missing outcome, not also as "leads nowhere"', () => {
+    const draft = copy(published(5));
+    const decision = { ...draft.nodes[0], id: 'node-5-dec', code: '5.9', title: 'Approve this?', nodeKind: 'decision' as const, objectKind: 'approval-gate' as const, isStageStart: false, outcomes: ['approved', 'returned'] };
+    draft.nodes.push(decision);
+    draft.connectors.push({ ...draft.connectors[0], id: 'c-in-dec', sourceId: draft.nodes[0].id, targetId: decision.id, label: 'to decide' });
+    const r = runFlowChecks(draft, published(5), ctxFor(sampleSetup()));
+    const onIt = r.blocking.filter((i) => i.nodeId === decision.id).map((i) => i.ruleId);
+    expect(onIt).toContain('V7');
+    expect(onIt).not.toContain('V2');
+  });
+
   it('a new error blocks, on the box it is about', () => {
     const draft = copy(published(5));
     const lone = { ...draft.nodes[0], id: 'node-5-lone', code: '5.9', title: 'Lonely step', isStageStart: false };

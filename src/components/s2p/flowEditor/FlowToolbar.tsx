@@ -43,13 +43,14 @@ const ROUTING_ICON: Record<S2PConnectorRouting, LucideIcon> = {
  * share). One line at every width from 1024 up:
  * - full: every button named.
  * - compact: Undo, Redo, Select, Pan, Snap, Minimap, Align and the connector style as icons
- *   (their name is the tooltip); "Saved 10:42".
+ *   (their name is the tooltip).
  * - tight: "Auto arrange" and "Discard draft" as icons too; zoom in and out, Snap to grid and
- *   Minimap move into the zoom menu; the save state is an icon with its words as the tooltip.
+ *   Minimap move into the zoom menu.
+ * The save state is in the top bar's version line (DraftSaveState), not in the toolbar.
  */
 export type ToolbarDensity = 'full' | 'compact' | 'tight';
-const FULL_MIN_PX = 1600;
-const COMPACT_MIN_PX = 1080;
+const FULL_MIN_PX = 1400;
+const COMPACT_MIN_PX = 1000;
 
 export const ToolbarDensityContext = createContext<ToolbarDensity>('full');
 export const useToolbarDensity = (): ToolbarDensity => useContext(ToolbarDensityContext);
@@ -68,8 +69,10 @@ interface FlowToolbarProps {
   onSnap: (on: boolean) => void;
   minimap: boolean;
   onMinimap: (on: boolean) => void;
-  /** Right side: the page's "Discard draft", version history and "Publish". */
+  /** Right side: the page's "Discard draft" and "Publish". */
   actions: React.ReactNode;
+  /** More tools after "Undo" and "Redo" (the page's "Reset to default"). */
+  extraTools?: React.ReactNode;
 }
 
 /**
@@ -77,13 +80,30 @@ interface FlowToolbarProps {
  * "Auto arrange", "Align" · connector style · zoom "−", "100%", "+" · "Snap to grid", "Minimap".
  * At the right: the save state, the "things to fix" chip (ToolbarStatus) and the page's actions.
  */
-export const FlowToolbar: React.FC<FlowToolbarProps> = ({ editor, tool, onTool, snap, onSnap, minimap, onMinimap, actions }) => {
+/**
+ * The draft's save state, for the top bar's version line: "Draft saved 10:42", "Saving…",
+ * "No changes yet", or "Not kept" for the guided tour's draft.
+ */
+export const DraftSaveState: React.FC<{ editor: EditorStore }> = ({ editor }) => {
+  const save = useEditorState(editor, (s) => s.save);
+  const text =
+    save.state === 'off' ? 'Draft not kept' : save.state === 'saving' ? 'Saving…' : save.savedAt ? `Draft saved ${save.savedAt}` : 'No changes yet';
+  const tip = save.state === 'off' ? 'The guided tour’s draft is not kept' : undefined;
+  const Icon = save.state === 'off' ? CloudOff : save.state === 'saving' ? Loader2 : Check;
+  return (
+    <span className={`fe-save-status is-${save.state}`} aria-live="polite" title={tip}>
+      <Icon size={12} aria-hidden="true" className={save.state === 'saving' ? 'fe-spin' : undefined} />
+      {text}
+    </span>
+  );
+};
+
+export const FlowToolbar: React.FC<FlowToolbarProps> = ({ editor, tool, onTool, snap, onSnap, minimap, onMinimap, actions, extraTools }) => {
   const rf = useReactFlow<BoxNode, ConnectorEdge>();
   const zoom = useStore((s) => s.transform[2]);
   const undoLabel = useEditorState(editor, (s) => s.undoLabel);
   const redoLabel = useEditorState(editor, (s) => s.redoLabel);
   const routing = useEditorState(editor, (s) => s.defaultRouting);
-  const save = useEditorState(editor, (s) => s.save);
 
   const barRef = useRef<HTMLDivElement>(null);
   const [density, setDensity] = useState<ToolbarDensity>('full');
@@ -112,19 +132,6 @@ export const FlowToolbar: React.FC<FlowToolbarProps> = ({ editor, tool, onTool, 
   const pct = Math.round(zoom * 100);
   const undoTip = undoLabel ? `Undo: ${undoLabel}` : 'Nothing to undo';
   const redoTip = redoLabel ? `Redo: ${redoLabel}` : 'Nothing to redo';
-
-  const status =
-    save.state === 'off'
-      ? 'Draft · not saved'
-      : save.state === 'saving'
-        ? 'Saving…'
-        : save.savedAt
-          ? `Draft · saved ${save.savedAt}`
-          : 'Draft · no changes';
-  const shortStatus =
-    save.state === 'off' ? 'Not saved' : save.state === 'saving' ? 'Saving…' : save.savedAt ? `Saved ${save.savedAt}` : 'No changes';
-  const statusTip = save.state === 'off' ? 'The guided tour’s draft is not kept' : status;
-  const StatusIcon = save.state === 'off' ? CloudOff : save.state === 'saving' ? Loader2 : Check;
 
   const RoutingIcon = ROUTING_ICON[routing];
   const zoomItems: MenuItem[] = [
@@ -159,6 +166,7 @@ export const FlowToolbar: React.FC<FlowToolbarProps> = ({ editor, tool, onTool, 
             <Redo2 size={15} aria-hidden="true" />
             {named && <span className="fe-tb-label">Redo</span>}
           </button>
+          {extraTools}
           <span className="fe-tb-sep" aria-hidden="true" />
           <div className="fe-segment" role="radiogroup" aria-label="Tool">
             <button
@@ -251,15 +259,6 @@ export const FlowToolbar: React.FC<FlowToolbarProps> = ({ editor, tool, onTool, 
           )}
         </div>
         <div className="fe-toolbar-right">
-          {tight ? (
-            <span className={`fe-save-status is-icon is-${save.state}`} data-tip={statusTip} tabIndex={0} aria-label={status}>
-              <StatusIcon size={15} aria-hidden="true" className={save.state === 'saving' ? 'fe-spin' : undefined} />
-            </span>
-          ) : (
-            <span className="fe-save-status" aria-live="polite" title={statusTip}>
-              {named ? status : shortStatus}
-            </span>
-          )}
           <ToolbarStatus editor={editor} />
           {actions}
         </div>

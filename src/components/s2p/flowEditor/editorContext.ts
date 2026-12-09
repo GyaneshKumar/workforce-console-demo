@@ -16,3 +16,13 @@ export function useFlowEditorContext(): FlowEditorContextValue {
   if (!value) throw new Error('FlowEditorContext is missing: render boxes inside FlowEditor.');
   return value;
 }
+
+/**
+ * Pixels at the right of the canvas covered by the docked "Properties" panel while it is open.
+ * The floating bars and the opening view keep clear of it.
+ */
+export const CanvasInsetContext = createContext<number>(0);
+
+export function useCanvasInsetRight(): number {
+  return useContext(CanvasInsetContext);
+}
