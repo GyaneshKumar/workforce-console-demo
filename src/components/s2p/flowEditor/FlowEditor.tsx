@@ -37,6 +37,8 @@ interface FlowEditorProps {
   narrowView?: React.ReactNode;
   /** FE-05 load failure: the kept draft could not be read. The canvas is covered until one is chosen. */
   loadFailed?: { onRetry: () => void; onOpenPublished: () => void } | null;
+  /** FE-06 "Ask to enable" in "Objects"; the link shows only when given. */
+  onAskToEnable?: (employeeId: string) => void;
 }
 
 interface EditorPrefs {
@@ -119,6 +121,7 @@ const FlowEditorInner: React.FC<FlowEditorProps> = ({
   forcePanelsOpen,
   publishedStage,
   loadFailed,
+  onAskToEnable,
 }) => {
   const rf = useReactFlow<BoxNode, ConnectorEdge>();
   const [prefs, setPrefs] = useState<EditorPrefs>(loadPrefs);
@@ -216,7 +219,6 @@ const FlowEditorInner: React.FC<FlowEditorProps> = ({
             onSnap={(snap) => updatePrefs({ snap })}
             minimap={prefs.minimap}
             onMinimap={(minimap) => updatePrefs({ minimap })}
-            nodeErrors={nodeErrors}
             actions={actions}
           />
         </div>
@@ -235,6 +237,7 @@ const FlowEditorInner: React.FC<FlowEditorProps> = ({
                 onItemPointerDown={onItemPointerDown}
                 onActivateItem={onActivateItem}
                 suppressClick={suppressClick}
+                onAskToEnable={onAskToEnable}
               />
               <FlowCanvas
                 editor={editor}

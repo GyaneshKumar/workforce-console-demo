@@ -10,6 +10,8 @@ import {
   S2PStageNode,
   S2PStageWorkflow,
 } from '../../../data/s2pStageWorkflows';
+import { objectKindName } from '../../../data/flowObjects';
+import { NotEnabledBand, ObjectFields } from '../flowEditor/ObjectFields';
 
 const CONNECTOR_ROUTINGS: { id: 'curved' | 'right-angled' | 'straight'; label: string }[] = [
   { id: 'curved', label: 'Curved' },
@@ -118,14 +120,16 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
           >
             <div className="min-w-0">
               <div className="text-[12px] font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
-                {selectedNode.nodeKind === 'process'
+                {selectedNode.objectKind
+                  ? objectKindName(selectedNode.objectKind)
+                  : selectedNode.nodeKind === 'process'
                   ? 'Process step'
                   : selectedNode.nodeKind === 'decision'
                     ? 'Decision'
                     : selectedNode.nodeKind === 'approval'
                       ? 'Approval'
-                      : 'Invoke digital employee'}{' '}
-                · {selectedNode.code}
+                      : 'Invoke digital employee'}
+                {selectedNode.code ? ` · ${selectedNode.code}` : ''}
               </div>
               <h3 className="font-display text-[17px] font-medium leading-snug wc-wrap-anywhere">
                 {selectedNode.title || 'Untitled step'}
@@ -160,6 +164,8 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
               ))}
             </div>
           )}
+
+          <NotEnabledBand node={selectedNode} stage={stage} onUpdateNode={onUpdateNode} />
 
           {/* Common fields for ALL nodes: name, short description, owner, SLA */}
           <label className="block space-y-1 text-[12.5px]">
@@ -209,6 +215,10 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
             </span>
           </button>
 
+          {/* A box made from the "Objects" list asks for its own fields (Rohan 15.1); older boxes keep theirs. */}
+          {selectedNode.objectKind && <ObjectFields node={selectedNode} stage={stage} onUpdateNode={onUpdateNode} />}
+
+          {!selectedNode.objectKind && (
           <div className="grid grid-cols-3 gap-2">
             <label className="col-span-2 block space-y-1 text-[12.5px]">
               <span className="font-medium block" style={{ color: 'var(--wc-navy-muted)' }}>
@@ -249,9 +259,10 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
               />
             </label>
           </div>
+          )}
 
           {/* PROCESS STEP SPECIFIC */}
-          {selectedNode.nodeKind === 'process' && (
+          {!selectedNode.objectKind && selectedNode.nodeKind === 'process' && (
             <div
               className="pt-2.5 space-y-3"
               style={{ borderTop: '1px solid var(--wc-border)' }}
@@ -380,7 +391,7 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
           )}
 
           {/* INVOKE DIGITAL EMPLOYEE SPECIFIC */}
-          {selectedNode.nodeKind === 'invoke-digital' && (
+          {!selectedNode.objectKind && selectedNode.nodeKind === 'invoke-digital' && (
             <div
               className="pt-2.5 space-y-3"
               style={{ borderTop: '1px solid var(--wc-border)' }}
@@ -451,7 +462,7 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
           )}
 
           {/* DECISION SPECIFIC */}
-          {selectedNode.nodeKind === 'decision' && (
+          {!selectedNode.objectKind && selectedNode.nodeKind === 'decision' && (
             <div
               className="pt-2.5 space-y-3"
               style={{ borderTop: '1px solid var(--wc-border)' }}
@@ -591,7 +602,7 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
           )}
 
           {/* APPROVAL SPECIFIC */}
-          {selectedNode.nodeKind === 'approval' && (
+          {!selectedNode.objectKind && selectedNode.nodeKind === 'approval' && (
             <div
               ref={approvalSectionRef}
               data-tour="tour-s2p-approval-props"

@@ -25,8 +25,6 @@ interface FlowToolbarProps {
   onSnap: (on: boolean) => void;
   minimap: boolean;
   onMinimap: (on: boolean) => void;
-  /** Validation problems per box id, for the "things to fix" chip. */
-  nodeErrors: Record<string, string[]>;
   /** Right side: the page's "Discard draft", version history and "Publish". */
   actions: React.ReactNode;
 }
@@ -45,7 +43,6 @@ export const FlowToolbar: React.FC<FlowToolbarProps> = ({
   onSnap,
   minimap,
   onMinimap,
-  nodeErrors,
   actions,
 }) => {
   const rf = useReactFlow<BoxNode, ConnectorEdge>();
@@ -171,7 +168,7 @@ export const FlowToolbar: React.FC<FlowToolbarProps> = ({
         >
           {status}
         </span>
-        <ToolbarStatus editor={editor} nodeErrors={nodeErrors} />
+        <ToolbarStatus editor={editor} />
         {actions}
       </div>
     </div>

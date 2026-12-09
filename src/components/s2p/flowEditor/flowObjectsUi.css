@@ -1,0 +1,520 @@
+/*
+ * Flow editor: the rich "Objects" list, "Things to fix", and the box states for problems and
+ * digital employees that are not enabled (Iris FE-02, FE-05, FE-06). Tokens only.
+ */
+
+/* ---------- Objects ---------- */
+.fe-objects-rich .fe-search {
+  position: relative;
+}
+.fe-search-key {
+  flex-shrink: 0;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--wc-line-strong);
+  border-radius: 5px;
+  font: 500 11.5px/1 var(--wc-font-body);
+  color: var(--wc-muted);
+}
+.fe-search-clear {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: var(--wc-muted);
+  cursor: pointer;
+}
+.fe-search-clear:hover {
+  background: var(--wc-hover);
+  color: var(--wc-ink);
+}
+.fe-objects-count {
+  margin: -2px 22px 4px;
+  font-size: 12px;
+  color: var(--wc-muted);
+}
+.fe-obj-group + .fe-obj-group {
+  border-top: 1px solid var(--wc-line);
+  margin-top: 6px;
+}
+.fe-obj-group-toggle {
+  width: 100%;
+  align-items: center;
+  border-radius: 8px;
+  cursor: pointer;
+  text-align: left;
+}
+.fe-obj-group-toggle:hover:not(:disabled) {
+  background: var(--wc-hover);
+  color: var(--wc-ink);
+}
+.fe-obj-group-toggle:disabled {
+  cursor: default;
+}
+.fe-obj-group-toggle:focus-visible {
+  outline: 2px solid var(--wc-primary);
+  outline-offset: 1px;
+}
+.fe-obj-group-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.fe-obj-chevron {
+  transition: transform 140ms ease;
+}
+.fe-obj-chevron.is-closed {
+  transform: rotate(-90deg);
+}
+.fe-obj-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  animation: fe-obj-open 140ms ease-out;
+}
+@keyframes fe-obj-open {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+.fe-obj-name-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+.fe-obj-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--wc-primary-soft);
+  color: var(--wc-primary);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.fe-obj-hint {
+  margin-top: 2px;
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: var(--wc-muted);
+}
+.fe-obj-hint.is-warn {
+  color: var(--wc-accent-ink);
+}
+.fe-obj-icon.fe-obj-tone-primary {
+  color: var(--wc-primary);
+}
+.fe-obj-icon.fe-obj-tone-amber {
+  color: var(--wc-accent-ink);
+}
+.fe-obj-icon.fe-obj-tone-ok {
+  color: var(--wc-ok);
+}
+.fe-obj-icon.is-avatar {
+  border-radius: 999px;
+  background: var(--wc-primary-soft);
+  border-color: transparent;
+  color: var(--wc-primary);
+}
+.fe-obj.is-ready-made .fe-obj-icon {
+  background: var(--wc-primary-soft);
+  border-color: transparent;
+}
+.fe-obj.is-ready-made .fe-obj-hint {
+  color: var(--wc-primary);
+  font-weight: 500;
+}
+.fe-obj-unavailable {
+  margin-top: 6px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--wc-line-strong);
+}
+.fe-obj-subhead {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 8px 2px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--wc-muted);
+}
+.fe-obj-disabled-wrap {
+  position: relative;
+}
+.fe-obj.is-disabled {
+  opacity: 1;
+  color: var(--wc-muted);
+}
+.fe-obj.is-disabled .fe-obj-name {
+  color: var(--wc-muted);
+}
+.fe-obj.is-disabled .fe-obj-icon {
+  background: var(--wc-ground);
+  border-color: var(--wc-line);
+  color: var(--wc-muted);
+}
+.fe-obj.is-disabled:focus-visible {
+  outline: 2px solid var(--wc-primary);
+  outline-offset: -2px;
+}
+.fe-obj-ask {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--wc-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.fe-obj-refusal {
+  position: fixed;
+  z-index: 60;
+  transform: translate(-50%, -100%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(520px, 90vw);
+  padding: 9px 10px 9px 12px;
+  border-radius: 10px;
+  background: var(--wc-ink);
+  color: var(--wc-card);
+  font-size: 13px;
+  line-height: 1.35;
+  box-shadow: var(--wc-shadow-drawer);
+  animation: fe-toast-in 160ms ease-out;
+}
+.fe-obj-refusal .fe-search-clear {
+  color: var(--wc-card);
+}
+.fe-obj-refusal .fe-search-clear:hover {
+  background: transparent;
+  opacity: 0.8;
+}
+@keyframes fe-toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -80%);
+  }
+}
+
+/* ---------- Boxes: problems, outcomes, not enabled ---------- */
+.fe-box.has-warnings {
+  border-color: var(--wc-accent);
+}
+.fe-box-decision.has-warnings .fe-box-shape polygon {
+  stroke: var(--wc-accent);
+}
+.fe-box.has-errors {
+  box-shadow: 0 0 0 1px var(--wc-bad);
+}
+.fe-box.has-errors.is-selected {
+  box-shadow: 0 0 0 1px var(--wc-bad), 0 0 0 4px var(--wc-primary-soft);
+}
+.fe-box-badge.is-warning {
+  background: var(--wc-accent);
+}
+.fe-box.is-not-enabled {
+  border-color: var(--wc-accent);
+}
+.fe-box.is-not-enabled .fe-box-body {
+  opacity: 0.75;
+}
+.fe-box-band {
+  padding: 4px 12px;
+  background: var(--wc-accent-soft);
+  border-bottom: 1px solid var(--wc-accent);
+  color: var(--wc-accent-ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  border-radius: 11px 11px 0 0;
+  padding-right: 18px;
+}
+.fe-box-outcomes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+.fe-box-outcome {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--wc-ground);
+  border: 1px solid var(--wc-line);
+  color: var(--wc-navy-muted);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.fe-box.fe-obj-kind-note {
+  background: var(--wc-accent-soft);
+  border-color: var(--wc-accent);
+  border-style: dashed;
+}
+.fe-box.fe-obj-kind-stage,
+.fe-box.fe-obj-kind-ongoing {
+  border-style: dashed;
+  background: var(--wc-surface-subtle);
+}
+.fe-box.fe-obj-kind-control,
+.fe-box.fe-obj-kind-time-limit {
+  border-radius: 999px;
+}
+
+/* ---------- Toolbar chip and "Things to fix" ---------- */
+.fe-status {
+  position: relative;
+}
+.fe-status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--wc-line-strong);
+  background: var(--wc-card);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.fe-status-chip:hover {
+  background: var(--wc-hover);
+}
+.fe-status-chip:focus-visible {
+  outline: 2px solid var(--wc-primary);
+  outline-offset: 2px;
+}
+.fe-status-chip.is-bad {
+  border-color: var(--wc-bad);
+  background: var(--wc-bad-soft);
+  color: var(--wc-bad);
+}
+.fe-status-chip.is-ok {
+  color: var(--wc-ok);
+  border-color: var(--wc-ok);
+  background: var(--wc-ok-soft);
+}
+.fe-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: currentColor;
+}
+.fe-status-more {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--wc-accent-soft);
+  color: var(--wc-accent-ink);
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.fe-ttf {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 8px);
+  right: 0;
+  width: min(440px, 86vw);
+  max-height: min(520px, 70vh);
+  display: flex;
+  flex-direction: column;
+  background: var(--wc-card);
+  border: 1px solid var(--wc-line);
+  border-radius: 14px;
+  box-shadow: var(--wc-shadow-drawer);
+  animation: fe-obj-open 140ms ease-out;
+}
+.fe-ttf-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 12px 8px 16px;
+  border-bottom: 1px solid var(--wc-line);
+}
+.fe-ttf-head h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.fe-ttf-body {
+  overflow-y: auto;
+  padding: 6px 8px 10px;
+}
+.fe-ttf-empty,
+.fe-ttf-ready {
+  padding: 10px 8px 4px;
+  font-size: 13px;
+  color: var(--wc-navy-muted);
+}
+.fe-ttf-section + .fe-ttf-section {
+  margin-top: 6px;
+  border-top: 1px solid var(--wc-line);
+}
+.fe-ttf-heading {
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 8px 2px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--wc-muted);
+}
+.fe-ttf-note {
+  padding: 0 8px 4px;
+  font-size: 12px;
+  color: var(--wc-muted);
+}
+.fe-ttf-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.fe-ttf-row {
+  border-radius: 10px;
+}
+.fe-ttf-pick {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px;
+  border-radius: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+.fe-ttf-pick:hover {
+  background: var(--wc-hover);
+}
+.fe-ttf-pick:focus-visible {
+  outline: 2px solid var(--wc-primary);
+  outline-offset: -2px;
+}
+.fe-ttf-icon {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.fe-ttf-row.is-bad .fe-ttf-icon {
+  color: var(--wc-bad);
+}
+.fe-ttf-row.is-amber .fe-ttf-icon {
+  color: var(--wc-accent);
+}
+.fe-ttf-row.is-muted .fe-ttf-icon {
+  color: var(--wc-muted);
+}
+.fe-ttf-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.fe-ttf-message {
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--wc-ink);
+}
+.fe-ttf-place {
+  font-size: 12px;
+  color: var(--wc-muted);
+}
+.fe-fix-actions {
+  padding: 0 8px 8px 32px;
+}
+.fe-fix-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.fe-fix-btn,
+.fe-fix-choice {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--wc-line-strong);
+  background: var(--wc-card);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.fe-fix-btn:hover,
+.fe-fix-choice:hover {
+  border-color: var(--wc-primary);
+  color: var(--wc-primary);
+}
+.fe-fix-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.fe-fix-none {
+  font-size: 12px;
+  color: var(--wc-muted);
+}
+
+/* ---------- Properties: fields of an object ---------- */
+.fe-prop-band {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--wc-accent-soft);
+  border: 1px solid var(--wc-accent);
+  color: var(--wc-accent-ink);
+  font-size: 12.5px;
+}
+.fe-prop-band .fe-fix-actions {
+  padding: 6px 0 0;
+}
+.fe-prop-hint {
+  font-size: 12px;
+  color: var(--wc-muted);
+}
+.fe-prop-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.fe-prop-checks label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+/* One line per object (Iris "Layout and labels"): the full text is in the row's tooltip. */
+.fe-objects-rich .fe-obj {
+  padding: 6px 8px;
+  align-items: center;
+}
+.fe-objects-rich .fe-obj-text {
+  flex: 1;
+}
+.fe-objects-rich .fe-obj-line {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fe-objects-rich .fe-obj-icon {
+  width: 28px;
+  height: 28px;
+}

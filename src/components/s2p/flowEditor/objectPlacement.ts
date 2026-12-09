@@ -2,14 +2,45 @@ import type { ReactFlowInstance } from '@xyflow/react';
 import type { EditorStore } from './editorStore';
 import type { BoxNode, ConnectorEdge } from './flowMapping';
 import { nodeRect } from './flowMapping';
-import type { FlowObjectItem } from './objectTypes';
+import { OBJECT_REFUSED_EVENT, type FlowObjectItem, type ObjectRefusedDetail } from './objectTypes';
 import { BOX_ESTIMATED_H, GAP_ACROSS, boxWidth, snapToGrid } from './boxGeometry';
 import { addNodes, connect, createBlankNode, insertOnConnector } from './stageOps';
 import type { Rect } from './alignmentGuides';
+import type { S2PStageConnector, S2PStageNode, S2PStageWorkflow } from '../../../data/s2pStageWorkflows';
 
-/** FE-02: placing an object from "Objects" on the canvas. Each is one undo step. */
+/**
+ * FE-02: placing an object from "Objects" on the canvas. Each is one undo step, a ready-made group
+ * included (its boxes and connectors land together). A refused drop changes nothing and says why.
+ */
 
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+
+function refuse(message: string): void {
+  window.dispatchEvent(new CustomEvent<ObjectRefusedDetail>(OBJECT_REFUSED_EVENT, { detail: { message } }));
+}
+
+/** The boxes and connectors an object makes at a point, or null (and the reason shown) when refused. */
+function make(item: FlowObjectItem, stage: S2PStageWorkflow, at: { x: number; y: number }): { nodes: S2PStageNode[]; connectors: S2PStageConnector[] } | null {
+  if (item.disabled) {
+    if (item.disabledReason) refuse(item.disabledReason);
+    return null;
+  }
+  if (!item.create) {
+    return { nodes: [createBlankNode(item.kind, stage, at.x, at.y, { ...item.preset, objectId: item.id })], connectors: [] };
+  }
+  const created = item.create(stage, at);
+  if (created.refused || created.nodes.length === 0) {
+    refuse(created.refused ?? 'This object cannot be added here.');
+    return null;
+  }
+  return created;
+}
+
+/** The first box of a ready-made group: the one no connector of the group leads into. */
+function entryNode(made: { nodes: S2PStageNode[]; connectors: S2PStageConnector[] }): S2PStageNode {
+  const targets = new Set(made.connectors.map((c) => c.targetId));
+  return made.nodes.find((n) => !targets.has(n.id) && !n.attachedTo) ?? made.nodes[0];
+}
 
 /** Drop: the box lands where it was shown, selected, title in edit mode; on a connector it is wired in. */
 export function dropObject(
@@ -19,11 +50,20 @@ export function dropObject(
   edgeId: string | null,
   snap: boolean
 ): void {
-  if (item.disabled) return;
   const stage = editor.getState().stage;
   const x = snap ? snapToGrid(topLeft.x) : Math.round(topLeft.x);
   const y = snap ? snapToGrid(topLeft.y) : Math.round(topLeft.y);
-  const node = createBlankNode(item.kind, stage, x, y, { ...item.preset, objectId: item.id });
+  const made = make(item, stage, { x, y });
+  if (!made) return;
+  if (made.nodes.length > 1) {
+    // A ready-made group: every box and connector in one step, all selected.
+    editor.apply(`add ${lowerFirst(item.name)}`, (s) => addNodes(s, made.nodes, made.connectors), {
+      select: { nodeIds: made.nodes.map((n) => n.id), connectorIds: made.connectors.map((c) => c.id) },
+      animateMs: 120,
+    });
+    return;
+  }
+  const node = made.nodes[0];
   const select = { nodeIds: [node.id], connectorIds: [] };
   if (edgeId) {
     const result = insertOnConnector(stage, edgeId, node);
@@ -55,10 +95,10 @@ export function addObjectByClick(
   canvas: HTMLElement | null,
   snap: boolean
 ): void {
-  if (item.disabled) return;
   const { stage, selection, defaultRouting } = editor.getState();
-  const probe = createBlankNode(item.kind, stage, 0, 0, { ...item.preset, objectId: item.id });
-  const w = boxWidth(probe);
+  const probeMade = make(item, stage, { x: 0, y: 0 });
+  if (!probeMade) return;
+  const w = item.readyMade ? 216 : boxWidth(probeMade.nodes[0]);
   const others = rf.getNodes().filter((n) => !n.id.startsWith('ghost:')).map(nodeRect);
   const anchorId = selection.nodeIds.length === 1 ? selection.nodeIds[0] : null;
   const anchor = anchorId ? rf.getNode(anchorId) : undefined;
@@ -76,14 +116,19 @@ export function addObjectByClick(
   spot = freeSpot(spot, others);
   const x = snap ? snapToGrid(spot.x) : Math.round(spot.x);
   const y = snap ? snapToGrid(spot.y) : Math.round(spot.y);
-  const node = { ...probe, x, y };
-  let next = addNodes(stage, [node]);
+  const made = make(item, stage, { x, y });
+  if (!made) return;
+  const node = made.nodes.length > 1 ? entryNode(made) : made.nodes[0];
+  let next = addNodes(stage, made.nodes, made.connectors);
   if (anchorId) {
     next = connect(next, { sourceId: anchorId, targetId: node.id, routing: defaultRouting }).stage;
   }
   editor.apply(`add ${lowerFirst(item.name)}`, () => next, {
-    select: { nodeIds: [node.id], connectorIds: [] },
-    editTitle: node.id,
+    select:
+      made.nodes.length > 1
+        ? { nodeIds: made.nodes.map((n) => n.id), connectorIds: made.connectors.map((c) => c.id) }
+        : { nodeIds: [node.id], connectorIds: [] },
+    editTitle: made.nodes.length > 1 ? undefined : node.id,
     animateMs: 120,
   });
   // Bring the new box into view if it landed outside it.

@@ -220,6 +220,7 @@ import { caseResource } from './access/caseResource';
 import { describeAccess } from './access/describe';
 import { canOpenRoute, canUseControl } from './access/screens';
 import { changeAppliedLog, openConnectorProposal, proposeConfigChange } from './domain/configChange';
+import { isLayoutOnlyChange, isSameFlow, layoutOnlyPublish } from './domain/flowLayoutChange';
 
 // K19: the sample organisation's process flow policy (the new organisation's policy is in its set-up state).
 const S2P_VERSIONS_STORAGE_KEY = 'wc_sample_s2p_workflow_versions_v1';
@@ -1699,6 +1700,28 @@ export default function App() {
     stageIndex: number,
     nextStageWorkflow: S2PStageWorkflow
   ): WorkflowProposal | null => {
+    // Kiran 14.4: a change of layout only (positions, sizes, bends, routing) is saved without a case.
+    const inUseStage = currentS2PWorkflows.find((w) => w.stageIndex === stageIndex);
+    if (inUseStage && isLayoutOnlyChange(inUseStage, nextStageWorkflow)) {
+      const allowed = can(currentUser, 'flow.publish.propose');
+      if (!allowed.allowed) {
+        setDemoToast(allowed.reason);
+        return null;
+      }
+      if (isSameFlow(inUseStage, nextStageWorkflow)) return { caseId: null, banner: 'Nothing changed. The version in use stays as it is.' };
+      const layout = layoutOnlyPublish({
+        inUse: currentS2PWorkflows,
+        latestVersion: s2pWorkflowVersions[s2pWorkflowVersions.length - 1]?.version ?? 1,
+        stage: nextStageWorkflow,
+        person: { id: currentUser.id, name: currentUser.name, role: currentUser.role },
+        savedAt: `Today · ${clockTime(lifecycle.now)}`,
+        nowIso: demoNow(),
+      });
+      setS2pWorkflowVersions((prev) => [...prev, layout.version]);
+      void appendLogs([layout.log]);
+      setDemoToast('Layout changed');
+      return { caseId: null, banner: layout.banner };
+    }
     const proposed = proposeConfigChange(
       { kind: 'workflow', stageIndex, workflow: JSON.parse(JSON.stringify(nextStageWorkflow)) as S2PStageWorkflow },
       currentUser,
@@ -2556,6 +2579,8 @@ export default function App() {
             cases={cases}
             onOpenCase={openCasePage}
             workspaceId={activeWorkspaceId}
+            setup={setup}
+            connectedSystems={connectors}
           />
         );
       case 's2p-cases':
