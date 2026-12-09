@@ -2415,12 +2415,11 @@ export function requestDataFix(state: SetupState, personId: string, rowId: strin
   const { data, time } = dataTick(state);
   const accepted = { ...(state.data.accepted ?? {}) };
   delete accepted[rowId];
-  const holder = setupRoleHolderIds(state, row.ownerRoleId)[0];
   return {
     ok: true,
     next: { ...state, data: { ...data, fixRequested: [...(state.data.fixRequested ?? []), rowId], accepted } },
     log: {
-      event: `${row.label}: list sent to ${holder ? setupPersonWithRole(state, holder) : `the ${roleName(row.ownerRoleId)}`} to fix in ${SETUP_SYSTEMS[0].name}`,
+      event: `${row.label}: list sent to ${deciderWords(state, row.ownerRoleId)} to fix in ${SETUP_SYSTEMS[0].name}`,
       timestamp: `${DATA_LOG_DAY} · ${time}`,
     },
   };
@@ -2941,12 +2940,11 @@ export function reviewPolicyRefusal(state: SetupState, personId: string): string
 export function reviewPolicy(state: SetupState, personId: string): SetupStep {
   const refusal = reviewPolicyRefusal(state, personId);
   if (refusal) return refuse(refusal);
-  const approver = setupRoleHolderIds(state, POLICY_CHAIN.approves)[0];
   return {
     ok: true,
     next: { ...state, policy: { ...state.policy, reviewedById: personId } },
     log: {
-      event: `Approval policy version 1 reviewed by ${setupPersonWithRole(state, personId)} and sent to ${approver ? setupPersonWithRole(state, approver) : roleName(POLICY_CHAIN.approves)} for approval${routedUpLogNote(state, POLICY_CHAIN.reviews, personId)}`,
+      event: `Approval policy version 1 reviewed by ${setupPersonWithRole(state, personId)} and sent to ${deciderWords(state, POLICY_CHAIN.approves)} for approval${routedUpLogNote(state, POLICY_CHAIN.reviews, personId)}`,
       timestamp: `${POLICY_LOG_DAY} · 15:10`,
     },
   };
@@ -5208,7 +5206,7 @@ export function proposeAssignment(state: SetupState, personId: string, proposal:
     ok: true,
     next: { ...state, digital: { ...state.digital, assignments: [...state.digital.assignments, assignment] } },
     log: {
-      event: `${id}: ${setupPersonWithRole(state, personId)} proposed the ${entry.name} for the ${roleName(proposal.roleId)} role ${how}, in "proposes only", and sent it to ${holder ? setupPersonWithRole(state, holder) : roleName(decider)}, owner of the role${warn}`,
+      event: `${id}: ${setupPersonWithRole(state, personId)} proposed the ${entry.name} for the ${roleName(proposal.roleId)} role ${how}, in "proposes only", and sent it to ${holder ? `${setupPersonWithRole(state, holder)}, owner of the role` : `${deciderWords(state, decider)}, for the owner of the role`}${warn}`,
       timestamp: `${setupLogDay(state)} · ${proposedAt}`,
     },
   };
@@ -5506,7 +5504,11 @@ export function proposeMoveUpRefusal(state: SetupState, personId: string, caseId
 /** The person who decides a case of `roleId` now, as "Elena Marsh (CFO)", or the role's name. */
 function deciderWords(state: SetupState, roleId: RoleId): string {
   const holder = setupRoleHolderIds(state, roleId)[0];
-  return holder ? setupPersonWithRole(state, holder) : `the ${roleName(roleId)}`;
+  if (holder) return setupPersonWithRole(state, holder);
+  // QA PR18 item 2: routed to the role above when nobody holds it here, named as the standing log format does.
+  const acting = setupActingRoleId(state, roleId);
+  const above = acting !== roleId ? setupRoleHolderIds(state, acting)[0] : undefined;
+  return above ? `${setupPersonWithRole(state, above)}, as no one holds the ${roleName(roleId)} role` : `the ${roleName(roleId)}`;
 }
 
 /**

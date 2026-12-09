@@ -15,7 +15,7 @@ import { SOURCE_TO_PAY_ROSTER } from './employeeRoster';
 import { SUPERVISOR_INCIDENTS } from './mockData';
 import { switchedOnNames, withSwitchedOnStep } from '../domain/switchOn';
 import { ALL_S2P_STEPS, S2P_STAGE_NAMES } from './s2pFlowData';
-import { homeDecisionsHeadline, teamDecisionsFor, timeLeftLabel, type NamedPerson } from './s2pCases';
+import { homeDecisionsHeadline, teamDecisionsFor, timeLeftLine, type NamedPerson } from './s2pCases';
 import { money, S2P_STORY, type S2PStageName } from './s2pStory';
 
 const STORY = S2P_STORY;
@@ -102,12 +102,12 @@ export interface HomeDecisionRow {
 /** One row a decision, in the order given (time left, least first). */
 export function homeDecisionRows(cases: readonly OperationalCase[], people: readonly NamedPerson[]): HomeDecisionRow[] {
   return cases.map((c) => {
-    const left = timeLeftLabel(c);
+    const left = timeLeftLine(c);
     return {
       id: c.id,
       question: c.title,
       line: decisionRowLine(c, people),
-      timeLeft: left ? `${left} left` : null,
+      timeLeft: left,
       amount: c.amount === undefined ? null : money(c.amount),
     };
   });

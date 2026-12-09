@@ -8,7 +8,7 @@ import { canOpenRoute } from '../access/screens';
 import type { InboxRequest } from '../access/requests';
 import type { RequestOutcome } from '../domain/caseRequests';
 import { PEOPLE } from '../data/mockData';
-import { timeLeftLabel } from '../data/s2pCases';
+import { timeLeftLine } from '../data/s2pCases';
 import { OperationalCase, PersonProfile, RouteId } from '../types/console';
 import { demoTodayLabel } from '../utils/demoClock';
 import {
@@ -114,7 +114,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
   const renderDecision = (c: OperationalCase) => {
     const claimer = c.claimedBy?.personId;
     const mine = claimer === currentUser.id;
-    const timeLeft = timeLeftLabel(c);
+    const timeLeft = timeLeftLine(c);
     const waitingOn = waitingOnLabel(c);
     const mayClaim = !claimer && can(currentUser, 'case.claim', caseResource(c)).allowed;
     return (
@@ -146,7 +146,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
             {timeLeft && (
               <span className="wc-chip wc-chip-amber">
                 <span className="wc-dot wc-dot-amber" aria-hidden="true" />
-                {timeLeft} left
+                {timeLeft}
               </span>
             )}
             {mayClaim ? (

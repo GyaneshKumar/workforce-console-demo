@@ -241,6 +241,7 @@ export const CasePage: React.FC<CasePageProps> = ({
     laterSteps: detail?.laterSteps,
     viewerDecides: can(currentUser, 'case.decide', resource).allowed,
     decidedOutcomeId: decidedOutcome(record)?.id,
+    ...(record.claimedBy && currentRoleId ? { decidedByLabel: `${personName(record.claimedBy.personId)} (${roleName(currentRoleId)})` } : {}),
     ...(record.firstApproval ? { firstApprovalRoleId: record.firstApproval.roleId } : {}),
     ...(record.needsDecision === false ? { noDecisionLabel: detail?.panel?.title ?? 'No decision needed' } : {}),
   });
