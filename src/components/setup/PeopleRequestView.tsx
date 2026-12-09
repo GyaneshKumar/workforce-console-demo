@@ -373,7 +373,7 @@ export const PeopleRequestView: React.FC<PeopleRequestViewProps> = ({ setup, per
   ) : request?.status === 'sent-back' ? (
     <span className="wc-chip wc-chip-bad whitespace-nowrap">
       <ChipDot />
-      Sent back by {request.decidedById ? personName(request.decidedById) : ownerName}
+      Asked to change by {request.decidedById ? personName(request.decidedById) : ownerName}
     </span>
   ) : (
     <span className="wc-chip wc-chip-neutral whitespace-nowrap">Not sent</span>
@@ -909,7 +909,7 @@ export const PeopleRequestView: React.FC<PeopleRequestViewProps> = ({ setup, per
               )}
               {request && request.history.length > 0 && (
                 <>
-                  <h3 className="wc-label mt-4">Sent back before</h3>
+                  <h3 className="wc-label mt-4">Asked to change before</h3>
                   <ul className="mt-2 grid gap-2 text-[13px]">
                     {request.history.map((h) => (
                       <li key={h.round}>

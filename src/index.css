@@ -220,6 +220,13 @@
   color: var(--wc-accent-ink);
 }
 
+.wc-chip-amber-soft {
+  /* PR 17: waiting on others; nothing is wrong, so a lighter amber than "Needs a person", never red. */
+  background-color: var(--wc-card);
+  color: var(--wc-accent-ink);
+  box-shadow: inset 0 0 0 1px var(--wc-accent-soft);
+}
+
 .wc-chip-bad,
 .wc-badge:has(> .wc-dot-brick) {
   background-color: var(--wc-bad-soft);

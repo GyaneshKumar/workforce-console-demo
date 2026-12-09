@@ -2,7 +2,7 @@ import React from 'react';
 import { Check } from 'lucide-react';
 import type { StepView } from '../../utils/caseView';
 
-/** Five-step line: done is cobalt with a tick, current is amber, later is outlined, not needed is struck. */
+/** Five-step line: done is cobalt with a tick, current is amber, later is outlined, not needed has a muted title and a dash in the circle. */
 export const StepLine: React.FC<{ steps: StepView[] }> = ({ steps }) => (
   <ol className="wc-card px-5 py-3.5 grid gap-3 grid-cols-2 md:grid-cols-3 xl:flex xl:gap-2.5" aria-label="Case steps">
     {steps.map((step, i) => {
@@ -23,11 +23,11 @@ export const StepLine: React.FC<{ steps: StepView[] }> = ({ steps }) => (
               style={circle}
               aria-hidden="true"
             >
-              {step.state === 'done' ? <Check size={13} strokeWidth={3} /> : i + 1}
+              {step.state === 'done' ? <Check size={13} strokeWidth={3} /> : step.state === 'not-needed' ? '–' : i + 1}
             </span>
             <span
               className="text-[14.5px] font-semibold"
-              style={{ color: muted ? 'var(--wc-muted)' : 'var(--wc-ink)', textDecoration: step.state === 'not-needed' ? 'line-through' : undefined }}
+              style={{ color: muted ? 'var(--wc-muted)' : 'var(--wc-ink)' }}
             >
               {step.label}
               <span className="sr-only">, {stateWords}</span>

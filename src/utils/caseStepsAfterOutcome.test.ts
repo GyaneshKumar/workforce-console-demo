@@ -8,7 +8,7 @@ import { SWITCH_ON_CASES } from '../data/switchOnCases';
 import { FIRST_DAY_DUPLICATE } from '../data/firstDayCase';
 import { caseTypeDef } from '../domain/decide';
 import { AFTER_OUTCOME, stepLine } from './caseView';
-import { decidedOutcome, returnedWords, statusWords } from './casesList';
+import { decidedOutcome, statusWords } from './casesList';
 import type { OperationalCase } from '../types/console';
 
 const ids = [...S2P_SEEDED_CASES, ...SWITCH_ON_CASES].map((c) => c.id).concat(FIRST_DAY_DUPLICATE.caseId);
@@ -32,7 +32,7 @@ describe('steps after each outcome', () => {
             if (s.state === 'later') expect(s.detail).toMatch(/^After /);
           }
         }
-        for (const s of steps) if (s.state === 'not-needed') expect(s.detail).toMatch(/^Not needed: /);
+        for (const s of steps) if (s.state === 'not-needed') expect(s.detail).toMatch(/^Not needed · /);
       });
     }
   }
@@ -45,8 +45,8 @@ describe('steps after each outcome', () => {
       decidedOutcomeId: 'reject-bank-change',
     });
     expect(steps.slice(3).map((s) => [s.label, s.state, s.detail])).toEqual([
-      ['Second approval', 'not-needed', 'Not needed: the change was rejected'],
-      ['Bank details updated', 'not-needed', 'Not needed: the change was rejected'],
+      ['Second approval', 'not-needed', 'Not needed · the change was rejected'],
+      ['Bank details updated', 'not-needed', 'Not needed · the change was rejected'],
     ]);
   });
 });
@@ -58,13 +58,13 @@ describe('a decided case reads as the decision, never a bare "Returned"', () => 
   it('S2P-6105 after accepting China origin', () => {
     const c: OperationalCase = { ...base, status: 'Returned', decidedOutcomeId: 'accept-declared-origin' };
     expect(decidedOutcome(c)?.id).toBe('accept-declared-origin');
-    expect(statusWords(c)).toBe('Decided: accepted China origin · back with the Trade compliance analyst to carry out');
+    expect(statusWords(c)).toBe('Decided: China origin accepted · closed');
   });
   it('a case that came back to decide no longer reads as decided', () => {
     const c: OperationalCase = { ...base, status: 'Needs a person', decidedOutcomeId: 'accept-declared-origin' };
     expect(decidedOutcome(c)).toBeUndefined();
   });
   it('a Returned case with no recorded outcome still never reads a bare "Returned"', () => {
-    expect(returnedWords({ ...base, status: 'Returned' })).toMatch(/^Decided: /);
+    expect(statusWords({ ...base, status: 'Returned' })).toMatch(/^Decided: .* · closed$/);
   });
 });

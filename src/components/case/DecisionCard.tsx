@@ -16,7 +16,7 @@ export type DecisionCardMode =
   /** The person may not decide: the reason comes from can(). `takeOver`: they may take it over with a reason. */
   | { kind: 'read-only'; reason: string; takeOver?: boolean }
   /** The case is no longer waiting on a person. */
-  | { kind: 'closed'; status: string; line?: string; subLine?: string };
+  | { kind: 'closed'; status: string; line?: string; subLine?: string; /** The state's chip class (caseView `SCREEN_TONE_CHIP`). */ chipClass?: string };
 
 interface DecisionCardProps {
   mode: DecisionCardMode;
@@ -200,7 +200,15 @@ export const DecisionCard: React.FC<DecisionCardProps> = ({
         </h2>
         {mode.kind === 'closed' ? (
           <>
-            <p className="mt-2 text-[14.5px] font-semibold">{mode.status}</p>
+            <p className="mt-2 text-[14.5px] font-semibold">
+              {mode.chipClass ? (
+                <span className={mode.chipClass} style={{ whiteSpace: 'normal' }} data-testid="decision-state">
+                  {mode.status}
+                </span>
+              ) : (
+                mode.status
+              )}
+            </p>
             {mode.subLine && <p className="mt-0.5 text-[13.5px]">{mode.subLine}</p>}
             {mode.line && (
               <p className="mt-1 text-[13px]" style={{ color: 'var(--wc-muted)' }}>

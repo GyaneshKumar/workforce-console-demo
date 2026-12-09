@@ -290,7 +290,7 @@ export interface ProposalDecision {
   department: Department;
   proposal: string;
   person: string;
-  decision: 'Approved' | 'Adjusted' | 'Rejected' | 'Sent back';
+  decision: 'Approved' | 'Adjusted' | 'Rejected' | 'Sent back' | 'Waiting on others';
   reason: string;
   time: string;
 }
@@ -320,7 +320,7 @@ export interface LogEntry {
   /** The role a person acted in, shown in place of the actor type: "Priya Raman (Trade compliance lead)". */
   actorRole?: string;
   event: string;
-  outcome: 'Completed' | 'Escalated' | 'Blocked' | 'Verified' | 'Approved' | 'Sent back' | 'Returned';
+  outcome: 'Completed' | 'Escalated' | 'Blocked' | 'Verified' | 'Approved' | 'Sent back' | 'Returned' | 'Needs a person' | 'In progress' | 'Waiting on others' | 'Being carried out' | 'Resolved';
   /** Short form of `hash`, shown in the Checksum column. Written by the ledger (K7). */
   checksum: string;
   /** K7: demo-clock time of the entry, ISO local "YYYY-MM-DDTHH:MM". The ledger stamps it when left out. */

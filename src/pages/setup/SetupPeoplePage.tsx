@@ -71,7 +71,7 @@ function stateChip(setup: SetupState, roleId: RoleId, state: PeopleRowState, for
       return { tone: 'wc-chip-ok', text: n ? `Approved · ${n} ${n === 1 ? 'change' : 'changes'}` : 'Approved' };
     }
     case 'sent-back':
-      return { tone: 'wc-chip-bad', text: isAdmin ? 'Sent back to you' : `Sent back to ${request ? personName(request.sentById) : 'the first administrator'}` };
+      return { tone: 'wc-chip-bad', text: isAdmin ? 'Back with you to change' : `Back with ${request ? personName(request.sentById) : 'the first administrator'} to change` };
     case 'no-group':
     case 'no-people':
       return { tone: 'wc-chip-neutral', text: 'No one proposed', note: 'not a gap: the process flow does not need it' };

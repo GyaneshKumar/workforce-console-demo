@@ -297,7 +297,7 @@ export function openSetupInboxItems(state: SetupState, log: LogChainCheck = null
         sentLine: by, timer: null, record: null, roleId: a.roleId, assignmentId: a.id,
         deciderIds: whoMay(state, (p) => p === ADMIN), waitsOnRoleId: 'admin',
         // Worded for the proposer: who sent it back and why, never as if the Admin owned the role.
-        why: `Sent back by ${a.decidedById ? personName(a.decidedById) : 'the owner'}${a.reason.trim() ? `: ${a.reason.trim()}` : ''}`,
+        why: `Asked to change by ${a.decidedById ? personName(a.decidedById) : 'the owner'}${a.reason.trim() ? `: ${a.reason.trim()}` : ''}`,
       });
     }
     // First review after one month-end in "proposes only": the owner of the role keeps it or proposes a move up.

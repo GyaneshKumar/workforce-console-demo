@@ -292,7 +292,7 @@ const RowState: React.FC<{
         <>
           <span className="wc-chip wc-chip-amber">
             <ChipDot />
-            Sent back by {personName(row.assignment.decidedById ?? '')}
+            Asked to change by {personName(row.assignment.decidedById ?? '')}
           </span>
           {review('Change and propose again', true)}
           {withdrawAssignmentRefusal(setup, personId, row.assignment.id) === null && (
