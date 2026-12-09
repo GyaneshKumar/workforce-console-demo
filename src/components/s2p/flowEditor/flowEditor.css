@@ -1,0 +1,824 @@
+/*
+ * Flow editor. Every React Flow default is restyled to the Porcelain and cobalt tokens
+ * (src/styles/tokens.css); only @xyflow/react/dist/base.css (layout essentials) is loaded.
+ */
+
+.fe-root {
+  --fe-objects-w: 248px;
+  --fe-properties-w: 316px;
+  --fe-canvas-h: clamp(520px, calc(100vh - 230px), 920px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: var(--wc-ink);
+}
+
+@media (min-width: 1600px) {
+  .fe-root {
+    --fe-objects-w: 264px;
+    --fe-properties-w: 340px;
+  }
+}
+
+/* ---------- Toolbar ---------- */
+.fe-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.fe-toolbar-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  background: var(--wc-card);
+  border: 1px solid var(--wc-line);
+  border-radius: 12px;
+  box-shadow: var(--wc-shadow-card);
+}
+.fe-toolbar-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.fe-tb-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--wc-ink);
+  background: transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.fe-tb-btn:hover:not(:disabled) {
+  background: var(--wc-hover);
+}
+.fe-tb-btn:disabled {
+  color: var(--wc-muted);
+  opacity: 0.55;
+  cursor: default;
+}
+.fe-tb-btn.is-on {
+  background: var(--wc-primary-soft);
+  color: var(--wc-primary);
+}
+.fe-tb-btn:focus-visible,
+.fe-icon-btn:focus-visible,
+.fe-obj:focus-visible,
+.fe-menu-item:focus-visible,
+.fe-floating-bar button:focus-visible {
+  outline: 2px solid var(--wc-primary);
+  outline-offset: 1px;
+}
+.fe-tb-icon {
+  width: 32px;
+  padding: 0;
+  justify-content: center;
+}
+.fe-tb-sep {
+  width: 1px;
+  height: 20px;
+  margin: 0 6px;
+  background: var(--wc-line);
+}
+.fe-segment {
+  display: inline-flex;
+  gap: 2px;
+}
+.fe-zoom-pct {
+  min-width: 38px;
+  text-align: right;
+}
+.fe-save-status {
+  font-size: 13px;
+  color: var(--wc-muted);
+  white-space: nowrap;
+}
+/* Tooltips that name the action ("Undo: move 3 objects"). */
+.fe-tb-btn[data-tip]:hover::after,
+.fe-tb-btn[data-tip]:focus-visible::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: var(--wc-ink);
+  color: var(--wc-card);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 4px 14px var(--wc-shadow-color);
+}
+.fe-menu {
+  position: relative;
+}
+.fe-menu-list {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 50;
+  min-width: 180px;
+  padding: 5px;
+  background: var(--wc-card);
+  border: 1px solid var(--wc-line);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px var(--wc-shadow-color);
+}
+.fe-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.fe-menu-item:hover {
+  background: var(--wc-primary-soft);
+}
+.fe-menu-item.is-checked {
+  color: var(--wc-primary);
+  font-weight: 600;
+}
+.fe-menu-hint {
+  font-size: 12px;
+  color: var(--wc-muted);
+}
+
+/* ---------- Zones ---------- */
+.fe-zones {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.fe-work {
+  flex: 1;
+  display: flex;
+  gap: 12px;
+  min-width: 0;
+}
+@media (min-width: 1280px) {
+  .fe-zones {
+    flex-direction: row;
+  }
+}
+
+.fe-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 14px 10px 16px;
+}
+.fe-panel-title {
+  font-size: 16px;
+  font-weight: 600;
+}
+.fe-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  color: var(--wc-muted);
+  cursor: pointer;
+}
+.fe-icon-btn:hover {
+  background: var(--wc-hover);
+  color: var(--wc-ink);
+}
+
+/* ---------- Objects ---------- */
+.fe-objects {
+  width: var(--fe-objects-w);
+  flex-shrink: 0;
+  height: var(--fe-canvas-h);
+  display: flex;
+  flex-direction: column;
+  background: var(--wc-card);
+  border: 1px solid var(--wc-line);
+  border-radius: var(--wc-radius-card);
+  overflow: hidden;
+}
+.fe-objects.is-collapsed {
+  width: 44px;
+  align-items: center;
+  padding-top: 10px;
+}
+.fe-search {
+  margin: 0 14px 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--wc-input-line);
+  border-radius: var(--wc-radius-control);
+  color: var(--wc-muted);
+}
+.fe-search:focus-within {
+  border-color: var(--wc-primary);
+  box-shadow: 0 0 0 3px var(--wc-primary-soft);
+}
+.fe-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-size: 13.5px;
+  color: var(--wc-ink);
+}
+.fe-objects-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 8px 12px;
+}
+.fe-objects-empty {
+  padding: 8px;
+  font-size: 13px;
+  color: var(--wc-muted);
+}
+.fe-obj-group {
+  padding-top: 8px;
+}
+.fe-obj-group.is-muted {
+  margin-top: 8px;
+  border-top: 1px solid var(--wc-line);
+}
+.fe-obj-group-head {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--wc-muted);
+}
+.fe-obj {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  text-align: left;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.fe-obj:hover {
+  background: var(--wc-ground);
+  border-color: var(--wc-line);
+}
+.fe-obj:active {
+  cursor: grabbing;
+}
+.fe-obj.is-disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.fe-obj.is-disabled:hover {
+  background: transparent;
+  border-color: transparent;
+}
+.fe-obj-icon {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--wc-card);
+  border: 1px solid var(--wc-line-strong);
+  color: var(--wc-ink);
+}
+.fe-obj-initials {
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.fe-obj-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.fe-obj-name {
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+.fe-obj-line {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--wc-muted);
+}
+
+/* ---------- Properties ---------- */
+.fe-properties {
+  background: var(--wc-card);
+  border: 1px solid var(--wc-line);
+  border-radius: var(--wc-radius-card);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.fe-properties-body {
+  flex: 1;
+  overflow-y: auto;
+}
+@media (min-width: 1280px) {
+  .fe-properties {
+    width: var(--fe-properties-w);
+    flex-shrink: 0;
+    height: var(--fe-canvas-h);
+  }
+  .fe-properties.is-collapsed {
+    width: 44px;
+  }
+  .fe-properties.is-collapsed .fe-panel-head {
+    padding: 10px 8px;
+    justify-content: center;
+  }
+}
+
+/* ---------- Canvas ---------- */
+.fe-canvas {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: var(--fe-canvas-h);
+  border: 1px solid var(--wc-line);
+  border-radius: var(--wc-radius-card);
+  overflow: hidden;
+  background: var(--wc-ground);
+}
+.fe-markers {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+.fe-canvas .react-flow {
+  --xy-background-pattern-dots-color-default: var(--wc-line-strong);
+  background: var(--wc-ground);
+}
+.fe-canvas .react-flow__pane {
+  cursor: default;
+}
+.fe-canvas.is-pan-tool .react-flow__pane {
+  cursor: grab;
+}
+.fe-canvas .react-flow__pane.dragging {
+  cursor: grabbing;
+}
+.fe-canvas .react-flow__selection {
+  background: rgba(34, 64, 196, 0.06);
+  border: 1px solid var(--wc-primary);
+  border-radius: 4px;
+}
+.fe-canvas .react-flow__nodesselection-rect {
+  display: none;
+}
+.fe-canvas .react-flow__attribution {
+  background: transparent;
+  font-size: 9px;
+  opacity: 0.55;
+}
+.fe-canvas .react-flow__attribution a {
+  color: var(--wc-muted);
+}
+
+/* Nodes: the wrapper is invisible; the box draws itself. */
+.fe-canvas .react-flow__node {
+  border-radius: 12px;
+}
+.fe-canvas .react-flow__node:focus-visible {
+  outline: none;
+}
+.fe-canvas .react-flow__node:focus-visible .fe-box {
+  box-shadow: 0 0 0 3px var(--wc-primary-soft), 0 0 0 4px var(--wc-primary);
+}
+.fe-canvas .react-flow__node.dragging .fe-box {
+  box-shadow: 0 12px 28px rgba(20, 26, 42, 0.14), 0 2px 6px rgba(20, 26, 42, 0.06);
+  cursor: grabbing;
+}
+
+/* ---------- Box ---------- */
+.fe-box {
+  position: relative;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  background: var(--wc-card);
+  border: 1px solid var(--wc-line-strong);
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(20, 26, 42, 0.05);
+  transition: box-shadow 140ms ease, border-color 140ms ease, opacity 140ms ease;
+  cursor: grab;
+}
+.fe-box:hover {
+  border-color: var(--wc-muted);
+}
+.fe-box-digital {
+  border-width: 1.5px;
+  border-color: var(--wc-ink);
+}
+.fe-box.is-selected {
+  border-color: var(--wc-primary);
+  box-shadow: 0 0 0 3px var(--wc-primary-soft);
+}
+.fe-box.has-errors {
+  border-color: var(--wc-bad);
+}
+.fe-box.is-ghost {
+  opacity: 0.45;
+  border-style: dashed;
+}
+.fe-box.is-entering {
+  animation: fe-box-settle 120ms ease-out;
+}
+@keyframes fe-box-settle {
+  from {
+    transform: scale(1.03);
+    box-shadow: 0 14px 30px rgba(20, 26, 42, 0.16);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+.fe-box-body {
+  position: relative;
+  padding: 11px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.fe-box-kicker {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--wc-muted);
+  overflow-wrap: anywhere;
+}
+.fe-box-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.fe-box-title-input {
+  width: 100%;
+  resize: none;
+  border: 0;
+  outline: 0;
+  padding: 0;
+  margin: 0;
+  background: var(--wc-primary-soft);
+  border-radius: 4px;
+  box-shadow: 0 0 0 3px var(--wc-primary-soft);
+  font-family: inherit;
+  color: var(--wc-ink);
+  field-sizing: content;
+  cursor: text;
+}
+.fe-box-subline {
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--wc-muted);
+  overflow-wrap: anywhere;
+}
+.fe-box.is-compact .fe-box-body {
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+.fe-box-badge {
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--wc-bad);
+  color: var(--wc-card);
+  font-size: 12px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 0 2px var(--wc-card);
+}
+
+/* Decision: pointed ends drawn by an SVG behind the text. */
+.fe-box-decision {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
+}
+.fe-box-decision:hover {
+  border: 0;
+}
+.fe-box-shape {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.fe-box-shape polygon {
+  fill: var(--wc-card);
+  stroke: var(--wc-line-strong);
+  stroke-width: 1px;
+  stroke-linejoin: round;
+  transition: stroke 140ms ease;
+}
+.fe-box-decision:hover .fe-box-shape polygon {
+  stroke: var(--wc-muted);
+}
+.fe-box-decision.is-selected {
+  box-shadow: none;
+}
+.fe-box-decision.is-selected .fe-box-shape polygon {
+  stroke: var(--wc-primary);
+  stroke-width: 1.5px;
+  filter: drop-shadow(0 0 3px var(--wc-primary-soft)) drop-shadow(0 0 2px var(--wc-primary-soft));
+}
+.fe-box-decision.has-errors .fe-box-shape polygon {
+  stroke: var(--wc-bad);
+}
+.fe-box-decision .fe-box-body {
+  padding-left: 30px;
+  padding-right: 30px;
+}
+.react-flow__node.dragging .fe-box-decision {
+  box-shadow: none;
+}
+.react-flow__node.dragging .fe-box-decision .fe-box-shape polygon {
+  filter: drop-shadow(0 10px 14px rgba(20, 26, 42, 0.14));
+}
+
+/* Start and End */
+.fe-box-pill {
+  border-radius: 999px;
+  background: var(--wc-ink);
+  border-color: var(--wc-ink);
+  color: var(--wc-card);
+  align-items: center;
+}
+.fe-box-pill .fe-box-body {
+  padding: 8px 18px;
+  align-items: center;
+}
+.fe-box-pill .fe-box-title {
+  font-size: 13.5px;
+}
+.fe-box-pill.is-selected {
+  box-shadow: 0 0 0 3px var(--wc-primary-soft), 0 0 0 4px var(--wc-primary);
+}
+
+/* ---------- Handles (four sides; shown on hover, selection, and while connecting) ---------- */
+.fe-canvas .react-flow__handle.fe-handle {
+  width: 2px;
+  height: 2px;
+  min-width: 0;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.fe-canvas .react-flow__handle.fe-handle::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  background: var(--wc-card);
+  border: 1.5px solid var(--wc-primary);
+  transition: transform 120ms ease, background-color 120ms ease;
+}
+.fe-canvas .react-flow__handle.fe-handle::before {
+  /* A larger invisible hit area. */
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 22px;
+  height: 22px;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+}
+.fe-canvas .react-flow__handle.fe-handle:hover::after {
+  background: var(--wc-primary);
+  transform: translate(-50%, -50%) scale(1.25);
+}
+.fe-canvas .react-flow__handle.fe-handle-target {
+  pointer-events: none;
+}
+.fe-canvas .react-flow__handle-top.fe-handle {
+  top: 0;
+}
+.fe-canvas .react-flow__handle-bottom.fe-handle {
+  bottom: 0;
+  top: auto;
+}
+.fe-canvas .react-flow__handle-left.fe-handle {
+  left: 0;
+}
+.fe-canvas .react-flow__handle-right.fe-handle {
+  right: 0;
+  left: auto;
+}
+.fe-canvas .react-flow__node:hover .fe-handle,
+.fe-canvas .react-flow__node.selected .fe-handle,
+.fe-canvas .react-flow.is-connecting .fe-handle,
+.fe-canvas .react-flow__handle.connectingfrom,
+.fe-canvas .react-flow__handle.connectingto {
+  opacity: 1;
+}
+.fe-canvas .react-flow__node.dragging .fe-handle {
+  opacity: 0;
+}
+
+/* ---------- Resize controls: four corner squares and four sides ---------- */
+.fe-canvas .react-flow__resize-control.handle.fe-resize-corner {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: var(--wc-card);
+  border: 1.5px solid var(--wc-primary);
+  z-index: 2;
+}
+.fe-canvas .react-flow__resize-control.line.fe-resize-line {
+  border-color: transparent;
+  z-index: 1;
+}
+.fe-canvas .react-flow__resize-control.line.fe-resize-line-left,
+.fe-canvas .react-flow__resize-control.line.fe-resize-line-right {
+  width: 8px;
+  border-width: 0;
+}
+.fe-canvas .react-flow__resize-control.line.fe-resize-line-top,
+.fe-canvas .react-flow__resize-control.line.fe-resize-line-bottom {
+  height: 8px;
+  border-width: 0;
+}
+
+/* ---------- Connectors ---------- */
+.fe-canvas .react-flow__edge-path.fe-edge-path {
+  stroke: var(--wc-edge);
+  stroke-width: 1.5px;
+  fill: none;
+  transition: stroke 120ms ease, stroke-width 120ms ease;
+}
+.fe-canvas .fe-edge-path.is-dashed {
+  stroke-dasharray: 6 5;
+}
+.fe-canvas .react-flow__edge:hover .fe-edge-path,
+.fe-canvas .fe-edge-path.is-active {
+  stroke: var(--wc-primary);
+  stroke-width: 2px;
+  marker-end: url(#fe-arrow-active);
+}
+.fe-canvas .fe-edge-path.is-insert-target {
+  stroke-width: 3px;
+}
+.fe-canvas .react-flow__edge:focus-visible {
+  outline: none;
+}
+.fe-canvas .react-flow__edge:focus-visible .fe-edge-path {
+  stroke: var(--wc-primary);
+  stroke-width: 2px;
+}
+.fe-canvas .react-flow__connection-path {
+  stroke: var(--wc-primary);
+  stroke-width: 2px;
+  stroke-dasharray: 5 4;
+}
+.fe-edge-label {
+  position: absolute;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--wc-ground);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--wc-ink);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.fe-edge-label.is-active {
+  color: var(--wc-primary);
+}
+
+/* ---------- Alignment guides ---------- */
+.fe-guide {
+  position: absolute;
+  background: var(--wc-primary);
+  pointer-events: none;
+  z-index: 1000;
+}
+
+/* ---------- Floating bar above the selection ---------- */
+.fe-floating-bar {
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--wc-ink);
+  box-shadow: 0 8px 22px rgba(20, 26, 42, 0.22);
+}
+.fe-floating-bar button {
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--wc-card);
+  cursor: pointer;
+}
+.fe-floating-bar button:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+/* ---------- Object being dragged in from "Objects" ---------- */
+.fe-drag-preview {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 1000;
+  pointer-events: none;
+  will-change: transform;
+  transition: opacity 120ms ease;
+}
+body.fe-dragging-object .fe-floating-bar {
+  display: none;
+}
+.fe-drag-preview.is-inserting .fe-box {
+  opacity: 0.88;
+}
+.fe-drag-preview.is-faded {
+  opacity: 0.4;
+}
+.fe-drag-preview-inner {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: center;
+}
+.fe-drag-preview .fe-box {
+  box-shadow: 0 16px 34px rgba(20, 26, 42, 0.18), 0 2px 6px rgba(20, 26, 42, 0.08);
+}
+.fe-drag-preview .fe-box-decision {
+  box-shadow: none;
+}
+.fe-drag-preview .fe-box-decision .fe-box-shape polygon {
+  filter: drop-shadow(0 12px 16px rgba(20, 26, 42, 0.16));
+}
+.fe-drag-preview-caption {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, 40px);
+  margin-top: 24px;
+  padding: 4px 9px;
+  border-radius: 7px;
+  background: var(--wc-primary);
+  color: var(--wc-card);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+body.fe-dragging-object,
+body.fe-dragging-object * {
+  cursor: grabbing !important;
+  user-select: none;
+}
