@@ -62,8 +62,9 @@ function afterRunNote(stageIndex: number): string | null {
  * One card a stage for the Home of people other than the CFO. Which steps are live comes
  * from the step table in `s2pFlowData.ts`, so a person step is never credited as live.
  */
-export function buildS2PSixMoves(cycleRan: boolean, seedWeekHistory = false, cases: readonly OperationalCase[] = []): S2PMoveSummary[] {
-  const liveSteps = liveStepsOf(cases);
+export function buildS2PSixMoves(cycleRan: boolean, seedWeekHistory = false, cases: readonly OperationalCase[] = [], notRunning: readonly string[] = []): S2PMoveSummary[] {
+  // Access spec section 14.3: a stage whose only digital employee is disabled reads "Manual today".
+  const liveSteps = liveStepsOf(cases, notRunning);
   return S2P_STAGES.map((stage, i) => {
     const liveCodes = liveSteps.filter((st) => st.stageIndex === stage.index).map((st) => st.code);
     const live = liveCodes.length > 0;
@@ -128,6 +129,8 @@ interface CfoHomeViewProps {
   onNavigate: (route: RouteId) => void;
   onOpenCase: (caseId: string) => void;
   onOpenEmployeeProfile: (employeeIdOrTitle: string) => void;
+  /** Access spec section 14.3: names of digital employees that may not run now (disabled, or paused since). */
+  notRunningEmployees?: readonly string[];
 }
 
 /**
@@ -142,13 +145,14 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
   onNavigate,
   onOpenCase,
   onOpenEmployeeProfile,
+  notRunningEmployees = [],
 }) => {
   const counts = homeCountsFor(currentUser, cases, 'your team');
   const rows = homeDecisionRows(counts.withOthers, PEOPLE);
-  const stages = homeStages(cases, counts.withOthers, PEOPLE);
+  const stages = homeStages(cases, counts.withOthers, PEOPLE, notRunningEmployees);
   const next = suggestedNextStep(cases, PEOPLE);
   const controls = homeControls(cases);
-  const employees = homeDigitalEmployees(emergencyStop, cases);
+  const employees = homeDigitalEmployees(emergencyStop, cases, notRunningEmployees);
 
   const highlight = (id: string): React.CSSProperties | undefined =>
     tourTargetId === id ? { outline: '3px solid var(--wc-primary)', outlineOffset: '4px' } : undefined;

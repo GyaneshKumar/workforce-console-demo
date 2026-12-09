@@ -48,6 +48,16 @@ import { TO_DECIDE_STATUS } from './access/caseNames';
 import type { OperationalCase } from '../types/console';
 import type { JoiningState } from './setup/joining';
 import {
+  DESIGNED_CANNOT_ENABLE,
+  enabledForLabel,
+  isEnabledIn,
+  notEnabledRefusal,
+  NOTHING_ENABLED,
+  ORGANISATION_SHORT_NAME,
+  sampleEnabledEmployees,
+  type EnabledEmployees,
+} from './setup/enablement';
+import {
   CatalogueEntry,
   Recommendation,
   recommendDigitalEmployees,
@@ -289,6 +299,12 @@ export interface SetupState {
   joining?: JoiningState;
   /** EO-02: people who have seen their welcome page after go-live (it shows once, then stays as "My role"). */
   welcomed?: string[];
+  /**
+   * Access spec section 14.5: the digital employees this organisation may use. Held with the
+   * workspace's set-up state so the set-up stage, the tour and every gate read one record; read it
+   * through `isEmployeeEnabled` (src/workspace/enabledEmployees.ts) or `isEnabledIn`.
+   */
+  enabledEmployees: EnabledEmployees;
 }
 
 /* ---------- K13: accounts before the directory is read ---------- */
@@ -586,6 +602,8 @@ export const SETUP_INITIAL: SetupState = {
   digital: { screeningApprovedById: null, reminders: [], declined: [], assignments: [] },
   goLive: GO_LIVE_INITIAL,
   accounts: [...SETUP_BOOTSTRAP_ACCOUNTS],
+  // Section 14.1: the sample organisation has its assigned digital employees enabled, the rest not.
+  enabledEmployees: sampleEnabledEmployees(),
 };
 
 export function startSetup(): SetupState {
@@ -603,6 +621,8 @@ export function startSetup(): SetupState {
     digital: { screeningApprovedById: null, reminders: [], declined: [], assignments: [] },
     goLive: { ...GO_LIVE_INITIAL, stopTest: { ...GO_LIVE_INITIAL.stopTest } },
     accounts: [...SETUP_BOOTSTRAP_ACCOUNTS],
+    // Section 14.1: in a new organisation nothing is enabled. Set-up enables before it proposes.
+    enabledEmployees: { ...NOTHING_ENABLED },
   };
 }
 
@@ -5145,6 +5165,9 @@ export function proposeRefusal(state: SetupState, personId: string, proposal: As
   if (rec.coversN === 0) return `It prepares none of the ${roleName(proposal.roleId)} role's steps.`;
   const scopeId = proposal.scopeId ?? 'all';
   if (!roleScopeOptions(state, proposal.roleId).some((o) => o.id === scopeId)) return "Choose a scope within the role's scope.";
+  // Access spec section 14.1: the organisation's gate in front of the assignment layer. The card
+  // reads "Not enabled for Norvik" and offers the Admin "Enable", after which proposing works.
+  if (!isEnabledIn(state, proposal.employeeId)) return notEnabledRefusal(entry.name, 'proposed');
   return null;
 }
 
@@ -5212,6 +5235,53 @@ export function proposeAssignment(state: SetupState, personId: string, proposal:
     log: {
       event: `${id}: ${setupPersonWithRole(state, personId)} proposed the ${entry.name} for the ${roleName(proposal.roleId)} role ${how}, in "proposes only", and sent it to ${holder ? `${setupPersonWithRole(state, holder)}, owner of the role` : `${deciderWords(state, decider)}, for the owner of the role`}${warn}`,
       timestamp: `${assignment.proposedDay} · ${proposedAt}`,
+    },
+  };
+}
+
+/* ---------- Access spec section 14: enabled for the organisation ---------- */
+
+/** The reason the set-up tour gives when it enables a digital employee before proposing it. */
+export const SETUP_TOUR_ENABLE_REASON = 'Recommended for this role at set-up; enabled so it can be proposed to the role owner.';
+
+/** May `personId` enable digital employees here? Section 14.2: the Admin alone, with a reason. */
+export function enableEmployeeRefusal(state: SetupState, personId: string, employeeId: string): string | null {
+  const entry = catalogueEntry(employeeId);
+  if (!entry) return 'Not in the catalogue.';
+  if (entry.status === 'designed') return DESIGNED_CANNOT_ENABLE;
+  if (isEnabledIn(state, employeeId)) return `Already ${enabledForLabel().charAt(0).toLowerCase()}${enabledForLabel().slice(1)}.`;
+  // Section 14.2 through can(): the Admin alone (during set-up, the roles set-up gives the person).
+  const access = can(setupAccessPerson(state, personId), 'agent.enable');
+  return access.allowed ? null : access.reason;
+}
+
+/** "Tue 9 Jun · 15:50" from an ISO local time, or the set-up clock's day. */
+function enablementTimestamp(state: SetupState, nowIso?: string): string {
+  return nowIso ? `${dayShort(nowIso)} · ${nowIso.slice(11, 16)}` : `${setupLogDay(state)} · 15:50`;
+}
+
+/**
+ * Section 14.2: the Admin enables a digital employee for the organisation, with a reason. No second
+ * person: enabling grants no access and starts nothing. The role owner still decides any assignment,
+ * and a former assignment paused by a disable stays paused until its owner approves resuming it.
+ */
+export function enableEmployee(state: SetupState, personId: string, employeeId: string, reason: string, nowIso?: string): SetupStep {
+  const refusal = enableEmployeeRefusal(state, personId, employeeId);
+  if (refusal) return refuse(refusal);
+  const trimmed = reason.trim();
+  if (!trimmed) return refuse('Give a reason to enable it.');
+  const entry = catalogueEntry(employeeId)!;
+  const before = state.enabledEmployees[employeeId];
+  const timestamp = enablementTimestamp(state, nowIso);
+  const at = nowIso ?? isoFromDateLabel(timestamp, `${setupClockIso(state)}T15:50`) ?? `${setupClockIso(state)}T15:50`;
+  const paused = before?.paused ?? [];
+  const waiting = paused.filter((p) => !p.resumedById).length;
+  return {
+    ok: true,
+    next: { ...state, enabledEmployees: { ...state.enabledEmployees, [employeeId]: { enabled: true, by: personId, at, reason: trimmed, ...(paused.length ? { paused } : {}) } } },
+    log: {
+      event: `${setupPersonWithRole(state, personId)} enabled the ${entry.name} for ${ORGANISATION_SHORT_NAME}. Reason: ${trimmed}. Nothing is assigned or runs until a role owner approves${waiting ? `; ${waiting} former ${waiting === 1 ? 'assignment stays' : 'assignments stay'} paused` : ''}`,
+      timestamp,
     },
   };
 }
@@ -5315,6 +5385,8 @@ export function decideAssignment(
   if (outcome === 'send-back' && !trimmed) return refuse('Give a reason to send it back.');
   const c = state.digital.assignments.find((a) => a.id === caseId)!;
   if (outcome === 'approve') {
+    // Access spec section 14.1: a disabled digital employee is never approved for a role.
+    if (!isEnabledIn(state, c.employeeId)) return refuse(notEnabledRefusal(catalogueEntry(c.employeeId)?.name ?? c.employeeId, 'approved'));
     const notReady = notReadyLine(state, c.employeeId, c.roleId);
     if (notReady) return refuse(`${notReady}. Send it back or decline it.`);
   }
@@ -5501,6 +5573,8 @@ export function proposeMoveUpRefusal(state: SetupState, personId: string, caseId
   if (c.moveUp && c.moveUp.status !== 'declined') return 'The move-up is proposed.';
   const peopleOnly = moveUpRefusal(c.employeeId, coversSteps);
   if (peopleOnly) return peopleOnly;
+  // Access spec section 14.1: a disabled digital employee is never moved up.
+  if (!isEnabledIn(state, c.employeeId)) return notEnabledRefusal(catalogueEntry(c.employeeId)?.name ?? c.employeeId, 'moved up');
   const allowed = can(setupAccessPerson(state, personId), 'agent.moveup.propose', { runsUnderRoleId: c.roleId });
   return allowed.allowed ? null : allowed.reason;
 }
@@ -5774,6 +5848,8 @@ export function passFirstMonthEnd(state: SetupState): SetupStep {
 export function approveMoveUpRefusal(state: SetupState, personId: string, moveUpId: string): string | null {
   const refusal = decideMoveUpRefusal(state, personId, moveUpId);
   if (refusal) return refusal;
+  const c = moveUpCase(state, moveUpId);
+  if (c && !isEnabledIn(state, c.employeeId)) return notEnabledRefusal(catalogueEntry(c.employeeId)?.name ?? c.employeeId, 'moved up');
   if (!state.goLive.monthEndPassed) return MOVE_UP_APPROVE_OPENS;
   return null;
 }
@@ -5939,8 +6015,19 @@ const approvedAssignments = (state: Pick<SetupState, 'digital'>) => state.digita
 /** INT-11, EO-04: an approved digital employee whose joining was paused (`pauseJoining`). */
 export const isJoiningPaused = (state: Pick<SetupState, 'joining'>, assignmentId: string) =>
   (state.joining?.pauses ?? []).some((p) => p.assignmentId === assignmentId);
-/** Approved and not paused: the digital employees that run in the dry run and start at go-live. */
-export const workingAssignments = (state: Pick<SetupState, 'digital' | 'joining'>) => approvedAssignments(state).filter((a) => !isJoiningPaused(state, a.id));
+/**
+ * Access spec section 14.3: an approved assignment of a digital employee that was disabled stays
+ * paused, after it is enabled again too, until the owner of the role approves resuming it.
+ */
+export const isPausedByDisable = (state: Pick<SetupState, 'enabledEmployees'>, a: Pick<AssignmentCase, 'id' | 'employeeId'>) =>
+  !isEnabledIn(state, a.employeeId) ||
+  (state.enabledEmployees[a.employeeId]?.paused ?? []).some((p) => p.assignmentId === a.id && !p.resumedById);
+/**
+ * Approved and not paused: the digital employees that run in the dry run and start at go-live.
+ * Section 14.1: one that is not enabled for the organisation never runs.
+ */
+export const workingAssignments = (state: Pick<SetupState, 'digital' | 'joining' | 'enabledEmployees'>) =>
+  approvedAssignments(state).filter((a) => !isJoiningPaused(state, a.id) && !isPausedByDisable(state, a));
 
 /**
  * QA no-holder 3, item 2 (rule widened in QA 4, item 3): every live digital employee set-up
@@ -7260,7 +7347,14 @@ export function runSetupTourAction(state: SetupState, action: SetupTourAction, l
           // QA item 2: the tour keeps a choice made by hand in Systems; it never proposes one that is not ready.
           const notReady = notReadyLine(s, employeeId);
           if (notReady) return refuse(notReady);
-          return rec ? proposeAssignment(s, who, rec) : refuse('No recommendation.');
+          if (!rec) return refuse('No recommendation.');
+          // Access spec section 14.1: set-up enables it for the organisation first (recommending
+          // never enables), then proposes it. Enabling grants nothing; the owner still decides.
+          const enabled = isEnabledIn(s, employeeId) ? null : enableEmployee(s, who, employeeId, SETUP_TOUR_ENABLE_REASON);
+          if (enabled && !enabled.ok) return enabled;
+          const proposed = proposeAssignment(enabled ? enabled.next : s, who, rec);
+          if (!proposed.ok || !enabled) return proposed;
+          return { ok: true, next: proposed.next, log: enabled.log, more: [proposed.log, ...(proposed.more ?? [])] };
         });
       case 'setup-approve-tour-assignment':
         return [

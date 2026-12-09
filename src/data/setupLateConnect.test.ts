@@ -1,3 +1,4 @@
+import { enabledForTest } from './setup/enablement.testkit';
 import { describe, expect, it } from 'vitest';
 import { TOUR_TRACKS } from './mockData';
 import {
@@ -145,7 +146,7 @@ describe('QA connectors-fix2 item 2: connect a left-out system later, through ap
     expect(withSetupConnectors(emptyConnectors(), approved).systems.map((c) => c.id)).toContain(setupConnectorId(CUSTOMS));
 
     const rec = setupRecommendations(approved).find((r) => r.employeeId === TRADE)!;
-    const proposed = proposeAssignment(approved, MORGAN, { employeeId: TRADE, roleId: rec.roleId });
+    const proposed = proposeAssignment(enabledForTest(approved), MORGAN, { employeeId: TRADE, roleId: rec.roleId });
     if (!proposed.ok) throw new Error(proposed.reason);
     const c = proposed.next.digital.assignments[proposed.next.digital.assignments.length - 1];
     const owners = proposed.next.accounts.map((a) => a.personId).filter((p) => decideAssignment(proposed.next, p, c.id, 'approve', '').ok);

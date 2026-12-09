@@ -49,7 +49,7 @@ import { hashOpensPartTimeline, partStageRows } from '../data/s2pPartTimeline';
 import { S2P_HISTORY_CASES } from '../data/s2pCases';
 import { OperationalCase, PersonProfile, RouteId } from '../types/console';
 import { pluralize } from '../utils/format';
-import { canUseControl } from '../access/screens';
+import { can } from '../access/can';
 import { handleTabListKeyDown } from '../utils/tabListKeys';
 
 interface SourceToPayFlowPageProps {
@@ -117,8 +117,8 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
     }
   };
 
-  // A workflow change is a configuration change (R11): config.propose, from the access library.
-  const editAccess = canUseControl(currentUser, 'editFlow');
+  // Access spec section 14.2: editing the flow is flow.edit (Admin), answered by can().
+  const editAccess = can(currentUser, 'flow.edit');
   const canEditFlow = editAccess.allowed;
   const latestVersion = workflowVersions[workflowVersions.length - 1];
 

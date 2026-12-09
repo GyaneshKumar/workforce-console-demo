@@ -1,3 +1,4 @@
+import { enabledForTest } from './setup/enablement.testkit';
 import { describe, expect, it } from 'vitest';
 import {
   accessRequestDeciderRoleId,
@@ -155,7 +156,7 @@ describe('K17: recommendations come from real set-up state', () => {
 describe('K17: the Admin proposes, the role owner decides', () => {
   it('proposes as recommended: one case for the owner, nothing assigned until approved', () => {
     let s = atDigital();
-    s = ok(proposeAssignment(s, ADMIN, { employeeId: EXCEPTIONS, roleId: 'ap-lead' }));
+    s = ok(proposeAssignment(enabledForTest(s), ADMIN, { employeeId: EXCEPTIONS, roleId: 'ap-lead' }));
     expect(s.digital.assignments[0]).toMatchObject({ status: 'waiting', changes: [], shortfalls: [], mode: 'proposes-only', scope: { id: 'all' } });
     expect(digitalCounts(s)).toMatchObject({ proposed: 1, assigned: 0 });
     expect(setupWaitingFor(s, CONTROLLER).map((i) => i.id)).toContain('ASG-0001');
@@ -169,11 +170,11 @@ describe('K17: the Admin proposes, the role owner decides', () => {
     const scopes = roleScopeOptions(s, 'ap-lead');
     expect(scopes[0].id).toBe('all');
     const narrow = scopes.find((o) => o.id !== 'all')!;
-    s = ok(proposeAssignment(s, ADMIN, { employeeId: EXCEPTIONS, roleId: 'ap-lead', scopeId: narrow.id }));
+    s = ok(proposeAssignment(enabledForTest(s), ADMIN, { employeeId: EXCEPTIONS, roleId: 'ap-lead', scopeId: narrow.id }));
     expect(s.digital.assignments[0].changes.join(' ')).toMatch(new RegExp(`Scope narrowed to ${narrow.label}`));
 
     expect(runUnderRoleOptions(TRADE)).toContain('controller');
-    const step = proposeAssignment(s, ADMIN, { employeeId: TRADE, roleId: 'controller' });
+    const step = proposeAssignment(enabledForTest(s), ADMIN, { employeeId: TRADE, roleId: 'controller' });
     expect(step.ok && step.log.event).toMatch(/with changes: Runs under Controller, not Trade compliance lead as recommended/);
     s = ok(step);
     // The owner of the Controller role decides it, not the owner of Trade compliance lead.
@@ -191,13 +192,13 @@ describe('K17: the Admin proposes, the role owner decides', () => {
   it('lets the Admin propose a live one that is not ready, and the owner sees what falls short', () => {
     let s = atDigital();
     expect(recOf(s, ONBOARDING).group).toBe('ready-when');
-    s = ok(proposeAssignment(s, ADMIN, { employeeId: ONBOARDING, roleId: 'supplier-master-lead' }));
+    s = ok(proposeAssignment(enabledForTest(s), ADMIN, { employeeId: ONBOARDING, roleId: 'supplier-master-lead' }));
     expect(s.digital.assignments[0].shortfalls.join(' ')).toMatch(/sanctions screening/);
   });
 
   it('withdraws a proposal: the owner no longer has the case', () => {
     let s = atDigital();
-    s = ok(proposeAssignment(s, ADMIN, { employeeId: EXCEPTIONS, roleId: 'ap-lead' }));
+    s = ok(proposeAssignment(enabledForTest(s), ADMIN, { employeeId: EXCEPTIONS, roleId: 'ap-lead' }));
     expect(withdrawAssignment(s, CONTROLLER, 'ASG-0001').ok).toBe(false);
     s = ok(withdrawAssignment(s, ADMIN, 'ASG-0001'));
     expect(setupWaitingFor(s, CONTROLLER).map((i) => i.id)).not.toContain('ASG-0001');
@@ -207,14 +208,14 @@ describe('K17: the Admin proposes, the role owner decides', () => {
 
   it('the owner sends one back with a reason; the Admin may propose again with changes', () => {
     let s = atDigital();
-    s = ok(proposeAssignment(s, ADMIN, { employeeId: EXCEPTIONS, roleId: 'ap-lead' }));
+    s = ok(proposeAssignment(enabledForTest(s), ADMIN, { employeeId: EXCEPTIONS, roleId: 'ap-lead' }));
     expect(decideAssignment(s, CONTROLLER, 'ASG-0001', 'send-back', ' ').ok).toBe(false);
     s = ok(decideAssignment(s, CONTROLLER, 'ASG-0001', 'send-back', 'Start with semiconductors only'));
     const row = digitalRowState(s, recOf(s, EXCEPTIONS));
     expect(row.kind).toBe('sent-back');
     expect(row.kind === 'sent-back' && row.assignment.reason).toBe('Start with semiconductors only');
     expect(digitalCounts(s)).toMatchObject({ proposed: 0, assigned: 0 });
-    s = ok(proposeAssignment(s, ADMIN, { employeeId: EXCEPTIONS, roleId: 'ap-lead', scopeId: 'category:Semiconductors' }));
+    s = ok(proposeAssignment(enabledForTest(s), ADMIN, { employeeId: EXCEPTIONS, roleId: 'ap-lead', scopeId: 'category:Semiconductors' }));
     expect(s.digital.assignments[1]).toMatchObject({ id: 'ASG-0002', status: 'waiting' });
   });
 
@@ -225,7 +226,7 @@ describe('K17: the Admin proposes, the role owner decides', () => {
     s = ok(approveScreening(sentScreening(s), CONTROLLER));
     expect(digitalRowState(s, recOf(s, ONBOARDING)).kind).toBe('not-proposed');
 
-    s = ok(proposeAssignment(s, ADMIN, { employeeId: EXCEPTIONS, roleId: 'ap-lead' }));
+    s = ok(proposeAssignment(enabledForTest(s), ADMIN, { employeeId: EXCEPTIONS, roleId: 'ap-lead' }));
     s = ok(decideAssignment(s, CONTROLLER, 'ASG-0001', 'decline', 'Not before the audit'));
     expect(digitalRowState(s, recOf(s, EXCEPTIONS)).kind).toBe('declined');
   });
@@ -234,7 +235,7 @@ describe('K17: the Admin proposes, the role owner decides', () => {
     let s = atDigital();
     const check = () => goLiveChecks(s, null).find((c) => c.id === 'digital')!;
     expect(check().status).toBe('open');
-    s = ok(proposeAssignment(s, ADMIN, { employeeId: EXCEPTIONS, roleId: 'ap-lead', scopeId: 'category:Semiconductors' }));
+    s = ok(proposeAssignment(enabledForTest(s), ADMIN, { employeeId: EXCEPTIONS, roleId: 'ap-lead', scopeId: 'category:Semiconductors' }));
     expect(check().status).toBe('open');
     s = ok(decideAssignment(s, CONTROLLER, 'ASG-0001', 'approve', ''));
     expect(check().status).toBe('passed');
@@ -252,7 +253,7 @@ describe('K17: the Admin proposes, the role owner decides', () => {
 
   it('never moves up a digital employee whose work ends in an action that stays with people (Kiran 10.2)', () => {
     let s = atDigital();
-    s = ok(proposeAssignment(s, ADMIN, { employeeId: EXCEPTIONS, roleId: 'ap-lead' }));
+    s = ok(proposeAssignment(enabledForTest(s), ADMIN, { employeeId: EXCEPTIONS, roleId: 'ap-lead' }));
     s = ok(decideAssignment(s, CONTROLLER, 'ASG-0001', 'approve', ''));
     expect(proposeMoveUp(s, CONTROLLER, 'ASG-0001').ok).toBe(true);
     const payments = setupCatalogue().find((c) => c.employeeId === 'emp-payment-assistant');

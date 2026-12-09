@@ -222,6 +222,12 @@ export interface OperationalCase {
   rehearsal?: boolean;
   /** K19: "Closed at go-live, rehearsal" once go-live closed it. Read only. */
   closedOutcome?: string;
+  /**
+   * Access spec section 14.3: a case about enabling a digital employee for the organisation: the
+   * information item sent when it was disabled, or the `agent-assignment` case that resumes one of
+   * its former assignments (in "proposes only") after it was enabled again.
+   */
+  enablement?: { employeeId: string; kind: 'disabled-notice' | 'resume'; assignmentId?: string; roleId?: RoleId };
 }
 
 /** K9: the proposed change a `config-change` case holds. Nothing takes effect until approval. */

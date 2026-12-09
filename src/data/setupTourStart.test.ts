@@ -1,3 +1,4 @@
+import { enabledForTest } from './setup/enablement.testkit';
 import { describe, expect, it } from 'vitest';
 import { TOUR_TRACKS } from './mockData';
 import {
@@ -118,7 +119,7 @@ describe('a role filled after Digital employees closed (QA no-holder 3, item 2)'
     expect(digital.status).toBe('open');
     expect(digital.detail).toContain('Exceptions analyst is not assigned: propose it');
     const r = late.find((x) => x.name === 'Exceptions analyst')!;
-    const p = proposeAssignment(s, 'morgan-ellis', { employeeId: r.employeeId, roleId: r.roleId });
+    const p = proposeAssignment(enabledForTest(s), 'morgan-ellis', { employeeId: r.employeeId, roleId: r.roleId });
     expect(p.ok).toBe(true);
     if (!p.ok) return;
     s = p.next;

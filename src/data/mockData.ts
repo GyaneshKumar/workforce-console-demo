@@ -1605,7 +1605,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
       {
         stepNumber: 48,
         title: 'Morgan proposes, the owner decides',
-        body: 'Back to Morgan Ellis. He can choose a different digital employee, another role that owns its steps, a narrower scope, or Not now. Propose, or press Next: the tour proposes the Exceptions analyst as recommended, and the Trade compliance analyst too. Morgan proposes. Claire Bennett decides.',
+        body: 'Back to Morgan Ellis. Nothing is enabled for Norvik yet, and recommending never enables: he enables each one first, which grants nothing. He can choose a different digital employee, another role that owns its steps, a narrower scope, or Not now. Propose, or press Next: the tour enables and proposes the Exceptions analyst as recommended, and the Trade compliance analyst too. Morgan proposes. Claire Bennett decides.',
         route: 'setup',
         setupStageId: 'digital-employees',
         setupView: 'propose',

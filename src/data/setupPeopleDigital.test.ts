@@ -1,3 +1,4 @@
+import { enabledForTest } from './setup/enablement.testkit';
 import { describe, expect, it } from 'vitest';
 import { resolveOwnerDecider } from './access/authority';
 import {
@@ -157,13 +158,13 @@ describe('Recommended for Norvik (stage 7)', () => {
   it('creates exactly one case for the role owner, with the same inputs, logged; the Admin never approves', () => {
     const s = atDigital();
     const rec = setupRecommendations(s).find((r) => r.name === 'Exceptions analyst')!;
-    expect(proposeAssignment(s, 'claire-bennett', rec).ok).toBe(false);
-    const step = proposeAssignment(s, 'morgan-ellis', rec);
+    expect(proposeAssignment(enabledForTest(s), 'claire-bennett', rec).ok).toBe(false);
+    const step = proposeAssignment(enabledForTest(s), 'morgan-ellis', rec);
     expect(step.ok && step.log.event).toMatch(/^ASG-0001: Morgan Ellis \(Admin\) proposed the Exceptions analyst/);
     const after = ok(step);
     expect(after.digital.assignments).toHaveLength(1);
     expect(after.digital.assignments[0]).toMatchObject({ id: 'ASG-0001', roleId: 'ap-lead', inputsKey: rec.inputsKey, status: 'waiting' });
-    expect(proposeAssignment(after, 'morgan-ellis', rec).ok).toBe(false);
+    expect(proposeAssignment(enabledForTest(after), 'morgan-ellis', rec).ok).toBe(false);
     expect(assignmentDeciderRoleId('ap-lead')).toBe('controller');
     expect(decideAssignment(after, 'morgan-ellis', 'ASG-0001', 'approve', '').ok).toBe(false);
     expect(completeDigitalRefusal(after)).not.toBeNull();
@@ -189,7 +190,7 @@ describe('Recommended for Norvik (stage 7)', () => {
   it('a role owner who declines the case also hides it until an input changes', () => {
     let s = atDigital();
     const rec = setupRecommendations(s).find((r) => r.name === 'Exceptions analyst')!;
-    s = ok(proposeAssignment(s, 'morgan-ellis', rec));
+    s = ok(proposeAssignment(enabledForTest(s), 'morgan-ellis', rec));
     expect(decideAssignment(s, 'claire-bennett', 'ASG-0001', 'decline', '').ok).toBe(false);
     s = ok(decideAssignment(s, 'claire-bennett', 'ASG-0001', 'decline', 'Wait for month-end'));
     expect(setupRecommendations(s).find((r) => r.name === 'Exceptions analyst')!.declined).toBe(true);
@@ -198,7 +199,7 @@ describe('Recommended for Norvik (stage 7)', () => {
   it('has the role owner propose a move-up, decided by the role above (K8, resolveOwnerDecider)', () => {
     let s = atDigital();
     const rec = setupRecommendations(s).find((r) => r.name === 'Exceptions analyst')!;
-    s = ok(proposeAssignment(s, 'morgan-ellis', rec));
+    s = ok(proposeAssignment(enabledForTest(s), 'morgan-ellis', rec));
     expect(proposeMoveUp(s, 'claire-bennett', 'ASG-0001').ok).toBe(false);
     s = ok(decideAssignment(s, 'claire-bennett', 'ASG-0001', 'approve', ''));
     expect(proposeMoveUp(s, 'morgan-ellis', 'ASG-0001').ok).toBe(false);

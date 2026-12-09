@@ -75,6 +75,12 @@ const PERMISSION_LABELS: Record<Permission, string> = {
   'integrations.view': 'See integrations',
   'integrations.manage': 'Propose integration changes',
   'request.complete': 'Complete requests to own roles',
+  'agent.enable': 'Enable a digital employee for the organisation',
+  'agent.disable': 'Disable a digital employee for the organisation',
+  'flow.view': 'See the process flow',
+  'flow.edit': 'Edit a draft of the process flow',
+  'flow.publish.propose': 'Propose publishing a process flow',
+  'flow.publish.approve': 'Approve publishing a process flow for owned roles',
 };
 
 export interface AmountBand {

@@ -349,8 +349,8 @@ function systemsAdaptedBody(state: SetupState, action: string | undefined, body:
   const why = skipped.map((id) => `the ${name(id)} (${lowerFirstWord(notReadyLine(state, id) ?? '')})`).join(' and ');
   const note = `The tour keeps your earlier choice in Systems and skips ${why}.`;
   if (action === 'setup-propose-tour-employee') {
-    const proposes = kept.length ? `the tour proposes the ${kept.map(name).join(' and the ')} as recommended.` : 'the tour proposes nothing.';
-    return `Back to Morgan Ellis. He can choose a different digital employee, another role that owns its steps, a narrower scope, or Not now. Propose, or press Next: ${proposes} ${note} Morgan proposes. Claire Bennett decides.`;
+    const proposes = kept.length ? `the tour enables and proposes the ${kept.map(name).join(' and the ')} as recommended.` : 'the tour proposes nothing.';
+    return `Back to Morgan Ellis. Nothing is enabled for Norvik yet, and recommending never enables: he enables each one first, which grants nothing. He can choose a different digital employee, another role that owns its steps, a narrower scope, or Not now. Propose, or press Next: ${proposes} ${note} Morgan proposes. Claire Bennett decides.`;
   }
   if (action === 'setup-approve-tour-assignment') return `${body.replace('approves both proposals', kept.length === 1 ? 'approves the proposal' : 'approves the proposals')} ${note}`;
   const approved = state.digital.assignments.filter((a) => a.status === 'approved').length;

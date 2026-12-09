@@ -125,7 +125,7 @@ export function withSetupConnectors(current: WorkspaceConnectors, setup: Pick<Se
 }
 
 /** QA item 1: the digital employees assigned in a new organisation: approved in its set-up and not paused. */
-export function setupAssignedEmployeeIds(setup: Pick<SetupState, 'digital' | 'joining'>): string[] {
+export function setupAssignedEmployeeIds(setup: Pick<SetupState, 'digital' | 'joining' | 'enabledEmployees'>): string[] {
   return workingAssignments(setup).map((a) => a.employeeId);
 }
 
@@ -135,7 +135,7 @@ const SETUP_ACCESS_LEVEL: Record<string, AccessLevel> = { 'read-only': 'Read', '
  * QA item 3: a new organisation's tool access, worked out from its set-up: each assigned digital
  * employee reaches each connected system it needs, at the access chosen in the Systems stage.
  */
-export function setupAccessMatrix(setup: Pick<SetupState, 'systems' | 'digital' | 'joining'>): Record<string, Record<string, AccessLevel>> {
+export function setupAccessMatrix(setup: Pick<SetupState, 'systems' | 'digital' | 'joining' | 'enabledEmployees'>): Record<string, Record<string, AccessLevel>> {
   const connected = new Set<string>(connectedSystemIds(setup));
   return Object.fromEntries(
     setupAssignedEmployeeIds(setup).map((employeeId) => {

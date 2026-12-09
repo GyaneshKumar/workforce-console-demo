@@ -144,13 +144,17 @@ describe('conflict pair values', () => {
 describe('role permission values', () => {
   const READ: Permission[] = ['case.view', 'log.view', 'ask.use'];
   // K1 (section 8): every role that owns a role approves for it; K3: and sees Integrations.
-  const OWNER: Permission[] = ['config.approve', 'people.approve', 'agent.assign.approve', 'integrations.view'];
+  const OWNER: Permission[] = ['config.approve', 'people.approve', 'agent.assign.approve', 'integrations.view', 'flow.publish.approve'];
+  // Section 14.2: every role sees the process flow.
+  const FLOW: Permission[] = ['flow.view'];
   const FINANCE_APPROVER: Permission[] = [
     ...READ,
     'case.claim', 'case.decide', 'case.takeover',
     ...OWNER,
     'stop.all', 'stop.process', 'stop.agent',
     'log.verify',
+    // Section 14.2: the CFO and the Controller disable an assigned or live digital employee.
+    'agent.disable',
   ];
   // A6: stop.all and stop.process for CFO, Controller and Admin only; other deciding roles stop.agent.
   // Access spec section 10, R14: request.complete for every role but Admin, Auditor and Platform engineer.
@@ -158,28 +162,31 @@ describe('role permission values', () => {
   const REQ: Permission[] = ['request.complete'];
 
   const expected: Record<RoleId, Permission[]> = {
-    cfo: [...FINANCE_APPROVER, ...REQ],
-    controller: [...FINANCE_APPROVER, ...REQ],
-    'trade-compliance-lead': DECIDING,
-    'ap-lead': DECIDING,
-    'category-manager': DECIDING,
-    'supplier-master-lead': DECIDING,
-    'procurement-operations-lead': [...DECIDING, ...OWNER],
-    'budget-owner': DECIDING,
+    cfo: [...FINANCE_APPROVER, ...REQ, ...FLOW],
+    controller: [...FINANCE_APPROVER, ...REQ, ...FLOW],
+    'trade-compliance-lead': [...DECIDING, ...FLOW],
+    'ap-lead': [...DECIDING, ...FLOW],
+    'category-manager': [...DECIDING, ...FLOW],
+    'supplier-master-lead': [...DECIDING, ...FLOW],
+    'procurement-operations-lead': [...DECIDING, ...OWNER, ...FLOW],
+    'budget-owner': [...DECIDING, ...FLOW],
     // Access spec section 10.1: the Buyer decides one row (draft-po-confirmation).
-    buyer: DECIDING,
-    'receiving-clerk': [...READ, ...REQ],
-    requester: [...READ, ...REQ],
-    'ap-clerk': [...READ, ...REQ],
+    buyer: [...DECIDING, ...FLOW],
+    'receiving-clerk': [...READ, ...REQ, ...FLOW],
+    requester: [...READ, ...REQ, ...FLOW],
+    'ap-clerk': [...READ, ...REQ, ...FLOW],
     admin: [
       ...READ,
       'config.propose', 'people.propose', 'agent.assign.propose',
       'stop.all', 'stop.process', 'stop.agent',
       'log.verify',
       'integrations.view', 'integrations.manage',
+      // Section 14.2: enable (Admin alone), disable, edit a draft flow, propose publishing it.
+      'agent.enable', 'agent.disable', 'flow.edit', 'flow.publish.propose',
+      ...FLOW,
     ],
-    auditor: [...READ, 'log.verify', 'integrations.view'],
-    'platform-engineer': ['integrations.view', 'integrations.manage', 'log.view', 'ask.use'],
+    auditor: [...READ, 'log.verify', 'integrations.view', ...FLOW],
+    'platform-engineer': ['integrations.view', 'integrations.manage', 'log.view', 'ask.use', ...FLOW],
   };
 
   it('every role has exactly its permission set', () => {
