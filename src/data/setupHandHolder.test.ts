@@ -229,3 +229,42 @@ describe('a holder approved by hand is a full holder everywhere (QA PR18 blocker
     });
   }
 });
+
+import { PROPOSE_ADMIN_ONLY, proposeRefusal, setupRecommendations, digitalRowState } from './setupData';
+
+describe('a set-aside digital employee can be proposed after go-live (QA PR18 item 2)', () => {
+  it('"Not now" at go-live, then on the first day the Admin proposes it, the owner approves, the request closes', () => {
+    handKey = 'marta-nowak';
+    const run = driveToGoLive('SG-AP-Leads', 'not-now');
+    handKey = '';
+    const cycle = run.firstDay ? null : runFirstCycle(run.state);
+    let s = run.firstDay ?? (cycle && cycle.ok ? cycle.next : run.state);
+    expect(s.goLive.firstCycleRan).toBe(true);
+    expect(openSetupInboxItems(s).some((i) => i.id === 'REQ-EXC-0001')).toBe(true);
+    const rec = setupRecommendations(s).find((r) => r.employeeId === 'emp-match-assistant')!;
+    expect(digitalRowState(s, rec).kind).toBe('not-now');
+    const owner = openSetupInboxItems(s).find((i) => i.id === 'REQ-EXC-0001')!.deciderIds[0];
+    // The owner may not propose; the row names who can.
+    expect(proposeRefusal(s, owner, { employeeId: rec.employeeId, roleId: rec.roleId })).toBe(PROPOSE_ADMIN_ONLY);
+    expect(proposeRefusal(s, MORGAN, { employeeId: rec.employeeId, roleId: rec.roleId })).toBeNull();
+    const proposed = proposeAssignment(s, MORGAN, { employeeId: rec.employeeId, roleId: rec.roleId });
+    if (!proposed.ok) throw new Error(proposed.reason);
+    s = proposed.next;
+    const a = s.digital.assignments.at(-1)!;
+    const item = openSetupInboxItems(s).find((i) => i.id === a.id);
+    expect(item?.deciderIds).toContain(owner);
+    // Still open until approved.
+    expect(openSetupInboxItems(s).some((i) => i.id === 'REQ-EXC-0001')).toBe(true);
+    const approved = decideAssignment(s, owner, a.id, 'approve', '');
+    if (!approved.ok) throw new Error(approved.reason);
+    s = approved.next;
+    expect(openSetupInboxItems(s).some((i) => i.id.startsWith('REQ-EXC-0001'))).toBe(false);
+    expect(approved.log.event).toContain('from the next cycle');
+    expect(approved.more?.map((m) => m.event).join(' ')).toContain('REQ-EXC-0001 closed');
+    // The first cycle's facts stand; Home says it starts at the next cycle.
+    expect(firstDayCases(s)).toEqual([]);
+    const summary = firstCycleSummary(s);
+    expect(summary.exceptions).toBe('Manual today · the Exceptions analyst starts at the next cycle');
+    expect(summary.notMatchedLine).toContain('from the next cycle');
+  });
+});

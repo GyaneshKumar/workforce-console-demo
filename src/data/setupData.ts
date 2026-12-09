@@ -4915,6 +4915,8 @@ export interface AssignmentCase {
   actsWithinLimitsFor?: string[];
   /** QA PR16 2b: the ISO day it was approved, when that was after go-live (the late path). */
   approvedAfterGoLiveIso?: string;
+  /** QA PR18 item 2: approved after the first cycle ran, so it works from the next cycle; the first cycle's facts stand. */
+  fromNextCycle?: true;
   /** QA PR17 tessa5 item 2: the set-up clock's day when it was proposed ("Wed 10 Jun" at go-live). Absent: stage 7's day. */
   proposedDay?: string;
 }
@@ -5069,6 +5071,9 @@ export function notReadyHelp(state: SetupState, employeeId: string, roleId?: Rol
   return `${line}. ${leftOut.length ? `${leftOut.join('. ')}. ` : ''}${where}`;
 }
 
+/** The refusal for someone who is not an Admin: only an Admin proposes an assignment (Kiran 9.6). */
+export const PROPOSE_ADMIN_ONLY = 'Only an Admin proposes. The role owner decides.';
+
 /** Why `personId` may not propose this, or null. Designed digital employees are never proposed. */
 export function proposeRefusal(state: SetupState, personId: string, proposal: AssignmentProposal): string | null {
   const entry = catalogueEntry(proposal.employeeId);
@@ -5076,7 +5081,7 @@ export function proposeRefusal(state: SetupState, personId: string, proposal: As
   if (entry.status === 'designed') return 'Designed, not live. It cannot be proposed until it is live.';
   const open = assignmentFor(state, proposal.employeeId);
   if (open) return open.status === 'approved' ? 'Already assigned.' : 'Already proposed to the role owner.';
-  if (!setupHolds(state, personId, 'admin')) return 'Only an Admin proposes. The role owner decides.';
+  if (!setupHolds(state, personId, 'admin')) return PROPOSE_ADMIN_ONLY;
   if (state.stage < PEOPLE_CONFIRMED_IN_STAGE) return 'Opens once People is approved.';
   if (!runUnderRoleOptions(proposal.employeeId).includes(proposal.roleId)) {
     return `Only a role that owns steps the ${entry.name} prepares can be chosen.`;
@@ -5261,16 +5266,21 @@ export function decideAssignment(
   const name = catalogueEntry(c.employeeId)?.name ?? c.employeeId;
   const status: AssignmentStatus = outcome === 'approve' ? 'approved' : outcome === 'decline' ? 'declined' : 'sent-back';
   const lateIso = outcome === 'approve' && state.goLive.carriedOutById ? setupClockIso(state) : undefined;
+  const nextCycle = outcome === 'approve' && state.goLive.firstCycleRan;
   const assignments = state.digital.assignments.map((a) =>
-    a.id === caseId ? { ...a, status, decidedById: personId, reason: trimmed, ...(lateIso ? { approvedAfterGoLiveIso: lateIso } : {}) } : a,
+    a.id === caseId
+      ? { ...a, status, decidedById: personId, reason: trimmed, ...(lateIso ? { approvedAfterGoLiveIso: lateIso } : {}), ...(nextCycle ? { fromNextCycle: true as const } : {}) }
+      : a,
   );
+  // QA PR18 item 2: approving the Exceptions analyst after the first cycle closes the request "Assign one?".
+  const closesRequest = nextCycle && c.employeeId === EXCEPTIONS_EMPLOYEE_ID && noExceptionsCheckRequest(state) !== null;
   const declined =
     outcome === 'decline'
       ? [...state.digital.declined, { employeeId: c.employeeId, inputsKey: c.inputsKey, reason: trimmed, byId: personId }]
       : state.digital.declined;
   const event =
     outcome === 'approve'
-      ? `${c.id}: ${setupPersonWithRole(state, personId)} approved the ${name} under the ${roleName(c.roleId)} role, ${lowerFirst(c.scope.label)}, in "proposes only" from go-live`
+      ? `${c.id}: ${setupPersonWithRole(state, personId)} approved the ${name} under the ${roleName(c.roleId)} role, ${lowerFirst(c.scope.label)}, in "proposes only" ${nextCycle ? 'from the next cycle' : 'from go-live'}`
       : outcome === 'decline'
         ? `${c.id}: ${setupPersonWithRole(state, personId)} declined the ${name} for the ${roleName(c.roleId)} role. Reason: ${trimmed}`
         : `${c.id}: ${setupPersonWithRole(state, personId)} sent the proposal of the ${name} back to ${setupPersonWithRole(state, c.proposedById)} to change. Reason: ${trimmed}`;
@@ -5278,6 +5288,16 @@ export function decideAssignment(
     ok: true,
     next: { ...state, digital: { ...state.digital, assignments, declined } },
     log: { event, timestamp: `${setupLogDay(state)} · ${addMinutes(c.proposedAt, 38)}` },
+    ...(closesRequest
+      ? {
+          more: [
+            {
+              event: `${NO_EXCEPTIONS_CHECK_REQUEST_ID} closed: the ${name} checks invoice exceptions from the next cycle. Until then the first cycle's unmatched invoices stay in the AP team's worklist in the ERP`,
+              timestamp: `${setupLogDay(state)} · ${addMinutes(c.proposedAt, 38)}`,
+            },
+          ],
+        }
+      : {}),
   };
 }
 
@@ -5884,6 +5904,20 @@ export function lateRecommendations(state: SetupState): Recommendation[] {
       !state.digital.assignments.some((a) => a.employeeId === r.employeeId && a.status === 'approved') &&
       !state.digital.declined.some((d) => d.employeeId === r.employeeId && d.inputsKey === r.inputsKey),
   );
+}
+
+/**
+ * QA PR18 item 2: the recommendations for the stage going live that were set aside ("Not now") and
+ * are not assigned: stage 8 lists them with "Propose it now", as the Digital employees page does.
+ */
+export function setAsideRecommendations(state: SetupState): (Recommendation & { asideReason: string; asideById: string })[] {
+  const digitalIndex = SETUP_STAGES.findIndex((st) => st.id === 'digital-employees');
+  if (state.stage <= digitalIndex || state.goLive.carriedOutById) return [];
+  return setupRecommendations(state).flatMap((r) => {
+    const d = state.digital.declined.find((x) => x.employeeId === r.employeeId && x.inputsKey === r.inputsKey);
+    if (!d || r.status !== 'live' || state.digital.assignments.some((a) => a.employeeId === r.employeeId && a.status === 'approved')) return [];
+    return [{ ...r, asideReason: d.reason, asideById: d.byId }];
+  });
 }
 
 /** The ten go-live checks, in o8's order, worked out from the set-up state. */
@@ -6493,8 +6527,16 @@ export function withFirstDayClaim(c: OperationalCase, personId: string): Operati
 
 /** True when the Exceptions analyst works in this workspace: it checks invoice exceptions (14.2). */
 export function exceptionsChecked(state: SetupState): boolean {
-  return workingAssignments(state).some((a) => a.employeeId === EXCEPTIONS_EMPLOYEE_ID);
+  return workingAssignments(state).some((a) => a.employeeId === EXCEPTIONS_EMPLOYEE_ID && !a.fromNextCycle);
 }
+
+/** QA PR18 item 2: the Exceptions analyst was approved after the first cycle: it checks exceptions from the next cycle. */
+export function exceptionsCheckedFromNextCycle(state: SetupState): boolean {
+  return !exceptionsChecked(state) && workingAssignments(state).some((a) => a.employeeId === EXCEPTIONS_EMPLOYEE_ID && a.fromNextCycle);
+}
+
+/** The id of the request "No digital employee checks invoice exceptions. Assign one?" (the Inbox's id for it). */
+export const NO_EXCEPTIONS_CHECK_REQUEST_ID = 'REQ-EXC-0001';
 
 /**
  * THE one selector of what the first cycle did (14.1, 14.2), read by the Inbox's "First cycle"
@@ -6555,10 +6597,16 @@ export function firstCycleSummary(state: SetupState): FirstCycleSummary {
     cases: cases.length,
     line,
     notMatchedLine: notMatched
-      ? `${notMatched.count} invoices did not match. No digital employee is assigned to check exceptions, so they stay in the AP team's worklist in the ERP, as before.`
+      ? exceptionsCheckedFromNextCycle(state)
+        ? `${notMatched.count} invoices did not match. They stay in the AP team's worklist in the ERP today; the Exceptions analyst, approved after this cycle, checks exceptions from the next cycle.`
+        : `${notMatched.count} invoices did not match. No digital employee is assigned to check exceptions, so they stay in the AP team's worklist in the ERP, as before.`
       : null,
     touchless: ran ? FIRST_DAY_TOUCHLESS : 'Not run yet',
-    exceptions: checked ? 'Exceptions analyst · proposes only' : 'Manual today',
+    exceptions: checked
+      ? 'Exceptions analyst · proposes only'
+      : exceptionsCheckedFromNextCycle(state)
+        ? 'Manual today · the Exceptions analyst starts at the next cycle'
+        : 'Manual today',
   };
 }
 
@@ -6618,7 +6666,7 @@ export const NO_EXCEPTIONS_CHECK_QUESTION = 'No digital employee checks invoice 
  * itself once a digital employee checks exceptions. Null otherwise.
  */
 export function noExceptionsCheckRequest(state: SetupState): { toRoleId: RoleId; ownerRoleId: RoleId } | null {
-  if (!state.goLive.firstCycleRan || exceptionsChecked(state)) return null;
+  if (!state.goLive.firstCycleRan || exceptionsChecked(state) || exceptionsCheckedFromNextCycle(state)) return null;
   const ownerRoleId = ROLES_BY_ID['ap-lead'].ownerRoleId;
   return { toRoleId: setupActingRoleId(state, ownerRoleId), ownerRoleId };
 }

@@ -46,6 +46,7 @@ import {
   proposeAssignment,
   proposeMoveUpRefusal,
   proposeRefusal,
+  PROPOSE_ADMIN_ONLY,
   notReadyHelp,
   RECOMMENDED_AT,
   RECOMMENDED_ON,
@@ -353,13 +354,27 @@ const RowState: React.FC<{
         </>
       );
     }
-    case 'not-now':
+    case 'not-now': {
+      // QA PR18 item 2: a set-aside digital employee can be proposed at any later time, during
+      // set-up and after go-live, by whoever may propose (an Admin); anyone else is told who can.
+      const block = proposeRefusal(setup, personId, { employeeId: rec.employeeId, roleId: rec.roleId });
+      const adminNames = setupRoleHolderIds(setup, 'admin').map(personName);
       return (
         <>
           <span className="wc-chip wc-chip-neutral">Not now · {row.reason}</span>
-          <span style={muted}>Set aside by {personName(row.byId)}. Comes back when something it depends on changes</span>
+          {block === null ? (
+            review('Propose it now', true)
+          ) : (
+            <span style={muted}>
+              {block === PROPOSE_ADMIN_ONLY && adminNames.length > 0
+                ? `${joinAnd(adminNames)} (${roleName('admin')}) can propose it now; ${deciderName(setup, rec.roleId)} then approves it.`
+                : block}
+            </span>
+          )}
+          <span style={muted}>Set aside by {personName(row.byId)}. Comes back when something it depends on changes, or when it is proposed</span>
         </>
       );
+    }
     case 'not-yet':
       return (
         <>
