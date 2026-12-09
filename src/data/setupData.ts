@@ -2714,7 +2714,8 @@ export function approvePolicy(state: SetupState, personId: string): SetupStep {
     ok: true,
     next: { ...approved.next, policy: { ...approved.next.policy, approvedById: personId } },
     log: {
-      event: `${personWithRole(personId)} approved approval policy version 1, in force from go-live. Process and policy stage approved`,
+      // QA: the set-up decision reads like every decision: choice, person, role, case and what follows.
+      event: `${personWithRole(personId)} approved approval policy version 1 on ${SETUP_POLICY_REQUEST.id}. Outcome: Version 1 is in force from go-live. Process and policy stage approved.`,
       timestamp: `${POLICY_LOG_DAY} · 17:05`,
     },
   };
@@ -4054,7 +4055,7 @@ export function decideAccessRequest(
       ok: true,
       next: bumped(state, { requests: { ...state.people.requests, [roleId]: next } }),
       log: {
-        event: `${request.id}: ${personWithRole(personId)} sent the ${roleName(roleId)} request back to ${personName(request.sentById)}. Reason: ${trimmed}`,
+        event: `${personWithRole(personId)} sent the ${roleName(roleId)} request back to ${personName(request.sentById)} on ${request.id}. Reason: ${trimmed.replace(/[.\s]+$/, '')}. Outcome: Nobody gets the ${roleName(roleId)} role yet. ${personName(request.sentById)} proposes it again or withdraws it.`,
         timestamp: peopleTime(state),
       },
     };
@@ -4076,7 +4077,7 @@ export function decideAccessRequest(
     ok: true,
     next: { ...bumped(state, { requests: { ...state.people.requests, [roleId]: approved } }), accounts },
     log: {
-      event: `${request.id}: ${personWithRole(personId)} ${iam ? 'acknowledged' : 'approved'} ${joinAnd(holders.map((h) => h.name))} as ${roleName(roleId)}, ${changes.length === 0 ? 'as proposed' : `${changes.length} ${changes.length === 1 ? 'difference' : 'differences'} from the proposal`}. They can sign in now`,
+      event: `${personWithRole(personId)} ${iam ? 'acknowledged' : 'approved'} ${joinAnd(holders.map((h) => h.name))} as ${roleName(roleId)} on ${request.id}, ${changes.length === 0 ? 'as proposed' : `${changes.length} ${changes.length === 1 ? 'difference' : 'differences'} from the proposal`}. Outcome: They hold the role and can sign in now.`,
       timestamp: peopleTime(state),
     },
     more: changes.map((c) => ({ event: `${request.id}: difference from the proposal: ${c}`, timestamp: peopleTime(state) })),
@@ -5330,6 +5331,8 @@ export const GO_LIVE_SIGNERS: { first: RoleId; second: RoleId } = {
 };
 /** Carries out go-live and cannot sign. */
 export const GO_LIVE_CARRIER_ROLE_ID: RoleId = 'admin';
+/** The go-live signature's Inbox decision, named in its Logs line. */
+export const GO_LIVE_CASE_ID = 'GOL-0001';
 /** Observes go-live. */
 export const GO_LIVE_OBSERVER_ROLE_ID: RoleId = 'auditor';
 
@@ -5701,8 +5704,8 @@ export function signGoLive(state: SetupState, personId: string, log: LogChainChe
     next: { ...state, goLive: g },
     log: {
       event: asFirst
-        ? `${personWithRole(personId)} signed go-live for ${GO_LIVE_STAGE_NAME}, first of two signatures`
-        : `${personWithRole(personId)} signed go-live for ${GO_LIVE_STAGE_NAME}. Also signed by ${personWithRole(other ?? '')}`,
+        ? `${personWithRole(personId)} signed go-live for ${GO_LIVE_STAGE_NAME} on ${GO_LIVE_CASE_ID}. Outcome: First of two signatures. The ${roleName(GO_LIVE_SIGNERS.second)} signs next.`
+        : `${personWithRole(personId)} signed go-live for ${GO_LIVE_STAGE_NAME} on ${GO_LIVE_CASE_ID}. Outcome: Go-live is signed by both, with ${personWithRole(other ?? '')}. The ${roleName(GO_LIVE_CARRIER_ROLE_ID)} carries it out.`,
       timestamp: `${GO_LIVE_SIGN_DAY} · ${asFirst ? GO_LIVE_TIMES.controllerSigned : GO_LIVE_TIMES.cfoSigned}`,
     },
   };

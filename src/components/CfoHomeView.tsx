@@ -1,4 +1,5 @@
 import React from 'react';
+import { countLabel } from '../utils/countLabel';
 import { ArrowRight, ChevronRight } from 'lucide-react';
 import {
   ALL_S2P_STEPS,
@@ -365,7 +366,7 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
           <ul className="mt-3 space-y-2.5">
             {controls.map((c) => (
               <li key={c.label} className="flex items-center justify-between gap-3 text-[14px]" style={{ color: 'var(--wc-ink)' }}>
-                <span className="min-w-0">{c.label}</span>
+                <span className="min-w-0">{countLabel(c.count, c.label)}</span>
                 <span className={`wc-chip ${c.tone === 'amber' ? 'wc-chip-amber' : 'wc-chip-ok'} tabular-nums shrink-0`}>
                   {c.count}
                 </span>

@@ -1,9 +1,22 @@
 // QA (wording): the Logs sentence of a decision says what the person chose, in plain words,
 // never a generic "approved" or "returned" when the outcome has its own name. Format (Rohan R9
-// step 3, Kiran K5): "{person} ({role}) {did what} on {case}. Outcome: {state}."
+// step 3, Kiran K5): "{person} ({role}) {did what} on {case}. Outcome: {what happens next}."
+// QA (outcome wording): the Outcome is what the choice leads to, in plain words, from the case
+// type's own sentence (decide.ts), never a bare case status such as "Returned".
 
-import type { CaseStatusName } from '../types/access';
-import type { OutcomeDef } from './decide';
+import { money, S2P_STORY } from '../data/s2pStory';
+import { SWITCH_ON_STORY } from '../data/switchOnCases';
+import type { CaseState, OutcomeDef } from './decide';
+
+/** What the wording knows beyond the outcome: the digital employee a Supervisor incident is about. */
+export interface WordingContext {
+  /** "Onboarding specialist": named in place of "the digital employee". */
+  employeeName?: string;
+}
+
+const DIGITAL_EMPLOYEE = /\b([Tt])he digital employee\b/g;
+const named = (text: string, ctx: WordingContext) =>
+  ctx.employeeName ? text.replace(DIGITAL_EMPLOYEE, (_m, t: string) => `${t}he ${ctx.employeeName}`) : text;
 
 /**
  * What the person did, past tense, for outcomes whose label does not turn into a clear sentence
@@ -66,12 +79,51 @@ export function pastTenseOfLabel(label: string): string | undefined {
 }
 
 /** What the person did, in plain words: "accepted China origin". */
-export function outcomeDid(outcome: Pick<OutcomeDef, 'id' | 'label'>): string {
+export function outcomeDid(outcome: Pick<OutcomeDef, 'id' | 'label'>, ctx: WordingContext = {}): string {
   if (outcome.id === 'award') return `awarded the work ${outcome.label.replace(/^Award\s+/, '')}`;
-  return OWN_WORDS[outcome.id] ?? pastTenseOfLabel(outcome.label) ?? `chose "${outcome.label}"`;
+  return named(OWN_WORDS[outcome.id] ?? pastTenseOfLabel(outcome.label) ?? `chose "${outcome.label}"`, ctx);
 }
 
-/** The state the case is left in, as the sentence ends: "Outcome: Returned." */
-export function outcomeLine(state: CaseStatusName): string {
-  return `Outcome: ${state}.`;
+const SOURCING = SWITCH_ON_STORY.sourcing;
+
+/**
+ * The Logs words for outcomes whose card sentence speaks to the person deciding ("returns to
+ * you", "your reason") or describes the button ("Approving ..."). The rest reuse the card sentence.
+ */
+const LOG_WORDS: Record<string, (s: CaseState) => string> = {
+  'confirm-call-back-and-approve': () =>
+    `The call-back with ${S2P_STORY.bankChange.supplier} is confirmed. The Onboarding specialist updates the bank details in the ERP.`,
+  'wait-for-evidence': () => `The analyst chases ${S2P_STORY.po4471.supplier.shortName} for the origin evidence. The case comes back when it arrives, or after five working days.`,
+  'send-back-to-analyst': () => 'The case goes back to the Trade compliance analyst with the reason. It comes back when it is ready.',
+  'reject-config-change': () => 'Nothing changes: the version in use stays active, and the person who proposed it sees the reason.',
+  'ask-for-a-fix': () => 'A request goes to the Platform engineer with the reason. The work stays held, and the case comes back after five working days.',
+  award: () => `The Sourcing analyst drafts the ${SOURCING.year} price agreement with ${SOURCING.supplier} at ${money(SOURCING.amount)} a year, for people to sign.`,
+  'send-back-to-change': () => 'The drafts return to the Buying assistant with the note. Nothing is issued.',
+  'reject-drafts': () => 'Nothing is issued. The requisitions go back to be ordered by hand.',
+  'reject-proposal': () => 'Nothing is released. The Payments & close analyst rebuilds the proposal with the note and returns it.',
+  'approve-access-request': () => 'The access is given as proposed, with the same checks as in set-up.',
+  'reject-access-request': () => 'Nothing changes. The access change goes back to the person who proposed it, with the reason.',
+  'approve-agent-assignment': () => 'The digital employee works under the role in "proposes only".',
+  'reject-agent-assignment': () => 'Nothing changes. The assignment goes back to the person who proposed it, with the reason.',
+  'approve-go-live': () => 'The go-live signature is recorded.',
+  'reject-go-live': () => 'Nothing changes. Go-live goes back to the person who proposed it, with the reason.',
+  'review-keep': () => 'The digital employee keeps working in "proposes only", within the same scope.',
+  'review-pause': () => 'The digital employee stops preparing work at once. Its open cases stay with the holders of the role.',
+  'review-move-up': () => 'A move-up case is raised for the role above to decide. Nothing changes until it is decided.',
+};
+
+/**
+ * What the choice leads to, in plain words: "The duty stays paid. Landed cost rises to $5.25 a
+ * unit, ...". From the case type's own sentence, or its Logs words where that speaks to "you".
+ */
+export function outcomeConsequence(outcome: OutcomeDef, state: CaseState, ctx: WordingContext = {}): string {
+  const text = (LOG_WORDS[outcome.id]?.(state) ?? outcome.sentence(state)).trim();
+  const ended = /[.?!]$/.test(text) ? text : `${text}.`;
+  return named(ended, ctx).replace(/^the /, 'The ');
+}
+
+/** The end of the Logs sentence: "Outcome: The duty stays paid. ... S2P-6110 is raised: ...". */
+export function outcomeLine(consequence: string, followOn?: { id: string; proposedAction: string }): string {
+  const raised = followOn ? ` Case ${followOn.id} is raised: ${followOn.proposedAction.trim().replace(/[.\s]+$/, '')}.` : '';
+  return `Outcome: ${consequence}${raised}`;
 }
