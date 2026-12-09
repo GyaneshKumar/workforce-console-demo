@@ -82,7 +82,7 @@ interface IntegrationsPageProps {
    * in the sample, where the seeded roster is assigned; every tab lists only these.
    */
   assignedEmployeeIds?: readonly string[];
-  /** QA connectors-fix2 item 2: "Connect another system" for a new organisation, above the connectors. */
+  /** Iris 9 Dec point 7: "Systems left out at set-up" for a new organisation, at the top of the page. */
   connectAnother?: React.ReactNode;
   /** QA item 7: connection-test results saved with the active workspace. */
   savedTestResults?: Record<string, { ok: boolean; message: string; checkedAt: string }>;
@@ -344,6 +344,8 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
 
   return (
     <div className="space-y-5">
+      {/* Iris 9 Dec point 7: systems left out at set-up, above the catalogue: the one thing here that needs action. */}
+      {connectAnother}
       {/* Intro & Tab Bar Card */}
       <section className="wc-card p-6 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -582,7 +584,6 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
         );
       })()}
 
-      {(activeTab === 'connectors' || activeTab === 'native') && connectAnother}
       {/* TAB 1: CONNECTORS */}
       {activeTab === 'connectors' && (
         <section className="wc-card p-6 space-y-4">

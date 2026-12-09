@@ -2026,6 +2026,18 @@ export function lateConnectionFor(state: Pick<SetupState, 'systems'>, id: Connec
   return (state.systems.late ?? []).find((l) => l.systemId === id && l.status === 'waiting');
 }
 
+/**
+ * Iris 9 Dec point 7: the systems left out at set-up (stage 3, with a reason) that are still not
+ * connected, open case or not. Approved, a system is connected and leaves this list.
+ */
+export function systemsLeftOut(state: Pick<SetupState, 'systems'>): { id: ConnectableSystemId; reason: string }[] {
+  const connected = connectedSystemIds(state);
+  return CONNECTABLE_SYSTEM_IDS.flatMap((id) => {
+    const reason = systemConnection(state, id)?.leftOutReason;
+    return reason && !connected.includes(id) ? [{ id, reason }] : [];
+  });
+}
+
 /** Catalogue systems this workspace has not connected and has no open case for: what "Connect another system" offers. */
 export function systemsToConnectLater(state: Pick<SetupState, 'systems'>): ConnectableSystemId[] {
   const connected = connectedSystemIds(state);
@@ -4685,6 +4697,17 @@ export interface AssignmentCase {
   approvedAfterGoLiveIso?: string;
 }
 
+/**
+ * Iris 9 Dec point 6: a workspace assignment's mode, from its own record, never the profile's seed
+ * mode. "Acts within limits" for the steps `actsWithinLimitsFor` names once a move-up is approved;
+ * "proposes only" until then. Screens pass this to `modeView`.
+ */
+export function assignmentMode(a: Pick<AssignmentCase, 'moveUp' | 'actsWithinLimitsFor'>): { mode: 'acts-within-limits' | 'proposes-only'; actsWithinLimitsFor?: string[] } {
+  return a.moveUp?.status === 'approved' && a.actsWithinLimitsFor
+    ? { mode: 'acts-within-limits', actsWithinLimitsFor: a.actsWithinLimitsFor }
+    : { mode: 'proposes-only' };
+}
+
 /** What the Admin proposes: a digital employee, the role it runs under and its scope (default: the role's full scope). */
 export interface AssignmentProposal {
   employeeId: string;
@@ -4786,14 +4809,20 @@ export function missingSystemNames(state: SetupState, employeeId: string, roleId
   return rec?.missingSystems.map((s) => s.name) ?? [];
 }
 
-/** "Not ready: Customs broker feed is not connected", or null when every system it needs is connected. */
+/** Iris 9 Dec point 7: the state's name, the same on the stage page, go-live checklist, Organisation and daily pages. */
+export const READY_WHEN_CONNECTED = 'Ready when a system is connected';
+
+/** "Ready when a system is connected: Customs broker feed", or null when every system it needs is connected. */
 export function notReadyLine(state: SetupState, employeeId: string, roleId?: RoleId): string | null {
   const names = missingSystemNames(state, employeeId, roleId);
-  return names.length ? `Not ready: ${joinAnd(names)} ${names.length === 1 ? 'is' : 'are'} not connected` : null;
+  return names.length ? `${READY_WHEN_CONNECTED}: ${joinAnd(names)}` : null;
 }
 
-/** The hint's last sentence once stage 3 is sent: the page links it to "Connect another system". */
-export const NOT_READY_CONNECT_LATER = 'Connect it in Systems, with "Connect another system".';
+/** The section that proposes connecting a system left out at set-up (Iris 9 Dec point 7). */
+export const SYSTEMS_LEFT_OUT_TITLE = 'Systems left out at set-up';
+
+/** The hint's last sentence once stage 3 is sent: the page links it to "Systems left out at set-up". */
+export const NOT_READY_CONNECT_LATER = `Propose connecting it in Systems, under "${SYSTEMS_LEFT_OUT_TITLE}".`;
 
 /** What to do about it: where the missing system is connected, and why it was left out when it was. */
 export function notReadyHelp(state: SetupState, employeeId: string, roleId?: RoleId): string | null {

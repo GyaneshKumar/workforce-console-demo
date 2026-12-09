@@ -195,7 +195,7 @@ import { setupLogTab } from './workspace/changeHistory';
 import { emptyConnectors, initialConnectors, sampleConnectors, setupAccessMatrix, setupAssignedEmployeeIds, withSetupConnectors, type WorkspaceConnectors } from './workspace/connectors';
 import { sampleJuneLogDrafts } from './workspace/replay';
 import { LiveOrganisationPage } from './pages/organisation/LiveOrganisationPage';
-import { ConnectAnotherSystem } from './components/setup/ConnectAnotherSystem';
+import { SystemsLeftOut } from './components/setup/ConnectAnotherSystem';
 import { EmptyOrganisationPrompt, LeaveSetupTourPrompt, ResetWorkspacePrompt } from './components/setup/OrgStatePrompts';
 import { isoFromDateLabel, logDayLabel } from './audit/ledger';
 import { isEmployeeStopped, isProcessStopped, NO_STOPS, requestStop, withoutStoppedWork, type Stops, type StopTarget } from './access/stops';
@@ -2525,7 +2525,7 @@ export default function App() {
             connectors={connectors}
             seededSystemsConnected={activeWorkspaceId === 'sample'}
             assignedEmployeeIds={activeWorkspaceId === 'sample' ? undefined : setupAssignedEmployeeIds(setup)}
-            connectAnother={activeWorkspaceId !== 'sample' && setup.running && setup.systems.sentIds ? <ConnectAnotherSystem setup={setup} personId={currentUser.id} onStep={applySetupStep} /> : undefined}
+            connectAnother={activeWorkspaceId !== 'sample' && setup.running && setup.systems.sentIds ? <SystemsLeftOut setup={setup} personId={currentUser.id} onStep={applySetupStep} placement="integrations" /> : undefined}
             key={activeWorkspaceId}
             savedTestResults={wsConnectors.tests}
             onSaveTestResult={(id, result) => setWsConnectors((w) => ({ ...w, tests: { ...w.tests, [id]: result } }))}

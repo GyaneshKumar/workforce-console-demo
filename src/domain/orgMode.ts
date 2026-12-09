@@ -1,4 +1,5 @@
 import {
+  assignmentMode,
   catalogueEntry,
   digitalRowState,
   firstCycleFigures,
@@ -216,7 +217,7 @@ export interface FirstDayView {
   empty: string | null;
   people: { id: string; name: string; line: string }[];
   /** Every digital employee of set-up, with its state: live only when assigned in stage 7. */
-  employees: { id: string; name: string; state: string; live: boolean; lateAssigned?: boolean }[];
+  employees: { id: string; name: string; state: string; live: boolean; lateAssigned?: boolean; mode?: ReturnType<typeof assignmentMode> }[];
   /** Cases raised since go-live. */
   cases: { id: string; title: string; line: string }[];
   /** Figures since go-live: zero until the first cycle runs. */
@@ -252,6 +253,7 @@ export function firstDayView(page: DayZeroPageId, setup: SetupState, viewerId: s
     return p ? [{ id: p.id, name: p.name, line: setupPersonLabel(setup, p.id) }] : [];
   });
   const working = new Map(workingAssignments(setup).map((a) => [a.employeeId, a.roleId]));
+  const assignmentOf = new Map(workingAssignments(setup).map((a) => [a.employeeId, a]));
   // QA item 1: a daily page lists only the digital employees assigned in this workspace.
   const employees = setupRecommendations(setup).filter((rec) => working.has(rec.employeeId)).map((rec) => {
     const name = catalogueEntry(rec.employeeId)?.name ?? rec.employeeId;
@@ -263,9 +265,11 @@ export function firstDayView(page: DayZeroPageId, setup: SetupState, viewerId: s
     // QA PR16 2b: the day it actually went live, which is after go-live on the late path.
     const since = live ? liveSinceIso(setup, rec.employeeId) : null;
     const afterGoLive = since !== null && since > GO_LIVE_DAY_ISO;
-    const state = live ? (afterGoLive ? `Live since ${dayShort(since)}, proposes only` : 'Live since go-live, proposes only') : notReady ? notReady : digitalRowState(setup, rec).kind === 'designed' ? 'Designed, not assigned' : 'Not assigned';
+    const state = live ? (afterGoLive ? `Live since ${dayShort(since)}` : 'Live since go-live') : notReady ? notReady : digitalRowState(setup, rec).kind === 'designed' ? 'Designed, not assigned' : 'Not assigned';
     const lateAssigned = live && Boolean(setup.digital.assignments.find((a) => a.employeeId === rec.employeeId && a.status === 'approved')?.approvedAfterGoLiveIso);
-    return { id: rec.employeeId, name, state, live, lateAssigned };
+    // Iris 9 Dec point 6: the mode from this workspace's assignment, not the profile's seed mode.
+    const a = assignmentOf.get(rec.employeeId);
+    return { id: rec.employeeId, name, state, live, lateAssigned, ...(live && a ? { mode: assignmentMode(a) } : {}) };
   });
   const cases = firstDayCases(setup).map((c) => ({ id: c.id, title: c.question, line: `${c.kind} · raised ${goLiveDay}, ${c.raisedAt}` }));
   const figures = firstCycleFigures(setup);

@@ -1,4 +1,5 @@
 import type React from 'react';
+import { EmployeeMode } from '../EmployeeMode';
 import type { FirstDayView } from '../../domain/orgMode';
 
 /**
@@ -84,6 +85,7 @@ export function FirstDayPage({
               <li key={e.id} className="text-[14px] flex flex-wrap items-center gap-2">
                 <span className="font-medium">{e.name}</span>
                 <span className={`wc-chip ${e.live ? 'wc-chip-ok' : 'wc-chip-neutral'}`}>{e.state}</span>
+                {e.mode ? <EmployeeMode employeeId={e.id} mode={e.mode.mode} actsWithinLimitsFor={e.mode.actsWithinLimitsFor} className="basis-full" /> : null}
               </li>
             ))}
           </ul>

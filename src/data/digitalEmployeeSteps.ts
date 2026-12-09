@@ -90,18 +90,49 @@ export function stepLabels(employeeId: string, stepIds: readonly string[]): stri
   return stepsOf(employeeId).filter((s) => stepIds.includes(s.id)).map((s) => s.label);
 }
 
+const lowerFirst = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
+const joinAndWords = (items: readonly string[]) =>
+  items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+
+/** Its steps that always go to a person: those that end in a people-only action (Kiran 10.2, section 12). */
+export function peopleOnlySteps(employeeId: string): DigitalEmployeeStep[] {
+  return stepsOf(employeeId).filter((s) => s.peopleOnlyAction);
+}
+
+/** The mode, as two parts: the chip ("Acts within limits") and the line under it (Iris, 9 Dec, point 6). */
+export interface ModeView {
+  chip: 'Acts within limits' | 'Proposes only';
+  /** "Runs its checks itself. Supplier activation and bank detail changes always go to a person." */
+  line: string;
+}
+
 /**
- * The mode as a screen shows it, per step: "Acts within limits", "Proposes only", or, when some
- * steps always go to a person, "Acts within limits for its checks; activation and bank changes go
- * to a person".
+ * The one selector every screen uses to show a digital employee's mode: a single mode chip, then a
+ * separate line for what always goes to a person, read from the step data. `actsWithinLimitsFor`
+ * is a workspace assignment's own record; left out, the steps it may ever act on alone.
  */
-export function modePhrase(employeeId: string, mode: DigitalEmployeeMode, actsWithinLimitsFor?: readonly string[]): string {
-  if (mode !== 'acts-within-limits') return 'Proposes only';
+export function modeView(employeeId: string, mode: DigitalEmployeeMode, actsWithinLimitsFor?: readonly string[]): ModeView {
   const entry = DIGITAL_EMPLOYEE_STEPS[employeeId];
   const steps = entry?.steps ?? [];
-  const acting = actsWithinLimitsFor ?? movableStepIds(employeeId);
-  const toPerson = steps.filter((s) => !acting.includes(s.id));
-  if (toPerson.length === 0) return 'Acts within limits';
-  const rest = toPerson.every((s) => s.peopleOnlyAction) && entry?.peopleOnlyLabel ? entry.peopleOnlyLabel : toPerson.map((s) => s.label.charAt(0).toLowerCase() + s.label.slice(1)).join(', ');
-  return `Acts within limits for ${entry?.movableLabel ?? 'some of its steps'}; ${rest} go to a person`;
+  const peopleOnly = peopleOnlySteps(employeeId);
+  const always = peopleOnly.length
+    ? `${joinAndWords(peopleOnly.map((s, i) => (i === 0 ? s.label : lowerFirst(s.label))))} always ${peopleOnly.length === 1 && !/s$/.test(peopleOnly[0].label) ? 'goes' : 'go'} to a person.`
+    : '';
+  if (mode !== 'acts-within-limits') {
+    return { chip: 'Proposes only', line: ['It prepares and proposes; a person decides each case.', always].filter(Boolean).join(' ') };
+  }
+  const movable = movableStepIds(employeeId);
+  const acting = (actsWithinLimitsFor ?? movable).filter((id) => movable.includes(id));
+  const waiting = steps.filter((s) => !s.peopleOnlyAction && !acting.includes(s.id));
+  const runs =
+    waiting.length === 0
+      ? `Runs ${entry?.movableLabel ?? 'its steps'} itself.`
+      : `Runs ${joinAndWords(stepLabels(employeeId, acting).map(lowerFirst))} itself; proposes ${lowerFirst(joinAndWords(waiting.map((s) => lowerFirst(s.label))))} for a person to decide.`;
+  return { chip: 'Acts within limits', line: [steps.length ? runs : 'Runs its steps itself.', always].filter(Boolean).join(' ') };
+}
+
+/** The mode in one sentence, for a log line or a table cell: "Acts within limits. Runs its checks itself. ..." */
+export function modePhrase(employeeId: string, mode: DigitalEmployeeMode, actsWithinLimitsFor?: readonly string[]): string {
+  const v = modeView(employeeId, mode, actsWithinLimitsFor);
+  return `${v.chip}. ${v.line}`;
 }

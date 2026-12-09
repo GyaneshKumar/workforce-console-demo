@@ -1,4 +1,5 @@
 import React from 'react';
+import { EmployeeMode } from '../components/EmployeeMode';
 import { ArrowUpRight, Bot, ShieldAlert } from 'lucide-react';
 import { FLOWS } from '../data/mockData';
 import { ROLES_BY_ID } from '../data/access/roles';
@@ -182,9 +183,7 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
                       {rowStatus}
                     </span>
                   </span>
-                  <span className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-                    {emp.modeText ?? emp.autonomy}
-                  </span>
+                  <EmployeeMode employeeId={emp.id} mode={emp.mode} />
                   <button
                     type="button"
                     onClick={() => onOpenEmployeeProfile(profileTarget)}
