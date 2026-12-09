@@ -104,9 +104,13 @@ export function useCaseLifecycle(input: {
   );
   /** K6 "Move time forward": the clock moves, then time limits and Sent back returns are applied. */
   const moveTimeForward = useCallback(
-    (hours: number) => {
+    (hours: number, keep?: (c: OperationalCase) => boolean) => {
       const next = addHoursIso(now, hours);
-      const advanced = advanceTo(cases, next, PEOPLE);
+      // `keep`: cases on another clock (the first day's, after leaving it) that this move leaves as they are.
+      const moving = keep ? cases.filter((c) => !keep(c)) : cases;
+      const moved = advanceTo(moving, next, PEOPLE);
+      const byId = new Map(moved.cases.map((c) => [c.id, c]));
+      const advanced = { cases: cases.map((c) => byId.get(c.id) ?? c), events: moved.events };
       setDemoNow(next);
       seq.current += 1;
       setCases(advanced.cases);

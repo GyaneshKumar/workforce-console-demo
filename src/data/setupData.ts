@@ -6480,10 +6480,8 @@ function firstDayRecord(base: FirstDayFindingBase, state: SetupState | null): Op
       listed: false,
       updatedAt: base.raisedAt,
     }),
-    // [decide] The first day sits outside the demo clock, which stays on the daily story and never
-    // moves back to June: the record carries no running time limit, so it neither shows as passed
-    // nor escalates when time is moved forward. The first-day Inbox shows the routed limit.
-    timeLimitAt: null,
+    // Lead ruling (prompt 14.3 B): the time limit route() sets runs from when the case was raised,
+    // on the first day's clock, like daily cases (Kiran K6): once it passes, the role above has it.
   };
 }
 

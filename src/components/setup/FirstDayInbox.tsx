@@ -17,6 +17,7 @@ import {
 import { ChipDot, SETUP_BUTTON } from './SetupStageHeader';
 import { muted } from './SetupCaseParts';
 import type { OperationalCase } from '../../types/console';
+import { timeLeftHours } from '../../data/s2pCases';
 import { waitingOnLabel } from '../../utils/inboxDecisions';
 
 interface FirstDayInboxProps {
@@ -47,6 +48,13 @@ interface FirstDayInboxProps {
   allRecords?: readonly OperationalCase[];
 }
 
+/** "23h left", or "Time limit passed", from the case record's own time limit on the demo clock. */
+function firstDayTimeLeft(record: OperationalCase | undefined, routedHours: number): string {
+  const h = record ? timeLeftHours(record) : null;
+  if (h === null) return `${routedHours}h left`;
+  return h > 0 ? `${h}h left` : 'Time limit passed';
+}
+
 const article = (word: string) => (/^[AEIOU]/.test(word) ? 'an' : 'a');
 
 /** The Inbox on the first day live (Iris UI-13, o9a): the first case in the AP lead queue and the "First cycle" card. */
@@ -56,8 +64,13 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, d
   const mine = all.filter((c) => decisionIds.includes(c.id));
   const figures = firstCycleFigures(setup, allRecords);
   const summary = firstCycleSummary(setup, allRecords);
-  // 14.1: the cases wait in more than one queue (the AP lead's and the Controller's); name them all.
-  const queues = [...new Set(all.map((c) => ROLES_BY_ID[c.actingRoleId].name))];
+  // 14.1: the cases wait in more than one queue (the AP lead's and the Controller's); name them all,
+  // where each is now (a case whose time limit passed has moved to the role above).
+  const actingNow = (c: (typeof all)[number]) => {
+    const r = allRecords.find((x) => x.id === c.id);
+    return (r && (r.escalatedToRoleId ?? r.decidingRoleId)) || c.actingRoleId;
+  };
+  const queues = [...new Set(all.map((c) => ROLES_BY_ID[actingNow(c)].name))];
   const queueText = queues.map((q) => `${article(q)} ${q}`).join(' and ');
   const headline =
     !setup.goLive.firstCycleRan
@@ -131,8 +144,8 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, d
                         <div className="flex items-center gap-2.5">
                           <span className="wc-chip wc-chip-amber">
                             <ChipDot />
-                            {/* QA cycle fix 4: past the first month-end the first day's time limit has passed. */}
-                            {setup.goLive.monthEndPassed ? 'Time limit passed' : `${c.hoursLeft}h left`}
+                            {/* Lead ruling (14.3 B): the case's own time limit on the clock, as on any day. */}
+                            {firstDayTimeLeft(record, c.hoursLeft)}
                           </span>
                           {mayTake ? (
                             <button type="button" onClick={() => onTakeCase(c.id)} className={`wc-btn-primary ${SETUP_BUTTON} cursor-pointer`}>
