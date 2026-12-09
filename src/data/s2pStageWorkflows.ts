@@ -142,6 +142,9 @@ export interface S2PStageNode {
   fields?: Record<string, FlowFieldValue>;
   isStageStart?: boolean;
   live: boolean;
+  /** Kiran 14.3 point 6, view only: the step's digital employee is disabled or paused (see S2PStep). */
+  disabledLine?: string;
+  disabledChip?: string;
   /** A control point, labelled "Control" on the whole map. */
   control?: boolean;
   tourAnchorId?: string;
@@ -601,6 +604,7 @@ export function nodeToS2PStep(node: S2PStageNode, connectors: S2PStageConnector[
         ? `Limit: ${node.approvalLimit || 'Policy limit'} · On reject: ${node.onRejectPath || 'Return'}`
         : `Owner: ${node.owner} · SLA ${node.slaHours}h`),
     live: node.live,
+    ...(node.disabledLine ? { disabledLine: node.disabledLine, disabledChip: node.disabledChip } : {}),
     control: node.control,
     forwardHandOff: fwdConn?.label,
     plainSentence: node.description,

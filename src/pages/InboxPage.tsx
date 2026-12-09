@@ -56,6 +56,8 @@ const DUTY_TOUR_TARGET = 'tour-inbox-duty-decision';
 const DUTY_CASE_ID = 'S2P-6105';
 
 const nameOf = (id: string) => findPerson(id)?.name ?? id;
+/** A sentence with one full stop at the end, never two ("… is disabled." stays as it is). */
+const withStop = (t: string) => (/[.!?]$/.test(t.trim()) ? t.trim() : `${t.trim()}.`);
 
 interface NextStep {
   title: string;
@@ -268,7 +270,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                 {r.actionLabel}
               </div>
               <p className="text-[14.5px] wc-wrap-anywhere">
-                {r.text}.{sourceCase ? ` ${sourceCase.title}.` : ''}{' '}
+                {withStop(r.text)}{sourceCase ? ` ${withStop(sourceCase.title)}` : ''}{' '}
                 {r.raisedBy.kind === 'digital' ? 'When you mark it done, the digital employee that asked is told and carries on.' : 'When you mark it done, it is recorded on the case.'}
               </p>
               <div className="flex flex-wrap items-center gap-2.5">

@@ -963,15 +963,16 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
             ? Globe
             : Cog;
 
-    const subtitle =
-      node.nodeKind === 'invoke-digital'
+    // Kiran 14.3 point 6: the published step names its digital employee and how it is done now.
+    const subtitle = node.nodeKind === 'invoke-digital'
         ? node.digitalEmployee || 'Digital employee'
         : node.nodeKind === 'approval'
           ? `Approver: ${node.approver || 'Unassigned'}`
           : node.performerName || node.performedBy || 'Process step';
 
-    const secondaryLine =
-      node.nodeKind === 'invoke-digital' && node.action
+    const secondaryLine = node.disabledLine
+      ? null
+      : node.nodeKind === 'invoke-digital' && node.action
         ? node.action
         : node.nodeKind === 'approval' && node.triggerCondition
           ? `If ${node.triggerCondition}`
@@ -1035,10 +1036,15 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
                     Approval
                   </span>
                 )}
-                {node.live && isDigital && (
+                {node.live && isDigital && !node.disabledLine && (
                   <span className="wc-badge text-[11px] leading-none">
                     <span className="wc-dot wc-dot-sage" aria-hidden="true" />
                     <span>Live</span>
+                  </span>
+                )}
+                {node.disabledLine && isDigital && (
+                  <span className="wc-chip wc-chip-amber text-[11px] leading-none" data-step-disabled>
+                    {node.disabledChip ?? 'Disabled'}
                   </span>
                 )}
                 {isInactiveDigital && (
@@ -1096,6 +1102,11 @@ export const S2PStageCanvas: React.FC<S2PStageCanvasProps> = ({
               {subtitle}
             </div>
 
+            {node.disabledLine && (
+              <div className="text-[12px] font-medium leading-snug" style={{ color: 'var(--wc-accent-ink)' }} data-step-disabled-line>
+                {node.disabledLine}
+              </div>
+            )}
             {secondaryLine && (
               <div
                 className="text-[11.5px] leading-snug line-clamp-1"

@@ -19,6 +19,13 @@ export interface S2PStep {
    */
   digitalEmployee?: string;
   live: boolean;
+  /**
+   * Kiran 14.3 point 6: set while its digital employee is disabled (or paused until its owner
+   * resumes it): "Digital employee disabled. Done by AP lead by hand." The published step is not edited.
+   */
+  disabledLine?: string;
+  /** The chip shown in place of "Live" while `disabledLine` is set: "Disabled" or "Paused". */
+  disabledChip?: string;
   /** A control point, marked with a "Control" label on the whole map (build spec section 2). */
   control?: boolean;
   /** Hand-off label shown above the arrow leaving this step to the next step in the stage */

@@ -116,7 +116,11 @@ export const StepDetailPanel: React.FC<StepDetailPanelProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {step.live && step.actorKind === 'digital' ? (
+          {step.disabledLine && step.actorKind === 'digital' ? (
+            <span className="wc-chip wc-chip-amber" data-step-disabled>
+              {step.disabledChip ?? 'Disabled'}
+            </span>
+          ) : step.live && step.actorKind === 'digital' ? (
             <span className="wc-badge">
               <span className="wc-dot wc-dot-sage" aria-hidden="true" />
               <span>Live</span>

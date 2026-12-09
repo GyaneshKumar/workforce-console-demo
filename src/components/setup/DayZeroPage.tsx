@@ -32,6 +32,11 @@ export function DayZeroPage({
       {children}
 
       <section className="wc-card wc-card-pad space-y-3 min-w-0" aria-label="Before go-live">
+        {view.enabledLine ? (
+          <p className="text-[14.5px] font-semibold wc-wrap-anywhere" style={{ color: 'var(--wc-ink)' }} data-enabled-for-org-line>
+            {view.enabledLine}
+          </p>
+        ) : null}
         <p className="text-[14.5px] wc-wrap-anywhere" style={{ color: 'var(--wc-ink)' }}>
           {view.empty}
         </p>
