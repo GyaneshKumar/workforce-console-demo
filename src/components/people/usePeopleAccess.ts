@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { findPerson } from '../../data/workspacePeople';
 import { can, rolesOf, type AccessPerson } from '../../access/can';
 import { describeAccess } from '../../access/describe';
 import {
@@ -75,7 +76,7 @@ const initialState = (): PeopleAccessState => ({
 
 /** "Morgan Ellis", or the directory's name for a person who is not a console persona. */
 export function personNameOf(personId: string): string {
-  const persona = PEOPLE.find((p) => p.id === personId);
+  const persona = findPerson(personId);
   if (persona) return persona.name;
   const record = NORVIK_DIRECTORY.find((r) => recordPersonId(r) === personId);
   return record?.name ?? personId;

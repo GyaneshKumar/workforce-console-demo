@@ -4,6 +4,7 @@
 // what a decision does. Case type ids are the architect's `CaseType`; status words are the
 // ones on screen (`CaseStatusName`).
 
+import { findPerson } from '../data/workspacePeople';
 import { ROLES_BY_ID } from '../data/access/roles';
 import { PEOPLE } from '../data/mockData';
 import { S2P_STORY, money } from '../data/s2pStory';
@@ -145,7 +146,7 @@ const TRADE_ANALYST = {
   runningUnderRoleId: 'trade-compliance-lead',
 } as const;
 
-const personName = (id: string) => PEOPLE.find((p) => p.id === id)?.name ?? id;
+const personName = (id: string) => findPerson(id)?.name ?? id;
 const roleName = (id: RoleId) => ROLES_BY_ID[id].name;
 /** "Hannah Brooks (Category manager)". */
 const named = (personId: string, roleId: RoleId) => `${personName(personId)} (${roleName(roleId)})`;

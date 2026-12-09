@@ -1,4 +1,5 @@
 import { AUTHORITY_ROWS, ownerDecidingRoleId } from '../data/access/authority';
+import { findPerson } from '../data/workspacePeople';
 import { directoryGroupOf } from '../data/access/directory';
 import { ROLES, ROLES_BY_ID } from '../data/access/roles';
 import { ROUTING_ROWS } from '../data/access/routing';
@@ -231,7 +232,7 @@ function describeRows(
 const CHANGED_BANK = 'when the run holds a first payment to a changed bank account';
 
 function nameOf(personId: string): string | null {
-  return PEOPLE.find((p) => p.id === personId)?.name ?? null;
+  return findPerson(personId)?.name ?? null;
 }
 
 /** Case types whose scope includes the category (A7); every other case type ignores it. */

@@ -1,6 +1,7 @@
 import { can, canAtAll, holdsRole, type AccessPerson } from '../access/can';
 import { moveUpRefusal } from '../access/peopleOnly';
 import { DIGITAL_EMPLOYEE_STEPS, movableStepIds, stepLabels, stepsOf } from './digitalEmployeeSteps';
+import { findPersonName, isConsolePerson } from './workspacePeople';
 import { isoFromDateLabel } from '../audit/ledger';
 import {
   choiceOf,
@@ -350,7 +351,7 @@ function accountsOnApproval(state: SetupState, approvedStages: number): SetupAcc
   const accounts = [...state.accounts];
   const add = (ids: (string | null)[], kind: SetupAccountKind) => {
     for (const id of ids) {
-      if (!id || accounts.some((a) => a.personId === id) || !PEOPLE.some((p) => p.id === id)) continue;
+      if (!id || accounts.some((a) => a.personId === id) || !isConsolePerson(id)) continue;
       accounts.push({ personId: id, kind, since: approvedStages });
     }
   };
@@ -927,7 +928,7 @@ function refuse(reason: string): SetupStep {
 }
 
 export function personName(personId: string): string {
-  return PEOPLE.find((p) => p.id === personId)?.name ?? personId;
+  return findPersonName(personId);
 }
 
 /** "Claire Bennett (Controller)": the name from PEOPLE, the role from describeAccess(). */
@@ -3366,6 +3367,11 @@ export function peopleRead(state: SetupState): SetupHolder[] {
     .map((p) => ({ key: p.key, personId: p.personId, name: p.name, jobTitle: p.jobTitle }));
 }
 
+/** QA PR18: the console id of a person added to a role by hand: the persona's, else the directory key of an employee. */
+function consoleIdOf(p: DirectoryPerson): string | null {
+  return p.personId ?? (p.external ? null : p.key);
+}
+
 function directoryPerson(state: SetupState, key: string): DirectoryPerson | undefined {
   return setupMapping(state).people.find((p) => p.key === key) ?? NORVIK_DIRECTORY.person(key);
 }
@@ -3411,7 +3417,8 @@ export function proposedPeople(state: SetupState, roleId: RoleId): ProposedPerso
     if (!p) return;
     rows.push({
       key,
-      personId: p.personId,
+      // QA PR18: a directory-only employee proposed by hand gets a console id (their directory key).
+      personId: consoleIdOf(p),
       name: p.name,
       jobTitle: p.jobTitle,
       roleId,
@@ -3616,7 +3623,7 @@ export function accessRequestRows(state: SetupState, roleId: RoleId): RequestRow
     return [
       {
         key,
-        personId: p.personId,
+        personId: consoleIdOf(p),
         name: p.name,
         jobTitle: p.jobTitle,
         roleId,
@@ -4434,7 +4441,7 @@ export function decideAccessRequest(
   const approved: AccessRequestState = { ...request, reopenedReason: null, status: 'approved', reason: trimmed, decidedById: personId, decidedAt: peopleTime(state), holders, changes };
   const accounts = [...state.accounts];
   for (const h of holders) {
-    if (h.personId && !accounts.some((a) => a.personId === h.personId) && PEOPLE.some((p) => p.id === h.personId)) {
+    if (h.personId && !accounts.some((a) => a.personId === h.personId) && isConsolePerson(h.personId)) {
       accounts.push({ personId: h.personId, kind: 'member', since: state.stage + 1 });
     }
   }

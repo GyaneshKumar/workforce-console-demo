@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { findPerson } from '../data/workspacePeople';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { can, holdersOf, holdsRole } from '../access/can';
 import { findDecidingRow } from '../data/access/authority';
@@ -55,16 +56,18 @@ interface CasePageProps {
   onBackToCases: () => void;
   /** The tour step's pre-filled choice and reason for this case (CFO tour step 5). */
   decisionPrefill?: { choiceId: string; reason: string } | null;
+  /** QA PR18: in a new organisation, who holds a role in this workspace (by-hand holders included); the seed otherwise. */
+  holderIdsOf?: (roleId: RoleId) => string[];
 }
 
 type TabId = 'activity' | 'documents' | 'related' | 'notes';
 
-const personName = (id: string) => PEOPLE.find((p) => p.id === id)?.name;
+const personName = (id: string) => findPerson(id)?.name;
 const roleName = (id: RoleId) => ROLES_BY_ID[id].name;
 
 /** "Controller · Claire Bennett", or the role alone when nobody holds it. */
-function roleWithHolders(roleId: RoleId): string {
-  const names = holdersOf(roleId).map(personName).filter((n): n is string => Boolean(n));
+function roleWithHolders(roleId: RoleId, holderIdsOf: (roleId: RoleId) => string[] = holdersOf): string {
+  const names = holderIdsOf(roleId).map(personName).filter((n): n is string => Boolean(n));
   return names.length > 0 ? `${roleName(roleId)} · ${names.join(', ')}` : roleName(roleId);
 }
 
@@ -148,6 +151,7 @@ export const CasePage: React.FC<CasePageProps> = ({
   onOpenCase,
   onBackToCases,
   decisionPrefill = null,
+  holderIdsOf,
 }) => {
   const [tab, setTab] = useState<TabId>('activity');
   const record = cases.find((c) => c.id === caseId);
@@ -340,10 +344,10 @@ export const CasePage: React.FC<CasePageProps> = ({
         ? `${roleName(currentRoleId)} · second approver${decidingRoleHeld ? ' · you' : ''}`
         : decidingRoleHeld
           ? `${roleName(currentRoleId)} · you`
-          : roleWithHolders(currentRoleId);
+          : roleWithHolders(currentRoleId, holderIdsOf);
     involved.push(['Decides', <b className="font-semibold">{decides}</b>]);
     if (secondPending && waitingOnPerson) {
-      involved.push(['Then', `${roleWithHolders(secondPending)}, as second approver`]);
+      involved.push(['Then', `${roleWithHolders(secondPending, holderIdsOf)}, as second approver`]);
     }
     if (record.escalatedToRoleId && record.escalatedToRoleId !== decidingRoleId) {
       involved.push([
@@ -388,10 +392,10 @@ export const CasePage: React.FC<CasePageProps> = ({
     }
   }
   if (routed.informedRoleIds.length > 0) {
-    involved.push(['Informed', routed.informedRoleIds.map(roleWithHolders).join('; ')]);
+    involved.push(['Informed', routed.informedRoleIds.map((r) => roleWithHolders(r, holderIdsOf)).join('; ')]);
   }
   if (roleAbove && hours !== null) {
-    involved.push(['If no decision', `${roleWithHolders(roleAbove)}, in ${Math.max(0, hours)}h`]);
+    involved.push(['If no decision', `${roleWithHolders(roleAbove, holderIdsOf)}, in ${Math.max(0, hours)}h`]);
   }
   // ---- Tabs ----
   // A case type writes its own Activity lines (record.addedActivity); others show the decision.

@@ -9,6 +9,7 @@
  * - Screens & Overlays Audited: HomePage, InboxPage, CasesPage, DigitalEmployeesPage, BriefPage, AskPage, SourceToPayFlowPage (By stage + Whole map + StepDetailPanel + WorkflowBuilder + Publish/History), SupervisorPage, GovernancePage, IntegrationsPage (Connectors + MCP servers + Access + Health & logs + Drawers/Modals), LogsPage, DemoDrawer, TourOverlay.
  */
 
+import { findPerson } from './data/workspacePeople';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { usePendingDecision, type PendingDecision } from './components/case/usePendingDecision';
 import { PendingDecisionStrip } from './components/case/PendingDecisionStrip';
@@ -350,7 +351,7 @@ function replaceHashWithHome() {
 }
 
 /** The Admin who runs set-up (Morgan Ellis): set-up always starts signed in as this person. */
-const findSetupAdmin = () => PEOPLE.find((p) => p.id === SETUP_BOOTSTRAP.firstAdminId);
+const findSetupAdmin = () => findPerson(SETUP_BOOTSTRAP.firstAdminId);
 
 /**
  * K7: the case lifecycle writes its Logs rows as a state update (newest first); they go to the
@@ -387,7 +388,7 @@ interface LiveSample extends WorkspaceState {
  * K19, OP-01 rule 2: the sample's log chain starts with the June entries of the set-up replayed
  * with default choices; the November story follows in the same chain.
  */
-const SAMPLE_LOG_SEED: readonly LogDraft[] = [...sampleJuneLogDrafts((id) => PEOPLE.find((p) => p.id === id)?.name ?? id), ...LOG_ENTRIES_BASE];
+const SAMPLE_LOG_SEED: readonly LogDraft[] = [...sampleJuneLogDrafts((id) => findPerson(id)?.name ?? id), ...LOG_ENTRIES_BASE];
 
 /** K19: the new organisation's own first entry: its chain starts here, never from a sample entry. */
 const newOrganisationEntry = (): LogDraft => ({
@@ -1015,7 +1016,7 @@ export default function App() {
     if (!track) return;
     handleResetDemo();
     peopleAccess.startJoiner(JOINER_TOUR_PERSON_ID);
-    const admin = PEOPLE.find((p) => p.id === track.personaId);
+    const admin = findPerson(track.personaId);
     if (admin) setCurrentUser(admin);
     setActiveTourId(track.id);
     tourPlanRef.current = null;
@@ -1054,8 +1055,8 @@ export default function App() {
     setTourRestore(RESTORING_TOURS.includes(track.id) && !fromNewOrg ? liveSampleNow() : null);
     if (fromNewOrg && RESTORING_TOURS.includes(track.id) && heldSample === null) restoreSampleState();
     const targetPerson =
-      PEOPLE.find((p) => p.id === track.personaId) ??
-      PEOPLE.find((p) => p.id === 'elena-marsh') ??
+      findPerson(track.personaId) ??
+      findPerson('elena-marsh') ??
       PEOPLE[0];
     if (targetPerson) {
       setCurrentUser(targetPerson);
@@ -1092,7 +1093,7 @@ export default function App() {
     }
     if (activeTourTrack.steps[tourStepIndex]?.demoControlsOpen) setDemoDrawerOpen(false);
     if (activeTourId === 'admin-workflow') {
-      const elena = PEOPLE.find((p) => p.id === 'elena-marsh');
+      const elena = findPerson('elena-marsh');
       if (elena) {
         setCurrentUser(elena);
       }
@@ -1316,7 +1317,7 @@ export default function App() {
     setDemoDrawerOpen(Boolean(steps[bounded]?.demoControlsOpen));
     if (bounded >= steps.length) return;
     const step = steps[bounded];
-    const stepPerson = PEOPLE.find((p) => p.id === tourStepPersonId(step, track, state, bounded));
+    const stepPerson = findPerson(tourStepPersonId(step, track, state, bounded));
     if (stepPerson && stepPerson.id !== currentUser.id) {
       setCurrentUser(stepPerson);
       setDemoToast(`Now ${stepPerson.name}, ${setupInProgress(state) ? setupPersonLabel(state, stepPerson.id) : stepPerson.role}`);
@@ -1363,7 +1364,7 @@ export default function App() {
     if (!step) return null;
     const id = tourStepPersonId(step);
     if (!id || id === currentUser.id) return null;
-    return PEOPLE.find((p) => p.id === id) ?? null;
+    return findPerson(id) ?? null;
   };
   /** What the tour says it is doing while it carries out a step, under the disabled Next. */
   const tourWorkingLine = (step: TourStepOf): string => {
@@ -1711,7 +1712,7 @@ export default function App() {
     if (change.kind === 'workflow') {
       const latest = s2pWorkflowVersions[s2pWorkflowVersions.length - 1];
       const nextVersionNumber = (latest?.version ?? 1) + 1;
-      const proposer = PEOPLE.find((p) => p.id === target.raisedBy?.id)?.name ?? approver.name;
+      const proposer = findPerson(target.raisedBy?.id)?.name ?? approver.name;
       const newVersion: S2PWorkflowVersion = {
         version: nextVersionNumber,
         savedBy: proposer,
@@ -1729,7 +1730,7 @@ export default function App() {
       what = `Version ${nextVersionNumber} of the Source to Pay stage ${change.stageIndex} workflow`;
     } else if (change.kind === 'connector') {
       const srv = mcpServers.find((x) => x.id === change.serverId);
-      const proposer = PEOPLE.find((p) => p.id === target.raisedBy?.id);
+      const proposer = findPerson(target.raisedBy?.id);
       const at = `Day ${businessDay} · ${clockTime(lifecycle.now)}`;
       setMcpServers((prev) =>
         prev.map((x) =>
@@ -2413,7 +2414,7 @@ export default function App() {
           ) : null;
         if (firstDayOn) {
           // Only a confirmed person (an account in set-up) is suggested.
-          const auditor = PEOPLE.find((p) => p.id === setupRoleHolderIds(setup, GO_LIVE_OBSERVER_ROLE_ID).find((id) => (setupSignInIds(setup) ?? []).includes(id)));
+          const auditor = findPerson(setupRoleHolderIds(setup, GO_LIVE_OBSERVER_ROLE_ID).find((id) => (setupSignInIds(setup) ?? []).includes(id)));
           return (
             <>
             <FirstDayInbox
@@ -2505,6 +2506,7 @@ export default function App() {
             onOpenCase={openCasePage}
             onBackToCases={() => navigate('s2p-cases')}
             decisionPrefill={tourPrefill}
+            holderIdsOf={setup.running ? (roleId) => setupRoleHolderIds(setup, roleId) : undefined}
           />
         ) : (
           <CasesPage
@@ -2640,7 +2642,7 @@ export default function App() {
             rows={peopleChangeRows}
             checks={whatThisLeavesOpen(peopleAccess.state.assignments, stops)}
             lastSyncLabel={peopleChangeRows.length ? dayAndTime(peopleChangeRows[peopleChangeRows.length - 1].at) : null}
-            nameOf={(id) => PEOPLE.find((p) => p.id === id)?.name ?? id}
+            nameOf={(id) => findPerson(id)?.name ?? id}
             isOpen={(id) => cases.some((c) => c.id === id && c.status === 'Needs a person')}
             onOpenCase={openCasePage}
             onOpenPeopleAccess={() => navigate('directory')}
@@ -2678,7 +2680,7 @@ export default function App() {
   const signInIds = setupSignInIds(setup);
   // EO-05: a person who left at a sync is gone from Switch person.
   const switchablePeople = signInIds
-    ? PEOPLE.filter((p) => signInIds.includes(p.id)).sort((a, b) => signInIds.indexOf(a.id) - signInIds.indexOf(b.id))
+    ? signInIds.flatMap((id) => findPerson(id) ?? [])
     : leftPersonIds.length
       ? PEOPLE.filter((p) => !leftPersonIds.includes(p.id))
       : null;

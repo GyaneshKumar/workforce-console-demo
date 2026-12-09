@@ -1,4 +1,5 @@
 import { badgeCount, queueFor } from '../access/queue';
+import { findPerson } from '../data/workspacePeople';
 import type { AccessPerson } from '../access/can';
 import type { InboxRequest } from '../access/requests';
 import { actingRoleOf } from '../access/decision';
@@ -83,7 +84,7 @@ export function requestSentLine(r: InboxRequest): string {
     return `${name}${under} · ${time}`;
   }
   const id = r.raisedBy.id;
-  const person = PEOPLE.find((p) => p.id === id);
+  const person = findPerson(id);
   return `${person ? `${person.name} (${describeAccess(person).roleNames})` : id} · ${time}`;
 }
 
@@ -139,7 +140,7 @@ export interface AccessRow {
 
 /** "Owen Carter (Procurement operations lead)": the approver by name and role. */
 function approverLabel(personId: string): string {
-  const person = PEOPLE.find((p) => p.id === personId);
+  const person = findPerson(personId);
   return person ? `${person.name} (${describeAccess(person).roleNames})` : personId;
 }
 

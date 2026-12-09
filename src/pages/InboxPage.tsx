@@ -1,4 +1,5 @@
 import { CoverRequestForm } from '../components/people/CoverRequestForm';
+import { findPerson } from '../data/workspacePeople';
 import React, { useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { can, canAtAll } from '../access/can';
@@ -52,7 +53,7 @@ interface InboxPageProps {
 const DUTY_TOUR_TARGET = 'tour-inbox-duty-decision';
 const DUTY_CASE_ID = 'S2P-6105';
 
-const nameOf = (id: string) => PEOPLE.find((p) => p.id === id)?.name ?? id;
+const nameOf = (id: string) => findPerson(id)?.name ?? id;
 
 interface NextStep {
   title: string;

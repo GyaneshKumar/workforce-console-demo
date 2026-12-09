@@ -1,0 +1,231 @@
+import { describe, expect, it } from 'vitest';
+import { TOUR_TRACKS } from './mockData';
+import {
+  acceptGap,
+  agreeOpeningSnapshot,
+  approveErpAccess,
+  approvePolicy,
+  approveScreening,
+  byHandCandidates,
+  carryOutGoLive,
+  decideAccessRequest,
+  decideAssignment,
+  isSetupTourAction,
+  reviewPolicy,
+  runDryRun,
+  runStopTest,
+  setGroupKeep,
+  setupRoleHolders,
+  signGoLive,
+  proposeHolderByHand,
+  startSetup,
+  approveMapping,
+  approveAccessRequestRefusal,
+  declineRecommendation,
+  firstDayCaseRecords,
+  firstDayCases,
+  firstDayDecisionsFor,
+  firstDayDecidingRoleId,
+  firstCycleSummary,
+  exceptionsChecked,
+  lateRecommendations,
+  proposeAssignment,
+  runFirstCycle,
+  setupLogDay,
+  type SetupState,
+  type SetupStep,
+} from './setupData';
+import { isSetupTourMove, runTourStepAction } from './setupTourMoves';
+import { openSetupInboxItems, setupWhyLine, type SetupInboxItem } from '../domain/setupInbox';
+import { firstDayView } from '../domain/orgMode';
+import { firstDayInboxFor } from '../domain/firstDayInbox';
+import { welcomePerson } from './setup/welcome';
+import { findSetupInboxItem } from '../domain/setupInbox';
+import { PEOPLE } from './mockData';
+import { casesInView } from '../utils/casesInView';
+import { setFirstDayClock, demoNow } from '../utils/demoClock';
+import { requestsFor } from '../access/requests';
+import {
+  acceptGapRefusal,
+  goLiveChecks,
+  setupAccessPerson,
+  setupExceptionHoldings,
+  setupHolds,
+  setupRoleGapLines,
+  sponsorHoldsTopByContract,
+} from './setupData';
+import { ROLES } from './access/roles';
+import type { RoleId } from '../types/access';
+
+
+// QA PR18 no-holder blocker: a holder approved by hand is a full holder everywhere at once.
+const track = TOUR_TRACKS.find((t) => t.id === 'new-organisation')!;
+const MORGAN = 'morgan-ellis';
+
+const held = (s: SetupState): RoleId[] => ROLES.filter((r) => setupRoleHolders(s, r.id).length > 0).map((r) => r.id);
+
+/** When true, the Admin never proposes a holder by hand: the run stops at the stated block. */
+let noHand = false;
+/** The directory key of the person the Admin proposes by hand. */
+let handKey = '';
+/** The stage from which the Admin proposes a holder by hand (QA Run A: 7, at go-live). */
+let handFromStage = 0;
+
+/** The decision the Inbox item asks for, made by the first person it names. */
+function actOn(s: SetupState, item: SetupInboxItem): SetupStep | null {
+  const p = item.deciderIds[0];
+  if (!p) return null;
+  switch (item.kind) {
+    case 'role-mapping':
+      return approveMapping(s, p);
+    case 'system-access':
+      return approveErpAccess(s, p);
+    case 'data-report':
+      return agreeOpeningSnapshot(s, p);
+    case 'policy':
+      return s.policy.reviewedById ? approvePolicy(s, p) : reviewPolicy(s, p);
+    case 'people':
+      return item.roleId ? decideAccessRequest(s, item.id, p, 'approve', '') : null;
+    case 'agent-assignment':
+      return item.inboxKind === 'decision' ? decideAssignment(s, p, item.id, 'approve', '') : null;
+    case 'screening':
+      return approveScreening(s, p);
+    case 'gap':
+      return item.roleId ? acceptGap(s, p, item.roleId, 'Accepted for the test') : null;
+    case 'dry-run':
+      return runDryRun(s, p);
+    case 'stop-test':
+      return runStopTest(s, p);
+    case 'go-live':
+      return signGoLive(s, p, null);
+    case 'carry-out':
+      return carryOutGoLive(s, p);
+    case 'role-gap': {
+      if (noHand || s.stage < handFromStage) return null;
+      if (!item.roleId || s.people.requests[item.roleId]?.status === 'waiting') return null;
+      // The first person read from the kept groups whose request its owner can approve (no conflict).
+      for (const c of byHandCandidates(s)) {
+        if (c.key !== handKey) continue;
+        const r = proposeHolderByHand(s, p, item.roleId, [c.key]);
+        const roleId = item.roleId;
+        if (r.ok && approveAccessRequestRefusal(r.next, openSetupInboxItems(r.next).find((x) => x.kind === 'people' && x.roleId === roleId)?.deciderIds[0] ?? '', roleId) === null) return r;
+      }
+      return null;
+    }
+    default:
+      return null;
+  }
+}
+
+/** At go-live, a recommendation whose role got a holder late: "Propose it" or "Not now" (QA PR17 tessa5). */
+type LatePath = 'propose' | 'not-now' | null;
+function lateMove(s: SetupState, path: Exclude<LatePath, null>): SetupStep | null {
+  const rec = lateRecommendations(s).find((r) => !s.digital.assignments.some((a) => a.employeeId === r.employeeId && a.status === 'waiting'));
+  if (!rec) return null;
+  const step =
+    path === 'not-now'
+      ? declineRecommendation(s, MORGAN, rec, 'Exceptions are checked in the ERP by the AP team for now')
+      : proposeAssignment(s, MORGAN, { employeeId: rec.employeeId, roleId: rec.roleId });
+  if (step.ok) lateSeen.push({ state: s, step });
+  return step;
+}
+const lateSeen: { state: SetupState; step: Extract<SetupStep, { ok: true }> }[] = [];
+
+function checkInvariants(s: SetupState, label: string) {
+  const roles = held(s);
+  for (const item of openSetupInboxItems(s)) {
+    if (item.inboxKind === 'information') continue;
+    // No step that nobody can perform.
+    expect(item.deciderIds.length, `${label}: ${item.id} ${item.question}`).toBeGreaterThan(0);
+    // route() never sends a set-up decision to a role nobody holds.
+    if (item.record && s.stage >= 2) {
+      const to = item.record.escalatedToRoleId ?? item.record.decidingRoleId;
+      expect(to && roles.includes(to), `${label}: ${item.id} goes to ${to}`).toBe(true);
+    }
+  }
+}
+
+function driveToGoLive(leaveOut: string, late: LatePath = null): { state: SetupState; log: string[]; firstDay: SetupState | null } {
+  let s = startSetup();
+  let firstDay: SetupState | null = null;
+  // QA Run A: with a late path, the holder is proposed by hand only at go-live (stage 8).
+  handFromStage = late ? 7 : 0;
+  const log: string[] = [];
+  const apply = (r: SetupStep | null) => {
+    if (r?.ok) {
+      s = r.next;
+      if (s.goLive.firstCycleRan && !s.goLive.monthEndPassed && !firstDay) firstDay = s;
+      log.push(r.log.event, ...(r.more ?? []).map((m) => m.event));
+      return true;
+    }
+    return false;
+  };
+  for (const step of track.steps) {
+    if (!step.action || !(isSetupTourAction(step.action) || isSetupTourMove(step.action))) continue;
+    if (s.stage === 1) s = setGroupKeep(s, leaveOut, false);
+    if (late) apply(lateMove(s, late));
+    if (apply(runTourStepAction(s, step.action, step.personaId ?? track.personaId))) {
+      checkInvariants(s, `${leaveOut} after ${step.action}`);
+      continue;
+    }
+    // The tour's persona cannot act: do what the Inbox asks, until nothing more can be done, then retry.
+    for (let i = 0; i < 40; i += 1) {
+      const items = openSetupInboxItems(s).filter((x) => x.inboxKind !== 'information');
+      if (!items.some((x) => apply(actOn(s, x)))) break;
+      checkInvariants(s, `${leaveOut} while unblocking ${step.action}`);
+      if (late) apply(lateMove(s, late));
+    }
+    apply(runTourStepAction(s, step.action, step.personaId ?? track.personaId));
+    if (s.goLive.carriedOutById) break;
+  }
+  for (let i = 0; i < 40 && !s.goLive.carriedOutById; i += 1) {
+    if (late) apply(lateMove(s, late));
+    const items = openSetupInboxItems(s).filter((x) => x.inboxKind !== 'information');
+    if (!items.some((x) => apply(actOn(s, x)))) {
+      if (process.env.DBG) for (const x of items) { const r = actOn(s, x); console.log(x.id, r && !r.ok ? r.reason : r); }
+      break;
+    }
+    checkInvariants(s, `${leaveOut} at the end`);
+  }
+  handFromStage = 0;
+  return { state: s, log, firstDay };
+}
+
+
+import { setupSignInIds, setupRoleHolderIds as holderIds } from './setupData';
+
+describe('a holder approved by hand is a full holder everywhere (QA PR18 blocker)', () => {
+  for (const [group, roleId, key, name] of [
+    ['SG-Finance-Controllers', 'controller', 'grace-lindqvist', 'Grace Lindqvist'],
+    ['SG-AP-Leads', 'ap-lead', 'marta-nowak', 'Marta Nowak'],
+  ] as const) {
+    it(`without ${group}, ${name} filled by hand at go-live signs, switches in, owns the first-day cases`, () => {
+      handKey = key;
+      const run = driveToGoLive(group, 'propose');
+      handKey = '';
+      const s0 = run.state;
+      expect(holderIds(s0, roleId), `${group}`).toContain(key);
+      expect(setupSignInIds(s0)).toContain(key);
+      expect(s0.goLive.carriedOutById, `open: ${openSetupInboxItems(s0).map((i) => `${i.id} ${i.question} [${i.deciderIds}]`).join('; ')}`).toBeTruthy();
+      if (roleId === 'controller') expect(s0.goLive.controllerSignedById).toBe(key);
+      expect(goLiveChecks(s0, null).find((c) => c.id === 'roles')?.detail ?? '').not.toContain('No holder');
+      const cycle = run.firstDay ? null : runFirstCycle(s0);
+      const s = run.firstDay ?? (cycle && cycle.ok ? cycle.next : s0);
+      expect(s.goLive.firstCycleRan).toBe(true);
+      const mine = firstDayDecisionsFor(s, key);
+      expect(mine.length, 'first-day cases for the hand-filled holder').toBeGreaterThan(0);
+      const p = welcomePerson(s, key);
+      expect(setupAccessPerson(s, key).borrowedAssignments?.some((a) => a.roleId === roleId)).toBe(true);
+      setFirstDayClock(true);
+      const cases = casesInView(firstDayCaseRecords(s), firstDayCaseRecords(s).map((c) => c.id));
+      const inbox = firstDayInboxFor(s, p, cases, demoNow());
+      expect(inbox.firstDay.map((c) => c.id).sort()).toEqual(mine.map((c) => c.id).sort());
+      for (const c of firstDayCases(s)) {
+        // Every first-day case the role decides is this person's to decide.
+        if (firstDayDecidingRoleId(s, c.id) === roleId) expect(mine.map((m) => m.id), c.id).toContain(c.id);
+      }
+      expect(run.log.join('\n')).toContain(name);
+      expect(run.log.join('\n')).not.toMatch(new RegExp(`\\b${key}\\b`));
+    });
+  }
+});
