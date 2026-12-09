@@ -95,7 +95,7 @@ export const FirstDayInbox: React.FC<FirstDayInboxProps> = ({ setup, personId, d
                   // Taking the case is the first day's own claim, written in the set-up log: S2P-0001 only.
                   const isFirst = c.id === FIRST_DAY_CASE.id;
                   const refusal = isFirst ? claimFirstCaseRefusal(setup, personId) : 'Open the case to take it.';
-                  const role = ROLES_BY_ID[c.actingRoleId].name;
+                  const role = ROLES_BY_ID[c.runningUnderRoleId ?? c.actingRoleId].name;
                   const claimed = isFirst ? claimedBy : undefined;
                   return (
                     <li key={c.id} className="px-6 py-4" style={{ boxShadow: 'inset 3px 0 0 var(--wc-accent)' }}>

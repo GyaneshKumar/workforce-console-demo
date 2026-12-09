@@ -6300,6 +6300,8 @@ export interface FirstDayFinding {
   employeeId: string;
   decidingRoleId: RoleId;
   actingRoleId: RoleId;
+  /** The role the digital employee that raised it runs under: "running under AP lead". */
+  runningUnderRoleId?: RoleId;
   raisedAt: string;
   amount: number;
   /** How many invoices the case covers (the batch covers 33). */
@@ -6315,7 +6317,7 @@ export interface FirstDayFinding {
   logWhat: string;
 }
 
-type FirstDayFindingBase = Omit<FirstDayFinding, 'decidingRoleId' | 'actingRoleId' | 'hoursLeft' | 'noHolderLine'>;
+type FirstDayFindingBase = Omit<FirstDayFinding, 'decidingRoleId' | 'actingRoleId' | 'runningUnderRoleId' | 'hoursLeft' | 'noHolderLine'>;
 
 /** The digital employee that checks invoice exceptions: the Exceptions analyst. */
 const EXCEPTIONS_EMPLOYEE_ID = 'emp-match-assistant';
@@ -6450,6 +6452,7 @@ function findingOf(base: FirstDayFindingBase, record: OperationalCase, hoursLeft
     ...base,
     decidingRoleId: record.decidingRoleId,
     actingRoleId: record.escalatedToRoleId ?? record.decidingRoleId,
+    ...(record.raisedBy?.runningUnderRoleId ? { runningUnderRoleId: record.raisedBy?.runningUnderRoleId } : {}),
     hoursLeft,
     ...(record.noHolderLine ? { noHolderLine: record.noHolderLine } : {}),
   };

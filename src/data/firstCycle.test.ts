@@ -78,6 +78,8 @@ describe('every invoice of the first cycle is accounted for (14.1)', () => {
     expect(noPo.decidingRoleId).toBe('budget-owner');
     expect(noPo.escalatedToRoleId).toBe('controller');
     expect(noPo.noHolderLine).toBe('No one holds Budget owner. Sent to Controller.');
+    // The Inbox row says who raised it: the Exceptions analyst runs under AP lead, not the Controller.
+    expect(firstDayCases(s).find((c) => c.id === 'S2P-0005')?.runningUnderRoleId).toBe('ap-lead');
     const routed = route({ caseType: 'invoice-without-po', stage: 'invoice', amount: FIRST_CYCLE.withoutPo.amount, entity: NORVIK_US, raisedAt: '2026-06-15T08:17', raisedBy: { kind: 'digital', id: 'emp-match-assistant', runningUnderRoleId: 'ap-lead' }, heldRoleIds: ['ap-lead', 'controller', 'cfo', 'admin'] });
     expect(routed.escalatedToRoleId).toBe('controller');
     // A Controller stand-in: with no Controller held, it goes on up to the CFO.
