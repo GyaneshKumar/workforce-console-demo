@@ -1,4 +1,7 @@
-import { canAtAll, holdsRole } from '../access/can';
+import { can, canAtAll, holdsRole, type AccessPerson } from '../access/can';
+import { moveUpRefusal } from '../access/peopleOnly';
+import { DIGITAL_EMPLOYEE_STEPS, movableStepIds, stepLabels, stepsOf } from './digitalEmployeeSteps';
+import { isoFromDateLabel } from '../audit/ledger';
 import {
   choiceOf,
   type ConflictDecision,
@@ -538,8 +541,8 @@ export interface GoLiveState {
   firstDayShown: boolean;
   firstCaseClaimedById: string | null;
   /**
-   * After go-live: the first month-end in "proposes only" has passed (the demo date is moved
-   * forward to Wed 1 Jul), so a move-up can be approved.
+   * After go-live: the first month-end in "proposes only" has passed and the demo date is moved
+   * forward to Mon 27 Jul, six weeks in "proposes only", so a move-up can be approved.
    */
   monthEndPassed: boolean;
 }
@@ -4506,8 +4509,13 @@ export interface AssignmentCase {
   shortfalls: string[];
   decidedById: string | null;
   reason: string;
-  /** The role owner's proposal to move it up from "proposes only"; decided by a second person. */
+  /** The proposal to move it up from "proposes only"; decided by a second person. */
   moveUp: MoveUpCase | null;
+  /**
+   * Access spec section 12: the steps it acts on within limits (`DIGITAL_EMPLOYEE_STEPS` ids), set
+   * when a move-up is approved. Every other step it proposes; a people-only step never appears here.
+   */
+  actsWithinLimitsFor?: string[];
 }
 
 /** What the Admin proposes: a digital employee, the role it runs under and its scope (default: the role's full scope). */
@@ -4523,9 +4531,31 @@ export function assignmentDeciderRoleId(roleId: RoleId): RoleId {
   return accessRequestDeciderRoleId(roleId);
 }
 
-/** Who decides a move-up the role owner proposes: the owner's role above (K8, resolveOwnerDecider). */
-export function moveUpDeciderRoleId(roleId: RoleId): RoleId {
-  return resolveOwnerDecider(roleId, [ROLES_BY_ID[roleId].ownerRoleId]).decidingRoleId;
+/**
+ * Who decides a move-up (access spec section 12): the owner of the role it runs under; when the
+ * proposer holds the owner role, the owner's role above. Left out, the proposer is the owner.
+ */
+export function moveUpDeciderRoleId(roleId: RoleId, proposerRoleIds: readonly RoleId[] = [ROLES_BY_ID[roleId].ownerRoleId]): RoleId {
+  return resolveOwnerDecider(roleId, proposerRoleIds).decidingRoleId;
+}
+
+/** The roles a person holds as set-up holds them (the seed outside set-up). */
+export function setupHeldRoleIds(state: SetupState, personId: string): RoleId[] {
+  return ROLES.filter((r) => setupHolds(state, personId, r.id)).map((r) => r.id);
+}
+
+/** The person as `can()` reads them: outside set-up the seed; during set-up the roles set-up gives them, in full scope. */
+export function setupAccessPerson(state: SetupState, personId: string): AccessPerson {
+  if (!state.running) return { id: personId };
+  return {
+    id: personId,
+    borrowedAssignments: setupHeldRoleIds(state, personId).map((roleId) => ({
+      personId,
+      roleId,
+      scope: { stages: 'all', categories: 'all', entities: 'all' },
+      source: 'directory' as const,
+    })),
+  };
 }
 
 /** The open or approved case for a digital employee, if one exists. */
@@ -4850,60 +4880,105 @@ export function roleCandidates(state: SetupState, roleId: RoleId): RoleCandidate
 
 /* ----- Move-up ----- */
 
-/**
- * Why `personId` may not propose moving the digital employee up from "proposes only", or null.
- * Lead interim ruling: on the set-up screen the role owner may raise the move-up case.
- */
-export function proposeMoveUpRefusal(state: SetupState, personId: string, caseId: string): string | null {
-  const c = state.digital.assignments.find((a) => a.id === caseId);
-  if (!c || c.status !== 'approved') return 'A digital employee is moved up only after it is approved.';
-  if (c.moveUp) return 'The move-up is proposed.';
-  if (catalogueEntry(c.employeeId)?.maxMode === 'proposes-only') return PEOPLE_ONLY_REASON;
-  const owner = ROLES_BY_ID[c.roleId].ownerRoleId;
-  if (!setupHolds(state, personId, owner)) return `Only the owner of the ${roleName(c.roleId)} role proposes a move-up.`;
-  return null;
+/** What a move-up names besides the digital employee: the steps it covers, its limit, a note, and when. */
+export interface MoveUpProposal {
+  /** `DIGITAL_EMPLOYEE_STEPS` ids. Left out: every step it may act on alone. */
+  coversSteps?: string[];
+  /** "Duty differences up to $1,000". */
+  limit?: string;
+  /** "The Trade compliance lead asked for it": who asked, as a note on the case. */
+  note?: string;
+  /** The log time, "Mon 27 Jul · 09:10". Left out: the set-up clock. */
+  at?: string;
 }
 
-/** The role owner proposes the move-up: an agent-move-up case for the owner's role above, decided after one month-end. */
-export function proposeMoveUp(state: SetupState, personId: string, caseId: string): SetupStep {
-  const refusal = proposeMoveUpRefusal(state, personId, caseId);
+/** ". Supplier activation and bank detail changes stay with people", when the move-up leaves people-only steps out. */
+function stillWithPeople(employeeId: string, coversSteps: readonly string[]): string {
+  const left = stepsOf(employeeId).filter((st) => st.peopleOnlyAction && !coversSteps.includes(st.id));
+  return left.length ? `. ${joinAnd(left.map((st, i) => (i === 0 ? st.label : lowerFirst(st.label))))} stay with people` : '';
+}
+
+/** The steps a move-up covers, as a log line names them: " for its checks only: supplier documents, ...". Empty when it covers every step. */
+export function moveUpCoverage(employeeId: string, coversSteps: readonly string[]): string {
+  const steps = stepsOf(employeeId);
+  if (steps.every((st) => coversSteps.includes(st.id))) return '';
+  const label = DIGITAL_EMPLOYEE_STEPS[employeeId]?.movableLabel ?? 'these steps';
+  return ` for ${label} only: ${joinAnd(stepLabels(employeeId, coversSteps).map(lowerFirst))}`;
+}
+
+/**
+ * Why `personId` may not propose moving the digital employee up from "proposes only", or null.
+ * Access spec section 12: any holder of the role it runs under, or of that role's owner role
+ * (`agent.moveup.propose` in `can()`); refused when a covered step performs a people-only action.
+ */
+export function proposeMoveUpRefusal(state: SetupState, personId: string, caseId: string, coversSteps?: readonly string[]): string | null {
+  const c = state.digital.assignments.find((a) => a.id === caseId);
+  if (!c || c.status !== 'approved') return 'A digital employee is moved up only after it is approved.';
+  if (c.moveUp && c.moveUp.status !== 'declined') return 'The move-up is proposed.';
+  const peopleOnly = moveUpRefusal(c.employeeId, coversSteps);
+  if (peopleOnly) return peopleOnly;
+  const allowed = can(setupAccessPerson(state, personId), 'agent.moveup.propose', { runsUnderRoleId: c.roleId });
+  return allowed.allowed ? null : allowed.reason;
+}
+
+/** The person who decides a case of `roleId` now, as "Elena Marsh (CFO)", or the role's name. */
+function deciderWords(state: SetupState, roleId: RoleId): string {
+  const holder = setupRoleHolderIds(state, roleId)[0];
+  return holder ? personWithRole(holder) : `the ${roleName(roleId)}`;
+}
+
+/**
+ * A holder of the role, or of its owner role, proposes the move-up: an agent-move-up case for the
+ * owner, or for the owner's role above when the proposer holds the owner role (section 12).
+ */
+export function proposeMoveUp(state: SetupState, personId: string, caseId: string, proposal: MoveUpProposal = {}): SetupStep {
+  const refusal = proposeMoveUpRefusal(state, personId, caseId, proposal.coversSteps);
   if (refusal) return refuse(refusal);
   const c = state.digital.assignments.find((a) => a.id === caseId)!;
-  // QA: the raiser is the owner of the role (as set-up holds it), so the decider is the one
-  // `moveUpDeciderRoleId` shows everywhere (resolveOwnerDecider), never the seeded assignments.
-  const raiserRoles = [ROLES_BY_ID[c.roleId].ownerRoleId];
-  // Who decides comes from route(), like every case: the owner rule for an agent-move-up row.
+  const coversSteps = proposal.coversSteps ?? movableStepIds(c.employeeId);
+  const at =
+    proposal.at ?? (state.goLive.monthEndPassed ? `${MONTH_END_PASSED_DAY} · 09:05` : `${DIGITAL_LOG_DAY} · ${addMinutes(c.proposedAt, 45)}`);
+  // Who decides comes from route(), like every case: the owner rule for an agent-move-up row,
+  // with the roles the proposer holds as set-up holds them.
   const routed = route({
     caseType: 'agent-move-up',
     stage: 'invoice',
     entity: NORVIK_US,
-    raisedAt: `${DIGITAL_DAY_DATE}T${c.proposedAt}`,
+    raisedAt: isoFromDateLabel(at, `${DIGITAL_DAY_DATE}T00:00`) ?? `${DIGITAL_DAY_DATE}T${c.proposedAt}`,
     raisedBy: { kind: 'person', id: personId },
     concernsRoleId: c.roleId,
-    raiserRoleIds: raiserRoles,
+    raiserRoleIds: setupHeldRoleIds(state, personId),
+    employeeId: c.employeeId,
+    coversSteps,
   });
   if (!routed.decidingRoleId) throw new Error('A move-up is decided by a person');
   const decidingRoleId = routed.decidingRoleId;
-  if (decidingRoleId !== moveUpDeciderRoleId(c.roleId)) throw new Error('A move-up has one decider');
+  if (decidingRoleId !== moveUpDeciderRoleId(c.roleId, setupHeldRoleIds(state, personId))) throw new Error('A move-up has one decider');
   const moveUpId = `MUP-${String(state.digital.assignments.filter((a) => a.moveUp).length + 1).padStart(4, '0')}`;
-  const holder = setupRoleHolderIds(state, decidingRoleId)[0];
   const name = catalogueEntry(c.employeeId)?.name ?? c.employeeId;
+  const moveUp: MoveUpCase = {
+    id: moveUpId,
+    proposedById: personId,
+    decidingRoleId,
+    status: 'waiting',
+    decidedById: null,
+    reason: '',
+    coversSteps,
+    ...(proposal.limit ? { limit: proposal.limit } : {}),
+    ...(proposal.note ? { note: proposal.note } : {}),
+  };
+  const limit = proposal.limit ? `. Limit: ${proposal.limit}` : '';
+  const note = proposal.note ? `. ${proposal.note}` : '';
+  const when = state.goLive.monthEndPassed ? '' : ' after one month-end';
   return {
     ok: true,
     next: {
       ...state,
-      digital: {
-        ...state.digital,
-        assignments: state.digital.assignments.map((a) =>
-          a.id === caseId
-            ? { ...a, moveUp: { id: moveUpId, proposedById: personId, decidingRoleId, status: 'waiting' as const, decidedById: null, reason: '' } }
-            : a,
-        ),
-      },
+      digital: { ...state.digital, assignments: state.digital.assignments.map((a) => (a.id === caseId ? { ...a, moveUp } : a)) },
     },
     log: {
-      event: `${moveUpId}: ${personWithRole(personId)} proposed moving the ${name} up from "proposes only". Decided by ${holder ? personWithRole(holder) : roleName(decidingRoleId)} after one month-end`,
-      timestamp: `${DIGITAL_LOG_DAY} · ${addMinutes(c.proposedAt, 45)}`,
+      event: `${moveUpId}: ${personWithRole(personId)} proposed moving the ${name} up from "proposes only"${moveUpCoverage(c.employeeId, coversSteps)}${limit}${note}. Goes to ${deciderWords(state, decidingRoleId)} to decide${when}`,
+      timestamp: at,
     },
   };
 }
@@ -5015,13 +5090,19 @@ export interface MoveUpCase {
   status: 'waiting' | 'declined' | 'approved';
   decidedById: string | null;
   reason: string;
+  /** Access spec section 12: the steps it covers (`DIGITAL_EMPLOYEE_STEPS` ids). None performs a people-only action. */
+  coversSteps: string[];
+  /** The limit it acts within once approved ("Duty differences up to $1,000"). */
+  limit?: string;
+  /** Who asked for it, when that is not the proposer: a note on the case, not the raiser. */
+  note?: string;
 }
 
 /** The first month-end after go-live: before it nothing has run in "proposes only", so a move-up cannot be approved. */
 export const FIRST_MONTH_END = 'Tue 30 Jun';
 
 /** Why approving the move-up is not open yet. It always is, during set-up: no month-end has passed. */
-export const MOVE_UP_APPROVE_OPENS = `Opens after the first month-end in "proposes only", ${FIRST_MONTH_END}.`;
+export const MOVE_UP_APPROVE_OPENS = `Opens after a full month-end close (${FIRST_MONTH_END}) and four to eight weeks in "proposes only".`;
 
 /** The assignment that holds a move-up case, by the move-up id. */
 export function moveUpCase(state: Pick<SetupState, 'digital'>, moveUpId: string): AssignmentCase | undefined {
@@ -5071,7 +5152,7 @@ export function declineMoveUp(state: SetupState, personId: string, moveUpId: str
 
 /** The day the demo date moves to once the first month-end has passed. */
 /** The set-up clock once the first month-end has passed, ISO local: the move-up's log time. */
-export const MONTH_END_PASSED_CLOCK = '2026-07-01T09:05';
+export const MONTH_END_PASSED_CLOCK = '2026-07-27T09:05';
 export const MONTH_END_PASSED_DAY = dayShort(MONTH_END_PASSED_CLOCK);
 /** "Wednesday 1 July", for headings. */
 export const MONTH_END_PASSED_LABEL = dayLong(MONTH_END_PASSED_CLOCK);
@@ -5143,8 +5224,11 @@ export function keepAfterFirstReview(state: SetupState, personId: string, caseId
   };
 }
 
-/** The decider approves the move-up: the digital employee acts within its role's limits and raises a case above them. */
-export function approveMoveUp(state: SetupState, personId: string, moveUpId: string): SetupStep {
+/**
+ * The decider approves the move-up: the digital employee acts within its role's limits on the steps
+ * the case covers (`actsWithinLimitsFor`) and raises a case above them. `at` dates it ("Mon 27 Jul · 11:00").
+ */
+export function approveMoveUp(state: SetupState, personId: string, moveUpId: string, at?: string): SetupStep {
   const refusal = approveMoveUpRefusal(state, personId, moveUpId);
   if (refusal) return refuse(refusal);
   const c = moveUpCase(state, moveUpId)!;
@@ -5156,13 +5240,15 @@ export function approveMoveUp(state: SetupState, personId: string, moveUpId: str
       digital: {
         ...state.digital,
         assignments: state.digital.assignments.map((a) =>
-          a.id === c.id && a.moveUp ? { ...a, moveUp: { ...a.moveUp, status: 'approved' as const, decidedById: personId, reason: '' } } : a,
+          a.id === c.id && a.moveUp
+            ? { ...a, moveUp: { ...a.moveUp, status: 'approved' as const, decidedById: personId, reason: '' }, actsWithinLimitsFor: [...a.moveUp.coversSteps] }
+            : a,
         ),
       },
     },
     log: {
-      event: `${moveUpId}: ${personWithRole(personId)} approved moving the ${name} up. It acts within the limits of the ${roleName(c.roleId)} role and raises a case above them`,
-      timestamp: `${MONTH_END_PASSED_DAY} · 09:10`,
+      event: `${moveUpId}: ${personWithRole(personId)} approved moving the ${name} up${moveUpCoverage(c.employeeId, c.moveUp!.coversSteps)}, raised by ${personWithRole(c.moveUp!.proposedById)}. It acts within the limits of the ${roleName(c.roleId)} role${c.moveUp!.limit ? `. Limit: ${c.moveUp!.limit}` : ''}, and raises a case above them${stillWithPeople(c.employeeId, c.moveUp!.coversSteps)}`,
+      timestamp: at ?? `${MONTH_END_PASSED_DAY} · 09:10`,
     },
   };
 }

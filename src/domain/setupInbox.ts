@@ -117,6 +117,7 @@ const ISO_DAY: Readonly<Record<string, string>> = {
   'Wed 10 Jun': '2026-06-10',
   'Thu 11 Jun': '2026-06-11',
   'Wed 1 Jul': '2026-07-01',
+  'Mon 27 Jul': '2026-07-27',
 };
 
 /** "Tue 2 Jun" and "11:20" as the ISO local time route() reads. */

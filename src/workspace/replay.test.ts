@@ -65,14 +65,15 @@ describe('The set-up replay with default choices equals the sample seed', () => 
     expect(replayed).toEqual(seeded);
   });
 
-  /** Rohan section 9: each dated event, its raiser's role and its decider's role. */
+  /** Rohan section 10 (replaces section 9's table): each dated event, its raiser's role and its decider's role. */
   const D = SAMPLE_HISTORY_DATES;
   const HISTORY: { caseOf: string; kind: 'assignment' | 'move-up'; day: string; raiserRoleId: RoleId; deciderRoleId: RoleId }[] = [
-    { caseOf: 'emp-match-assistant', kind: 'move-up', day: D.exceptionsMovedUp, raiserRoleId: 'ap-lead', deciderRoleId: 'controller' },
-    { caseOf: 'emp-trade-compliance-analyst', kind: 'assignment', day: D.tradeComplianceAssigned, raiserRoleId: 'admin', deciderRoleId: 'controller' },
+    { caseOf: 'emp-match-assistant', kind: 'assignment', day: D.exceptionsAssigned, raiserRoleId: 'admin', deciderRoleId: 'controller' },
+    { caseOf: 'emp-trade-compliance-analyst', kind: 'assignment', day: D.exceptionsAssigned, raiserRoleId: 'admin', deciderRoleId: 'controller' },
+    { caseOf: 'emp-match-assistant', kind: 'move-up', day: D.exceptionsMovedUp, raiserRoleId: 'controller', deciderRoleId: 'cfo' },
     { caseOf: 'emp-onboarding-assistant', kind: 'assignment', day: D.onboardingAssigned, raiserRoleId: 'admin', deciderRoleId: 'controller' },
-    { caseOf: 'emp-trade-compliance-analyst', kind: 'move-up', day: D.tradeComplianceMovedUp, raiserRoleId: 'trade-compliance-lead', deciderRoleId: 'controller' },
-    { caseOf: 'emp-onboarding-assistant', kind: 'move-up', day: D.onboardingMovedUp, raiserRoleId: 'supplier-master-lead', deciderRoleId: 'controller' },
+    { caseOf: 'emp-trade-compliance-analyst', kind: 'move-up', day: D.tradeComplianceMovedUp, raiserRoleId: 'controller', deciderRoleId: 'cfo' },
+    { caseOf: 'emp-onboarding-assistant', kind: 'move-up', day: D.onboardingMovedUp, raiserRoleId: 'controller', deciderRoleId: 'cfo' },
   ];
 
   it.each(HISTORY)('$kind of $caseOf on $day: raised and decided by the roles of the history, who hold them on that date', (h) => {
@@ -85,27 +86,43 @@ describe('The set-up replay with default choices equals the sample seed', () => 
     expect(decidedAt).toBeGreaterThan(raisedAt);
     expect(logs[raisedAt].timestamp?.split(' · ')[0]).toBe(h.day);
     // The replay's state as of each entry: the raiser and the decider hold their roles then.
-    const stepState = (i: number) => after.steps[i - setUpLogCount].state;
+    const stepState = (i: number) => (i >= setUpLogCount ? after.steps[i - setUpLogCount].state : state);
     expect(setupHolds(stepState(raisedAt), c.by, h.raiserRoleId)).toBe(true);
     expect(setupHolds(stepState(decidedAt), c.decidedById!, h.deciderRoleId)).toBe(true);
     expect(c.decidedById).not.toBe(c.by);
   });
 
-  it('the Exceptions analyst is assigned at set-up, which made Invoice live on the history\'s go-live day; Source goes live on its day, nothing else', () => {
+  it('the Exceptions and Trade compliance analysts are assigned at set-up, which made Invoice live on the history\'s go-live day; Source goes live on its day, nothing else', () => {
     expect(FIRST_DAY_LOG_DAY).toBe(D.invoiceGoLive);
-    const asg = state.digital.assignments.find((a) => a.employeeId === 'emp-match-assistant')!;
-    expect(logs.slice(0, setUpLogCount).some((l) => l.event.startsWith(`${asg.id}: `))).toBe(true);
+    for (const id of ['emp-match-assistant', 'emp-trade-compliance-analyst']) {
+      const asg = state.digital.assignments.find((a) => a.employeeId === id)!;
+      expect(logs.slice(0, setUpLogCount).some((l) => l.event.startsWith(`${asg.id}: `) && l.timestamp?.startsWith(D.exceptionsAssigned)), id).toBe(true);
+    }
+    expect(SETUP_TOUR_ALSO_EMPLOYEE_IDS).toContain('emp-trade-compliance-analyst');
     expect(laterGoLives.map((r) => `${r.stage} ${r.day}`)).toEqual([`${SOURCE_STAGE_NAME} ${D.sourceGoLive}`]);
     expect(laterGoLives[0].steps.map((s) => s.personId)).toEqual(['claire-bennett', 'elena-marsh', 'morgan-ellis']);
     expect(logs.slice(setUpLogCount).filter((l) => /go-live for/.test(l.event))).toHaveLength(3);
-    expect(logs.slice(setUpLogCount).some((l) => l.timestamp?.startsWith(D.landedCostCheckOn) && /step 5\.4/.test(l.event))).toBe(true);
+    // Section 10: the 14 Aug and 17 Aug rows are gone.
+    expect(logs.some((l) => /Aug/.test(l.timestamp ?? ''))).toBe(false);
   });
 
-  it('the set-up leaves the Trade compliance analyst and the move-up to the dated events; set-up itself is unchanged', () => {
-    const june = logs.slice(0, setUpLogCount);
-    expect(june.some((l) => /Trade compliance analyst/.test(l.event))).toBe(false);
-    expect(june.some((l) => /^MUP-/.test(l.event))).toBe(false);
-    expect(SETUP_TOUR_ALSO_EMPLOYEE_IDS).toContain('emp-trade-compliance-analyst');
+  it('the history lines: who a proposal goes to, who decided, the $1,000 limit, and the checks only', () => {
+    const line = (re: RegExp) => logs.find((l) => re.test(l.event))?.event ?? '';
+    const proposals = logs.filter((l) => /^MUP-\d+: .* proposed moving/.test(l.event));
+    expect(proposals).toHaveLength(3);
+    for (const p of proposals) {
+      expect(p.event).toMatch(/Goes to Elena Marsh \(CFO\) to decide/);
+      expect(p.event).not.toMatch(/Decided by/);
+      expect(p.event).toMatch(/Claire Bennett \(Controller\) proposed/);
+    }
+    const trade = line(/approved moving the Trade compliance analyst up/);
+    expect(trade).toMatch(/Elena Marsh \(CFO\) approved/);
+    expect(trade).toMatch(/\$1,000/);
+    expect(line(/proposed moving the Trade compliance analyst/)).toMatch(/\$1,000/);
+    const onboarding = line(/approved moving the Onboarding specialist up/);
+    expect(onboarding).toMatch(/for its checks only: supplier documents, tax ID check, sanctions screening and weekly re-screening/i);
+    const ob = state.digital.assignments.find((a) => a.employeeId === 'emp-onboarding-assistant' && a.status === 'approved')!;
+    expect(ob.actsWithinLimitsFor).toEqual(['supplier-documents', 'tax-id-check', 'sanctions-screening', 'weekly-rescreening']);
   });
 
   it('the dates after go-live are in order', () => {

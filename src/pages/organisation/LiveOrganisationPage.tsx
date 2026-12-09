@@ -16,6 +16,7 @@ import {
   setupRoleHolderIds,
 } from '../../data/setupData';
 import { caseDecision, sampleSetupReplay } from '../../workspace/replay';
+import { modePhrase } from '../../data/digitalEmployeeSteps';
 
 interface LiveOrganisationPageProps {
   organisationName: string;
@@ -133,7 +134,7 @@ export const LiveOrganisationPage: React.FC<LiveOrganisationPageProps> = ({ orga
             <li key={a.id}>
               <span className="font-medium">{catalogueEntry(a.employeeId)?.name ?? a.employeeId}</span>{' '}
               <span style={muted}>
-                · runs under {roleName(a.roleId)} · {a.moveUp?.status === 'approved' ? <>moved up to &quot;acts within limits&quot;</> : <>in &quot;proposes only&quot;</>}
+                · runs under {roleName(a.roleId)} · {a.moveUp?.status === 'approved' ? modePhrase(a.employeeId, 'acts-within-limits', a.actsWithinLimitsFor) : <>in &quot;proposes only&quot;</>}
               </span>
               <span className="block" style={muted}>
                 Assigned {a.approved ? a.approved.day.replace(/^\w+ /, '') : ''}: proposed by {personName(a.proposedById)}, approved by{' '}
@@ -141,6 +142,7 @@ export const LiveOrganisationPage: React.FC<LiveOrganisationPageProps> = ({ orga
                 {a.moveUp && a.movedUp && (
                   <>
                     . Moved up {a.movedUp.day.replace(/^\w+ /, '')}: raised by {personWithRole(a.moveUp.proposedById)}, approved by {personWithRole(a.movedUp.decidedById)}
+                    {a.moveUp.limit ? `. Limit: ${a.moveUp.limit}` : ''}
                   </>
                 )}
               </span>

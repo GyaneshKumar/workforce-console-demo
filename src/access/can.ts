@@ -41,6 +41,7 @@ export interface AccessDecision {
 export type ResourcePermission =
   | 'case.claim' | 'case.decide' | 'case.takeover'
   | 'config.approve' | 'people.approve' | 'agent.assign.approve'
+  | 'agent.moveup.propose'
   | 'stop.agent' | 'request.complete';
 
 /** Permissions `can()` also answers with no resource (holding the permission is the answer). */
@@ -49,6 +50,7 @@ export type GeneralPermission = Exclude<Permission, ResourcePermission>;
 export const RESOURCE_PERMISSIONS: readonly ResourcePermission[] = [
   'case.claim', 'case.decide', 'case.takeover',
   'config.approve', 'people.approve', 'agent.assign.approve',
+  'agent.moveup.propose',
   'stop.agent', 'request.complete',
 ];
 
@@ -122,7 +124,7 @@ const CHANGING_PERMISSIONS: readonly Permission[] = [
   'case.claim', 'case.decide', 'case.takeover',
   'config.propose', 'config.approve',
   'people.propose', 'people.approve',
-  'agent.assign.propose', 'agent.assign.approve',
+  'agent.assign.propose', 'agent.assign.approve', 'agent.moveup.propose',
   'stop.all', 'stop.process', 'stop.agent',
   'integrations.manage', 'request.complete',
 ];
@@ -147,6 +149,7 @@ const ACTIONS: Record<Permission, [string, string]> = {
   'people.approve': ['approve a change to people and access', 'approve this change to people and access'],
   'agent.assign.propose': ['propose a digital employee assignment', 'propose this digital employee assignment'],
   'agent.assign.approve': ['approve a digital employee assignment', 'approve this digital employee assignment'],
+  'agent.moveup.propose': ['propose a digital employee move-up', 'propose moving this digital employee up'],
   'stop.all': ['stop all digital employees', 'stop all digital employees'],
   'stop.process': ['stop a process', 'stop this process'],
   'stop.agent': ['stop a digital employee', 'stop this digital employee'],
@@ -528,6 +531,35 @@ function checkLogView(person: AccessPerson, withPermission: RoleAssignment[], re
   return deny(onlyRoles(oversight, 'see log entries that are not about a case'));
 }
 
+// ---- Move-up (access spec section 12, amends K8) ----
+
+/** Roles that configure or run the console: they never propose a move-up, whatever they own. */
+const NEVER_PROPOSES_MOVE_UP: readonly RoleId[] = ['admin', 'platform-engineer'];
+
+/**
+ * Section 12: the roles whose holders may propose moving a digital employee up: the role it runs
+ * under and that role's owner role. Never the Admin or the Platform engineer.
+ */
+export function moveUpProposerRoleIds(runsUnderRoleId: RoleId): RoleId[] {
+  return [...new Set([runsUnderRoleId, ROLES_BY_ID[runsUnderRoleId].ownerRoleId])].filter((r) => !NEVER_PROPOSES_MOVE_UP.includes(r));
+}
+
+/**
+ * Section 12: who decides a move-up. The owner of the role it runs under; when the proposer holds
+ * the owner role, the owner's role above (the owner rule, `resolveOwnerDecider`).
+ */
+export function moveUpDecidingRoleId(runsUnderRoleId: RoleId, proposerRoleIds: readonly RoleId[]): RoleId {
+  return resolveOwnerDecider(runsUnderRoleId, proposerRoleIds).decidingRoleId;
+}
+
+function checkMoveUpPropose(assignments: RoleAssignment[], resource: AccessResource): AccessDecision {
+  const runsUnder = resource.runsUnderRoleId;
+  if (!runsUnder) return deny('This digital employee does not name the role it runs under, so nobody can propose moving it up.');
+  const eligible = moveUpProposerRoleIds(runsUnder);
+  if (assignments.some((a) => eligible.includes(a.roleId))) return ALLOWED;
+  return deny(`Only a holder of ${joinOr(eligible.map((r) => `the ${ROLES_BY_ID[r].name}`))} role can ${action('agent.moveup.propose', resource)}.`);
+}
+
 function noRole(permission: Permission, resource?: AccessResource): AccessDecision {
   return deny(
     `Only people who hold a role in Workforce Console can ${action(permission, resource)}. An Admin can propose a role for this person.`,
@@ -567,6 +599,9 @@ export function can(person: AccessPerson, permission: Permission, resource?: Acc
   const aboutACase = permission === 'case.view' || CASE_DECISION_PERMISSIONS.includes(permission);
   const viewer = assignments.some((a) => ROLES_BY_ID[a.roleId].permissions.includes('case.view'));
   if (aboutACase && viewer && !canViewCase(person, resource)) return deny(OUT_OF_SCOPE_REASON);
+
+  // Section 12: held through the role the digital employee runs under, or its owner role.
+  if (permission === 'agent.moveup.propose') return checkMoveUpPropose(assignments, resource);
 
   const withPermission = assignments.filter((a) => ROLES_BY_ID[a.roleId].permissions.includes(permission));
   if (withPermission.length === 0) return lacksPermission(rolesOf(person), permission, resource);

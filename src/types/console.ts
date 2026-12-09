@@ -597,6 +597,8 @@ export interface DigitalEmployeeProfile {
   /** K3 (R9): the one role it runs under; it sees what that role sees and never decides. */
   runsUnderRoleId: RoleId;
   mode: DigitalEmployeeMode;
+  /** Access spec section 12: set only where every step stays in "proposes only" (the Payments and close analyst). */
+  maxMode?: DigitalEmployeeMode;
   /** The case types it may raise for a person, when live. */
   raisesCaseTypes: CaseType[];
   state: 'Live' | 'Designed';

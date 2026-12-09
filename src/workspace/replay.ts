@@ -78,9 +78,8 @@ export function replaySetUpOnly(): { state: SetupState; logs: SetupLogDraft[]; a
   for (const step of track.steps) {
     const action = step.action;
     if (!action || !(isSetupTourAction(action) || isSetupTourMove(action))) continue;
-    // The sample's history dates some of the tour's steps later (afterGoLive.ts, [decide]).
+    // The sample's one step of its own: the move-up's note (afterGoLive.ts).
     const own = sampleTourStep(state, action);
-    if (own === 'skip') continue;
     const r = own ?? runTourStepAction(state, action, step.personaId ?? track.personaId);
     if (!r.ok) throw new Error(`Set-up replay refused at step ${step.stepNumber} (${action}): ${r.reason}`);
     state = applyFoundBySearch(r.next, action);

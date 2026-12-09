@@ -1855,7 +1855,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
       {
         stepNumber: 71,
         title: 'The first case, on the normal case page',
-        body: 'The same case page as on any other day: the question, why the Exceptions analyst raised it, and the AP lead who decides. Next moves the date past the first month-end, Tue 30 Jun.',
+        body: 'The same case page as on any other day: the question, why the Exceptions analyst raised it, and the AP lead who decides. Next moves the date past the first month-end close, Tue 30 Jun, to Mon 27 Jul: six weeks in "proposes only".',
         route: 's2p-cases',
         caseId: ONBOARDING_FIRST_CASE_ID,
         personaId: 'david-patel',
@@ -1866,7 +1866,7 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
       {
         stepNumber: 72,
         title: 'The first review, after a month-end',
-        body: 'Switch person to Claire Bennett. A month-end in "proposes only" has passed, so each digital employee\'s first review is a row in her Inbox, as owner of the role. Open the Exceptions analyst\'s, or press Next.',
+        body: 'Switch person to Claire Bennett. A full month-end close and six weeks in "proposes only" have passed, so each digital employee\'s first review is a row in her Inbox, as owner of the role. Open the Exceptions analyst\'s, or press Next.',
         route: 'inbox',
         personaId: 'claire-bennett',
         inbox: { at: 'inbox', kind: 'first-review', roleId: 'ap-lead' },
