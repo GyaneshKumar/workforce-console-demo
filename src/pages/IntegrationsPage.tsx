@@ -1420,6 +1420,9 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
                         onClick={() => {
                           onDisableConnector(selectedConnector.id);
                           setConfirmDisableConnId(null);
+                          // QA connectors-fix2 item 3: this button leaves with the Disable section, so focus
+                          // stays in the panel (its first control) and Escape still closes it.
+                          window.requestAnimationFrame(() => connectorPanelRef.current?.querySelector<HTMLElement>('button')?.focus());
                         }}
                         className="px-3.5 py-1.5 text-[13px] font-medium wc-btn-primary cursor-pointer"
                       >
