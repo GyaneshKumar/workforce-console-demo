@@ -1,5 +1,9 @@
 import type { CaseType } from '../types/access';
 import type { DigitalEmployeeMode } from '../types/console';
+import { AUTHORITY_ROWS } from './access/authority';
+import { CASE_TYPE_LABELS } from './access/caseTypeLabels';
+import { DIGITAL_EMPLOYEES_ROSTER } from './employeeRoster';
+import { money } from './s2pStory';
 
 // Access spec section 12 (corrects 10.2): people-only actions apply per step, not to a whole
 // digital employee. Each digital employee's steps, by id, as a move-up case names them
@@ -102,24 +106,48 @@ export function peopleOnlySteps(employeeId: string): DigitalEmployeeStep[] {
 /** The mode, as two parts: the chip ("Acts within limits") and the line under it (Iris, 9 Dec, point 6). */
 export interface ModeView {
   chip: 'Acts within limits' | 'Proposes only';
-  /** "Runs its checks itself. Supplier activation and bank detail changes always go to a person." */
+  /** "Runs its checks itself. Always goes to a person: supplier activation and bank detail changes." */
   line: string;
 }
 
+const plural = (label: string) => (/s$/.test(label) ? label : `${label}s`);
+
 /**
- * The one selector every screen uses to show a digital employee's mode: a single mode chip, then a
- * separate line for what always goes to a person, read from the step data. `actsWithinLimitsFor`
- * is a workspace assignment's own record; left out, the steps it may ever act on alone.
+ * PR 17 item 2: what it must always hand to a person, from the step data and the case types it
+ * raises: its people-only steps, then each case type it raises that is not one of them, above its
+ * own limit where the authority table gives it one ("duty refund claims above $1,000"), otherwise
+ * every such case. Read lazily: the roster imports this module.
+ */
+export function alwaysToPersonItems(employeeId: string): string[] {
+  const peopleOnly = peopleOnlySteps(employeeId);
+  const covered = new Set(peopleOnly.map((s) => s.peopleOnlyAction));
+  const raises = DIGITAL_EMPLOYEES_ROSTER.find((p) => p.id === employeeId)?.raisesCaseTypes ?? [];
+  const items = peopleOnly.map((s) => lowerFirst(s.label));
+  for (const caseType of raises) {
+    if (covered.has(caseType)) continue;
+    const label = lowerFirst(plural(CASE_TYPE_LABELS[caseType]));
+    const ownBand = AUTHORITY_ROWS.find((r) => r.caseType === caseType && r.decidingRoleId === 'digital-employee');
+    items.push(ownBand?.max != null ? `${label} above ${money(ownBand.max)}` : label);
+  }
+  return items;
+}
+
+/**
+ * The one selector every screen uses to show a digital employee's mode: a single mode chip, then
+ * "Always goes to a person: ...", read from the step data and the case types it raises (Iris,
+ * 9 Dec, point 6, for every digital employee). `actsWithinLimitsFor` is a workspace assignment's
+ * own record; left out, the steps it may ever act on alone.
  */
 export function modeView(employeeId: string, mode: DigitalEmployeeMode, actsWithinLimitsFor?: readonly string[]): ModeView {
   const entry = DIGITAL_EMPLOYEE_STEPS[employeeId];
   const steps = entry?.steps ?? [];
-  const peopleOnly = peopleOnlySteps(employeeId);
-  const always = peopleOnly.length
-    ? `${joinAndWords(peopleOnly.map((s, i) => (i === 0 ? s.label : lowerFirst(s.label))))} always ${peopleOnly.length === 1 && !/s$/.test(peopleOnly[0].label) ? 'goes' : 'go'} to a person.`
-    : '';
   if (mode !== 'acts-within-limits') {
-    return { chip: 'Proposes only', line: ['It prepares and proposes; a person decides each case.', always].filter(Boolean).join(' ') };
+    // Truthful for "proposes only": nothing it prepares takes effect until a person decides.
+    const peopleOnly = peopleOnlySteps(employeeId).map((s) => lowerFirst(s.label));
+    return {
+      chip: 'Proposes only',
+      line: `It prepares and proposes. Always goes to a person: every case it raises${peopleOnly.length ? `, including ${joinAndWords(peopleOnly)}` : ''}.`,
+    };
   }
   const movable = movableStepIds(employeeId);
   const acting = (actsWithinLimitsFor ?? movable).filter((id) => movable.includes(id));
@@ -128,7 +156,11 @@ export function modeView(employeeId: string, mode: DigitalEmployeeMode, actsWith
     waiting.length === 0
       ? `Runs ${entry?.movableLabel ?? 'its steps'} itself.`
       : `Runs ${joinAndWords(stepLabels(employeeId, acting).map(lowerFirst))} itself; proposes ${lowerFirst(joinAndWords(waiting.map((s) => lowerFirst(s.label))))} for a person to decide.`;
-  return { chip: 'Acts within limits', line: [steps.length ? runs : 'Runs its steps itself.', always].filter(Boolean).join(' ') };
+  const always = alwaysToPersonItems(employeeId);
+  return {
+    chip: 'Acts within limits',
+    line: [steps.length ? runs : 'Runs its steps itself.', always.length ? `Always goes to a person: ${joinAndWords(always)}.` : ''].filter(Boolean).join(' '),
+  };
 }
 
 /** The mode in one sentence, for a log line or a table cell: "Acts within limits. Runs its checks itself. ..." */
