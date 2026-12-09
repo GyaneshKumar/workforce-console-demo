@@ -1,6 +1,7 @@
 import { GoLiveClosesCard } from '../../components/setup/GoLiveClosesCard';
 import { EmployeeMode } from '../../components/EmployeeMode';
 import React, { useContext, useId, useState } from 'react';
+import { withVerb } from '../../access/wording';
 import { SetupCaseOpener } from '../../components/setup/SetupCaseLink';
 import { AssignmentCaseView, MoveUpCaseView } from './SetupDigitalEmployeesPage';
 import { ChevronLeft } from 'lucide-react';
@@ -192,7 +193,7 @@ export const SetupCasePage: React.FC<SetupCasePageProps> = ({ setup, personId, c
         </span>
       </div>
       <p className="mt-2 text-[14px]" style={muted}>
-        {mayDecide ? setupWhyLine(item) : `Read only: ${setupItemWith(item)} decides this case.`}
+        {mayDecide ? setupWhyLine(item) : `Read only: ${withVerb(setupItemWith(item), 'decides', 'decide')} this case.`}
       </p>
       {item.record?.noHolderLine && (
         <p className="mt-1 text-[14px] font-semibold" style={{ color: 'var(--wc-ink)' }}>
@@ -220,7 +221,7 @@ export const SetupCasePage: React.FC<SetupCasePageProps> = ({ setup, personId, c
           ) : (
             <section className="wc-card wc-card-pad">
               <h2 className="wc-card-title">Who decides</h2>
-              <p className="mt-2 text-[13.5px]">{refusalFor(setup, personId, item, logCheck) ?? `${setupItemWith(item)} decides.`}</p>
+              <p className="mt-2 text-[13.5px]">{refusalFor(setup, personId, item, logCheck) ?? `${withVerb(setupItemWith(item), 'decides', 'decide')}.`}</p>
             </section>
           )}
           {error && (
@@ -256,7 +257,7 @@ const RoleGapView: React.FC<{ setup: SetupState; personId: string; item: SetupIn
   const waiting = request?.status === 'waiting';
   const owner = setupRequestDecider(setup, roleId);
   const ownerText = `the ${roleName(owner.roleId)}${owner.names[0] ? `, ${owner.names[0]}` : ''}`;
-  const refusal = mayAct ? (waiting ? null : proposalEditRefusal(setup, personId, roleId)) : `Read only: ${setupItemWith(item)} acts on this request.`;
+  const refusal = mayAct ? (waiting ? null : proposalEditRefusal(setup, personId, roleId)) : `Read only: ${withVerb(setupItemWith(item), "acts", "act")} on this request.`;
   const q = query.trim().toLowerCase();
   const candidates = byHandCandidates(setup).filter((c) => chosen.includes(c.key) || !q || `${c.name} ${c.jobTitle}`.toLowerCase().includes(q));
   const send = () => {

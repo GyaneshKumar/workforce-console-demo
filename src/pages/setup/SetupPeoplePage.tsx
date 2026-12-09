@@ -332,6 +332,7 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
               </thead>
               <tbody>
                 {boardRows.map(({ roleId: id, gap }) => {
+                  const topByContract = sponsorHoldsTopByContract(setup) && peopleRowState(setup, SETUP_SPONSOR_ROLE_ID) !== 'approved';
                   const state = peopleRowState(setup, id);
                   const mine = forYou.includes(id);
                   const chip = stateChip(setup, id, state, mine, isAdmin, gap);
@@ -360,6 +361,7 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
                     );
                   else if (state === 'approved') action = open(setup.people.requests[id]?.changes.length ? 'See changes' : 'Open');
                   else if (state === 'sent-back') action = open('Open');
+                  else if (topByContract && id === SETUP_SPONSOR_ROLE_ID) action = null;
                   else if (isAdmin && stageCurrent && !setup.iam && ids.includes(id)) action = open('Propose by hand');
                   else if (isAdmin && stageCurrent && !setup.iam && gap)
                     // Requester and Budget owner: no directory group gives them, so stage 6 has no request to fill by hand.
@@ -382,7 +384,7 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
                             roleName(id)
                           )}
                         </th>
-                        <td className="px-3 py-3">{ownerText(setup, id)}</td>
+                        <td className="px-3 py-3">{topByContract && id === SETUP_SPONSOR_ROLE_ID ? 'Nobody: named in the contract' : ownerText(setup, id)}</td>
                         <td className="px-3 py-3 tabular-nums text-right">{proposed}</td>
                         <td className="px-3 py-3 tabular-nums text-right">{approved ?? <span aria-label="none yet">-</span>}</td>
                         <td className="px-3 py-3">

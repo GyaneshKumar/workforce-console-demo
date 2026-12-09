@@ -49,7 +49,7 @@ import {
   setupMappedRoleIds,
   roleRequestDeciderSummary,
   setupRoleGaps,
-  setupRoleGapText,
+  setupRoleGapLines,
   setupPersonWithLabel,
   suggestedGroupIds,
   translateGroup,
@@ -912,8 +912,9 @@ const Translate: React.FC<{
           <p style={{ color: 'var(--wc-muted)' }}>
             {setupRoleGaps(setup).length === 0
               ? 'Every role in the role map has a holder.'
-              : `${setupRoleGapText(setup)}. Keep a group for each, or accept the gap in stage 8.`}
+              : null}
           </p>
+          {setupRoleGaps(setup).length > 0 && <GapLines lines={setupRoleGapLines(setup)} />}
         </Card>
         <div data-tour="tour-setup-conflict">
           <Card title="People who would hold conflicting roles" count={mapping.conflicts.length} tone="bad" next={mapping.conflicts.length > 0}>
@@ -1162,8 +1163,9 @@ const IamRoles: React.FC<{
           <p style={{ color: 'var(--wc-muted)' }}>
             {setupRoleGaps(setup).length === 0
               ? 'Every role has a holder.'
-              : `${setupRoleGapText(setup)}. Request them in ${tool}, or accept the gap in stage 8.`}
+              : null}
           </p>
+          {setupRoleGaps(setup).length > 0 && <GapLines lines={setupRoleGapLines(setup, `request them in ${tool}`)} />}
         </Card>
         <Card title="Roles with a holder but no cover" count={mapping.noCover.length} tone="amber">
           <p style={{ color: 'var(--wc-muted)' }}>
@@ -1179,6 +1181,15 @@ const IamRoles: React.FC<{
 };
 
 /* ---------- Page ---------- */
+
+/** Kiran section 13: one line per role gap, with what to do about it. */
+const GapLines: React.FC<{ lines: string[] }> = ({ lines }) => (
+  <ul className="mt-1 grid gap-1.5 list-disc pl-4" style={{ color: 'var(--wc-muted)' }}>
+    {lines.map((l) => (
+      <li key={l}>{l}</li>
+    ))}
+  </ul>
+);
 
 export const SetupRolesPage: React.FC<SetupRolesPageProps> = ({ setup, personId, statusOf, onStep, onOpenStage, onUpdate }) => {
   const editRefusal = mappingEditRefusal(setup, personId);

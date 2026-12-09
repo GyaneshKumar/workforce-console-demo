@@ -1,5 +1,6 @@
 import { focusConnectAnotherSystem } from '../../components/setup/ConnectAnotherSystem';
 import React, { useContext, useEffect, useId, useState } from 'react';
+import { withVerb } from '../../access/wording';
 import { SetupCaseChip, SetupCaseOpener } from '../../components/setup/SetupCaseLink';
 import { findSetupInboxItem, setupInboxFor, setupItemFor } from '../../domain/setupInbox';
 import { ArrowLeft, ArrowRight, Check } from 'lucide-react';
@@ -214,7 +215,7 @@ const RowState: React.FC<{
         <>
           <span className="wc-chip wc-chip-neutral">Not proposed</span>
           {review('Review and propose', true)}
-          <span style={muted}>{upperFirst(deciderName(setup, rec.roleId))} decides</span>
+          <span style={muted}>{withVerb(upperFirst(deciderName(setup, rec.roleId)), 'decides', 'decide')}</span>
         </>
       );
     case 'proposed': {
@@ -844,7 +845,7 @@ const ProposalForm: React.FC<{
         </>
       )}
       <p className="mt-3 text-[13px]" style={muted}>
-        {personName(personId)} proposes. {upperFirst(owner)} decides. Nothing runs until the owner of the role approves.
+        {personName(personId)} proposes. {withVerb(upperFirst(owner), 'decides', 'decide')}. Nothing runs until the owner of the role approves.
       </p>
     </>
   );

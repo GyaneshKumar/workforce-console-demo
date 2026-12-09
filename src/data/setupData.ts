@@ -3567,6 +3567,23 @@ export function setupRoleGapText(state: SetupState): string {
   return joinAnd(setupRoleGaps(state).map((g) => `${roleName(g.roleId)} (${g.reason})`));
 }
 
+/**
+ * Kiran section 13: what to do about each role gap, said in stage 2. The top role goes to the
+ * sponsor, as named in the contract; a gap that cannot be accepted must be filled before go-live;
+ * any other the sponsor may accept in stage 8.
+ */
+export function setupRoleGapLines(state: SetupState, keepAdvice = 'keep a group that gives it'): string[] {
+  return setupRoleGaps(state).map((g) => {
+    const name = roleName(g.roleId);
+    if (g.roleId === SETUP_SPONSOR_ROLE_ID && topRoleByContractLine(state)) return `${name} (${g.reason}): ${personName(SETUP_BOOTSTRAP.sponsorId)}, the Sponsor, will hold it, as named in the contract.`;
+    const must = gapMustBeFilledReason(g.roleId);
+    if (must) return `${name} (${g.reason}): must be filled before go-live, ${must.replace(/^Must be filled: /, '').replace(/\.$/, '')}. ${upperFirstText(keepAdvice)}, or after approval propose a holder by hand from the request in the first administrator's Inbox.`;
+    return `${name} (${g.reason}): ${keepAdvice}, or the sponsor can accept the gap in stage 8.`;
+  });
+}
+
+const upperFirstText = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
 /** The rows of a request: the proposal (or, once sent, the proposal sent) with the owner's edits applied. */
 export function accessRequestRows(state: SetupState, roleId: RoleId): RequestRow[] {
   const request = state.people.requests[roleId];
@@ -4027,6 +4044,8 @@ export function removePersonFromRequest(state: SetupState, personId: string, rol
 export function proposeByHand(state: SetupState, personId: string, roleId: RoleId, keys: string[]): SetupChange {
   const refusal = proposalEditRefusal(state, personId, roleId);
   if (refusal) return refuse(refusal);
+  // Kiran section 13, amendment 2: the top role is the sponsor's, as named in the contract; no lower role decides who holds it.
+  if (roleId === SETUP_SPONSOR_ROLE_ID && sponsorHoldsTopByContract(state)) return refuse(`${personName(SETUP_BOOTSTRAP.sponsorId)}, the Sponsor, holds the ${roleName(roleId)} role as named in the contract. It is not proposed by hand.`);
   const read = new Set(byHandCandidates(state).map((p) => p.key));
   const unknown = keys.find((k) => !read.has(k));
   if (unknown) return refuse('Only employees read from a kept group can be proposed.');
