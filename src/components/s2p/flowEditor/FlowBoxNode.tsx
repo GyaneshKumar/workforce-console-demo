@@ -5,6 +5,9 @@ import { resizeLimits } from './boxGeometry';
 import { FlowBoxVisual } from './FlowBoxVisual';
 import type { BoxNode } from './flowMapping';
 import { useFlowEditorContext } from './editorContext';
+import { sideTags } from './connectorOps';
+import { useConnectTargetLook } from './connectorUi';
+import { boxShape } from './boxGeometry';
 
 const SIDE_POSITION = {
   top: Position.Top,
@@ -31,6 +34,9 @@ function FlowBoxNodeComponent({ id, data, selected }: NodeProps<BoxNode>) {
   const limits = resizeLimits(node);
   const singleSelected = useSingleSelected(id);
   const showResize = Boolean(selected && singleSelected && !data.ghost && !data.editingTitle);
+  // FE-03: outcome dots ("Yes" on the right, "No" at the bottom) and the outline while a connector is drawn.
+  const tags = React.useMemo(() => sideTags(node), [node]);
+  const connectLook = useConnectTargetLook(id);
 
   const commitTitle = useCallback(
     (title: string) => {
@@ -85,11 +91,20 @@ function FlowBoxNodeComponent({ id, data, selected }: NodeProps<BoxNode>) {
         onCommitTitle={commitTitle}
         onCancelTitle={cancelTitle}
       />
+      {connectLook && <div className={`fe-connect-ring is-${connectLook} fe-connect-ring-${boxShape(node)}`} aria-hidden="true" />}
       {!data.ghost &&
         EDGES.map((side) => (
           <React.Fragment key={side}>
             <Handle id={side} type="target" position={SIDE_POSITION[side]} className={`fe-handle fe-handle-${side} fe-handle-target`} />
-            <Handle id={side} type="source" position={SIDE_POSITION[side]} className={`fe-handle fe-handle-${side}`} />
+            <Handle
+              id={side}
+              type="source"
+              position={SIDE_POSITION[side]}
+              className={`fe-handle fe-handle-${side} ${tags[side] ? 'has-tag' : ''}`}
+              title={tags[side] ? `Drag to draw the "${tags[side]}" path` : 'Drag to connect'}
+            >
+              {tags[side] && <span className={`fe-handle-tag fe-handle-tag-${side}`}>{tags[side]}</span>}
+            </Handle>
           </React.Fragment>
         ))}
     </>

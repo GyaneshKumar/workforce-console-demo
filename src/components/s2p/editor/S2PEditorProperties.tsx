@@ -11,6 +11,12 @@ import {
   S2PStageWorkflow,
 } from '../../../data/s2pStageWorkflows';
 
+const CONNECTOR_ROUTINGS: { id: 'curved' | 'right-angled' | 'straight'; label: string }[] = [
+  { id: 'curved', label: 'Curved' },
+  { id: 'right-angled', label: 'Right-angled' },
+  { id: 'straight', label: 'Straight' },
+];
+
 interface S2PEditorPropertiesProps {
   stage: S2PStageWorkflow;
   selectedNode: S2PStageNode | null;
@@ -779,6 +785,39 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
               style={inputStyle}
             />
           </label>
+
+          {/* FE-03: this connector's routing, and "Straighten" to remove its bend points. */}
+          <div className="space-y-1 text-[12.5px]">
+            <span className="font-medium block" style={{ color: 'var(--wc-navy-muted)' }}>
+              Line
+            </span>
+            <div className="flex gap-1" role="radiogroup" aria-label="Line">
+              {CONNECTOR_ROUTINGS.map((r) => {
+                const on = (selectedConnector.routing ?? 'curved') === r.id;
+                return (
+                  <button
+                    key={r.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    onClick={() => onUpdateConnector(selectedConnector.id, { routing: r.id === 'curved' ? undefined : r.id })}
+                    className={`flex-1 px-2 py-1.5 text-[12.5px] font-medium cursor-pointer wc-control ${on ? 'wc-btn-primary' : 'wc-btn-outline'}`}
+                  >
+                    {r.label}
+                  </button>
+                );
+              })}
+            </div>
+            {Boolean(selectedConnector.bends?.length) && (
+              <button
+                type="button"
+                onClick={() => onUpdateConnector(selectedConnector.id, { bends: undefined })}
+                className="w-full mt-1.5 px-2.5 py-1.5 text-[12.5px] font-medium wc-btn-outline cursor-pointer"
+              >
+                Straighten
+              </button>
+            )}
+          </div>
 
           <label className="block space-y-1 text-[12.5px]">
             <span className="font-medium block" style={{ color: 'var(--wc-navy-muted)' }}>
