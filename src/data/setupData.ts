@@ -269,8 +269,6 @@ export interface SetupState {
     /** Declined recommendations, with the inputs they were declined on. */
     declined: { employeeId: string; inputsKey: string; reason: string; byId: string }[];
     assignments: AssignmentCase[];
-    /** QA no-holder 3, item 2: roles nobody held when Digital employees (stage 7) closed. */
-    closedWithoutHolder?: RoleId[];
     /**
      * IN-01, first review after one month-end: assignment cases whose role owner chose to keep
      * the digital employee in "proposes only". Left out until the first one is kept.
@@ -5550,10 +5548,8 @@ export function completeDigitalRefusal(state: SetupState): string | null {
 export function completeDigitalStage(state: SetupState): SetupStep {
   const refusal = completeDigitalRefusal(state);
   if (refusal) return refuse(refusal);
-  const closed = approveSetupStage(state, 'digital-employees');
-  if (!closed.ok) return closed;
-  const closedWithoutHolder = (Object.keys(ROLES_BY_ID) as RoleId[]).filter((id) => setupHolderCount(state, id) === 0);
-  const approved = { ...closed, next: { ...closed.next, digital: { ...closed.next.digital, closedWithoutHolder } } };
+  const approved = approveSetupStage(state, 'digital-employees');
+  if (!approved.ok) return approved;
   const names = state.digital.assignments
     .filter((a) => a.status === 'approved')
     .map((a) => catalogueEntry(a.employeeId)?.name ?? a.employeeId);
@@ -5839,18 +5835,22 @@ export const isJoiningPaused = (state: Pick<SetupState, 'joining'>, assignmentId
 export const workingAssignments = (state: Pick<SetupState, 'digital' | 'joining'>) => approvedAssignments(state).filter((a) => !isJoiningPaused(state, a.id));
 
 /**
- * QA no-holder 3, item 2: a recommended live digital employee that is not assigned because its
- * role had no holder when Digital employees (stage 7) closed, and now has one. The go-live
- * checklist keeps it open until it is proposed and approved, or set aside with a reason.
+ * QA no-holder 3, item 2 (rule widened in QA 4, item 3): every live digital employee set-up
+ * recommends that is ready (its role has a holder, its systems are connected) and is not
+ * assigned, after Digital employees (stage 7) closed. Whatever the reason it was not assigned
+ * (its role got a holder later, or the state was saved before this was recorded), the go-live
+ * checklist keeps it open until it is proposed and decided, or set aside with "Not now" and a reason.
  */
 export function lateRecommendations(state: SetupState): Recommendation[] {
   const digitalIndex = SETUP_STAGES.findIndex((st) => st.id === 'digital-employees');
   if (state.stage <= digitalIndex || state.goLive.carriedOutById) return [];
+  const goLiveCodes = new Set(roleMapStages().find((st) => st.name === GO_LIVE_STAGE_NAME)?.steps.map((st) => st.code) ?? []);
   return setupRecommendations(state).filter(
     (r) =>
       r.status === 'live' &&
       r.group === 'ready' &&
-      (state.digital.closedWithoutHolder ?? []).includes(r.roleId) &&
+      // Recommended for the stage going live: it prepares a step of that stage.
+      r.steps.some((st) => st.prepares && goLiveCodes.has(st.stepCode)) &&
       setupHolderCount(state, r.roleId) > 0 &&
       !state.digital.assignments.some((a) => a.employeeId === r.employeeId && a.status === 'approved') &&
       !state.digital.declined.some((d) => d.employeeId === r.employeeId && d.inputsKey === r.inputsKey),
@@ -5880,11 +5880,19 @@ export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck
     .filter((r) => r.status === 'live' && r.group === 'ready-when' && !approved.some((a) => a.employeeId === r.employeeId))
     .map((r) => `${r.name} not assigned. ${notReadyLine(state, r.employeeId, r.roleId) ?? ''}`);
   const late = lateRecommendations(state);
+  const goLiveCodes = new Set(roleMapStages().find((st) => st.name === GO_LIVE_STAGE_NAME)?.steps.map((st) => st.code) ?? []);
   const lateLines = late.map((r) =>
     assignmentFor(state, r.employeeId)?.status === 'waiting'
       ? `${r.name} is not assigned yet: proposed, waiting for the owner of the ${roleName(r.roleId)} role`
-      : `${r.name} is not assigned: propose it. The ${roleName(r.roleId)} role got a holder after Digital employees closed`,
+      : `${r.name} is not assigned: propose it, or set it aside with "Not now" and a reason. The ${roleName(r.roleId)} role has a holder and its systems are connected`,
   );
+  // Set aside at go-live (or in stage 7) with "Not now": said with its reason, so the pass is explained.
+  const setAsideLines = setupRecommendations(state)
+    .filter((r) => r.status === 'live' && r.group === 'ready' && r.steps.some((st) => st.prepares && goLiveCodes.has(st.stepCode)) && !approved.some((a) => a.employeeId === r.employeeId))
+    .flatMap((r) => {
+      const d = state.digital.declined.find((x) => x.employeeId === r.employeeId && x.inputsKey === r.inputsKey);
+      return d ? [`${r.name} set aside ("Not now"): ${d.reason}`] : [];
+    });
 
   const rolesCheck: GoLiveCheck = {
     id: 'roles',
@@ -5987,6 +5995,7 @@ export function goLiveChecks(state: SetupState, log: LogChainCheck): GoLiveCheck
             .join(' · ')
             .concat(notReadyNotAssigned.length ? ` · ${notReadyNotAssigned.join(' · ')}` : '')
             .concat(lateLines.length ? ` · ${lateLines.join(' · ')}` : '')
+            .concat(setAsideLines.length ? ` · ${setAsideLines.join(' · ')}` : '')
         : 'Nothing assigned yet. A role owner approves each digital employee',
       // QA item 2: one assigned while a system it needs is not connected keeps this check open,
       // and so does a recommended one whose role got a holder after stage 7 closed (no-holder QA 3).

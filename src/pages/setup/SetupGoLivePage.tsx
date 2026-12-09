@@ -9,6 +9,8 @@ import { NORVIK_US } from '../../data/access/assignments';
 import { ROLES_BY_ID } from '../../data/access/roles';
 import {
   acceptGapRefusal,
+  declineRecommendation,
+  declineRecommendationRefusal,
   lateRecommendations,
   proposeAssignment,
   proposeRefusal,
@@ -70,6 +72,94 @@ const STATUS_ICON: Record<GoLiveCheck['status'], { icon: React.ReactNode; style:
 
 
 /** One readiness check: mark, title, detail, then "See proof", "Gap accepted" or what the person can do now. */
+type LateRecommendation = ReturnType<typeof lateRecommendations>[number];
+
+/** QA 4, item 3: one recommended digital employee not assigned at go-live, with "Propose it" and "Not now" (reason required, logged). */
+const LateRecommendationRow: React.FC<{ setup: SetupState; personId: string; rec: LateRecommendation; onStep: (step: SetupStep) => void }> = ({
+  setup,
+  personId,
+  rec,
+  onStep,
+}) => {
+  const [asideOpen, setAsideOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  const reasonId = useId();
+  const waiting = setup.digital.assignments.find((a) => a.employeeId === rec.employeeId && a.status === 'waiting');
+  const item = waiting ? setupItemFor(setup, 'agent-assignment', { roleId: rec.roleId }) : undefined;
+  const proposal = { employeeId: rec.employeeId, roleId: rec.roleId };
+  const refusal = waiting ? null : proposeRefusal(setup, personId, proposal);
+  const asideRefusal = waiting ? null : declineRecommendationRefusal(setup, personId, rec);
+  return (
+    <li className="text-[13px] grid gap-2" style={{ color: 'var(--wc-ink)' }}>
+      <div className="flex flex-wrap items-center gap-2">
+        <span>
+          <span className="font-semibold">{rec.name}</span> is not assigned{waiting ? ': proposed, waiting for the role owner' : ''}.
+        </span>
+        {item ? (
+          <SetupCaseChip item={item} personId={personId} />
+        ) : (
+          <>
+            <button
+              type="button"
+              disabled={refusal !== null}
+              title={refusal ?? undefined}
+              onClick={() => onStep(proposeAssignment(setup, personId, proposal))}
+              className={`px-3 py-1.5 text-[12.5px] font-semibold whitespace-nowrap ${refusal ? 'wc-btn-unavailable' : 'wc-btn-primary cursor-pointer'}`}
+            >
+              Propose it
+            </button>
+            <button
+              type="button"
+              disabled={asideRefusal !== null}
+              title={asideRefusal ?? undefined}
+              aria-expanded={asideOpen}
+              onClick={() => setAsideOpen((o) => !o)}
+              className={`px-3 py-1.5 text-[12.5px] font-medium whitespace-nowrap ${asideRefusal ? 'wc-btn-unavailable' : 'wc-btn-secondary cursor-pointer'}`}
+            >
+              Not now
+            </button>
+          </>
+        )}
+        {(refusal ?? asideRefusal) && (
+          <span className="text-[12.5px]" style={muted}>
+            {refusal ?? asideRefusal}
+          </span>
+        )}
+      </div>
+      {asideOpen && !item && asideRefusal === null && (
+        <div className="grid gap-1.5 max-w-[520px]">
+          <label htmlFor={reasonId} className="text-[12.5px] font-semibold">
+            Reason · required
+          </label>
+          <textarea
+            id={reasonId}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            rows={2}
+            placeholder="Say why it is set aside, for the audit trail"
+            className="px-2.5 py-1.5 text-[13px] rounded-md border"
+            style={{ borderColor: 'var(--wc-line)' }}
+          />
+          <div>
+            <button
+              type="button"
+              disabled={!reason.trim()}
+              title={reason.trim() ? undefined : 'Give a reason first.'}
+              onClick={() => {
+                onStep(declineRecommendation(setup, personId, rec, reason));
+                setAsideOpen(false);
+              }}
+              className={`px-3 py-1.5 text-[12.5px] font-semibold whitespace-nowrap ${reason.trim() ? 'wc-btn-primary cursor-pointer' : 'wc-btn-unavailable'}`}
+            >
+              Set it aside
+            </button>
+          </div>
+        </div>
+      )}
+    </li>
+  );
+};
+
 const CheckItem: React.FC<{
   check: GoLiveCheck;
   setup: SetupState;
@@ -134,40 +224,12 @@ const CheckItem: React.FC<{
         );
       }
     } else if (check.id === 'digital' && lateRecommendations(setup).length > 0) {
-      // QA no-holder 3, item 2: a recommended digital employee whose role got a holder after stage 7 closed.
+      // QA 4, item 3: each recommended, ready digital employee not assigned: Propose it, or Not now with a reason.
       action = (
         <ul className="mt-2 grid gap-2" aria-label="Recommended, not assigned">
-          {lateRecommendations(setup).map((r) => {
-            const waiting = setup.digital.assignments.find((a) => a.employeeId === r.employeeId && a.status === 'waiting');
-            const item = waiting ? setupItemFor(setup, 'agent-assignment', { roleId: r.roleId }) : undefined;
-            const proposal = { employeeId: r.employeeId, roleId: r.roleId };
-            const refusal = waiting ? null : proposeRefusal(setup, personId, proposal);
-            return (
-              <li key={r.employeeId} className="text-[13px] flex flex-wrap items-center gap-2" style={{ color: 'var(--wc-ink)' }}>
-                <span>
-                  <span className="font-semibold">{r.name}</span> is not assigned{waiting ? ': proposed, waiting for the role owner' : ''}.
-                </span>
-                {item ? (
-                  <SetupCaseChip item={item} personId={personId} />
-                ) : (
-                  <button
-                    type="button"
-                    disabled={refusal !== null}
-                    title={refusal ?? undefined}
-                    onClick={() => onStep(proposeAssignment(setup, personId, proposal))}
-                    className={`px-3 py-1.5 text-[12.5px] font-semibold whitespace-nowrap ${refusal ? 'wc-btn-unavailable' : 'wc-btn-primary cursor-pointer'}`}
-                  >
-                    Propose it
-                  </button>
-                )}
-                {refusal && (
-                  <span className="text-[12.5px]" style={muted}>
-                    {refusal}
-                  </span>
-                )}
-              </li>
-            );
-          })}
+          {lateRecommendations(setup).map((r) => (
+            <LateRecommendationRow key={r.employeeId} setup={setup} personId={personId} rec={r} onStep={onStep} />
+          ))}
         </ul>
       );
     } else if (check.id === 'stop' || check.id === 'dry-run') {
