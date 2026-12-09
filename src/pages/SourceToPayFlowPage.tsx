@@ -322,6 +322,7 @@ export const SourceToPayFlowPage: React.FC<SourceToPayFlowPageProps> = ({
     const adminEditorTargets = new Set([
       'tour-s2p-editor-palette',
       'tour-s2p-decision-props',
+      'fe-auto-arrange',
       'tour-s2p-approval-props',
       'tour-s2p-save-version',
     ]);

@@ -6,6 +6,7 @@ import { OBJECT_REFUSED_EVENT, type FlowObjectItem, type ObjectRefusedDetail } f
 import { GAP_ACROSS, snapToGrid } from './boxGeometry';
 import { freeOffsetFor, notePlaced, rectsAt, stageBoxRect } from './freeSlot';
 import { addNodes, connect, createBlankNode, insertOnConnector } from './stageOps';
+import { labelRoom, makeRoom, placeAfter, snapOntoConnector } from './makeRoom';
 import type { Rect } from './alignmentGuides';
 import type { S2PStageConnector, S2PStageNode, S2PStageWorkflow } from '../../../data/s2pStageWorkflows';
 
@@ -49,7 +50,9 @@ export function dropObject(
   item: FlowObjectItem,
   topLeft: { x: number; y: number },
   edgeId: string | null,
-  snap: boolean
+  snap: boolean,
+  /** The dragged box's size as shown: its centre is the drop point. */
+  shownSize?: { w: number; h: number }
 ): void {
   const stage = editor.getState().stage;
   const x = snap ? snapToGrid(topLeft.x) : Math.round(topLeft.x);
@@ -72,9 +75,27 @@ export function dropObject(
   }
   const node = made.nodes[0];
   const select = { nodeIds: [node.id], connectorIds: [] };
-  if (edgeId) {
-    const result = insertOnConnector(stage, edgeId, node);
-    editor.apply(`insert ${lowerFirst(item.name)}`, () => result.stage, { select, editTitle: node.id });
+  const conn = edgeId ? stage.connectors.find((c) => c.id === edgeId) : undefined;
+  if (edgeId && conn) {
+    // Fix round 3: at the drop point, snapped onto the line; the boxes downstream make room.
+    const est = stageBoxRect(node);
+    const size = { w: shownSize?.w ?? est.w, h: shownSize?.h ?? est.h };
+    const drop = { x: topLeft.x + size.w / 2, y: topLeft.y + size.h / 2 };
+    // Before it is drawn, the new box is as tall as it was shown while dragged.
+    const rectOf = (n: S2PStageNode) => (n.id === node.id ? { x: n.x, y: n.y, w: size.w, h: size.h } : stageBoxRect(n));
+    const at = snapOntoConnector(stage, edgeId, drop, size, rectOf);
+    const placed = { ...node, x: at.x, y: at.y };
+    const result = insertOnConnector(stage, edgeId, placed);
+    // The connector's label stays on the first half, between the source and the new box: room for it.
+    const room = makeRoom(result.stage, { newId: node.id, fromId: conn.sourceId, toId: conn.targetId, clearOfSource: true, sourceGap: labelRoom(conn.label) }, rectOf);
+    const label = `insert ${lowerFirst(item.name)}`;
+    const onLine = { x: at.x + size.w / 2, y: at.y + size.h / 2 };
+    editor.apply(label, () => room.stage, {
+      select,
+      editTitle: node.id,
+      animateMs: 120,
+      coalesce: notePlaced(label, [node.id], room.fellBack ? undefined : { fromId: conn.sourceId, toId: conn.targetId, at: onLine, sourceGap: labelRoom(conn.label) }),
+    });
     return;
   }
   editor.apply(`add ${lowerFirst(item.name)}`, (s) => addNodes(s, [node]), { select, editTitle: node.id });
@@ -117,8 +138,11 @@ export function addObjectByClick(
       : { x: 200, y: 120 };
     wanted = { x: centre.x - groupW / 2, y: centre.y - groupH / 2 };
   }
-  // The nearest free slot, 48 px clear of every box (freeSlot.ts).
-  const free = freeOffsetFor(rectsAt(probeMade.nodes, wanted), stage);
+  // One box after the selected box goes right of it; when that is between the selected box and
+  // the box it leads to, those boxes make room (makeRoom.ts, fix round 3). Otherwise (a group,
+  // nothing selected) the nearest free slot, 48 px clear of every box (freeSlot.ts).
+  const single = probeMade.nodes.length === 1 && Boolean(anchorId);
+  const free = single ? { dx: 0, dy: 0 } : freeOffsetFor(rectsAt(probeMade.nodes, wanted), stage);
   const topLeft = { x: wanted.x + free.dx, y: wanted.y + free.dy };
   const x = (snap ? snapToGrid(topLeft.x) : Math.round(topLeft.x)) - probeOrigin.x;
   const y = (snap ? snapToGrid(topLeft.y) : Math.round(topLeft.y)) - probeOrigin.y;
@@ -129,9 +153,15 @@ export function addObjectByClick(
   if (anchorId) {
     next = connect(next, { sourceId: anchorId, targetId: node.id, routing: defaultRouting }).stage;
   }
+  const room = single && anchorId ? placeAfter(next, node.id, anchorId) : null;
+  if (room) next = room.stage;
   const label = `add ${lowerFirst(item.name)}`;
   editor.apply(label, () => next, {
-    coalesce: notePlaced(label, made.nodes.map((n) => n.id)),
+    coalesce: notePlaced(
+      label,
+      made.nodes.map((n) => n.id),
+      room && anchorId && room.pushed.length ? { fromId: anchorId } : undefined
+    ),
     select:
       made.nodes.length > 1
         ? { nodeIds: made.nodes.map((n) => n.id), connectorIds: made.connectors.map((c) => c.id) }

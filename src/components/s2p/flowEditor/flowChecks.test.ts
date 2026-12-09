@@ -65,6 +65,14 @@ describe('runFlowChecks: things to fix', () => {
     expect(onIt).not.toContain('V2');
   });
 
+  it('counts a box with no connector once as "not connected", not also as "leads nowhere"', () => {
+    const draft = copy(published(5));
+    const lone = { ...draft.nodes[0], id: 'node-5-lone', code: '5.9', title: 'Lonely step', isStageStart: false };
+    draft.nodes.push(lone);
+    const onIt = runFlowChecks(draft, published(5), ctxFor(sampleSetup())).blocking.filter((i) => i.nodeId === lone.id).map((i) => i.ruleId);
+    expect(onIt).toEqual(['V3']);
+  });
+
   it('a new error blocks, on the box it is about', () => {
     const draft = copy(published(5));
     const lone = { ...draft.nodes[0], id: 'node-5-lone', code: '5.9', title: 'Lonely step', isStageStart: false };

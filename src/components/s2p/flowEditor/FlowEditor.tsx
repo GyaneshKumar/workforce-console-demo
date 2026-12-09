@@ -21,6 +21,7 @@ import { FlowEmptyStage, FlowLoadFailed, FlowToast, announcementFor, type ToastS
 import { addNextItemsFor, moreItemsFor } from './AddNextMenu';
 import { useFlowChecksValue } from './flowChecksContext';
 import { useEditorFocusScope, useNoTextSelectionWhileDragging } from './useEditorFocus';
+import { tourDid } from '../../../utils/tourKeys';
 
 interface FlowEditorProps {
   editor: EditorStore;
@@ -199,8 +200,8 @@ const FlowEditorInner: React.FC<FlowEditorProps> = ({
 
   const getStage = useCallback(() => editor.getState().stage, [editor]);
   const onDrop = useCallback(
-    (item: FlowObjectItem, topLeft: { x: number; y: number }, edgeId: string | null, altKey: boolean) =>
-      dropObject(editor, item, topLeft, edgeId, snapRef.current && !altKey),
+    (item: FlowObjectItem, topLeft: { x: number; y: number }, edgeId: string | null, altKey: boolean, size?: { w: number; h: number }) =>
+      dropObject(editor, item, topLeft, edgeId, snapRef.current && !altKey, size),
     [editor],
   );
   const { view: dragView, onItemPointerDown, preview, suppressClick } = useObjectDrag({ canvasRef, getStage, onDrop });
@@ -234,6 +235,11 @@ const FlowEditorInner: React.FC<FlowEditorProps> = ({
   const [announcement, setAnnouncement] = useState('');
   useEffect(() => {
     if (lastAction) setAnnouncement(announcementFor(lastAction));
+    // A guided tour step done by hand moves the tour on (tourKeys.ts).
+    if (lastAction?.kind !== 'apply') return;
+    if (/^insert /.test(lastAction.label)) tourDid('flow-insert');
+    else if (/^connect /.test(lastAction.label)) tourDid('flow-connect');
+    else if (/^arrange /.test(lastAction.label)) tourDid('flow-arrange');
   }, [lastAction]);
 
   // "?" and "/" and the canvas's Tab order. Focus goes back where it was when the list closes

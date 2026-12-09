@@ -110,7 +110,7 @@ describe('Admin tour', () => {
       'tour-s2p-editor-palette',
       'tour-s2p-decision-props',
       'tour-s2p-decision-props',
-      'tour-s2p-decision-props',
+      'fe-auto-arrange',
       'tour-s2p-approval-props',
       'tour-s2p-decision-props',
     ]);
@@ -163,6 +163,8 @@ describe('Every tour', () => {
       const constName = new RegExp(`const (\\w+) = '${step.targetId}';`).exec(src)?.[1];
       const present =
         src.includes(`data-tour="${step.targetId}"`) ||
+        // The flow editor's toolbar menus take it as a prop (ToolbarMenu renders it as data-tour).
+        src.includes(`dataTour="${step.targetId}"`) ||
         src.includes(`id="${step.targetId}"`) ||
         (step.targetHeadings ?? []).some((h) => new RegExp(`>\\s*${h}\\s*</h[123]>`).test(src)) ||
         (constName !== undefined && new RegExp(`data-tour=\\{[^}]*\\b${constName}\\b`).test(src));

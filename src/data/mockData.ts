@@ -1121,8 +1121,8 @@ export const TOUR_TRACKS: TourTrackConfig[] = [
         title: 'Auto arrange lays the stage out',
         body: 'Press Auto arrange in the toolbar above the canvas, then Left to right: every box moves into line with equal gaps, and the connectors follow. Undo puts it back as it was. Try it, or press Next.',
         route: 's2p-flow',
-        // The canvas, not the toolbar button: a card under the button would cover its menu.
-        targetId: 'tour-s2p-decision-props',
+        // The toolbar button itself (fix round 3); the card keeps clear of the menu it opens.
+        targetId: 'fe-auto-arrange',
         targetLabel: 'Stage 6 · Auto arrange',
       },
       {

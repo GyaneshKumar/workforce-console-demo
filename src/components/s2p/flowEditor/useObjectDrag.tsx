@@ -28,7 +28,14 @@ export interface ObjectDragView {
 interface Options {
   canvasRef: React.RefObject<HTMLDivElement | null>;
   getStage: () => S2PStageWorkflow;
-  onDrop: (item: FlowObjectItem, topLeft: { x: number; y: number }, edgeId: string | null, altKey: boolean) => void;
+  onDrop: (
+    item: FlowObjectItem,
+    topLeft: { x: number; y: number },
+    edgeId: string | null,
+    altKey: boolean,
+    /** The dragged box's size as shown (canvas units): its centre is the drop point. */
+    size?: { w: number; h: number }
+  ) => void;
 }
 
 const DRAG_START_PX = 4;
@@ -152,7 +159,7 @@ export function useObjectDrag({ canvasRef, getStage, onDrop }: Options) {
           const v = viewRef.current;
           if (v?.overCanvas) {
             const { rect } = landing(ev.altKey);
-            onDrop(item, { x: rect.x + held.current.dx, y: rect.y + held.current.dy }, v.edgeId, ev.altKey);
+            onDrop(item, { x: rect.x + held.current.dx, y: rect.y + held.current.dy }, v.edgeId, ev.altKey, { w: rect.w, h: rect.h });
           }
           // The click event that follows this pointerup must not add the object again.
           window.setTimeout(() => {

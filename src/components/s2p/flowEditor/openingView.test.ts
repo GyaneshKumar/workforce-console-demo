@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   OPENING_MIN_ZOOM,
+  coveredEdges,
+  easeInOutCubic,
+  keepScreenPositions,
+  panClearOfPanels,
   fitViewport,
   isInView,
   minimapRect,
@@ -109,5 +113,63 @@ describe('panToReveal', () => {
     const next = panToReveal(box, vp, frame, avoid, 24);
     expect(overlaps(toScreen(box, next), avoid)).toBe(false);
     expect(isInView(box, next, frame, avoid, 23.99)).toBe(true);
+  });
+});
+
+describe('panels opening and closing keep the canvas still (fix round 3)', () => {
+  const vp = { x: 25, y: 330, zoom: 0.8 };
+
+  it('"Properties" opening on the right: the canvas keeps its left edge, nothing moves', () => {
+    const was = { left: 264, top: 56, width: 1176, height: 844 };
+    const now = { left: 264, top: 56, width: 836, height: 844 };
+    expect(keepScreenPositions(vp, was, now)).toBe(vp);
+    expect(coveredEdges(was, now)).toEqual({ left: false, right: true });
+  });
+
+  it('"Objects" collapsing to its rail: the pan follows the canvas edge, so every box keeps its screen position', () => {
+    const was = { left: 264, top: 56, width: 836, height: 844 };
+    const now = { left: 48, top: 56, width: 1052, height: 844 };
+    const next = keepScreenPositions(vp, was, now);
+    expect(next).toEqual({ x: 25 + 216, y: 330, zoom: 0.8 });
+    // A box at canvas x 100: screen 264 + 25 + 80 before, 48 + 241 + 80 after.
+    expect(was.left + vp.x + 100 * vp.zoom).toBe(now.left + next.x + 100 * next.zoom);
+    expect(coveredEdges(was, now)).toEqual({ left: false, right: false });
+  });
+
+  it('every frame of a slide adds up to the whole move', () => {
+    let v = vp;
+    const frames = [264, 220, 150, 90, 48].map((left) => ({ left, top: 56, width: 1100 - left, height: 844 }));
+    for (let i = 1; i < frames.length; i += 1) v = keepScreenPositions(v, frames[i - 1], frames[i]);
+    expect(v.x).toBe(vp.x + 216);
+  });
+
+  it('a selection left clear of the panel is not panned, even close to the edge', () => {
+    const rect = { x: 100, y: 0, w: 216, h: 120 };
+    expect(panClearOfPanels(rect, { x: 0, y: 0, zoom: 1 }, { w: 836, h: 800 }, { left: false, right: true })).toBeNull();
+    // 9 px from the edge (5.3 at 1440 by 900): not covered, stays where it is.
+    expect(panClearOfPanels({ x: 650, y: 0, w: 177, h: 120 }, { x: 0, y: 0, zoom: 1 }, { w: 836, h: 800 }, { left: false, right: true })).toBeNull();
+  });
+
+  it('a selection the panel now covers pans the least amount to come 24 px clear', () => {
+    // Screen 951 to 1128 on an 836 px canvas: right edge to 812, so 316 px left.
+    const rect = { x: 951, y: 0, w: 177, h: 120 };
+    const next = panClearOfPanels(rect, { x: 0, y: 0, zoom: 1 }, { w: 836, h: 800 }, { left: false, right: true });
+    expect(next).toEqual({ x: -316, y: 0, zoom: 1 });
+    // Half covered (1024 window): 632 - 264... a box from 368 to 530 on a 400 px canvas.
+    const half = panClearOfPanels({ x: 368, y: 0, w: 162, h: 100 }, { x: 0, y: 0, zoom: 1 }, { w: 400, h: 700 }, { left: false, right: true });
+    expect(half?.x).toBe(-(530 - 376));
+  });
+
+  it('only edges a panel came in from count', () => {
+    const rect = { x: 951, y: 0, w: 177, h: 120 };
+    expect(panClearOfPanels(rect, { x: 0, y: 0, zoom: 1 }, { w: 836, h: 800 }, { left: true, right: false })).toBeNull();
+    const left = panClearOfPanels({ x: -50, y: 0, w: 200, h: 100 }, { x: 0, y: 0, zoom: 1 }, { w: 836, h: 800 }, { left: true, right: false });
+    expect(left).toEqual({ x: 74, y: 0, zoom: 1 });
+  });
+
+  it('eases in and out', () => {
+    expect(easeInOutCubic(0)).toBe(0);
+    expect(easeInOutCubic(0.5)).toBe(0.5);
+    expect(easeInOutCubic(1)).toBe(1);
   });
 });

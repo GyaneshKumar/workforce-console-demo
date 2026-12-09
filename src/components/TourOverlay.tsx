@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Compass } from 'lucide-react';
 import { TourStep, TourTrackConfig } from '../types/console';
-import { ARROW_WIDGET_SELECTOR, tourKeyAction } from '../utils/tourKeys';
+import { ARROW_WIDGET_SELECTOR, innerLayerOpen, TOUR_DID_EVENT, tourKeyAction, tourStepDoneOn } from '../utils/tourKeys';
 
 interface TourOverlayProps {
   open: boolean;
@@ -40,7 +40,12 @@ interface RectBox {
   height: number;
   right: number;
   bottom: number;
+  /** The target is a button that opens a menu under it: the card keeps clear of where it opens. */
+  popup?: boolean;
 }
+
+/** Room kept under a menu button for its menu (the editor's toolbar menus are 180 px or wider). */
+const POPUP_ZONE = { w: 260, h: 220 };
 
 /**
  * The element a step highlights: the one with `data-tour="<targetId>"`, else the element with
@@ -67,6 +72,7 @@ function measureTarget(step: TourStep, resolve?: (step: TourStep) => HTMLElement
   if (!el) return null;
   const rect = el.getBoundingClientRect();
   if (rect.width === 0 && rect.height === 0) return null;
+  const popup = el.matches('[aria-haspopup="menu"]') || Boolean(el.querySelector(':scope > [aria-haspopup="menu"]'));
   return {
     top: rect.top,
     left: rect.left,
@@ -74,6 +80,7 @@ function measureTarget(step: TourStep, resolve?: (step: TourStep) => HTMLElement
     height: rect.height,
     right: rect.right,
     bottom: rect.bottom,
+    ...(popup ? { popup } : {}),
   };
 }
 
@@ -263,16 +270,21 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
   // One listener for as long as the tour is open, in the capture phase, reading the latest props
   // from a ref: a listener re-added on every render is dropped when another Escape handler (Demo
   // controls) re-renders the app before this one runs.
+  // Escape (fix round 3): the innermost open thing handles it first and it stops there (a menu,
+  // "Add next", a popover, the shortcut list). The tour ends only when Escape reaches the window
+  // with nothing else open and nobody else took it.
   const keyStateRef = useRef({ isComplete, stepIndex, onStepChange, onClose, working });
+  const movedOnByHandRef = useRef(false);
   useEffect(() => {
     keyStateRef.current = { isComplete, stepIndex, onStepChange, onClose, working };
   });
   useEffect(() => {
     if (!open) return;
+    let layerOpenAtEscape = false;
 
-    const onKeyDown = (e: KeyboardEvent) => {
+    const actionFor = (e: KeyboardEvent) => {
       const target = e.target instanceof HTMLElement ? e.target : null;
-      const action = tourKeyAction({
+      return tourKeyAction({
         key: e.key,
         altKey: e.altKey,
         ctrlKey: e.ctrlKey,
@@ -282,10 +294,14 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
         targetEditable: target?.isContentEditable,
         targetInArrowWidget: Boolean(target?.closest(ARROW_WIDGET_SELECTOR)),
       });
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const action = actionFor(e);
       const now = keyStateRef.current;
       if (action === 'end') {
-        e.preventDefault();
-        now.onClose();
+        // Decided once every other handler has had it (onEscapeUnclaimed).
+        layerOpenAtEscape = innerLayerOpen(document);
       } else if (action === 'next' && !now.isComplete) {
         e.preventDefault();
         // Refused while the step is being carried out, as the disabled Next shows.
@@ -295,15 +311,55 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
         now.onStepChange(now.stepIndex - 1);
       }
     };
+    const onEscapeUnclaimed = (e: KeyboardEvent) => {
+      if (actionFor(e) !== 'end') return;
+      const layer = layerOpenAtEscape;
+      layerOpenAtEscape = false;
+      if (layer || e.defaultPrevented) return;
+      e.preventDefault();
+      keyStateRef.current.onClose();
+    };
 
     window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
+    window.addEventListener('keydown', onEscapeUnclaimed);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('keydown', onEscapeUnclaimed);
+    };
   }, [open]);
+
+  // A step the person does by hand moves the tour on (tourKeys.ts TOUR_STEP_DONE_ON), after a
+  // moment so they see what they did.
+  const doneOn = open && step ? tourStepDoneOn(track.id, step.stepNumber) : undefined;
+  useEffect(() => {
+    if (!doneOn) return;
+    let timer = 0;
+    const onDid = (e: Event) => {
+      if (!(e instanceof CustomEvent) || e.detail !== doneOn) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const now = keyStateRef.current;
+        if (now.isComplete || now.working !== null) return;
+        movedOnByHandRef.current = true;
+        now.onStepChange(now.stepIndex + 1);
+      }, 700);
+    };
+    window.addEventListener(TOUR_DID_EVENT, onDid);
+    return () => {
+      window.removeEventListener(TOUR_DID_EVENT, onDid);
+      window.clearTimeout(timer);
+    };
+  }, [doneOn, stepIndex]);
 
   // Focus follows the tour: Next on each step, the first action on the completion card, so a
   // keyboard user can press Enter to go on. preventScroll keeps the target where it was scrolled.
+  // Not when the person moved the tour on by doing the step: they may be typing the new box's name.
   useEffect(() => {
     if (!open) return;
+    if (movedOnByHandRef.current) {
+      movedOnByHandRef.current = false;
+      return;
+    }
     const timer = window.setTimeout(() => {
       primaryRef.current?.focus({ preventScroll: true });
     }, 60);
@@ -341,6 +397,15 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
 
   const { vw, vh } = viewport;
   const spotlight = rawRect ? clampSpotlight(rawRect, vw, vh) : null;
+  // A menu button: the card is placed beside the button and the room its menu opens into.
+  const placeAround =
+    spotlight && rawRect?.popup
+      ? (() => {
+          const right = Math.min(vw, Math.max(spotlight.right, spotlight.left + POPUP_ZONE.w));
+          const bottom = Math.min(vh, spotlight.bottom + POPUP_ZONE.h);
+          return { ...spotlight, right, bottom, width: right - spotlight.left, height: bottom - spotlight.top };
+        })()
+      : spotlight;
 
   // Compute anchored card coordinates next to the highlighted element without covering it
   const computeCardPosition = (): { top: number; left: number; width: number } => {
@@ -350,7 +415,7 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
     const stackedW = Math.min(448, vw - edge * 2);
     const h = cardSize.h || 196;
 
-    if (!spotlight) {
+    if (!placeAround) {
       return {
         top: Math.max(edge, vh - h - edge),
         left: Math.max(edge, Math.round((vw - sideW) / 2)),
@@ -362,51 +427,51 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
     const clampY = (y: number) => Math.max(edge, Math.min(vh - h - edge, y));
 
     if (vw >= 640) {
-      const spaceRight = vw - edge - (spotlight.right + gap);
-      const spaceLeft = spotlight.left - gap - edge;
-      const spaceBelow = vh - edge - (spotlight.bottom + gap);
-      const spaceAbove = spotlight.top - gap - edge;
+      const spaceRight = vw - edge - (placeAround.right + gap);
+      const spaceLeft = placeAround.left - gap - edge;
+      const spaceBelow = vh - edge - (placeAround.bottom + gap);
+      const spaceAbove = placeAround.top - gap - edge;
 
-      const preferSides = spotlight.width <= vw * 0.56;
+      const preferSides = placeAround.width <= vw * 0.56;
 
       // A short target (a card, a button row) takes the card under it, so the card does not sit
       // over the page's headline beside it. Tall targets (a decision panel, a list) keep it beside.
-      if (spotlight.height <= vh * 0.45 && spaceBelow >= h) {
+      if (placeAround.height <= vh * 0.45 && spaceBelow >= h) {
         return {
-          left: clampX(spotlight.left, stackedW),
-          top: spotlight.bottom + gap,
+          left: clampX(placeAround.left, stackedW),
+          top: placeAround.bottom + gap,
           width: stackedW,
         };
       }
 
       if (preferSides) {
         if (spaceRight >= sideW) {
-          return { left: spotlight.right + gap, top: clampY(spotlight.top), width: sideW };
+          return { left: placeAround.right + gap, top: clampY(placeAround.top), width: sideW };
         }
         if (spaceLeft >= sideW) {
-          return { left: spotlight.left - gap - sideW, top: clampY(spotlight.top), width: sideW };
+          return { left: placeAround.left - gap - sideW, top: clampY(placeAround.top), width: sideW };
         }
       }
 
       if (spaceBelow >= h) {
         return {
-          left: clampX(spotlight.left, stackedW),
-          top: spotlight.bottom + gap,
+          left: clampX(placeAround.left, stackedW),
+          top: placeAround.bottom + gap,
           width: stackedW,
         };
       }
       if (spaceAbove >= h) {
         return {
-          left: clampX(spotlight.left, stackedW),
-          top: spotlight.top - gap - h,
+          left: clampX(placeAround.left, stackedW),
+          top: placeAround.top - gap - h,
           width: stackedW,
         };
       }
       if (spaceRight >= sideW) {
-        return { left: spotlight.right + gap, top: clampY(spotlight.top), width: sideW };
+        return { left: placeAround.right + gap, top: clampY(placeAround.top), width: sideW };
       }
       if (spaceLeft >= sideW) {
-        return { left: spotlight.left - gap - sideW, top: clampY(spotlight.top), width: sideW };
+        return { left: placeAround.left - gap - sideW, top: clampY(placeAround.top), width: sideW };
       }
 
       // No side has room for the whole card (a tall, wide target such as a joining record): the
@@ -419,18 +484,18 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
     }
 
     // Mobile (< 640px): below, above, or opposite side with max space
-    const spaceBelow = vh - edge - (spotlight.bottom + gap);
-    const spaceAbove = spotlight.top - gap - edge;
+    const spaceBelow = vh - edge - (placeAround.bottom + gap);
+    const spaceAbove = placeAround.top - gap - edge;
     if (spaceBelow >= h || spaceBelow >= spaceAbove) {
       return {
         left: edge,
-        top: Math.min(vh - h - edge, spotlight.bottom + gap),
+        top: Math.min(vh - h - edge, placeAround.bottom + gap),
         width: sideW,
       };
     }
     return {
       left: edge,
-      top: Math.max(edge, spotlight.top - gap - h),
+      top: Math.max(edge, placeAround.top - gap - h),
       width: sideW,
     };
   };
@@ -459,6 +524,7 @@ export const TourOverlay: React.FC<TourOverlayProps> = ({
       <div
         className="fixed inset-0 z-50 flex items-center justify-center p-4"
         style={{ backgroundColor: 'var(--wc-tour-scrim)' }}
+        data-tour-layer=""
         role="dialog"
         aria-modal="true"
         aria-labelledby="tour-complete-title"

@@ -37,8 +37,20 @@ import { containsPoint, sidePoint, SIDE_LIST, type Pt, type Side } from './conne
 import { ConnectorUiContext, createConnectorUi } from './connectorUi';
 import { CONNECT_MESSAGES } from '../../../data/flowConnectionRules';
 import { FlowEditorContext, type FlowEditorContextValue } from './editorContext';
-import { minimapRect, openingViewport, overflowSides, panToReveal, type Rect as ViewRect } from './openingView';
-import { findFreeOffset, freeOffsetFor, isClear, notePlaced, peekPlaced, registerBoxMeasure, stageBoxRect, takePlaced } from './freeSlot';
+import {
+  coveredEdges,
+  easeInOutCubic,
+  keepScreenPositions,
+  minimapRect,
+  openingViewport,
+  overflowSides,
+  panClearOfPanels,
+  panToReveal,
+  type CoveredEdges,
+  type Rect as ViewRect,
+} from './openingView';
+import { makeRoom, placeAfter } from './makeRoom';
+import { findFreeOffset, isClear, notePlaced, peekPlaced, registerBoxMeasure, stageBoxRect, takePlaced } from './freeSlot';
 import { placeFloatingBar } from './floatingBarPlace';
 import { alignToNeighbours, GUIDE_THRESHOLD_PX, type Guide, type Rect } from './alignmentGuides';
 import { BOX_ESTIMATED_H, snapToGrid } from './boxGeometry';
@@ -47,6 +59,7 @@ import { useCanvasKeyboard } from './useCanvasKeyboard';
 import { deleteSelection, duplicateSelection } from './selectionActions';
 import { SelectionArrangeButtons } from './FlowArrangeMenus';
 import { FlowUiContext } from './arrangeActions';
+import { tourDid } from '../../../utils/tourKeys';
 
 const nodeTypes = { box: FlowBoxNode };
 const edgeTypes = { connector: FlowConnectorEdge };
@@ -506,19 +519,18 @@ export const FlowCanvas: React.FC<FlowCanvasProps> = ({
         return;
       }
       setAddNext(null);
-      // Never on top of a box: the nearest free slot, 48 px clear (freeSlot.ts).
-      let placed = result.stage;
-      const added = placed.nodes.find((n) => n.id === result.nodeId);
-      if (added) {
-        const free = freeOffsetFor([stageBoxRect(added)], placed, [added.id]);
-        if (free.dx || free.dy) placed = moveNodes(placed, { [added.id]: { x: added.x + free.dx, y: added.y + free.dy } });
-      }
+      // Never on top of a box: between the source and a box it leads to, those boxes make room
+      // (makeRoom.ts); anywhere else, the nearest free slot, 48 px clear (freeSlot.ts).
+      const room = placeAfter(result.stage, result.nodeId, addNext.request.sourceId);
       const label = `add ${item.name.charAt(0).toLowerCase()}${item.name.slice(1)}`;
-      editor.apply(label, () => placed, {
-        coalesce: notePlaced(label, [result.nodeId]),
+      editor.apply(label, () => room.stage, {
+        animateMs: room.pushed.length ? 120 : undefined,
+        coalesce: notePlaced(label, [result.nodeId], room.pushed.length ? { fromId: addNext.request.sourceId } : undefined),
         select: { nodeIds: [result.nodeId], connectorIds: [] },
         editTitle: result.nodeId,
       });
+      // Drawing a connector to empty canvas and choosing what comes next is the tour's step too.
+      tourDid('flow-connect');
       // FlowCanvas's reveal effect pans gently to it once it is measured.
     },
     [addNext, canvasRef, editor, rf, ui]
@@ -576,7 +588,8 @@ export const FlowCanvas: React.FC<FlowCanvasProps> = ({
   }, [rf]);
 
   // New boxes, once measured: still within 48 px of a box (their text wrapped taller than
-  // estimated)? On to the nearest free slot, in the same undo step (freeSlot.ts notePlaced).
+  // estimated)? On to the nearest free slot, in the same undo step (freeSlot.ts notePlaced). A box
+  // placed between two connected boxes makes room again with its measured size (makeRoom.ts).
   useEffect(() => {
     const note = peekPlaced();
     if (!note) return;
@@ -589,6 +602,18 @@ export const FlowCanvas: React.FC<FlowCanvasProps> = ({
     takePlaced();
     const ids = new Set(note.ids);
     const mine = stageNow.nodes.filter((n) => ids.has(n.id));
+    if (note.room && mine.length === 1) {
+      const newId = mine[0].id;
+      const { fromId, toId, at, sourceGap } = note.room;
+      let base = stageNow;
+      if (at) {
+        const r = stageBoxRect(mine[0]);
+        base = moveNodes(base, { [newId]: { x: Math.round(at.x - r.w / 2), y: Math.round(at.y - r.h / 2) } });
+      }
+      const room = toId ? makeRoom(base, { newId, fromId, toId, clearOfSource: true, sourceGap }) : placeAfter(base, newId, fromId);
+      if (room.stage !== stageNow) editor.apply(note.label, () => room.stage, { coalesce: note.key, animateMs: 120 });
+      return;
+    }
     const rects = mine.map(stageBoxRect);
     const others = stageNow.nodes.filter((n) => !ids.has(n.id)).map(stageBoxRect);
     if (isClear(rects, others)) return;
@@ -616,49 +641,11 @@ export const FlowCanvas: React.FC<FlowCanvasProps> = ({
     void rf.setViewport(openingViewport({ x: b.x, y: b.y, w: b.width, h: b.height }, start, frame.w, frame.h, avoid));
   }, [nodesReady, rf, canvasRef]);
 
-  // Panels push the canvas (polish round A): when the canvas changes size (a panel opening or
-  // closing over 160 ms, the window), the canvas point under the pointer stays put, or the one at
-  // the centre when the pointer is not over the canvas. Runs every frame of the panel's slide.
-  const lastClientRef = useRef<{ x: number; y: number } | null>(null);
-  useEffect(() => {
-    const move = (e: PointerEvent) => {
-      lastClientRef.current = { x: e.clientX, y: e.clientY };
-    };
-    const leave = () => {
-      lastClientRef.current = null;
-    };
-    window.addEventListener('pointermove', move, { passive: true });
-    document.documentElement.addEventListener('pointerleave', leave);
-    return () => {
-      window.removeEventListener('pointermove', move);
-      document.documentElement.removeEventListener('pointerleave', leave);
-    };
-  }, []);
-  useEffect(() => {
-    const el = canvasRef.current;
-    if (!el) return;
-    let prev = el.getBoundingClientRect();
-    const ro = new ResizeObserver(() => {
-      const now = el.getBoundingClientRect();
-      const was = prev;
-      prev = now;
-      if (!openedRef.current || (now.width === was.width && now.height === was.height && now.left === was.left && now.top === was.top)) return;
-      if (now.width < 1 || was.width < 1) return;
-      const vp = rf.getViewport();
-      const p = lastClientRef.current;
-      const overNow = p && p.x >= now.left && p.x <= now.right && p.y >= now.top && p.y <= now.bottom;
-      const overWas = p && p.x >= was.left && p.x <= was.right && p.y >= was.top && p.y <= was.bottom;
-      // Pointer kept: the same screen point; centre kept: the canvas's own centre.
-      const dx = overNow && overWas ? was.left - now.left : (now.width - was.width) / 2;
-      const dy = overNow && overWas ? was.top - now.top : (now.height - was.height) / 2;
-      if (dx || dy) void rf.setViewport({ x: vp.x + dx, y: vp.y + dy, zoom: vp.zoom });
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [rf, canvasRef]);
-
-  // A selected box past the edge (the canvas got narrower as "Properties" slid in) slides into
-  // view once the pointer is up and the panel has finished; new boxes (paste, duplicate) too.
+  // Panels push the canvas (polish round A; fix round 3): when "Properties" opens or closes or
+  // "Objects" collapses, every box stays at the same screen position (the pan is compensated on
+  // every frame of the 160 ms slide). Once the panel has settled, a selected box a panel now
+  // covers pans the least amount that brings it 24 px clear, with a 160 ms ease; nothing else
+  // moves. New boxes (paste, duplicate, add) are revealed once measured.
   const pointerDownRef = useRef(false);
   useEffect(() => {
     const up = () => {
@@ -671,58 +658,106 @@ export const FlowCanvas: React.FC<FlowCanvasProps> = ({
       window.removeEventListener('pointercancel', up, true);
     };
   }, []);
+  const revealCoveredSelection = useCallback(
+    (edges: CoveredEdges) => {
+      const el = canvasRef.current;
+      if (!el) return;
+      const ids = editor.getState().selection.nodeIds;
+      const rects = ids
+        .map((id) => rf.getInternalNode(id))
+        .filter((n): n is NonNullable<typeof n> => Boolean(n))
+        .map(internalBox);
+      if (!rects.length) return;
+      const x0 = Math.min(...rects.map((b) => b.x));
+      const y0 = Math.min(...rects.map((b) => b.y));
+      const bounds: ViewRect = {
+        x: x0,
+        y: y0,
+        w: Math.max(...rects.map((b) => b.x + b.w)) - x0,
+        h: Math.max(...rects.map((b) => b.y + b.h)) - y0,
+      };
+      const next = panClearOfPanels(bounds, rf.getViewport(), { w: el.clientWidth, h: el.clientHeight }, edges);
+      if (next) void rf.setViewport(next, { duration: 160, ease: easeInOutCubic, interpolate: 'linear' });
+    },
+    [canvasRef, editor, rf]
+  );
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el) return;
+    let prev = el.getBoundingClientRect();
+    // The edges panels came in from during this slide, checked once it has settled.
+    let covered: CoveredEdges = { left: false, right: false };
+    let settle = 0;
+    let onUp: (() => void) | null = null;
+    const check = () => {
+      const edges = covered;
+      covered = { left: false, right: false };
+      if (!edges.left && !edges.right) return;
+      if (pointerDownRef.current) {
+        // A box pressed and still held (about to be dragged) is not panned away under the pointer.
+        if (onUp) window.removeEventListener('pointerup', onUp);
+        onUp = () => {
+          onUp = null;
+          revealCoveredSelection(edges);
+        };
+        window.addEventListener('pointerup', onUp, { once: true });
+        return;
+      }
+      revealCoveredSelection(edges);
+    };
+    const ro = new ResizeObserver(() => {
+      const now = el.getBoundingClientRect();
+      const was = prev;
+      prev = now;
+      if (now.width === was.width && now.height === was.height && now.left === was.left && now.top === was.top) return;
+      if (now.width < 1 || was.width < 1) return;
+      const c = coveredEdges(was, now);
+      covered = { left: covered.left || c.left, right: covered.right || c.right };
+      if (openedRef.current) {
+        const vp = rf.getViewport();
+        const next = keepScreenPositions(vp, was, now);
+        if (next !== vp) void rf.setViewport(next);
+      }
+      window.clearTimeout(settle);
+      settle = window.setTimeout(check, 60);
+    });
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      window.clearTimeout(settle);
+      if (onUp) window.removeEventListener('pointerup', onUp);
+    };
+  }, [rf, canvasRef, revealCoveredSelection]);
+
   const lastAction = useEditorState(editor, (s) => s.lastAction);
   const selectedKey = selection.nodeIds.join('|');
   useEffect(() => {
     if (!selectedKey || !openedRef.current) return;
     const added = lastAction?.kind === 'apply' && /^(paste|duplicate|copy|add|insert)\b/.test(lastAction.label);
+    if (!added) return;
     const reveal = () => {
       const el = canvasRef.current;
       if (!el) return;
-      const list = selectedKey
-        .split('|')
-        .map((id) => rf.getInternalNode(id))
-        .filter((n): n is NonNullable<typeof n> => Boolean(n));
-      if (!list.length) return;
       const vp = rf.getViewport();
       const frame = { w: el.clientWidth, h: el.clientHeight };
-      const boxes = list.map(internalBox);
-      const x0 = Math.min(...boxes.map((b) => b.x));
-      const y0 = Math.min(...boxes.map((b) => b.y));
-      const bounds: ViewRect = {
-        x: x0,
-        y: y0,
-        w: Math.max(...boxes.map((b) => b.x + b.w)) - x0,
-        h: Math.max(...boxes.map((b) => b.y + b.h)) - y0,
+      // Where the new boxes end up (after their settle), not where a glide has them now.
+      const ids = new Set(selectedKey.split('|'));
+      const rects = editor.getState().stage.nodes.filter((n) => ids.has(n.id)).map(stageBoxRect);
+      if (!rects.length) return;
+      const rx = Math.min(...rects.map((r) => r.x));
+      const ry = Math.min(...rects.map((r) => r.y));
+      const target: ViewRect = {
+        x: rx,
+        y: ry,
+        w: Math.max(...rects.map((r) => r.x + r.w)) - rx,
+        h: Math.max(...rects.map((r) => r.y + r.h)) - ry,
       };
-      if (added) {
-        // Where the new boxes end up (after their settle), not where a glide has them now.
-        const ids = new Set(selectedKey.split('|'));
-        const rects = editor.getState().stage.nodes.filter((n) => ids.has(n.id)).map(stageBoxRect);
-        if (!rects.length) return;
-        const rx = Math.min(...rects.map((r) => r.x));
-        const ry = Math.min(...rects.map((r) => r.y));
-        const target: ViewRect = {
-          x: rx,
-          y: ry,
-          w: Math.max(...rects.map((r) => r.x + r.w)) - rx,
-          h: Math.max(...rects.map((r) => r.y + r.h)) - ry,
-        };
-        const avoid = el.querySelector('.fe-minimap') ? minimapRect(frame) : null;
-        const next = panToReveal(target, vp, frame, avoid, 24);
-        if (next !== vp) void rf.setViewport(next, { duration: 240, interpolate: 'linear' });
-        return;
-      }
-      const left = bounds.x * vp.zoom + vp.x;
-      const right = (bounds.x + bounds.w) * vp.zoom + vp.x;
-      const limit = frame.w - 24;
-      if (right <= limit) return;
-      const dx = Math.min(right - limit, Math.max(0, left - 24));
-      if (dx > 0) void rf.setViewport({ ...vp, x: vp.x - dx }, { duration: 160, interpolate: 'linear' });
+      const avoid = el.querySelector('.fe-minimap') ? minimapRect(frame) : null;
+      const next = panToReveal(target, vp, frame, avoid, 24);
+      if (next !== vp) void rf.setViewport(next, { duration: 240, interpolate: 'linear' });
     };
-    // After the "Properties" slide (160 ms), so the canvas has its new width; new boxes after
-    // their measured settle too.
-    const later = () => window.setTimeout(reveal, added ? 320 : 180);
+    // After the "Properties" slide (160 ms) and the new boxes' measured settle.
+    const later = () => window.setTimeout(reveal, 320);
     if (pointerDownRef.current) {
       let t = 0;
       const onUp = () => {
