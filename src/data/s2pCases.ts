@@ -73,6 +73,8 @@ export interface SeedInput {
   holdsFirstPaymentToChangedBankAccount?: boolean;
   /** The approval policy approved in set-up (route() reads its limit and hours). */
   policy?: { limit: number | null; hoursAllowed: number };
+  /** A new organisation's workspace: the roles someone holds there (route() reads who holds a role from it). */
+  heldRoleIds?: readonly RoleId[];
 }
 
 /**
@@ -92,6 +94,7 @@ export function seedCase(input: SeedInput): OperationalCase {
     ...(input.concernsRoleId ? { concernsRoleId: input.concernsRoleId } : {}),
     ...(input.holdsFirstPaymentToChangedBankAccount ? { holdsFirstPaymentToChangedBankAccount: true } : {}),
     ...(input.policy ? { policy: input.policy } : {}),
+    ...(input.heldRoleIds ? { heldRoleIds: input.heldRoleIds } : {}),
   });
   const decidingRoleId = routed.decidingRoleId;
   const secondRoleId = routed.secondApprover;

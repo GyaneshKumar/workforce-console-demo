@@ -151,7 +151,8 @@ describe('org mode: after go-live a new organisation shows the first day, never 
         expect(text).not.toMatch(/Nov(ember)?\b/);
         expect(text).toContain('Monday 15 June');
         for (const e of v.employees) expect(e.live).toBe(e.id === 'emp-match-assistant');
-        for (const c of v.cases) expect(c.id).toBe('S2P-0001');
+        // 14.1: the five first-cycle cases, S2P-0001 to S2P-0005.
+        for (const c of v.cases) expect(c.id).toMatch(/^S2P-000[1-5]$/);
         if (i === 0) expect(v.figures.every((f) => f.value === 0)).toBe(true);
         // Zero figures before the first cycle are not content: the page says nothing has happened yet.
         const content = v.people.length + v.employees.length + v.cases.length + (i === 1 ? v.figures.length : 0);
@@ -179,7 +180,7 @@ describe('QA gate: before the first cycle every page agrees on zero, after it on
         if (v.figures.length) expect(v.figures).toEqual(card);
         else expect(label === 'before' && page !== 'home' && page !== 's2p-flow').toBe(true);
         if (label === 'after' && page !== 's2p-flow') {
-          expect(v.cases.map((c) => c.id)).toEqual(['S2P-0001']);
+          expect(v.cases.map((c) => c.id)).toEqual(['S2P-0001', 'S2P-0002', 'S2P-0003', 'S2P-0004', 'S2P-0005']);
           expect(v.empty).toBeNull();
         }
       }

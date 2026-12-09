@@ -8,6 +8,7 @@ import {
   OUTCOME_ON_SCREEN,
   caseTypeDef,
   decide,
+  FIRST_CYCLE_CASE_DEFS,
   receiveEvidence,
   type CaseState,
   type CaseTypeDef,
@@ -289,6 +290,10 @@ export const AFTER_OUTCOME: Record<string, readonly [AfterStep, AfterStep]> = {
   'reject-purchase-order': [notNeeded('the purchase order was rejected'), DONE],
   'confirm-duplicate': [{ state: 'done', label: 'Not posted', detail: 'A duplicate' }, DONE],
   'not-a-duplicate': [{ state: 'done', label: 'Posted', detail: 'Into the next payment proposal' }, notNeeded('the invoice was posted')],
+  // First cycle after go-live (14.1)
+  'reject-price-difference': both(notNeeded('the invoice was rejected')),
+  'reject-short-receipt': both(notNeeded('the invoice was rejected')),
+  'reject-without-po': both(notNeeded('the invoice was rejected')),
   award: [DONE, LATER],
   'reject-recommendation': both(notNeeded('the recommendation was rejected')),
   'reject-drafts': both(notNeeded('the drafts were rejected')),
@@ -377,7 +382,7 @@ export function caseTypeState(record: OperationalCase): CaseState {
     documentCount: caseDocuments(record).filter((d) => !d.outstanding).length,
     ...(record.secondApproval ? { secondApproverRoleId: record.secondApproval.roleId } : {}),
     ...(record.firstApproval ? { firstApproval: record.firstApproval } : {}),
-    ...(caseType && NEEDS_CASE_REFS.has(caseType) ? { caseId: record.id, relatedIds: record.relatedIds ?? [] } : {}),
+    ...(caseType && NEEDS_CASE_REFS.has(caseType) ? { caseId: record.id, relatedIds: record.relatedIds ?? [] } : FIRST_CYCLE_CASE_DEFS[record.id] ? { caseId: record.id } : {}),
     ...(record.firstReview ? { firstReviewOf: record.firstReview.employeeId } : {}),
     ...(record.peopleRequest?.reasonToApprove ? { approveNeedsReason: true } : {}),
   };
@@ -623,9 +628,9 @@ export function activityLogEntries(
  * The outcome a person chose on this case, while the case is still in the state it led to.
  * Undefined for a case no person has decided (or one that has since come back to decide).
  */
-export function decidedOutcome(c: Pick<OperationalCase, 'caseType' | 'status' | 'decidedOutcomeId' | 'firstReview'>): OutcomeDef | undefined {
+export function decidedOutcome(c: Pick<OperationalCase, 'caseType' | 'status' | 'decidedOutcomeId' | 'firstReview'> & { id?: string }): OutcomeDef | undefined {
   if (!c.decidedOutcomeId) return undefined;
-  const outcome = caseTypeDef(c.caseType, { firstReview: Boolean(c.firstReview) })?.outcomes.find((o) => o.id === c.decidedOutcomeId);
+  const outcome = caseTypeDef(c.caseType, { firstReview: Boolean(c.firstReview), caseId: c.id })?.outcomes.find((o) => o.id === c.decidedOutcomeId);
   return outcome && outcome.resultState === c.status ? outcome : undefined;
 }
 
@@ -689,7 +694,7 @@ function shortDay(iso: string): string {
     .replace(',', '');
 }
 
-type ScreenStateCase = Pick<OperationalCase, 'status' | 'caseType' | 'decidedOutcomeId' | 'firstReview' | 'claimedBy' | 'returnsAt'>;
+type ScreenStateCase = Pick<OperationalCase, 'status' | 'caseType' | 'decidedOutcomeId' | 'firstReview' | 'claimedBy' | 'returnsAt'> & { id?: string };
 
 /**
  * THE mapping from the lifecycle's states to the five on screen, used by the case header, the
@@ -717,7 +722,7 @@ export function caseScreenState(
   const typeOutcome =
     outcome ??
     (c.status === 'Returned'
-      ? caseTypeDef(c.caseType, { firstReview: Boolean(c.firstReview) })?.outcomes.find((o) => o.kind === 'return')
+      ? caseTypeDef(c.caseType, { firstReview: Boolean(c.firstReview), caseId: c.id })?.outcomes.find((o) => o.kind === 'return')
       : undefined);
   if (typeOutcome) {
     const words = OUTCOME_ON_SCREEN[typeOutcome.id];

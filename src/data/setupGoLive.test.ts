@@ -164,10 +164,19 @@ describe('Go-live (stage 8)', () => {
     expect(firstDayCases(s)).toEqual([]);
     s = ok(observeGoLive(s, AUDITOR));
     const cycle = runFirstCycle(s);
-    expect(cycle.ok && cycle.more?.length).toBe(1);
+    // 14.1: one log entry per case raised (five), then the cycle summary.
+    expect(cycle.ok && cycle.more?.map((m) => m.event.split(':')[0])).toEqual([
+      'Raised case S2P-0001 for the AP lead queue',
+      'Raised case S2P-0003 for the AP lead queue',
+      'Raised case S2P-0004 for the AP lead queue',
+      'Raised case S2P-0005 for the Controller queue',
+      'Raised case S2P-0002 for the AP lead queue',
+      'First cycle on Invoice',
+    ]);
     s = ok(cycle);
     expect(s.goLive.firstDayShown).toBe(true);
-    expect(firstDayDecisionsFor(s, AP_LEAD).map((c) => c.id)).toEqual(['S2P-0001']);
+    expect(firstDayDecisionsFor(s, AP_LEAD).map((c) => c.id)).toEqual(['S2P-0001', 'S2P-0002', 'S2P-0003', 'S2P-0004']);
+    expect(firstDayDecisionsFor(s, CONTROLLER).map((c) => c.id)).toEqual(['S2P-0005']);
     expect(firstDayDecisionsFor(s, CFO)).toEqual([]);
     expect(claimFirstCase(s, CFO).ok).toBe(false);
     s = ok(claimFirstCase(s, AP_LEAD));
@@ -251,11 +260,20 @@ describe('The first day and the daily story read one set of cases (QA)', () => {
     };
   };
 
-  it('on the first day the AP lead sees S2P-0001 in the badge, the Cases list, the Inbox and Home', () => {
+  it('on the first day the AP lead sees his four cases in the badge, the Cases list, the Inbox and Home (14.1)', () => {
     const s = firstDay();
     const all = [...POST_CYCLE_CASES, ...firstDayCaseRecords(s)];
     const v = views(casesInView(all, firstDayCases(s).map((c) => c.id)), AP_LEAD);
-    expect(v).toEqual({ badge: 1, list: ['S2P-0001'], inbox: ['S2P-0001'], home: 1 });
+    const mine = ['S2P-0001', 'S2P-0002', 'S2P-0003', 'S2P-0004'];
+    // Cases' "Needs a person" counts every case he can see that waits on a person, the
+    // Controller's S2P-0005 too (he is informed on it); Home reads the same number.
+    expect(v.badge).toBe(5);
+    expect(v.home).toBe(v.badge);
+    expect([...v.inbox].sort()).toEqual(mine);
+    for (const id of mine) expect(v.list).toContain(id);
+    const controller = views(casesInView(all, firstDayCases(s).map((c) => c.id)), CONTROLLER);
+    expect(controller.inbox).toEqual(['S2P-0005']);
+    expect(controller.badge).toBe(5);
   });
 
   it('in the daily story S2P-0001 is in none of them, and the badge matches the list', () => {
@@ -279,14 +297,15 @@ describe('QA: the first day routes by the policy approved in stage 5', () => {
       return ok(runFirstCycle(s));
     };
     const asSuggested = live(null);
-    expect(firstDayCases(asSuggested)).toHaveLength(1);
+    expect(firstDayCases(asSuggested)).toHaveLength(5);
     expect(firstDayCases(asSuggested)[0].hoursLeft).toBe(24);
     const longer = live({ 'duplicate-invoice': { limit: 0, hoursAllowed: 48, status: 'edited' } });
     expect(firstDayCases(longer)[0].hoursLeft).toBe(48);
-    expect(firstDayDecisionsFor(longer, AP_LEAD)).toHaveLength(1);
-    // A limit above the amount: no person decides it, so nothing reaches an Inbox.
+    expect(firstDayDecisionsFor(longer, AP_LEAD)).toHaveLength(4);
+    // 14.1: in "proposes only" even an exact duplicate is confirmed by a person, whatever the
+    // approved limit; the limit applies once the digital employee acts within limits.
     const higher = live({ 'duplicate-invoice': { limit: 10_000, hoursAllowed: 24, status: 'edited' } });
-    expect(firstDayCases(higher)).toHaveLength(0);
-    expect(firstDayCaseRecords(higher)).toHaveLength(0);
+    expect(firstDayCases(higher).map((c) => c.id)).toContain('S2P-0001');
+    expect(firstDayDecisionsFor(higher, AP_LEAD).map((c) => c.id)).toContain('S2P-0001');
   });
 });
