@@ -9,6 +9,7 @@ import {
   isRoleGap,
   personName,
   setupRoleHolders,
+  setupExceptionHoldingOf,
   roleMapColumns,
   roleMapColumnShown,
   roleMapGaps,
@@ -96,6 +97,7 @@ const RoleHolders: React.FC<{ setup: SetupState; roleId: RoleId; peopleShown: bo
   }
   // K15: the holders the mapping and the role owners gave the role, personas or not.
   const holders = setupRoleHolders(setup, roleId);
+  const exceptionOf = (key: string, personId: string | null) => setupExceptionHoldingOf(setup, roleId, key) ?? (personId ? setupExceptionHoldingOf(setup, roleId, personId) : null);
   return (
     <div>
       <Muted>{roleName(roleId)}: </Muted>
@@ -105,6 +107,11 @@ const RoleHolders: React.FC<{ setup: SetupState; roleId: RoleId; peopleShown: bo
           <React.Fragment key={h.key}>
             {i > 0 && ', '}
             <span title={assignment?.scopeSentence}>{h.personId ? personName(h.personId) : h.name}</span>
+            {exceptionOf(h.key, h.personId) && (
+              <span className="wc-chip wc-chip-amber ml-1" title={exceptionOf(h.key, h.personId)?.line}>
+                exception · {exceptionOf(h.key, h.personId)?.reason}
+              </span>
+            )}
           </React.Fragment>
         );
       })}

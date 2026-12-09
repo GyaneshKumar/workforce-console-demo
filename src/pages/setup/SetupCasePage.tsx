@@ -1,6 +1,6 @@
 import { GoLiveClosesCard } from '../../components/setup/GoLiveClosesCard';
 import { EmployeeMode } from '../../components/EmployeeMode';
-import React, { useContext, useState } from 'react';
+import React, { useContext, useId, useState } from 'react';
 import { SetupCaseOpener } from '../../components/setup/SetupCaseLink';
 import { AssignmentCaseView, MoveUpCaseView } from './SetupDigitalEmployeesPage';
 import { ChevronLeft } from 'lucide-react';
@@ -248,14 +248,17 @@ const RoleGapView: React.FC<{ setup: SetupState; personId: string; item: SetupIn
   onBack,
 }) => {
   const [chosen, setChosen] = useState<string[]>([]);
+  const [query, setQuery] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const searchId = useId();
   const mayAct = item.deciderIds.includes(personId);
   const request = setup.people.requests[roleId];
   const waiting = request?.status === 'waiting';
   const owner = setupRequestDecider(setup, roleId);
   const ownerText = `the ${roleName(owner.roleId)}${owner.names[0] ? `, ${owner.names[0]}` : ''}`;
   const refusal = mayAct ? (waiting ? null : proposalEditRefusal(setup, personId, roleId)) : `Read only: ${setupItemWith(item)} acts on this request.`;
-  const candidates = byHandCandidates(setup);
+  const q = query.trim().toLowerCase();
+  const candidates = byHandCandidates(setup).filter((c) => chosen.includes(c.key) || !q || `${c.name} ${c.jobTitle}`.toLowerCase().includes(q));
   const send = () => {
     const step = proposeHolderByHand(setup, personId, roleId, chosen);
     if (!step.ok) {
@@ -293,8 +296,25 @@ const RoleGapView: React.FC<{ setup: SetupState; personId: string; item: SetupIn
               <p className="mt-2 text-[13.5px]" style={muted}>
                 Choose who should hold the {roleName(roleId)} role. The request goes to {ownerText}, who approves it as in People. It is recorded as proposed by hand.
               </p>
-              <fieldset className="mt-3 grid gap-1.5">
-                <legend className="sr-only">People read from the kept groups</legend>
+              <label htmlFor={searchId} className="mt-3 block text-[13px] font-semibold">
+                Search employees in the kept groups
+              </label>
+              <input
+                id={searchId}
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Name or job title"
+                className="mt-1 w-full max-w-[360px] rounded-md border px-3 py-1.5 text-[13.5px]"
+                style={{ borderColor: 'var(--wc-line)' }}
+              />
+              <fieldset className="mt-3 grid gap-1.5 max-h-[320px] overflow-y-auto">
+                <legend className="sr-only">Employees read from the kept groups</legend>
+                {candidates.length === 0 && (
+                  <p className="text-[13px]" style={muted}>
+                    Nobody matches this search.
+                  </p>
+                )}
                 {candidates.map((c) => (
                   <label key={c.key} className="flex items-center gap-2 text-[13.5px] cursor-pointer">
                     <input

@@ -15,7 +15,7 @@ import {
   ErpTestResult,
   leaveSystemOut,
   lateConnectionFor,
-  personWithRole,
+  setupPersonWithRole,
   sendSystemsForApproval,
   sendSystemsRefusal,
   SETUP_ERP_CONNECTION,
@@ -394,13 +394,13 @@ export const SetupSystemsPage: React.FC<SetupSystemsPageProps> = ({ setup, perso
     if (!id) return system.approverRoleId ? systemApprovalText({ ...system, approvedOn: null }) : '';
     const c = systemConnection(setup, id);
     const late = lateDecision(id);
-    if (late?.status === 'approved' && late.decidedById) return `Approved by ${personWithRole(late.decidedById)} (${late.id})`;
+    if (late?.status === 'approved' && late.decidedById) return `Approved by ${setupPersonWithRole(setup, late.decidedById)} (${late.id})`;
     const open = lateConnectionFor(setup, id);
     const openItem = open ? setupItemFor(setup, 'late-system', { key: open.id }) : undefined;
     if (openItem) return <SetupCaseChip item={openItem} personId={personId} />;
     if (c?.leftOutReason) return <span style={muted}>Reason: {c.leftOutReason}</span>;
     if (sent && setup.systems.sentIds?.includes(id)) {
-      if (approvedById) return `Approved by ${personWithRole(approvedById)}`;
+      if (approvedById) return `Approved by ${setupPersonWithRole(setup, approvedById)}`;
       return approvalCase ? <SetupCaseChip item={approvalCase} personId={personId} /> : null;
     }
     return <span style={muted}>Asked once sent</span>;

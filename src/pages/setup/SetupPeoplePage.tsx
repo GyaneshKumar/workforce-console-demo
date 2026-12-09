@@ -36,7 +36,12 @@ import {
   type SetupStep,
   type SetupTourView,
   sendAccessRequests,
+  setupExceptionHoldingOf,
+  sponsorHoldsTopByContract,
+  SETUP_BOOTSTRAP,
+  SETUP_SPONSOR_ROLE_ID,
 } from '../../data/setupData';
+import { ExceptionHoldersCard } from '../../components/setup/ExceptionHoldersCard';
 import type { RoleId } from '../../types/access';
 
 interface SetupPeoplePageProps {
@@ -59,6 +64,9 @@ const controlStyle: React.CSSProperties = { border: '1px solid var(--wc-line-str
 
 /** The state chip of a role on the board (EO-01). */
 function stateChip(setup: SetupState, roleId: RoleId, state: PeopleRowState, forYou: boolean, isAdmin: boolean, gap: SetupRoleGap | null): { tone: string; text: string; note?: string } {
+  // Kiran section 13, amendment 2: the sponsor holds the top role as named in the contract.
+  const byContract = (state === 'no-group' || state === 'no-people') && sponsorHoldsTopByContract(setup) && roleId === SETUP_SPONSOR_ROLE_ID ? setupExceptionHoldingOf(setup, roleId, SETUP_BOOTSTRAP.sponsorId) : null;
+  if (byContract) return { tone: 'wc-chip-amber', text: `${byContract.name} · exception`, note: byContract.reason };
   if (gap && (state === 'no-group' || state === 'no-people')) return { tone: 'wc-chip-amber', text: 'Role gap', note: gap.reason };
   const request = setup.people.requests[roleId];
   switch (state) {
@@ -414,6 +422,7 @@ export const SetupPeoplePage: React.FC<SetupPeoplePageProps> = ({ setup, personI
         </section>
 
         <div className="grid gap-5 min-w-0">
+          <ExceptionHoldersCard setup={setup} />
           <section className="wc-card wc-card-pad" aria-labelledby="close-title">
             <h2 id="close-title" className="wc-card-title">
               Before stage 6 can close

@@ -26,7 +26,7 @@ import {
   LogChainCheck,
   observeRefusal,
   personName,
-  personWithRole,
+  setupPersonWithRole,
   setupRoleHolderIds,
   runFirstCycle,
   SETUP_BOOTSTRAP,
@@ -259,7 +259,7 @@ export const SetupGoLivePage: React.FC<SetupGoLivePageProps> = ({ setup, personI
                 </dt>
                 <dd style={muted}>
                   {g.carriedOutById
-                    ? `${personWithRole(g.carriedOutById)} · ${dayOf(GO_LIVE_SIGN_DAY)}, ${GO_LIVE_TIMES.carriedOut}`
+                    ? `${setupPersonWithRole(setup, g.carriedOutById)} · ${dayOf(GO_LIVE_SIGN_DAY)}, ${GO_LIVE_TIMES.carriedOut}`
                     : `${carrierId ? `${personName(carrierId)} (${roleName(GO_LIVE_CARRIER_ROLE_ID)})` : roleName(GO_LIVE_CARRIER_ROLE_ID)}, who cannot sign`}
                 </dd>
               </div>
@@ -307,7 +307,7 @@ export const SetupGoLivePage: React.FC<SetupGoLivePageProps> = ({ setup, personI
                 {/* IN-01: each signer signs on the case GOL-0001, from their Inbox. */}
                 {signCase && <SetupCaseChip item={signCase} personId={personId} />}
                 <p id="sign-note" className="mt-2.5 text-[13px]" style={muted}>
-                  {signRefusal ?? `You sign on the case in your Inbox. Recorded as ${personWithRole(personId)}.`}
+                  {signRefusal ?? `You sign on the case in your Inbox. Recorded as ${setupPersonWithRole(setup, personId)}.`}
                 </p>
               </div>
             )}

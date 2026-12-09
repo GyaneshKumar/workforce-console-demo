@@ -21,11 +21,11 @@ import {
   ownRequestProgress,
   onIamPath,
   type OwnerEdit,
-  peopleRead,
+  byHandCandidates as byHandCandidatesOf,
   peopleRowState,
   peopleWithNoRole,
   personName,
-  personWithRole,
+  setupPersonWithRole,
   proposalChanges,
   proposalEditRefusal,
   proposeByHand,
@@ -343,7 +343,7 @@ export const PeopleRequestView: React.FC<PeopleRequestViewProps> = ({ setup, per
   const ownerName = ownerText(setup, roleId);
   const candidates = owner && !iam ? exceptionCandidates(setup, roleId) : [];
   const byHandKeys = setup.people.byHand[roleId] ?? [];
-  const byHandCandidates = peopleRead(setup).filter((p) => !rows.some((r) => r.key === p.key));
+  const byHandCandidates = byHandCandidatesOf(setup).filter((p) => !rows.some((r) => r.key === p.key));
   const noRoleKeys = new Set(peopleWithNoRole(setup).map((p) => p.key));
   const heldElsewhere = (key: string): RoleId | null =>
     peopleBoardRoleIds().find((id) => id !== roleId && (setup.people.requests[id]?.status === 'approved' ? setup.people.requests[id]?.holders.some((h) => h.key === key) : proposedPeople(setup, id).some((p) => p.key === key))) ?? null;
@@ -384,7 +384,7 @@ export const PeopleRequestView: React.FC<PeopleRequestViewProps> = ({ setup, per
       ? `${setup.iam?.tool ?? 'The IAM tool'} sent ${plural(rows.length, 'person', 'people')} with this role, approved there. You own this role: acknowledge them, or report a wrong assignment. Nobody below has access until you acknowledge.`
       : `The groups give a first proposal of ${plural(rows.filter((r) => r.origin !== 'exception').length, 'person', 'people')}. You own this role, so you decide. Change it where the groups are wrong. Nobody below has access until you approve.`
     : approved
-      ? `Approved by ${request.decidedById ? personWithRole(request.decidedById) : ownerName}. These people can sign in, with the scope below.`
+      ? `Approved by ${request.decidedById ? setupPersonWithRole(setup, request.decidedById) : ownerName}. These people can sign in, with the scope below.`
       : `Proposed from ${roleSourceText(setup, roleId)}. The first administrator sends it; ${ownerName} decides. Nobody has access until then.`;
 
   return (
@@ -400,7 +400,7 @@ export const PeopleRequestView: React.FC<PeopleRequestViewProps> = ({ setup, per
           <CaseMeta
             kind={`Access request · ${request.id}${request.round > 1 ? ` · round ${request.round}` : ''}`}
             timer={request.status === 'waiting' ? requestTimerText(accessRequestDeciderRoleId(roleId), { state: setup, concernedRoleId: roleId }) : null}
-            raisedBy={`Raised by ${personWithRole(request.sentById)}`}
+            raisedBy={`Raised by ${setupPersonWithRole(setup, request.sentById)}`}
           />
         )}
       </div>
