@@ -13,6 +13,7 @@ import { SUPPLIER_QUALITY } from './processes/supplier-quality/scenario';
 import { END_OF_LIFE_BUYS } from './processes/end-of-life-buys/scenario';
 import { RECEIVING_PUTAWAY } from './processes/receiving-putaway/scenario';
 import { CYCLE_COUNTS } from './processes/cycle-counts/scenario';
+import { DIE_BANK_WIP } from './processes/die-bank-wip/scenario';
 import type { ProcessStatus, ScenarioDefinition } from './types';
 
 // One line per working process. A process branch adds its import and its entry here, and
@@ -33,6 +34,7 @@ export const SCENARIOS: ScenarioDefinition[] = [
   END_OF_LIFE_BUYS,
   RECEIVING_PUTAWAY,
   CYCLE_COUNTS,
+  DIE_BANK_WIP,
 ];
 
 export function findScenario(processId: string): ScenarioDefinition | undefined {
