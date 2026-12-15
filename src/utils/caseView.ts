@@ -1,23 +1,28 @@
 import { WithinDigitalEmployeeLimitError, addHoursIso, route } from '../access/route';
 import { ROLES_BY_ID } from '../data/access/roles';
-import { ROUTING_ROWS } from '../data/access/routing';
 import { getCaseDetail } from '../data/caseDetails';
+import { S2P_STORY } from '../data/s2pStory';
 import { NORVIK_US } from '../data/access/assignments';
-import { caseTypeLabel, withHolderNames, type NamedPerson } from '../data/s2pCases';
+import { caseTypeLabel, timeLeftWords, withHolderNames, type NamedPerson } from '../data/s2pCases';
 import {
+  OUTCOME_ON_SCREEN,
+  caseTypeDef,
   decide,
+  FIRST_CYCLE_CASE_DEFS,
   receiveEvidence,
   type CaseState,
   type CaseTypeDef,
   type DecideResult,
   type DecisionActor,
   type FollowOnCase,
+  type OutcomeDef,
   type OutcomeKind,
 } from '../domain/decide';
 import type { AccessResource, CaseOutcome, CaseStatusName, RoleId } from '../types/access';
 import { getDigitalEmployeeProfile } from '../data/employeeRoster';
-import type { CaseActivityLine, CaseDetail, CaseDocumentRow, CaseFacts } from '../types/caseDetail';
-import type { CaseDecisionOutcome, FlowId, LogEntry, OperationalCase } from '../types/console';
+import type { CaseActivityLine, CaseCheckRow, CaseDetail, CaseDocumentRow, CaseFacts } from '../types/caseDetail';
+import type { FlowId, LogEntry, OperationalCase } from '../types/console';
+import { personNameIn } from '../data/workspacePeople';
 
 // Pure logic behind the case page (iris-ui-ux.md section 4, prompt UI-03).
 
@@ -27,15 +32,19 @@ const FACT_KEYS = [
   'firstApproval', 'secondApproval',
 ] as const satisfies readonly (keyof CaseFacts)[];
 
+/** Copies one fact the record carries onto `facts`: a copy of what the record already holds, never a new value. */
+function copyFact<K extends keyof CaseFacts>(facts: CaseFacts, record: CaseFacts, key: K): void {
+  const value = record[key];
+  if (value !== undefined) facts[key] = value;
+}
+
 /**
  * The access and routing facts of a case: the case page seed (`detail.facts`), overridden by
  * any of the same fields set on the case record itself, so records that carry them just work.
  */
 export function caseFacts(record: CaseFacts & { id: string }, detail?: Pick<CaseDetail, 'facts'>): CaseFacts {
   const facts: CaseFacts = { ...detail?.facts };
-  for (const key of FACT_KEYS) {
-    if (record[key] !== undefined) Object.assign(facts, { [key]: record[key] });
-  }
+  for (const key of FACT_KEYS) copyFact(facts, record, key);
   return facts;
 }
 
@@ -98,8 +107,10 @@ export function caseAccessResource(
   caseId: string,
   facts: CaseFacts,
   routed: RoutedCase,
-  record?: Pick<OperationalCase, 'escalatedToRoleId' | 'escalatedBecause' | 'preparedByPersonId' | 'firstApproval'>,
+  record?: Pick<OperationalCase, 'escalatedToRoleId' | 'escalatedBecause' | 'preparedByPersonId' | 'firstApproval' | 'requests'>,
 ): AccessResource {
+  // Access spec section 10, R14: the role an open request is addressed to may view the case.
+  const requested = [...new Set((record?.requests ?? []).filter((r) => !r.done).map((r) => r.toRoleId))];
   return {
     caseId,
     caseType: facts.caseType,
@@ -114,6 +125,7 @@ export function caseAccessResource(
     ...(record?.escalatedBecause ? { escalatedBecause: record.escalatedBecause } : {}),
     ...(record?.preparedByPersonId ? { preparedByPersonId: record.preparedByPersonId } : {}),
     ...(record?.firstApproval ? { firstApproverPersonId: record.firstApproval.personId } : {}),
+    ...(requested.length ? { requestedRoleIds: requested } : {}),
   };
 }
 
@@ -126,7 +138,7 @@ export interface CaseContext {
 
 /** Everything the case page and Previous / Next need to know about one case record. */
 export function caseContext(record: OperationalCase): CaseContext {
-  const detail = getCaseDetail(record.id);
+  const detail = getCaseDetail(record.id, record);
   const facts = caseFacts(record, detail);
   const routed = routeCase(facts);
   return { detail, facts, routed, resource: caseAccessResource(record.id, facts, routed, record) };
@@ -139,7 +151,7 @@ export function hoursLeft(timeLimitAt: string, now: string): number {
 
 /** "21h left, then Controller". Null when there is no role above. */
 export function timeLeftText(hours: number, roleAboveId: RoleId | null): string {
-  const left = hours > 0 ? `${hours}h left` : 'Time limit passed';
+  const left = timeLeftWords(hours);
   return roleAboveId ? `${left}, then ${ROLES_BY_ID[roleAboveId].name}` : left;
 }
 
@@ -171,7 +183,7 @@ export function neighbours(ids: readonly string[], id: string): { previous: stri
   return { previous: i > 0 ? ids[i - 1] : null, next: i < ids.length - 1 ? ids[i + 1] : null };
 }
 
-// ---- Decision choices (generic until case types bring their own, UI-04) ----
+// ---- Decision choices (from the case type, src/domain/decide.ts) ----
 
 export interface DecisionChoice {
   /** Unique on the case: the case type's outcome id, or the generic outcome. */
@@ -185,52 +197,12 @@ export interface DecisionChoice {
   reasonRequired: boolean;
   /** Set while the choice cannot be chosen: the tag and what opens it. */
   unavailable?: { tag: string; why: string };
-  /** The case type's outcome id, passed to decide(); left out on generic choices. */
-  typeOutcomeId?: string;
-}
-
-const OUTCOME_ORDER: readonly CaseOutcome[] = ['approve', 'send-back', 'reject'];
-
-/**
- * The generic choices, in the order Approve, Send back, Reject, limited to the case type's
- * outcomes. `proposer` is who raised the case as it reads in a sentence: "the Exceptions
- * analyst" for a digital employee, "Nadia Reyes" for a person.
- */
-export function genericChoices(
-  outcomes: readonly CaseOutcome[],
-  proposer: string,
-  proposedAction: string,
-): DecisionChoice[] {
-  const Proposer = proposer.charAt(0).toUpperCase() + proposer.slice(1);
-  const all: Record<CaseOutcome, DecisionChoice> = {
-    approve: {
-      id: 'approve',
-      outcome: 'approve',
-      label: 'Approve',
-      effect: `${Proposer} carries out the proposal. ${proposedAction}`.trim(),
-      reasonRequired: false,
-    },
-    'send-back': {
-      id: 'send-back',
-      outcome: 'send-back',
-      label: 'Send back',
-      effect: `The case goes back to ${proposer} with your reason. It returns to you when it is ready.`,
-      reasonRequired: true,
-    },
-    reject: {
-      id: 'reject',
-      outcome: 'reject',
-      label: 'Reject',
-      effect: `The proposal is not carried out. The case is returned to ${proposer} with your reason.`,
-      reasonRequired: true,
-    },
-  };
-  return OUTCOME_ORDER.filter((o) => outcomes.includes(o)).map((o) => all[o]);
-}
-
-/** The outcomes the routing table allows for a case type; all three when the type is unknown. */
-export function outcomesFor(caseType: CaseFacts['caseType']): readonly CaseOutcome[] {
-  return ROUTING_ROWS.find((r) => r.caseType === caseType)?.outcomes ?? OUTCOME_ORDER;
+  /** The case type's outcome id, passed to decide(). */
+  typeOutcomeId: string;
+  /** How the outcome acts: carry out, send back or return. */
+  kind: OutcomeKind;
+  /** R8: opens only when both call-back fields are filled ("Who you spoke to", "Time of call"). */
+  callBackRequired?: true;
 }
 
 export const NO_CHOICE_LABEL = 'Choose an outcome to continue';
@@ -258,24 +230,10 @@ export function canSubmitDecision(choice: DecisionChoice | null, reason: string)
   return !choice.reasonRequired || reason.trim().length > 0;
 }
 
-/** The outcome passed to the App handler for a choice. */
-export function handlerOutcome(outcome: CaseOutcome): CaseDecisionOutcome {
-  return outcome === 'approve' ? 'approved' : outcome === 'reject' ? 'rejected' : 'sent-back';
-}
-
-/**
- * The case status after a decision (R6, A8): Reject sets Returned, Send back sets Sent back,
- * Approve sets In progress while the digital employee carries it out.
- */
-export function statusAfterDecision(decision: CaseDecisionOutcome): 'In progress' | 'Sent back' | 'Returned' {
-  if (decision === 'rejected') return 'Returned';
-  if (decision === 'sent-back') return 'Sent back';
-  return 'In progress';
-}
-
 // ---- Step line ----
 
-export type StepState = 'done' | 'current' | 'later';
+/** 'not-needed': a later step the person's choice cancelled ("Not needed · the change was rejected"). */
+export type StepState = 'done' | 'current' | 'later' | 'not-needed';
 
 export interface StepView {
   label: string;
@@ -305,6 +263,50 @@ export function stepStates(status: CaseStatusName, stepCount: 3 | 5): StepState[
   return states[status].slice(0, stepCount);
 }
 
+/** What one of a case's two later steps becomes after an outcome. */
+export interface AfterStep {
+  state: StepState;
+  label?: string;
+  detail?: string;
+}
+
+const notNeeded = (why: string): AfterStep => ({ state: 'not-needed', detail: `Not needed · ${why}` });
+const both = (step: AfterStep): readonly [AfterStep, AfterStep] => [step, step];
+const DONE: AfterStep = { state: 'done' };
+const LATER: AfterStep = { state: 'later' };
+
+/**
+ * QA: after a decision the step line shows only the steps that still apply given the choice.
+ * Outcomes left out take the states of the status they lead to (Resolved: all done; Sent back:
+ * still to come when the case returns). Every 'return' outcome on a case with later steps has an
+ * entry (caseView.test.ts checks it).
+ */
+export const AFTER_OUTCOME: Record<string, readonly [AfterStep, AfterStep]> = {
+  // Rohan 4.1: the analyst sends the post summary correction to the customs broker at the decision,
+  // so the claim is filed (step 4 done); the case is carried out until the refund arrives.
+  'file-refund-claim': [DONE, LATER],
+  'accept-declared-origin': both(notNeeded(`${S2P_STORY.po4471.entrySummary.declaredOrigin} origin was accepted`)),
+  'reject-bank-change': both(notNeeded('the change was rejected')),
+  'reject-supplier': both(notNeeded('the supplier was rejected')),
+  'reject-purchase-order': [notNeeded('the purchase order was rejected'), DONE],
+  'confirm-duplicate': [{ state: 'done', label: 'Not posted', detail: 'A duplicate' }, DONE],
+  'not-a-duplicate': [{ state: 'done', label: 'Posted', detail: 'Into the next payment proposal' }, notNeeded('the invoice was posted')],
+  // First cycle after go-live (14.1)
+  // A confirmed batch is scheduled on their due dates; nothing is paid yet.
+  'confirm-matched-batch': [{ state: 'done', detail: 'On their due dates' }, { state: 'later', detail: 'On their due dates, in the payment runs' }],
+  'accept-price-difference': [{ state: 'done', label: 'Posted' }, { state: 'later', detail: 'In the next payment proposal' }],
+  'pay-for-received': [{ state: 'done', label: 'Posted', detail: 'For the quantity received' }, { state: 'later', detail: 'In the next payment proposal' }],
+  'approve-without-po': [{ state: 'done', label: 'Posted' }, { state: 'later', detail: 'In the next payment proposal' }],
+  'reject-price-difference': both(notNeeded('the invoice was rejected')),
+  'reject-short-receipt': both(notNeeded('the invoice was rejected')),
+  'reject-without-po': both(notNeeded('the invoice was rejected')),
+  award: [DONE, LATER],
+  'reject-recommendation': both(notNeeded('the recommendation was rejected')),
+  'reject-drafts': both(notNeeded('the drafts were rejected')),
+  'approve-proposal': [DONE, LATER],
+  'reject-proposal': both({ state: 'later', detail: 'After the rebuilt proposal is approved' }),
+};
+
 /** The step line: Raised, Evidence gathered, Your decision, then the case type's two steps. */
 export function stepLine(input: {
   status: CaseStatusName;
@@ -312,18 +314,51 @@ export function stepLine(input: {
   evidenceDetail?: string;
   decidingRoleId: RoleId | null | undefined;
   laterSteps?: CaseDetail['laterSteps'];
+  /** R8: the first of two approvals is given; step 3 is done and step 4 (the second approval) is current. */
+  firstApprovalRoleId?: RoleId;
+  /**
+   * QA: a case no person decides (4.4, 4.7) names step 3 by its panel ("No decision needed yet")
+   * instead of "Your decision".
+   */
+  noDecisionLabel?: string;
+  /**
+   * QA: false for a person who can see the case but not decide it (a watcher). Step 3 then reads
+   * "Decision" and names who decides, never "Your decision".
+   */
+  viewerDecides?: boolean;
+  /** The outcome a person chose, while the case is in the state it led to (`decidedOutcome`). */
+  decidedOutcomeId?: string;
+  /** Who decided, "Elena Marsh (CFO)": a later step that said "As the AP lead decides" names them once decided. */
+  decidedByLabel?: string;
 }): StepView[] {
+  const decider = input.firstApprovalRoleId ?? input.decidingRoleId;
   const steps: Omit<StepView, 'state'>[] = [
     { label: 'Raised', detail: input.raisedDetail },
     { label: 'Evidence gathered', detail: input.evidenceDetail },
-    {
-      label: 'Your decision',
-      detail: input.decidingRoleId ? ROLES_BY_ID[input.decidingRoleId].name : undefined,
-    },
-    ...(input.laterSteps ?? []),
+    input.noDecisionLabel
+      ? { label: input.noDecisionLabel }
+      : {
+          label: input.viewerDecides === false ? 'Decision' : 'Your decision',
+          detail: decider ? (input.viewerDecides === false ? `${ROLES_BY_ID[decider].name} decides` : ROLES_BY_ID[decider].name) : undefined,
+        },
+    ...(input.laterSteps ?? []).map((s) =>
+      input.decidedOutcomeId !== undefined && input.decidedByLabel && s.detail && /^As the .+ (decides|chooses)$/.test(s.detail)
+        ? { ...s, detail: `As ${input.decidedByLabel} decided` }
+        : s,
+    ),
   ];
-  const states = stepStates(input.status, input.laterSteps ? 5 : 3);
-  return steps.map((s, i) => ({ ...s, state: states[i] }));
+  const states =
+    input.firstApprovalRoleId && input.status === 'Needs a person' && input.laterSteps
+      ? (['done', 'done', 'done', 'current', 'later'] as StepState[])
+      : stepStates(input.status, input.laterSteps ? 5 : 3);
+  const decided = input.decidedOutcomeId !== undefined;
+  // A decided case: the decision step is done whatever state the case is in now (In progress).
+  if (decided && input.status !== 'Sent back') states[2] = 'done';
+  const after = input.decidedOutcomeId ? AFTER_OUTCOME[input.decidedOutcomeId] : undefined;
+  return steps.map((s, i) => {
+    const override = after && i >= 3 ? after[i - 3] : undefined;
+    return override ? { ...s, ...override } : { ...s, state: states[i] };
+  });
 }
 
 // ---- Case types with their own outcomes (prompt R6) ----
@@ -347,14 +382,21 @@ export function caseDocuments(record: Pick<OperationalCase, 'id' | 'evidenceComp
 }
 
 /** What the case type's rules need to know about a case record. */
+/** Case types whose outcomes read the case id or its related cases (D2). */
+const NEEDS_CASE_REFS = new Set(['po-above-buyer-cap', 'sourcing-recommendation', 'draft-po-confirmation', 'payment-run-release']);
+
 export function caseTypeState(record: OperationalCase): CaseState {
+  const caseType = record.caseType ?? getCaseDetail(record.id)?.facts.caseType;
   return {
-    caseType: record.caseType ?? getCaseDetail(record.id)?.facts.caseType,
+    caseType,
     status: record.status,
     evidenceComplete: isEvidenceReceived(record),
     documentCount: caseDocuments(record).filter((d) => !d.outstanding).length,
     ...(record.secondApproval ? { secondApproverRoleId: record.secondApproval.roleId } : {}),
     ...(record.firstApproval ? { firstApproval: record.firstApproval } : {}),
+    ...(caseType && NEEDS_CASE_REFS.has(caseType) ? { caseId: record.id, relatedIds: record.relatedIds ?? [] } : FIRST_CYCLE_CASE_DEFS[record.id] ? { caseId: record.id } : {}),
+    ...(record.firstReview ? { firstReviewOf: record.firstReview.employeeId } : {}),
+    ...(record.peopleRequest?.reasonToApprove ? { approveNeedsReason: true } : {}),
   };
 }
 
@@ -364,19 +406,27 @@ const KIND_TO_OUTCOME: Record<OutcomeKind, CaseOutcome> = {
   return: 'reject',
 };
 
+/** A call-back outcome's availability apart from the call-back fields, which the card checks. */
+function availableOnceCalledBack(o: OutcomeDef, state: CaseState) {
+  return o.availableWhen({ ...state, callBack: { spokeTo: 'filled', time: '00:00' } });
+}
+
 /** The case type's own choices, in its order; unavailable ones say what opens them. */
 export function caseTypeChoices(def: CaseTypeDef, state: CaseState): DecisionChoice[] {
   return def.outcomes.flatMap((o) => {
-    const available = o.availableWhen(state);
+    const available = o.needsCallBack && !state.callBack ? availableOnceCalledBack(o, state) : o.availableWhen(state);
     if (available.hidden) return [];
     const choice: DecisionChoice = {
       id: o.id,
       typeOutcomeId: o.id,
       outcome: KIND_TO_OUTCOME[o.kind],
+      kind: o.kind,
       label: o.label,
       buttonLabel: o.buttonLabel,
       effect: o.sentence(state),
       reasonRequired: o.reasonRequired,
+      // The call-back fields are filled in on the card, so the card opens this choice itself.
+      ...(o.needsCallBack ? { callBackRequired: true as const } : {}),
       ...(available.ok ? {} : { unavailable: { tag: o.unavailableTag ?? 'Not available', why: available.why ?? '' } }),
     };
     return [choice];
@@ -386,7 +436,7 @@ export function caseTypeChoices(def: CaseTypeDef, state: CaseState): DecisionCho
 /** "S2P-6110": one above the highest numbered case id. */
 export function nextFreeCaseId(cases: readonly Pick<OperationalCase, 'id'>[]): string {
   const numbers = cases.map((c) => Number(/^S2P-(\d+)$/.exec(c.id)?.[1] ?? NaN)).filter((v) => !Number.isNaN(v));
-  return `S2P-${Math.max(0, ...numbers) + 1}`;
+  return `S2P-${String(Math.max(0, ...numbers) + 1).padStart(4, '0')}`;
 }
 
 /** The case record a decision raises: open for a person, routed by the authority table. */
@@ -457,7 +507,7 @@ export function raiseFollowOn(
   by: DecisionActor,
 ): { cases: OperationalCase[]; followOn: OperationalCase; line: string } {
   const base = followOnRecord(spec, cases, nowIso, people);
-  const who = `${people.find((p) => p.id === by.personId)?.name ?? by.personId} (${ROLES_BY_ID[by.roleId].name})`;
+  const who = `${personNameIn(people, by.personId)} (${ROLES_BY_ID[by.roleId].name})`;
   const line = `Raised from ${parentId} by ${who}.`;
   const followOn: OperationalCase = {
     ...base,
@@ -575,10 +625,174 @@ export function activityLogEntries(
     }
     return {
       ...base,
-      actor: people.find((p) => p.id === actor.personId)?.name ?? actor.personId,
+      actor: personNameIn(people, actor.personId),
       actorType: 'Person',
+      actorPersonId: actor.personId,
       actorRole: ROLES_BY_ID[actor.roleId].name,
       outcome: personOutcome,
     };
   });
+}
+
+// ---- The five case states on screen (iris-ui-ux.md, answers of 9 December 2026) ----
+
+/**
+ * The outcome a person chose on this case, while the case is still in the state it led to.
+ * Undefined for a case no person has decided (or one that has since come back to decide).
+ */
+export function decidedOutcome(c: Pick<OperationalCase, 'caseType' | 'status' | 'decidedOutcomeId' | 'firstReview'> & { id?: string }): OutcomeDef | undefined {
+  if (!c.decidedOutcomeId) return undefined;
+  const outcome = caseTypeDef(c.caseType, { firstReview: Boolean(c.firstReview), caseId: c.id })?.outcomes.find((o) => o.id === c.decidedOutcomeId);
+  return outcome && outcome.resultState === c.status ? outcome : undefined;
+}
+
+/** The five states a reader sees. The lifecycle's own names ("Sent back", "Returned") stay in code. */
+export type ScreenState = 'Needs a person' | 'Waiting on others' | 'In progress' | 'Being carried out' | 'Resolved';
+
+/** Filter order on Cases: the five states, then All. */
+export const SCREEN_STATES: readonly ScreenState[] = ['Needs a person', 'Waiting on others', 'In progress', 'Being carried out', 'Resolved'];
+
+/** Helper lines under the Cases filters. */
+export const SCREEN_STATE_HELP: Partial<Record<ScreenState, string>> = {
+  'Waiting on others': 'A person asked for something before deciding. The case comes back to them when it arrives, or on the date shown.',
+  'Being carried out': 'A person has decided. The work that follows is under way.',
+};
+
+/** amber: a person is needed; amber-soft: waiting on others, never red; primary-soft: being carried out. */
+export type ScreenTone = 'amber' | 'neutral' | 'amber-soft' | 'primary-soft' | 'ok';
+
+export const SCREEN_STATE_TONE: Record<ScreenState, ScreenTone> = {
+  'Needs a person': 'amber',
+  'In progress': 'neutral',
+  'Waiting on others': 'amber-soft',
+  'Being carried out': 'primary-soft',
+  Resolved: 'ok',
+};
+
+/** The chip class and dot class of each tone (shared classes in src/index.css). */
+export const SCREEN_TONE_CHIP: Record<ScreenTone, string> = {
+  amber: 'wc-chip wc-chip-amber',
+  neutral: 'wc-chip wc-chip-neutral',
+  'amber-soft': 'wc-chip wc-chip-amber-soft',
+  'primary-soft': 'wc-chip wc-chip-primary',
+  ok: 'wc-chip wc-chip-ok',
+};
+export const SCREEN_TONE_DOT: Record<ScreenTone, string> = {
+  amber: 'wc-dot wc-dot-amber',
+  neutral: 'wc-dot',
+  'amber-soft': 'wc-dot wc-dot-amber',
+  'primary-soft': 'wc-dot wc-dot-primary',
+  ok: 'wc-dot wc-dot-ok',
+};
+
+export interface CaseScreenState {
+  state: ScreenState;
+  /** "Unclaimed", "Decided: supplier rejected · closed", "Waiting on Kestrel Components for a bank call-back · back by Tue 24 Nov". */
+  text: string;
+  tone: ScreenTone;
+}
+
+/** True when a later step remains that the chosen outcome did not cancel. */
+export function laterStepRemains(outcomeId: string, status: CaseStatusName): boolean {
+  const after = AFTER_OUTCOME[outcomeId];
+  if (after) return after.some((s) => s.state === 'later' || s.state === 'current');
+  return status === 'In progress' || status === 'Waiting for refund';
+}
+
+/** The checks rows as they read now: once an outcome is chosen, a row's `after` entry replaces or removes it. */
+export function checkRowsAfter(rows: readonly CaseCheckRow[], outcomeId: string | undefined): CaseCheckRow[] {
+  return rows.flatMap((row) => {
+    if (!outcomeId || !row.after || !(outcomeId in row.after)) return [row];
+    const next = row.after[outcomeId];
+    return next ? [{ ...row, ...next }] : [];
+  });
+}
+
+/** "Tue 24 Nov" for an ISO local time. */
+function shortDay(iso: string): string {
+  return new Date(`${iso.slice(0, 16)}:00Z`)
+    .toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
+    .replace(',', '');
+}
+
+type ScreenStateCase = Pick<OperationalCase, 'status' | 'caseType' | 'decidedOutcomeId' | 'firstReview' | 'claimedBy' | 'returnsAt'> &
+  Partial<Pick<OperationalCase, 'enablement' | 'needsDecision'>> & { id?: string };
+
+/** The words an information item shows in place of a state: it is not a case to decide. */
+export const FOR_INFORMATION_TEXT = 'For your information';
+/** Who decides an information item: nobody. */
+export const FOR_INFORMATION_DECIDES = 'Nobody: for your information only';
+
+/**
+ * QA item 4: an information item (the notice that a digital employee was disabled, Kiran 14.3
+ * point 7) is not a case to decide. On screen it has nothing more to do, so it reads "For your
+ * information" under Resolved (Iris's five states), never "In progress".
+ */
+export function isInformationItem(c: Partial<Pick<OperationalCase, 'enablement' | 'needsDecision'>>): boolean {
+  return c.enablement?.kind === 'disabled-notice' && c.needsDecision === false;
+}
+
+/**
+ * THE mapping from the lifecycle's states to the five on screen, used by the case header, the
+ * Decision panel, the Cases row and filter, Inbox, Home, Brief and Ask. `viewerId` turns the
+ * viewer's own claim into "Claimed by you"; `people` names other claimers.
+ */
+export function caseScreenState(
+  c: ScreenStateCase,
+  opts: { viewerId?: string; people?: readonly NamedPerson[] } = {},
+): CaseScreenState {
+  const make = (state: ScreenState, text: string): CaseScreenState => ({ state, text, tone: SCREEN_STATE_TONE[state] });
+  if (isInformationItem(c)) return { state: 'Resolved', text: FOR_INFORMATION_TEXT, tone: 'neutral' };
+  if (c.status === 'Needs a person') {
+    const claimer = c.claimedBy?.personId;
+    if (!claimer) return make('Needs a person', 'Unclaimed');
+    if (claimer === opts.viewerId) return make('Needs a person', 'Claimed by you');
+    return make('Needs a person', `Claimed by ${opts.people?.find((p) => p.id === claimer)?.name ?? claimer}`);
+  }
+  const outcome = decidedOutcome(c);
+  if (c.status === 'Sent back') {
+    const waiting = outcome ? OUTCOME_ON_SCREEN[outcome.id]?.waitingOn : undefined;
+    const head = waiting ? `Waiting on ${waiting.who} for ${waiting.what}` : 'Waiting on others';
+    return make('Waiting on others', c.returnsAt ? `${head} · back by ${shortDay(c.returnsAt)}` : head);
+  }
+  // A decision the record does not name (a set-up request decided elsewhere): its type's own words.
+  const typeOutcome =
+    outcome ??
+    (c.status === 'Returned'
+      ? caseTypeDef(c.caseType, { firstReview: Boolean(c.firstReview), caseId: c.id })?.outcomes.find((o) => o.kind === 'return')
+      : undefined);
+  if (typeOutcome) {
+    const words = OUTCOME_ON_SCREEN[typeOutcome.id];
+    const what = words?.what ?? 'not approved';
+    if (laterStepRemains(typeOutcome.id, c.status) && (words?.next || words?.by)) {
+      return make('Being carried out', `Decided: ${what} · ${words.next ?? `${words.by} is carrying it out`}`);
+    }
+    return make('Resolved', `Decided: ${what} · closed`);
+  }
+  if (c.status === 'Waiting for refund') return make('Being carried out', 'Waiting for refund');
+  if (c.status === 'In progress') return make('In progress', 'In progress');
+  if (c.status === 'Returned') return make('Resolved', 'Decided: not approved · closed');
+  return make('Resolved', 'Resolved');
+}
+
+/** The Cases filter counts over the five states, and All. Unlisted history cases are left out. */
+export function screenStateCounts(cases: readonly (ScreenStateCase & Pick<OperationalCase, 'listed'>)[]): Record<ScreenState | 'All', number> {
+  const listed = cases.filter((c) => c.listed !== false);
+  const counts = { 'Needs a person': 0, 'Waiting on others': 0, 'In progress': 0, 'Being carried out': 0, Resolved: 0, All: listed.length };
+  for (const c of listed) counts[caseScreenState(c).state] += 1;
+  return counts;
+}
+
+/**
+ * PR 17: a header chip must be true now. Once a person has chosen an outcome, the chips are the
+ * case type's entry for that outcome (`businessDatesAfter`); with no entry, every chip is removed,
+ * so a chip naming a deadline for the decision goes once it is decided.
+ */
+export function businessDatesShown(
+  detail: Pick<CaseDetail, 'businessDates' | 'businessDatesAfter'> | undefined,
+  record: Pick<OperationalCase, 'caseType' | 'status' | 'decidedOutcomeId' | 'firstReview'>,
+): { text: string; tone: 'neutral' | 'amber' | 'ok' | 'bad' }[] {
+  const outcome = decidedOutcome(record);
+  const chips = outcome ? (detail?.businessDatesAfter?.[outcome.id] ?? []) : (detail?.businessDates ?? []);
+  return chips.map((c) => (typeof c === 'string' ? { text: c, tone: 'neutral' as const } : c));
 }

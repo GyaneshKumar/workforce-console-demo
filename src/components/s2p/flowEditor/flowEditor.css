@@ -1,0 +1,1708 @@
+/*
+ * Flow editor. Every React Flow default is restyled to the Porcelain and cobalt tokens
+ * (src/styles/tokens.css); only @xyflow/react/dist/base.css (layout essentials) is loaded.
+ */
+
+/* ---------- The workspace: the editor fills the window (lead review, 9 December) ---------- */
+.fe-workspace-layer {
+  position: fixed;
+  inset: 0;
+  /* Over the console (its drawers use 40), under the guided tour (50). */
+  z-index: 45;
+  background: var(--wc-ground);
+}
+.fe-root {
+  --fe-objects-w: 264px;
+  --fe-rail-w: 48px;
+  /* Keep in step with PROPERTIES_PANEL_W in FlowEditor.tsx. */
+  --fe-properties-w: 340px;
+  --fe-topbar-h: 56px;
+  --fe-slide-ms: 160ms;
+  position: relative;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  color: var(--wc-ink);
+}
+.fe-topbar {
+  flex: none;
+  height: var(--fe-topbar-h);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 12px 0 16px;
+  background: var(--wc-card);
+  border-bottom: 1px solid var(--wc-line);
+  position: relative;
+  z-index: 35;
+}
+.fe-topbar-heading {
+  /* A fixed width, so the toolbar does not move when the save state changes. */
+  flex: 0 1 300px;
+  min-width: 0;
+}
+.fe-topbar-title {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fe-topbar-kicker,
+.fe-topbar-line {
+  flex: none;
+}
+.fe-topbar-sub {
+  margin-top: 1px;
+  display: flex;
+  align-items: center;
+  gap: 0 4px;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--wc-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fe-toolbar-wrap {
+  flex: 1;
+  min-width: 0;
+}
+.fe-close-btn {
+  flex: none;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px 0 8px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--wc-ink);
+  cursor: pointer;
+  border-left: 0;
+}
+@media (max-width: 1279px) {
+  .fe-close-btn {
+    width: 32px;
+    padding: 0;
+    justify-content: center;
+  }
+  .fe-close-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .fe-topbar {
+    gap: 12px;
+  }
+  .fe-topbar-heading {
+    flex-basis: 208px;
+  }
+  .fe-topbar-kicker {
+    display: none;
+  }
+}
+.fe-close-btn:hover {
+  background: var(--wc-hover);
+}
+.fe-close-btn:focus-visible {
+  outline: 2px solid var(--wc-primary);
+  outline-offset: 1px;
+}
+.fe-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+.fe-narrow-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* ---------- Toolbar ---------- */
+.fe-toolbar {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+.fe-toolbar-tools {
+  display: flex;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+}
+.fe-toolbar-right {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.fe-toolbar[data-density='tight'] .fe-toolbar-right {
+  gap: 8px;
+}
+.fe-tb-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--wc-ink);
+  background: transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.fe-tb-btn:hover:not(:disabled) {
+  background: var(--wc-hover);
+}
+.fe-tb-btn:disabled {
+  color: var(--wc-muted);
+  opacity: 0.55;
+  cursor: default;
+}
+.fe-tb-btn.is-on {
+  background: var(--wc-primary-soft);
+  color: var(--wc-primary);
+}
+.fe-tb-btn:focus-visible,
+.fe-icon-btn:focus-visible,
+.fe-obj:focus-visible,
+.fe-menu-item:focus-visible,
+.fe-floating-bar button:focus-visible {
+  outline: 2px solid var(--wc-primary);
+  outline-offset: 1px;
+}
+.fe-tb-icon {
+  width: 32px;
+  padding: 0;
+  justify-content: center;
+}
+.fe-tb-sep {
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: var(--wc-line);
+}
+.fe-segment {
+  display: inline-flex;
+  gap: 4px;
+}
+.fe-zoom-pct {
+  min-width: 34px;
+  text-align: center;
+}
+.fe-save-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--wc-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  vertical-align: bottom;
+}
+.fe-save-status.is-saved svg {
+  color: var(--wc-ok);
+}
+.fe-spin {
+  animation: fe-spin 900ms linear infinite;
+}
+@keyframes fe-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+/* Tooltips that name the action ("Undo: move 3 objects"). */
+.fe-tb-btn[data-tip]:hover::after,
+.fe-tb-btn[data-tip]:focus-visible::after,
+.fe-tb-action[data-tip]:hover::after,
+.fe-tb-action[data-tip]:focus-visible::after,
+.fe-save-status[data-tip]:hover::after,
+.fe-save-status[data-tip]:focus-visible::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: var(--wc-ink);
+  color: var(--wc-card);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 4px 14px var(--wc-shadow-color);
+}
+.fe-menu {
+  position: relative;
+}
+.fe-menu-list {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 50;
+  min-width: 180px;
+  padding: 5px;
+  background: var(--wc-card);
+  border: 1px solid var(--wc-line);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px var(--wc-shadow-color);
+}
+.fe-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.fe-menu-item:hover {
+  background: var(--wc-primary-soft);
+}
+.fe-menu-item.is-checked {
+  color: var(--wc-primary);
+  font-weight: 600;
+}
+.fe-menu-hint {
+  font-size: 12px;
+  color: var(--wc-muted);
+}
+
+/* ---------- Zones: "Objects" docked left, the canvas takes the rest ---------- */
+.fe-work {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+
+.fe-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 14px 10px 16px;
+}
+.fe-panel-title {
+  font-size: 16px;
+  font-weight: 600;
+}
+.fe-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  color: var(--wc-muted);
+  cursor: pointer;
+}
+.fe-icon-btn:hover {
+  background: var(--wc-hover);
+  color: var(--wc-ink);
+}
+
+/* ---------- Objects ---------- */
+.fe-objects {
+  width: var(--fe-objects-w);
+  flex-shrink: 0;
+  transition: width var(--fe-slide-ms) ease;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--wc-card);
+  border-right: 1px solid var(--wc-line);
+  overflow: hidden;
+  position: relative;
+  z-index: 10;
+}
+.fe-objects.is-collapsed {
+  width: var(--fe-rail-w);
+  align-items: center;
+  padding-top: 8px;
+}
+.fe-rail-expand {
+  flex: none;
+  width: 32px;
+  height: 32px;
+}
+.fe-rail-list {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: 0 0 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.fe-rail-list::-webkit-scrollbar {
+  display: none;
+}
+.fe-rail-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 0;
+  width: 100%;
+}
+.fe-rail-group + .fe-rail-group {
+  border-top: 1px solid var(--wc-line);
+}
+.fe-rail-item.fe-obj-icon {
+  width: 32px;
+  height: 32px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  transition: border-color 120ms ease, box-shadow 120ms ease, transform 120ms ease;
+}
+.fe-rail-item.fe-obj-icon:hover {
+  border-color: var(--wc-primary);
+  box-shadow: 0 0 0 3px var(--wc-primary-soft);
+}
+.fe-rail-item:focus-visible {
+  outline: 2px solid var(--wc-primary);
+  outline-offset: 2px;
+}
+.fe-rail-tip {
+  position: fixed;
+  z-index: 60;
+  transform: translateY(-50%);
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: var(--wc-ink);
+  color: var(--wc-card);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 4px 14px var(--wc-shadow-color);
+}
+.fe-search {
+  margin: 0 14px 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--wc-input-line);
+  border-radius: var(--wc-radius-control);
+  color: var(--wc-muted);
+}
+.fe-search:focus-within {
+  border-color: var(--wc-primary);
+  box-shadow: 0 0 0 3px var(--wc-primary-soft);
+}
+.fe-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-size: 13.5px;
+  color: var(--wc-ink);
+}
+.fe-objects-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 8px 12px;
+}
+.fe-objects-empty {
+  padding: 8px;
+  font-size: 13px;
+  color: var(--wc-muted);
+}
+.fe-obj-group {
+  padding-top: 8px;
+}
+.fe-obj-group.is-muted {
+  margin-top: 8px;
+  border-top: 1px solid var(--wc-line);
+}
+.fe-obj-group-head {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--wc-muted);
+}
+.fe-obj {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  text-align: left;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.fe-obj:hover {
+  background: var(--wc-ground);
+  border-color: var(--wc-line);
+}
+.fe-obj:active {
+  cursor: grabbing;
+}
+.fe-obj.is-disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.fe-obj.is-disabled:hover {
+  background: transparent;
+  border-color: transparent;
+}
+.fe-obj-icon {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--wc-card);
+  border: 1px solid var(--wc-line-strong);
+  color: var(--wc-ink);
+}
+.fe-obj-initials {
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.fe-obj-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.fe-obj-name {
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+.fe-obj-line {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--wc-muted);
+}
+
+/* ---------- Properties: docked right while something is selected (or pinned) ----------
+ * Polish round A: the panels push the canvas, never cover it. "Properties" takes its width from
+ * the layout over 160 ms (its content keeps the full width, so it does not reflow while it
+ * slides); the canvas is the rest, and FlowCanvas keeps the point under the pointer or the
+ * centre still while it narrows. */
+.fe-properties {
+  position: relative;
+  flex: none;
+  z-index: 30;
+  width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--wc-card);
+  border-left: 0 solid var(--wc-line);
+  visibility: hidden;
+  transition: width var(--fe-slide-ms) ease, visibility 0s linear var(--fe-slide-ms);
+}
+.fe-properties.is-open {
+  width: var(--fe-properties-w);
+  border-left-width: 1px;
+  visibility: visible;
+  transition: width var(--fe-slide-ms) ease, visibility 0s;
+}
+.fe-properties > * {
+  width: calc(var(--fe-properties-w) - 1px);
+  flex-shrink: 0;
+}
+.fe-properties-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.fe-properties .fe-icon-btn.is-on {
+  color: var(--wc-primary);
+  background: var(--wc-primary-soft);
+}
+@media (prefers-reduced-motion: reduce) {
+  .fe-root {
+    --fe-slide-ms: 0ms;
+  }
+}
+
+/* ---------- Canvas ---------- */
+.fe-canvas {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--wc-ground);
+}
+/* Focus parks on the canvas itself (after "?" or "Search objects"); the boxes show their own focus. */
+.fe-canvas:focus {
+  outline: none;
+}
+/* The cue that more of the flow lies past an edge: a soft fade of the ground colour. */
+.fe-edge-fade {
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+.fe-edge-fade.is-on {
+  opacity: 1;
+}
+.fe-edge-fade.is-left,
+.fe-edge-fade.is-right {
+  top: 0;
+  bottom: 0;
+  width: 72px;
+}
+.fe-edge-fade.is-top,
+.fe-edge-fade.is-bottom {
+  left: 0;
+  right: 0;
+  height: 40px;
+}
+.fe-edge-fade.is-left {
+  left: 0;
+  background: linear-gradient(to right, var(--wc-ground) 12%, transparent);
+}
+.fe-edge-fade.is-right {
+  right: 0;
+  background: linear-gradient(to left, var(--wc-ground) 12%, transparent);
+}
+.fe-edge-fade.is-top {
+  top: 0;
+  background: linear-gradient(to bottom, var(--wc-ground), transparent);
+}
+.fe-edge-fade.is-bottom {
+  bottom: 0;
+  background: linear-gradient(to top, var(--wc-ground), transparent);
+}
+/* No browser text selection while a pointer gesture is active in the editor (useEditorFocus.ts). */
+html.fe-no-select,
+html.fe-no-select * {
+  -webkit-user-select: none !important;
+  user-select: none !important;
+}
+.fe-markers {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+.fe-canvas .react-flow {
+  --xy-background-pattern-dots-color-default: var(--wc-line-strong);
+  background: var(--wc-ground);
+}
+.fe-canvas .react-flow__pane {
+  cursor: default;
+}
+.fe-canvas.is-pan-tool .react-flow__pane {
+  cursor: grab;
+}
+.fe-canvas .react-flow__pane.dragging {
+  cursor: grabbing;
+}
+.fe-canvas .react-flow__selection {
+  background: rgba(34, 64, 196, 0.06);
+  border: 1px solid var(--wc-primary);
+  border-radius: 4px;
+}
+.fe-canvas .react-flow__nodesselection-rect {
+  display: none;
+}
+/* The attribution the licence asks for: small, under the minimap. */
+.fe-canvas .react-flow__panel.react-flow__attribution {
+  margin: 0;
+  right: 16px;
+  bottom: 1px;
+  padding: 0 2px;
+  background: transparent;
+  font-size: 9px;
+  line-height: 14px;
+  opacity: 0.5;
+}
+.fe-canvas .react-flow__attribution a {
+  color: var(--wc-muted);
+}
+
+/* Nodes: the wrapper is invisible; the box draws itself. */
+.fe-canvas .react-flow__node {
+  border-radius: 12px;
+}
+.fe-canvas .react-flow__node:focus-visible {
+  outline: none;
+}
+.fe-canvas .react-flow__node:focus-visible .fe-box {
+  box-shadow: 0 0 0 3px var(--wc-primary-soft), 0 0 0 4px var(--wc-primary);
+}
+.fe-canvas .react-flow__node.dragging .fe-box {
+  box-shadow: 0 12px 28px rgba(20, 26, 42, 0.14), 0 2px 6px rgba(20, 26, 42, 0.06);
+  cursor: grabbing;
+}
+
+/* ---------- Box ---------- */
+.fe-box {
+  position: relative;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  background: var(--wc-card);
+  border: 1px solid var(--wc-line-strong);
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(20, 26, 42, 0.05);
+  transition: box-shadow 140ms ease, border-color 140ms ease, opacity 140ms ease;
+  cursor: grab;
+}
+.fe-box:hover {
+  border-color: var(--wc-muted);
+}
+.fe-box-digital {
+  border-width: 1.5px;
+  border-color: var(--wc-ink);
+}
+.fe-box.is-selected {
+  border-color: var(--wc-primary);
+  box-shadow: 0 0 0 3px var(--wc-primary-soft);
+}
+.fe-box.has-errors {
+  border-color: var(--wc-bad);
+}
+.fe-box.is-ghost {
+  opacity: 0.45;
+  border-style: dashed;
+}
+.fe-box.is-entering {
+  animation: fe-box-settle 120ms ease-out;
+}
+@keyframes fe-box-settle {
+  from {
+    transform: scale(1.03);
+    box-shadow: 0 14px 30px rgba(20, 26, 42, 0.16);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+.fe-box-body {
+  position: relative;
+  padding: 11px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.fe-box-kicker {
+  /* Polish round A: read at 75 to 82%, so sizes are set for that (12 px is 9.8 px at 82%). */
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--wc-muted);
+  overflow-wrap: anywhere;
+}
+.fe-box-title {
+  /* At least 13 px on screen at 82%. */
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.28;
+  overflow-wrap: anywhere;
+}
+.fe-box-title-input {
+  width: 100%;
+  resize: none;
+  border: 0;
+  outline: 0;
+  padding: 0;
+  margin: 0;
+  background: var(--wc-primary-soft);
+  border-radius: 4px;
+  box-shadow: 0 0 0 3px var(--wc-primary-soft);
+  font-family: inherit;
+  color: var(--wc-ink);
+  field-sizing: content;
+  cursor: text;
+}
+.fe-box-subline {
+  font-size: 13.5px;
+  line-height: 1.35;
+  color: var(--wc-muted);
+  overflow-wrap: anywhere;
+}
+.fe-box.is-compact .fe-box-body {
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+.fe-box-badge {
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--wc-bad);
+  color: var(--wc-card);
+  font-size: 12px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 0 2px var(--wc-card);
+}
+
+/* Decision: pointed ends drawn by an SVG behind the text. */
+.fe-box-decision {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
+}
+.fe-box-decision:hover {
+  border: 0;
+}
+.fe-box-shape {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.fe-box-shape polygon {
+  fill: var(--wc-card);
+  stroke: var(--wc-line-strong);
+  stroke-width: 1px;
+  stroke-linejoin: round;
+  transition: stroke 140ms ease;
+}
+.fe-box-decision:hover .fe-box-shape polygon {
+  stroke: var(--wc-muted);
+}
+.fe-box-decision.is-selected {
+  box-shadow: none;
+}
+.fe-box-decision.is-selected .fe-box-shape polygon {
+  stroke: var(--wc-primary);
+  stroke-width: 1.5px;
+  filter: drop-shadow(0 0 3px var(--wc-primary-soft)) drop-shadow(0 0 2px var(--wc-primary-soft));
+}
+.fe-box-decision.has-errors .fe-box-shape polygon {
+  stroke: var(--wc-bad);
+}
+.fe-box-decision .fe-box-body {
+  padding-left: 30px;
+  padding-right: 30px;
+}
+.react-flow__node.dragging .fe-box-decision {
+  box-shadow: none;
+}
+.react-flow__node.dragging .fe-box-decision .fe-box-shape polygon {
+  filter: drop-shadow(0 10px 14px rgba(20, 26, 42, 0.14));
+}
+
+/* Start and End */
+.fe-box-pill {
+  border-radius: 999px;
+  background: var(--wc-ink);
+  border-color: var(--wc-ink);
+  color: var(--wc-card);
+  align-items: center;
+}
+.fe-box-pill .fe-box-body {
+  padding: 8px 18px;
+  align-items: center;
+}
+.fe-box-pill .fe-box-title {
+  font-size: 15px;
+}
+.fe-box-pill.is-selected {
+  box-shadow: 0 0 0 3px var(--wc-primary-soft), 0 0 0 4px var(--wc-primary);
+}
+
+/* ---------- Handles (four sides; shown on hover, selection, and while connecting) ---------- */
+.fe-canvas .react-flow__handle.fe-handle {
+  width: 2px;
+  height: 2px;
+  min-width: 0;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.fe-canvas .react-flow__handle.fe-handle::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  background: var(--wc-card);
+  border: 1.5px solid var(--wc-primary);
+  transition: transform 120ms ease, background-color 120ms ease;
+}
+.fe-canvas .react-flow__handle.fe-handle::before {
+  /* A larger invisible hit area. */
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 22px;
+  height: 22px;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+}
+.fe-canvas .react-flow__handle.fe-handle:hover::after {
+  background: var(--wc-primary);
+  transform: translate(-50%, -50%) scale(1.25);
+}
+.fe-canvas .react-flow__handle.fe-handle-target {
+  pointer-events: none;
+}
+.fe-canvas .react-flow__handle-top.fe-handle {
+  top: 0;
+}
+.fe-canvas .react-flow__handle-bottom.fe-handle {
+  bottom: 0;
+  top: auto;
+}
+.fe-canvas .react-flow__handle-left.fe-handle {
+  left: 0;
+}
+.fe-canvas .react-flow__handle-right.fe-handle {
+  right: 0;
+  left: auto;
+}
+.fe-canvas .react-flow__node:hover .fe-handle,
+.fe-canvas .react-flow__node.selected .fe-handle,
+.fe-canvas .react-flow.is-connecting .fe-handle,
+.fe-canvas .react-flow__handle.connectingfrom,
+.fe-canvas .react-flow__handle.connectingto {
+  opacity: 1;
+}
+.fe-canvas .react-flow__node.dragging .fe-handle {
+  opacity: 0;
+}
+
+/* ---------- Resize controls: four corner squares and four sides ---------- */
+.fe-canvas .react-flow__resize-control.handle.fe-resize-corner {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: var(--wc-card);
+  border: 1.5px solid var(--wc-primary);
+  z-index: 2;
+}
+.fe-canvas .react-flow__resize-control.line.fe-resize-line {
+  border-color: transparent;
+  z-index: 1;
+}
+.fe-canvas .react-flow__resize-control.line.fe-resize-line-left,
+.fe-canvas .react-flow__resize-control.line.fe-resize-line-right {
+  width: 8px;
+  border-width: 0;
+}
+.fe-canvas .react-flow__resize-control.line.fe-resize-line-top,
+.fe-canvas .react-flow__resize-control.line.fe-resize-line-bottom {
+  height: 8px;
+  border-width: 0;
+}
+
+/* ---------- Connectors ---------- */
+.fe-canvas .react-flow__edge-path.fe-edge-path {
+  stroke: var(--wc-edge);
+  stroke-width: 1.5px;
+  fill: none;
+  transition: stroke 120ms ease, stroke-width 120ms ease;
+}
+.fe-canvas .fe-edge-path.is-dashed {
+  stroke-dasharray: 6 5;
+}
+.fe-canvas .react-flow__edge:hover .fe-edge-path,
+.fe-canvas .fe-edge-path.is-active {
+  stroke: var(--wc-primary);
+  stroke-width: 2px;
+  marker-end: url(#fe-arrow-active);
+}
+.fe-canvas .fe-edge-path.is-insert-target {
+  stroke-width: 3px;
+}
+.fe-canvas .react-flow__edge:focus-visible {
+  outline: none;
+}
+.fe-canvas .react-flow__edge:focus-visible .fe-edge-path {
+  stroke: var(--wc-primary);
+  stroke-width: 2px;
+}
+.fe-canvas .react-flow__connection-path {
+  stroke: var(--wc-primary);
+  stroke-width: 2px;
+  stroke-dasharray: 5 4;
+}
+.fe-edge-label {
+  position: absolute;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--wc-ground);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--wc-ink);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.fe-edge-label.is-active {
+  color: var(--wc-primary);
+}
+
+/* ---------- Alignment guides ---------- */
+.fe-guide {
+  position: absolute;
+  background: var(--wc-primary);
+  pointer-events: none;
+  z-index: 1000;
+}
+
+/* ---------- Floating bar above the selection ---------- */
+.fe-floating-bar {
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--wc-ink);
+  box-shadow: 0 8px 22px rgba(20, 26, 42, 0.22);
+}
+.fe-floating-bar button {
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--wc-card);
+  cursor: pointer;
+}
+.fe-floating-bar button:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+/* ---------- Object being dragged in from "Objects" ---------- */
+.fe-drag-preview {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 1000;
+  pointer-events: none;
+  will-change: transform;
+  transition: opacity 120ms ease;
+}
+body.fe-dragging-object .fe-floating-bar {
+  display: none;
+}
+.fe-drag-preview.is-inserting .fe-box {
+  opacity: 0.88;
+}
+.fe-drag-preview.is-faded {
+  opacity: 0.4;
+}
+.fe-drag-preview-inner {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: center;
+}
+.fe-drag-preview .fe-box {
+  box-shadow: 0 16px 34px rgba(20, 26, 42, 0.18), 0 2px 6px rgba(20, 26, 42, 0.08);
+}
+.fe-drag-preview .fe-box-decision {
+  box-shadow: none;
+}
+.fe-drag-preview .fe-box-decision .fe-box-shape polygon {
+  filter: drop-shadow(0 12px 16px rgba(20, 26, 42, 0.16));
+}
+.fe-drag-preview-caption {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, 40px);
+  margin-top: 24px;
+  padding: 4px 9px;
+  border-radius: 7px;
+  background: var(--wc-primary);
+  color: var(--wc-card);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+body.fe-dragging-object,
+body.fe-dragging-object * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+
+/* ---------- FE-04 / FE-05: arrange, minimap, keyboard, states ---------- */
+
+/* The toolbar keeps one line: FlowToolbar picks a density by its own width (data-density). */
+.fe-toolbar:not([data-density='full']) .fe-toolbar-tools > .fe-tb-btn,
+.fe-toolbar:not([data-density='full']) .fe-segment > .fe-tb-btn {
+  width: 32px;
+  padding: 0;
+  justify-content: center;
+}
+.fe-toolbar:not([data-density='full']) .fe-menu > .fe-tb-btn {
+  gap: 2px;
+  padding: 0 6px 0 8px;
+}
+.fe-toolbar:not([data-density='full']) .fe-tb-sep {
+  margin: 0 3px;
+}
+.fe-tb-glyph {
+  flex-shrink: 0;
+  color: var(--wc-muted);
+}
+.fe-tb-btn.is-on .fe-tb-glyph {
+  color: var(--wc-primary);
+}
+.fe-tb-btn:disabled .fe-tb-glyph {
+  color: inherit;
+}
+.fe-menu-list.is-right {
+  left: auto;
+  right: 0;
+}
+.fe-menu-divider {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--wc-line);
+}
+.fe-menu-item.is-disabled {
+  color: var(--wc-muted);
+  opacity: 0.6;
+  cursor: default;
+}
+.fe-menu-item.is-disabled:hover {
+  background: transparent;
+}
+.fe-menu-item:focus-visible {
+  background: var(--wc-primary-soft);
+}
+
+/* The floating bar's "Align" menu: a dark button, a light list. */
+.fe-floating-bar .fe-menu {
+  display: inline-flex;
+}
+.fe-floating-bar .fe-bar-menu-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.fe-floating-bar .fe-menu-list {
+  top: calc(100% + 8px);
+}
+.fe-floating-bar .fe-menu-list button {
+  color: var(--wc-ink);
+  font-weight: 400;
+  border-radius: 7px;
+}
+.fe-floating-bar .fe-menu-list button:hover {
+  background: var(--wc-primary-soft);
+}
+.fe-floating-bar .fe-menu-list .is-disabled,
+.fe-floating-bar .fe-menu-list .is-disabled:hover {
+  color: var(--wc-muted);
+  background: transparent;
+}
+
+/* Minimap: 160 by 104, 16 px from the bottom right of the canvas (the panels push the canvas). */
+.fe-canvas .react-flow__panel.fe-minimap {
+  --fe-mm-mask: rgba(246, 247, 249, 0.72);
+  margin: 0;
+  right: 16px;
+  bottom: 16px;
+  z-index: 7;
+  border: 1px solid var(--wc-line);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 4px 14px var(--wc-shadow-color);
+  background: var(--wc-card);
+}
+.fe-canvas .fe-minimap svg {
+  display: block;
+  cursor: grab;
+}
+.fe-canvas .fe-minimap svg:active {
+  cursor: grabbing;
+}
+.fe-minimap .react-flow__minimap-mask {
+  rx: 4px;
+}
+.fe-minimap .fe-mm-step {
+  fill: var(--wc-line-strong);
+}
+.fe-minimap .fe-mm-approval {
+  fill: var(--wc-line-strong);
+}
+.fe-minimap .fe-mm-decision {
+  fill: var(--wc-muted);
+  fill-opacity: 0.55;
+}
+.fe-minimap .fe-mm-digital {
+  fill: var(--wc-ink);
+  fill-opacity: 0.4;
+}
+.fe-minimap .fe-mm-pill {
+  fill: var(--wc-ink);
+}
+.fe-minimap .fe-mm-ghost {
+  fill: var(--wc-line);
+}
+.fe-minimap .is-selected {
+  fill: var(--wc-primary);
+  fill-opacity: 1;
+}
+.fe-minimap .has-errors {
+  fill: var(--wc-bad);
+  fill-opacity: 1;
+}
+
+/* Empty stage and load failure: centred on the canvas, the canvas stays droppable around the card. */
+.fe-empty {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.fe-empty-card {
+  pointer-events: auto;
+  max-width: 420px;
+  padding: 24px 28px;
+  text-align: center;
+  background: var(--wc-card);
+  border: 1px dashed var(--wc-line-strong);
+  border-radius: var(--wc-radius-card);
+  box-shadow: 0 6px 24px var(--wc-shadow-color);
+}
+.fe-empty-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--wc-ink);
+}
+.fe-empty-line {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--wc-muted);
+}
+.fe-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+.fe-empty-btn {
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.fe-empty-btn:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.fe-load-failed {
+  background: rgba(246, 247, 249, 0.86);
+  pointer-events: auto;
+}
+.fe-load-failed .fe-empty-card {
+  border-style: solid;
+  border-color: var(--wc-bad);
+}
+.fe-load-failed-icon {
+  margin: 0 auto 8px;
+  color: var(--wc-bad);
+}
+
+/* Toast: "Arranged left to right · Undo", bottom left of the canvas, clear of the minimap. */
+.fe-toast {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  z-index: 8;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 14px;
+  font-size: 13px;
+  color: var(--wc-card);
+  background: var(--wc-ink);
+  border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(20, 26, 42, 0.22);
+  white-space: nowrap;
+  animation: fe-toast-in 180ms ease-out;
+}
+@keyframes fe-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.fe-toast-dot {
+  opacity: 0.6;
+}
+.fe-toast-undo {
+  font-weight: 600;
+  color: var(--wc-card);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.fe-toast-close {
+  display: inline-flex;
+  padding: 4px;
+  border-radius: 6px;
+  color: var(--wc-card);
+  opacity: 0.7;
+  cursor: pointer;
+}
+.fe-toast-close:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.14);
+}
+.fe-toast-undo:focus-visible,
+.fe-toast-close:focus-visible {
+  outline: 2px solid var(--wc-primary-soft);
+  outline-offset: 2px;
+}
+
+/* Connectors reached with Tab show their focus. */
+.fe-canvas .react-flow__edge:focus-visible {
+  outline: none;
+}
+.fe-canvas .react-flow__edge:focus-visible .react-flow__edge-path {
+  stroke: var(--wc-primary);
+  stroke-width: 2.5px;
+}
+
+/* Shortcut list */
+.fe-dialog-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--wc-overlay-scrim);
+}
+.fe-dialog {
+  width: min(760px, 100%);
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  background: var(--wc-card);
+  border-radius: var(--wc-radius-card);
+  box-shadow: 0 24px 60px rgba(20, 26, 42, 0.24);
+}
+.fe-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px 8px;
+}
+.fe-dialog-title {
+  font-size: 17px;
+  font-weight: 600;
+}
+.fe-shortcuts-body {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 28px;
+  padding: 4px 20px 20px;
+}
+@media (max-width: 720px) {
+  .fe-shortcuts-body {
+    grid-template-columns: 1fr;
+  }
+}
+.fe-shortcuts-group {
+  margin: 8px 0 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--wc-muted);
+}
+.fe-shortcut-row {
+  display: grid;
+  grid-template-columns: minmax(118px, auto) 1fr;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--wc-line);
+  font-size: 13px;
+}
+.fe-shortcut-row dt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.fe-shortcut-row dd {
+  color: var(--wc-muted);
+}
+.fe-kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  font: 500 12px/18px var(--wc-font-body);
+  color: var(--wc-ink);
+  background: var(--wc-ground);
+  border: 1px solid var(--wc-line-strong);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+}
+.fe-kbd-or {
+  font-size: 12px;
+  color: var(--wc-muted);
+}
+
+/* Too small */
+.fe-narrow-note {
+  padding: 12px 16px;
+  font-size: 13.5px;
+  color: var(--wc-ink);
+  background: var(--wc-accent-soft);
+  border: 1px solid var(--wc-accent);
+  border-radius: var(--wc-radius-control);
+}
+.fe-load-failed-zone {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: var(--wc-ground);
+  overflow: hidden;
+}
+/* The floating bar over a box selection (screen pixels; FlowCanvas SelectionBar), above the minimap. */
+.fe-selection-bar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 20;
+}
+/*
+ * Smooth drags (FE-01: twenty boxes at 60 frames a second). Selected boxes get their own layer
+ * before the drag starts, so a drag moves layers instead of repainting them; the lifted shadow
+ * is a cheap one when several boxes move together.
+ */
+.fe-canvas .react-flow__node.dragging {
+  will-change: transform;
+}
+.fe-canvas .react-flow__node.dragging.selected ~ .react-flow__node.dragging .fe-box,
+.fe-canvas .react-flow__node.dragging:has(~ .react-flow__node.dragging) .fe-box {
+  box-shadow: 0 6px 14px rgba(20, 26, 42, 0.12);
+}
+.fe-menu-item > span {
+  white-space: nowrap;
+}
+
+/* ---------- Integration: "Properties" for a multiple selection ---------- */
+.fe-multi {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.fe-multi-head {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--wc-line);
+}
+.fe-multi-title {
+  font-family: var(--wc-font-display);
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--wc-ink);
+}
+.fe-multi-sub {
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--wc-muted);
+}
+.fe-multi-label {
+  margin-bottom: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--wc-muted);
+}
+.fe-multi-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.fe-multi-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 56px;
+  border: 1px solid var(--wc-line);
+  border-radius: 10px;
+  background: var(--wc-card);
+  color: var(--wc-ink);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.fe-multi-tile svg {
+  color: var(--wc-muted);
+}
+.fe-multi-tile:hover:not([aria-disabled='true']) {
+  border-color: var(--wc-primary);
+  background: var(--wc-primary-soft);
+  color: var(--wc-primary);
+}
+.fe-multi-tile:hover:not([aria-disabled='true']) svg {
+  color: var(--wc-primary);
+}
+.fe-multi-rows {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--wc-line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.fe-multi-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 38px;
+  padding: 0 12px;
+  background: var(--wc-card);
+  color: var(--wc-ink);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.fe-multi-row + .fe-multi-row {
+  border-top: 1px solid var(--wc-line);
+}
+.fe-multi-row svg {
+  color: var(--wc-muted);
+}
+.fe-multi-row:hover:not([aria-disabled='true']) {
+  background: var(--wc-hover);
+}
+.fe-multi-tile[aria-disabled='true'],
+.fe-multi-row[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.fe-multi-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.fe-multi-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  border: 1px solid var(--wc-line-strong);
+  border-radius: 9px;
+  background: var(--wc-card);
+  color: var(--wc-ink);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.fe-multi-action:hover:not(:disabled) {
+  background: var(--wc-hover);
+}
+.fe-multi-action:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.fe-multi-action.is-danger {
+  color: var(--wc-bad);
+}
+.fe-multi-action.is-danger:hover {
+  background: var(--wc-bad-soft);
+  border-color: var(--wc-bad);
+}
+.fe-multi-tile:focus-visible,
+.fe-multi-row:focus-visible,
+.fe-multi-action:focus-visible {
+  outline: 2px solid var(--wc-primary);
+  outline-offset: 1px;
+}
+.fe-multi-hint {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--wc-muted);
+}
+
+/* ---------- Integration: "Discard draft" and its question ---------- */
+.fe-discard {
+  position: relative;
+}
+.fe-tb-action {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--wc-line-strong);
+  border-radius: var(--wc-radius-control);
+  background: var(--wc-card);
+  color: var(--wc-ink);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.fe-tb-action.is-icon {
+  width: 34px;
+  padding: 0;
+}
+.fe-tb-action:hover,
+.fe-tb-action.is-open {
+  background: var(--wc-hover);
+}
+.fe-tb-action:focus-visible {
+  outline: 2px solid var(--wc-primary);
+  outline-offset: 1px;
+}
+.fe-discard-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  width: 280px;
+  padding: 14px;
+  border: 1px solid var(--wc-line);
+  border-radius: 12px;
+  background: var(--wc-card);
+  box-shadow: var(--wc-shadow-drawer);
+  animation: fe-pop-in 120ms ease-out;
+}
+.fe-discard-text {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--wc-muted);
+}
+.fe-discard-text strong {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--wc-ink);
+  font-weight: 600;
+}
+.fe-discard-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+.fe-discard-actions button {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--wc-radius-control);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.fe-discard-keep {
+  border: 1px solid var(--wc-line-strong);
+  background: var(--wc-card);
+  color: var(--wc-ink);
+}
+.fe-discard-keep:hover {
+  background: var(--wc-hover);
+}
+.fe-discard-go {
+  border: 1px solid var(--wc-bad);
+  background: var(--wc-bad);
+  color: var(--wc-card);
+}
+.fe-discard-go:hover {
+  filter: brightness(0.94);
+}
+.fe-discard-actions button:focus-visible {
+  outline: 2px solid var(--wc-primary);
+  outline-offset: 1px;
+}
+@keyframes fe-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+/* "Properties": drop-downs drawn like the panel's text fields, with a quiet chevron (no browser arrow). */
+.fe-properties select:not([multiple]) {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 30px !important;
+  background-image: linear-gradient(45deg, transparent 50%, var(--wc-muted) 50%), linear-gradient(135deg, var(--wc-muted) 50%, transparent 50%);
+  background-position: calc(100% - 15px) 52%, calc(100% - 10px) 52%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+/* A selected box shows its resize corners: its problem badge steps in from the corner so both stay usable. */
+.fe-box.is-selected > .fe-box-badge {
+  right: 14px;
+}

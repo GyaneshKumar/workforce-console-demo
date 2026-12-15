@@ -10,8 +10,18 @@ export const MENU_PERMISSIONS: Partial<Record<RouteId, GeneralPermission>> = {
   integrations: 'integrations.view',
 };
 
+/**
+ * K18 (section 9.7): "Organisation" (set-up) is listed for anyone holding either permission: an
+ * Admin configures it, a role owner or the Auditor reads it.
+ */
+export const SETUP_MENU_PERMISSIONS: readonly GeneralPermission[] = ['integrations.view', 'people.propose'];
+
 /** May the person see this menu entry and open its page? */
 export function canOpenRoute(person: AccessPerson, route: RouteId): AccessDecision {
+  if (route === 'setup') {
+    const decisions = SETUP_MENU_PERMISSIONS.map((p) => canAtAll(person, p));
+    return decisions.find((d) => d.allowed) ?? decisions[0];
+  }
   const permission = MENU_PERMISSIONS[route];
   if (!permission) return { allowed: true, reason: '' };
   return canAtAll(person, permission);
@@ -22,12 +32,12 @@ export type ScreenControl = 'editFlow' | 'manageIntegrations' | 'stopEverything'
 
 /**
  * The permission behind each control.
- * - editFlow: a workflow change is a configuration change (R11), proposed with config.propose.
+ * - editFlow: access spec section 14.2, flow.edit (Admin): editing makes a draft and changes nothing.
  * - manageIntegrations: connector, tool-access and mapping changes (section 8, K3).
  * - stopEverything: the Governance switch that stops every digital employee (A6: stop.all).
  */
 export const SCREEN_CONTROL_PERMISSIONS: Record<ScreenControl, GeneralPermission> = {
-  editFlow: 'config.propose',
+  editFlow: 'flow.edit',
   manageIntegrations: 'integrations.manage',
   stopEverything: 'stop.all',
 };

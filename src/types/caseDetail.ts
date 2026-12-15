@@ -56,12 +56,36 @@ export interface CaseStepLabel {
   detail?: string;
 }
 
+/** R8: one toned row under a case type's checks ("What the Onboarding specialist checked"). */
+export interface CaseCheckRow {
+  text: string;
+  tone: CaseChipTone;
+  /** The call-back row: once a person confirms the call-back, the page shows who and when instead. */
+  callBack?: true;
+  /**
+   * QA cycle fix: what the row says once a person has chosen an outcome (by outcome id); null
+   * removes the row. A row with no entry for the outcome stays as it is.
+   */
+  after?: Partial<Record<string, { text: string; tone: CaseChipTone } | null>>;
+}
+
+/** R8: one of two invoices compared side by side (duplicate invoice). */
+export interface CasePairCard {
+  kind: string;
+  lines: string[];
+}
+
 export interface CaseDetail {
   facts: CaseFacts;
   /** "Invoice 5.4 · Landed cost check". Without it the page shows the case's `scope`. */
   stageCheck?: string;
   /** Business date chips, e.g. "Duty paid Fri 20 Nov as declared". */
   businessDates?: string[];
+  /**
+   * PR 17: the chips once a person has chosen an outcome (by outcome id). An outcome not listed
+   * removes every chip. A chip is neutral unless it names its tone.
+   */
+  businessDatesAfter?: Partial<Record<string, (string | { text: string; tone: CaseChipTone })[]>>;
   /** Steps 4 and 5 of the step line, named by the case type. */
   laterSteps?: readonly [CaseStepLabel, CaseStepLabel];
   compared?: { note?: string; documents: CaseDocumentCard[] };
@@ -88,4 +112,10 @@ export interface CaseDetail {
   };
   related?: CaseRelatedRecord[];
   notes?: CaseNote[];
+  /** R8: toned evidence rows under their own heading, then a plain line (the why or business line). */
+  checks?: { title: string; rows: CaseCheckRow[]; line?: string; authorityLabel?: string };
+  /** R8: two cards side by side with a chip between them, then a plain line. */
+  comparedPair?: { left: CasePairCard; right: CasePairCard; chip: string; line?: string };
+  /** R8: a case with no decision shows this panel in place of the decision card. */
+  panel?: { title: string; sentence: string };
 }

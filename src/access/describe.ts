@@ -1,4 +1,6 @@
 import { AUTHORITY_ROWS, ownerDecidingRoleId } from '../data/access/authority';
+import { findPerson } from '../data/workspacePeople';
+import { directoryGroupOf } from '../data/access/directory';
 import { ROLES, ROLES_BY_ID } from '../data/access/roles';
 import { ROUTING_ROWS } from '../data/access/routing';
 import { FLOWS, PEOPLE } from '../data/mockData';
@@ -33,6 +35,8 @@ const CASE_TYPE_WORDS: Record<CaseType, { verb: string; object: string }> = {
   'agent-assignment': { verb: 'approves', object: 'digital employee assignments' },
   'agent-move-up': { verb: 'approves', object: 'digital employee move-ups' },
   'go-live': { verb: 'approves', object: 'go-live of a stage' },
+  'draft-po-confirmation': { verb: 'confirms', object: 'draft purchase orders' },
+  'agent-incident': { verb: 'decides', object: 'Supervisor incidents' },
 };
 
 /** The work a role does when no case is raised (the Buyer's own POs come from the authority table). */
@@ -61,6 +65,7 @@ const PERMISSION_LABELS: Record<Permission, string> = {
   'people.approve': 'Approve access changes for owned roles',
   'agent.assign.propose': 'Propose digital employee assignments',
   'agent.assign.approve': 'Approve digital employee assignments for owned roles',
+  'agent.moveup.propose': 'Propose a digital employee move-up for a held or owned role',
   'stop.all': 'Stop all digital employees',
   'stop.process': 'Stop a process',
   'stop.agent': 'Stop a digital employee',
@@ -69,6 +74,13 @@ const PERMISSION_LABELS: Record<Permission, string> = {
   'ask.use': 'Use Ask',
   'integrations.view': 'See integrations',
   'integrations.manage': 'Propose integration changes',
+  'request.complete': 'Complete requests to own roles',
+  'agent.enable': 'Enable a digital employee for the organisation',
+  'agent.disable': 'Disable a digital employee for the organisation',
+  'flow.view': 'See the process flow',
+  'flow.edit': 'Edit a draft of the process flow',
+  'flow.publish.propose': 'Propose publishing a process flow',
+  'flow.publish.approve': 'Approve publishing a process flow for owned roles',
 };
 
 export interface AmountBand {
@@ -226,7 +238,7 @@ function describeRows(
 const CHANGED_BANK = 'when the run holds a first payment to a changed bank account';
 
 function nameOf(personId: string): string | null {
-  return PEOPLE.find((p) => p.id === personId)?.name ?? null;
+  return findPerson(personId)?.name ?? null;
 }
 
 /** Case types whose scope includes the category (A7); every other case type ignores it. */
@@ -269,8 +281,9 @@ function sourceSentence(assignment: RoleAssignment): string {
       ? `Holds ${role.name} as an exception approved by ${approver}.`
       : `Holds ${role.name} as an exception with no approver recorded.`;
   }
-  return role.directoryGroup
-    ? `Holds ${role.name} through the directory group ${role.directoryGroup}.`
+  const group = directoryGroupOf(role.id, assignment.personId);
+  return group
+    ? `Holds ${role.name} through the directory group ${group}.`
     : `Holds ${role.name} with no directory group.`;
 }
 
@@ -306,7 +319,9 @@ export function describeAccess(person: AccessPerson & { name?: string }): Access
       const raised = rows.filter((r) => !r.noCaseRaised);
       if (raised.length > 0) decides.push(describeRows(caseType, roleId, raised, assignment, false));
       // A band that raises no case is the role's own work (the Buyer's POs up to the buyer limit).
-      for (const row of rows.filter((r) => r.noCaseRaised)) {
+      // Section 10.1: a no-case band above another band (a draft above the buyer limit) is raised
+      // as another case type, so it is nobody's own work.
+      for (const row of rows.filter((r) => r.noCaseRaised && r.min === 0)) {
         ownWork.push(`places ${CASE_TYPE_WORDS[caseType].object}${withSpace(bandText({ min: row.min, max: row.max }))}`);
       }
       const seconded = AUTHORITY_ROWS.filter((r) => r.caseType === caseType && r.secondApproverRoleId === roleId);
@@ -363,7 +378,7 @@ export function describeAccess(person: AccessPerson & { name?: string }): Access
     scope: a.scope,
     scopeSentence: scopeSentence(a.roleId, a.scope),
     source: a.source,
-    directoryGroup: ROLES_BY_ID[a.roleId].directoryGroup,
+    directoryGroup: directoryGroupOf(a.roleId, a.personId),
     approvedBy: a.approvedBy ?? null,
     sourceSentence: sourceSentence(a),
     cover: a.cover ?? false,

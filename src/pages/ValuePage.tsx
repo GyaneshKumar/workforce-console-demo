@@ -42,7 +42,7 @@ export const ValuePage: React.FC<{ cases: OperationalCase[] }> = ({ cases }) => 
 
       <section className="space-y-3" aria-labelledby="value-returned">
         <h2 id="value-returned" className="font-display text-[20px] font-medium">
-          Returned and saved
+          Time given back and money saved
         </h2>
         <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))' }}>
           {VALUE_HEADLINE.map((f) => (

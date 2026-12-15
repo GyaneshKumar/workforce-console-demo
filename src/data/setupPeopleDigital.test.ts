@@ -1,3 +1,4 @@
+import { enabledForTest } from './setup/enablement.testkit';
 import { describe, expect, it } from 'vitest';
 import { resolveOwnerDecider } from './access/authority';
 import {
@@ -5,6 +6,7 @@ import {
   accessRequestId,
   accessRequestRoleIds,
   approveScreening,
+  sendScreeningRequest,
   assignmentDeciderRoleId,
   completeDigitalRefusal,
   completeDigitalStage,
@@ -20,8 +22,8 @@ import {
   roleAbilities,
   rolesNoDigitalEmployeeFits,
   sendAccessRequests,
-  SETUP_GROUP_MEMBERS,
-  SETUP_MATCHED_GROUPS,
+  setupMatchedGroups,
+  setupTourActorId,
   setupRecommendations,
   SetupState,
   SetupStep,
@@ -29,6 +31,13 @@ import {
   undoAssignmentDecision,
 } from './setupData';
 import { recommendDigitalEmployees } from '../utils/recommendDigitalEmployees';
+import { withStoryMapping } from './setup/setupStory.testkit';
+
+/** The Admin chooses to connect sanctions screening (SYS-0002 exists only once sent). */
+const sentScreening = (st: SetupState): SetupState => {
+  const r = sendScreeningRequest(st, 'morgan-ellis');
+  return r.ok ? r.next : st;
+};
 
 function ok(step: SetupStep): SetupState {
   if (!step.ok) throw new Error(step.reason);
@@ -37,36 +46,41 @@ function ok(step: SetupStep): SetupState {
 
 /** A set-up with the first five stages approved and the conflict settled by keeping Jun as AP lead. */
 function atPeople(): SetupState {
-  const s = startSetup();
+  const s = withStoryMapping(startSetup());
   return {
     ...s,
     stage: 5,
-    roles: { ...s.roles, conflict: { sentToDecider: true, outcome: 'keep-ap-lead', reason: '', decidedById: 'claire-bennett' }, mapping: 'approved', mappingApprovedById: 'elena-marsh' },
+    roles: { ...s.roles, mapping: 'approved', mappingApprovedById: 'elena-marsh' },
     systems: { erpTest: { source: 'simulated', counts: { suppliers: 86, purchaseOrders: 214, receipts: 190, bills: 208 }, note: null } },
     data: { snapshotAgreedById: 'claire-bennett' },
     policy: { loadedById: 'morgan-ellis', reviewedById: 'claire-bennett', approvedById: 'elena-marsh' },
   };
 }
 
-function holderOf(roleId: string): string {
-  const map: Record<string, string> = { controller: 'claire-bennett', cfo: 'elena-marsh', 'procurement-operations-lead': 'owen-carter' };
-  return map[roleId];
-}
-
 /** Every request confirmed by its decider, then People approved. */
 function atDigital(): SetupState {
   let s = ok(sendAccessRequests(atPeople(), 'morgan-ellis'));
-  for (const roleId of accessRequestRoleIds()) {
-    s = ok(decideAccessRequest(s, holderOf(accessRequestDeciderRoleId(roleId)), roleId, 'confirm', [], ''));
+  for (const roleId of accessRequestRoleIds(s)) {
+    s = ok(decideAccessRequest(s, accessRequestId(s, roleId), setupTourActorId(s, accessRequestDeciderRoleId(roleId)), 'approve', ''));
   }
   return ok(completePeopleStage(s));
 }
 
 describe('People (stage 6)', () => {
-  it('has one request per matched group, with members agreeing with the group counts', () => {
-    expect(accessRequestRoleIds()).toEqual(SETUP_MATCHED_GROUPS.map((g) => g.roleId));
-    for (const g of SETUP_MATCHED_GROUPS) expect(SETUP_GROUP_MEMBERS[g.roleId]?.length, g.roleId).toBe(g.people);
-    expect(accessRequestId('ap-lead')).toBe('ACC-0003');
+  // K15: one request per mapped role, not per group, since several groups may give one role.
+  it('has one request per mapped role, with members agreeing with the groups that give the role', () => {
+    const s = atPeople();
+    const matched = setupMatchedGroups(s);
+    expect([...accessRequestRoleIds(s)].sort()).toEqual([...new Set(matched.map((g) => g.roleId))].sort());
+    for (const roleId of accessRequestRoleIds(s)) {
+      const people = matched.filter((g) => g.roleId === roleId).reduce((n, g) => n + g.people, 0);
+      expect(groupMembers(s, roleId).length, roleId).toBe(people);
+    }
+    // K16: a request has an id once it is sent, numbered in board order.
+    expect(accessRequestId(s, 'ap-lead')).toBe('');
+    expect(accessRequestId(ok(sendAccessRequests(s, 'morgan-ellis')), 'ap-lead')).toBe('ACC-0004');
+    expect(accessRequestRoleIds(s)).not.toContain('ap-clerk');
+    expect(accessRequestRoleIds(s)).toContain('receiving-clerk');
   });
 
   it('routes each request to the decider from resolveOwnerDecider: the owner, or the next in line for the CFO role', () => {
@@ -81,22 +95,24 @@ describe('People (stage 6)', () => {
     expect(groupMembers(s, 'supplier-master-lead').map((m) => m.name)).not.toContain('Jun Ishikawa');
   });
 
-  it('lets only the role owner decide; the Admin sends and cannot confirm', () => {
+  // K16: the owner approves or sends back with a reason; "reject" is gone (Kiran 9.5 and s6 have approve and send back).
+  it('lets only the role owner decide; the Admin sends and cannot approve', () => {
     const s = ok(sendAccessRequests(atPeople(), 'morgan-ellis'));
-    expect(decideAccessRequest(s, 'morgan-ellis', 'ap-lead', 'confirm', [], '').ok).toBe(false);
-    expect(decideAccessRequest(s, 'david-patel', 'ap-lead', 'confirm', [], '').ok).toBe(false);
-    expect(decideAccessRequest(s, 'claire-bennett', 'ap-lead', 'reject', [], ' ').ok).toBe(false);
-    expect(decideAccessRequest(s, 'claire-bennett', 'ap-lead', 'confirm', [], '').ok).toBe(true);
+    const id = accessRequestId(s, 'ap-lead');
+    expect(decideAccessRequest(s, id, 'morgan-ellis', 'approve', '').ok).toBe(false);
+    expect(decideAccessRequest(s, id, 'david-patel', 'approve', '').ok).toBe(false);
+    expect(decideAccessRequest(s, id, 'claire-bennett', 'send-back', ' ').ok).toBe(false);
+    expect(decideAccessRequest(s, id, 'claire-bennett', 'approve', '').ok).toBe(true);
   });
 
-  it('opens Digital employees only when every request is confirmed or rejected', () => {
+  it('opens Digital employees only when every request is approved', () => {
     const s = ok(sendAccessRequests(atPeople(), 'morgan-ellis'));
     expect(completePeopleRefusal(s)).not.toBeNull();
     expect(atDigital().stage).toBe(6);
   });
 
   it('says what the role can and cannot do, from the access data', () => {
-    const { will, wont } = roleAbilities('ap-lead');
+    const { will, wont } = roleAbilities(atPeople(), 'ap-lead');
     expect(will.some((w) => w.startsWith('Decide') && w.includes('duplicate invoice'))).toBe(true);
     expect(wont).toEqual(expect.arrayContaining(['Create or change a supplier', 'Release a payment', 'Change rules or limits']));
   });
@@ -106,12 +122,13 @@ describe('Recommended for Norvik (stage 7)', () => {
   const groupOf = (s: SetupState, name: string, holders?: Record<string, number>) =>
     setupRecommendations(s, { holders }).find((r) => r.name === name)?.group;
 
-  it('groups the catalogue: Exceptions analyst ready, two waiting for a system, designed ones not yet with a reason', () => {
+  it('groups the catalogue: Exceptions and Trade compliance analysts ready (K12), one waiting for a system, designed ones not yet with a reason', () => {
     const recs = setupRecommendations(atDigital());
     const by = Object.fromEntries(recs.map((r) => [r.name, r]));
     expect(by['Exceptions analyst'].group).toBe('ready');
     expect(by['Onboarding specialist'].group).toBe('ready-when');
-    expect(by['Trade compliance analyst'].group).toBe('ready-when');
+    // The customs broker feed is connected read only in Systems, so it is ready now.
+    expect(by['Trade compliance analyst'].group).toBe('ready');
     for (const name of ['Buying assistant', 'Payments and close analyst', 'Sourcing analyst']) {
       expect(by[name].group, name).toBe('not-yet');
       expect(by[name].reason, name).toMatch(/^Designed, not live\./);
@@ -133,21 +150,21 @@ describe('Recommended for Norvik (stage 7)', () => {
 
   it('moves the Onboarding specialist to "Ready now" once sanctions screening is approved', () => {
     const s = atDigital();
-    expect(approveScreening(s, 'morgan-ellis').ok).toBe(false);
-    const after = ok(approveScreening(s, 'claire-bennett'));
+    expect(approveScreening(sentScreening(s), 'morgan-ellis').ok).toBe(false);
+    const after = ok(approveScreening(sentScreening(s), 'claire-bennett'));
     expect(groupOf(after, 'Onboarding specialist')).toBe('ready');
   });
 
   it('creates exactly one case for the role owner, with the same inputs, logged; the Admin never approves', () => {
     const s = atDigital();
     const rec = setupRecommendations(s).find((r) => r.name === 'Exceptions analyst')!;
-    expect(proposeAssignment(s, 'claire-bennett', rec).ok).toBe(false);
-    const step = proposeAssignment(s, 'morgan-ellis', rec);
+    expect(proposeAssignment(enabledForTest(s), 'claire-bennett', rec).ok).toBe(false);
+    const step = proposeAssignment(enabledForTest(s), 'morgan-ellis', rec);
     expect(step.ok && step.log.event).toMatch(/^ASG-0001: Morgan Ellis \(Admin\) proposed the Exceptions analyst/);
     const after = ok(step);
     expect(after.digital.assignments).toHaveLength(1);
     expect(after.digital.assignments[0]).toMatchObject({ id: 'ASG-0001', roleId: 'ap-lead', inputsKey: rec.inputsKey, status: 'waiting' });
-    expect(proposeAssignment(after, 'morgan-ellis', rec).ok).toBe(false);
+    expect(proposeAssignment(enabledForTest(after), 'morgan-ellis', rec).ok).toBe(false);
     expect(assignmentDeciderRoleId('ap-lead')).toBe('controller');
     expect(decideAssignment(after, 'morgan-ellis', 'ASG-0001', 'approve', '').ok).toBe(false);
     expect(completeDigitalRefusal(after)).not.toBeNull();
@@ -164,7 +181,7 @@ describe('Recommended for Norvik (stage 7)', () => {
     const declined = ok(declineRecommendation(s, 'morgan-ellis', rec, 'Not this quarter'));
     expect(setupRecommendations(declined).find((r) => r.name === 'Onboarding specialist')!.declined).toBe(true);
     // An input changes: sanctions screening is approved. It returns.
-    const changed = ok(approveScreening(declined, 'claire-bennett'));
+    const changed = ok(approveScreening(sentScreening(declined), 'claire-bennett'));
     const back = setupRecommendations(changed).find((r) => r.name === 'Onboarding specialist')!;
     expect(back.declined).toBe(false);
     expect(back.group).toBe('ready');
@@ -173,7 +190,7 @@ describe('Recommended for Norvik (stage 7)', () => {
   it('a role owner who declines the case also hides it until an input changes', () => {
     let s = atDigital();
     const rec = setupRecommendations(s).find((r) => r.name === 'Exceptions analyst')!;
-    s = ok(proposeAssignment(s, 'morgan-ellis', rec));
+    s = ok(proposeAssignment(enabledForTest(s), 'morgan-ellis', rec));
     expect(decideAssignment(s, 'claire-bennett', 'ASG-0001', 'decline', '').ok).toBe(false);
     s = ok(decideAssignment(s, 'claire-bennett', 'ASG-0001', 'decline', 'Wait for month-end'));
     expect(setupRecommendations(s).find((r) => r.name === 'Exceptions analyst')!.declined).toBe(true);
@@ -182,7 +199,7 @@ describe('Recommended for Norvik (stage 7)', () => {
   it('has the role owner propose a move-up, decided by the role above (K8, resolveOwnerDecider)', () => {
     let s = atDigital();
     const rec = setupRecommendations(s).find((r) => r.name === 'Exceptions analyst')!;
-    s = ok(proposeAssignment(s, 'morgan-ellis', rec));
+    s = ok(proposeAssignment(enabledForTest(s), 'morgan-ellis', rec));
     expect(proposeMoveUp(s, 'claire-bennett', 'ASG-0001').ok).toBe(false);
     s = ok(decideAssignment(s, 'claire-bennett', 'ASG-0001', 'approve', ''));
     expect(proposeMoveUp(s, 'morgan-ellis', 'ASG-0001').ok).toBe(false);
@@ -191,8 +208,14 @@ describe('Recommended for Norvik (stage 7)', () => {
     expect(moveUpDeciderRoleId('ap-lead')).toBe('cfo');
   });
 
+  // K17: designed digital employees count as fitting a role (Kiran 10.4 puts two under Buyer and Receiving clerk), so the
+  // list follows the roster rather than naming those two roles.
   it('names the roles no digital employee fits', () => {
-    expect(rolesNoDigitalEmployeeFits()).toEqual(expect.arrayContaining(['requester', 'buyer', 'budget-owner', 'receiving-clerk']));
+    expect(rolesNoDigitalEmployeeFits()).toEqual(expect.arrayContaining(['requester', 'budget-owner']));
+    // D1 moved Buying assistant under Buyer and added Receiving assistant (designed) under Receiving clerk,
+    // so neither Buyer nor Receiving clerk is a role no digital employee fits.
+    expect(rolesNoDigitalEmployeeFits()).not.toContain('buyer');
+    expect(rolesNoDigitalEmployeeFits()).not.toContain('receiving-clerk');
   });
 
   it('is a pure function: the same inputs give the same answer, with no score', () => {

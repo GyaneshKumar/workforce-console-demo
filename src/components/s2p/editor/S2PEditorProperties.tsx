@@ -10,12 +10,24 @@ import {
   S2PStageNode,
   S2PStageWorkflow,
 } from '../../../data/s2pStageWorkflows';
+import { objectKindName } from '../../../data/flowObjects';
+import { NotEnabledBand, ObjectFields } from '../flowEditor/ObjectFields';
+
+const CONNECTOR_ROUTINGS: { id: 'curved' | 'right-angled' | 'straight'; label: string }[] = [
+  { id: 'curved', label: 'Curved' },
+  { id: 'right-angled', label: 'Right-angled' },
+  { id: 'straight', label: 'Straight' },
+];
 
 interface S2PEditorPropertiesProps {
   stage: S2PStageWorkflow;
   selectedNode: S2PStageNode | null;
   selectedConnector: S2PStageConnector | null;
   selectedNodeErrors: string[];
+  /** Boxes and connectors selected on the canvas; several show "4 objects selected". */
+  selectedCount?: number;
+  /** Shown for a multiple selection: the editor's align and arrange actions (SelectionProperties). */
+  multiSelection?: React.ReactNode;
   tourTargetId?: string;
   onUpdateNode: (nodeId: string, patch: Partial<S2PStageNode>) => void;
   onDeleteNode: (nodeId: string) => void;
@@ -35,7 +47,7 @@ const DECISION_FIELDS: DecisionField[] = [
 const DECISION_OPERATORS: DecisionOperator[] = ['>', '>=', '<', '<=', '=', '!=', 'contains'];
 
 const INVOKE_ACTIONS = [
-  'Run four-way match',
+  'Run three-way match',
   'Screen supplier',
   'Raise a duty difference',
   'Run onboarding compliance checks',
@@ -62,6 +74,8 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
   selectedNode,
   selectedConnector,
   selectedNodeErrors,
+  selectedCount = 0,
+  multiSelection,
   tourTargetId,
   onUpdateNode,
   onDeleteNode,
@@ -97,11 +111,8 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
     <aside
       ref={asideRef}
       aria-label="Node and connector properties"
-      className="w-full lg:w-[316px] shrink-0 p-4 space-y-4 border-t lg:border-t-0 lg:border-l overflow-y-auto max-h-[580px]"
-      style={{
-        backgroundColor: 'var(--wc-card)',
-        borderColor: 'var(--wc-border)',
-      }}
+      className="w-full px-4 pb-4 space-y-4"
+      style={{ backgroundColor: 'var(--wc-card)' }}
     >
       {/* NODE SELECTED */}
       {selectedNode && (
@@ -112,14 +123,16 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
           >
             <div className="min-w-0">
               <div className="text-[12px] font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
-                {selectedNode.nodeKind === 'process'
+                {selectedNode.objectKind
+                  ? objectKindName(selectedNode.objectKind)
+                  : selectedNode.nodeKind === 'process'
                   ? 'Process step'
                   : selectedNode.nodeKind === 'decision'
                     ? 'Decision'
                     : selectedNode.nodeKind === 'approval'
                       ? 'Approval'
-                      : 'Invoke digital employee'}{' '}
-                · {selectedNode.code}
+                      : 'Invoke digital employee'}
+                {selectedNode.code ? ` · ${selectedNode.code}` : ''}
               </div>
               <h3 className="font-display text-[17px] font-medium leading-snug wc-wrap-anywhere">
                 {selectedNode.title || 'Untitled step'}
@@ -155,6 +168,8 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
             </div>
           )}
 
+          <NotEnabledBand node={selectedNode} stage={stage} onUpdateNode={onUpdateNode} />
+
           {/* Common fields for ALL nodes: name, short description, owner, SLA */}
           <label className="block space-y-1 text-[12.5px]">
             <span className="font-medium block" style={{ color: 'var(--wc-navy-muted)' }}>
@@ -182,6 +197,31 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
             />
           </label>
 
+          <button
+            type="button"
+            role="switch"
+            aria-checked={Boolean(selectedNode.compact)}
+            onClick={() => onUpdateNode(selectedNode.id, { compact: !selectedNode.compact })}
+            className="w-full flex items-center justify-between p-2.5 text-[12.5px] font-medium wc-btn-outline cursor-pointer"
+          >
+            <span>Compact</span>
+            <span className="sr-only">{selectedNode.compact ? 'On: the box shows its title only' : 'Off'}</span>
+            <span
+              aria-hidden="true"
+              className="w-9 h-5 rounded-full p-0.5 flex items-center transition-colors"
+              style={{
+                backgroundColor: selectedNode.compact ? 'var(--wc-primary)' : 'var(--wc-border-strong)',
+                justifyContent: selectedNode.compact ? 'flex-end' : 'flex-start',
+              }}
+            >
+              <span className="w-4 h-4 rounded-full" style={{ backgroundColor: 'var(--wc-card)' }} />
+            </span>
+          </button>
+
+          {/* A box made from the "Objects" list asks for its own fields (Rohan 15.1); older boxes keep theirs. */}
+          {selectedNode.objectKind && <ObjectFields node={selectedNode} stage={stage} onUpdateNode={onUpdateNode} />}
+
+          {!selectedNode.objectKind && (
           <div className="grid grid-cols-3 gap-2">
             <label className="col-span-2 block space-y-1 text-[12.5px]">
               <span className="font-medium block" style={{ color: 'var(--wc-navy-muted)' }}>
@@ -222,9 +262,10 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
               />
             </label>
           </div>
+          )}
 
           {/* PROCESS STEP SPECIFIC */}
-          {selectedNode.nodeKind === 'process' && (
+          {!selectedNode.objectKind && selectedNode.nodeKind === 'process' && (
             <div
               className="pt-2.5 space-y-3"
               style={{ borderTop: '1px solid var(--wc-border)' }}
@@ -282,7 +323,7 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
                           {selectedNode.performerName}
                         </option>
                       )}
-                    <optgroup label="People in Directory">
+                    <optgroup label="People in the directory">
                       {PEOPLE.map((p) => (
                         <option key={p.id} value={p.name}>
                           {p.name} ({p.role})
@@ -353,7 +394,7 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
           )}
 
           {/* INVOKE DIGITAL EMPLOYEE SPECIFIC */}
-          {selectedNode.nodeKind === 'invoke-digital' && (
+          {!selectedNode.objectKind && selectedNode.nodeKind === 'invoke-digital' && (
             <div
               className="pt-2.5 space-y-3"
               style={{ borderTop: '1px solid var(--wc-border)' }}
@@ -396,7 +437,7 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
                   list="s2p-invoke-actions"
                   value={selectedNode.action ?? ''}
                   onChange={(e) => onUpdateNode(selectedNode.id, { action: e.target.value })}
-                  placeholder="e.g. Run four-way match"
+                  placeholder="e.g. Run three-way match"
                   className="w-full px-2.5 py-1.5 text-[13px] wc-control"
                   style={inputStyle}
                 />
@@ -424,7 +465,7 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
           )}
 
           {/* DECISION SPECIFIC */}
-          {selectedNode.nodeKind === 'decision' && (
+          {!selectedNode.objectKind && selectedNode.nodeKind === 'decision' && (
             <div
               className="pt-2.5 space-y-3"
               style={{ borderTop: '1px solid var(--wc-border)' }}
@@ -564,7 +605,7 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
           )}
 
           {/* APPROVAL SPECIFIC */}
-          {selectedNode.nodeKind === 'approval' && (
+          {!selectedNode.objectKind && selectedNode.nodeKind === 'approval' && (
             <div
               ref={approvalSectionRef}
               data-tour="tour-s2p-approval-props"
@@ -586,13 +627,13 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
                   className="w-full px-2.5 py-1.5 text-[13px] wc-control"
                   style={inputStyle}
                 >
-                  <option value="">-- Select approver --</option>
+                  <option value="">Select approver</option>
                   {selectedNode.approver &&
                     !directoryNames.includes(selectedNode.approver) &&
                     !PERSON_ROLES.includes(selectedNode.approver) && (
                       <option value={selectedNode.approver}>{selectedNode.approver}</option>
                     )}
-                  <optgroup label="People in Directory">
+                  <optgroup label="People in the directory">
                     {PEOPLE.map((p) => (
                       <option key={p.id} value={p.name}>
                         {p.name} ({p.role})
@@ -647,18 +688,34 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
                     Escalate to
                   </span>
                   <select
-                    value={selectedNode.escalateTo ?? 'Claire Bennett'}
+                    value={selectedNode.escalateTo ?? 'Controller'}
                     onChange={(e) =>
                       onUpdateNode(selectedNode.id, { escalateTo: e.target.value })
                     }
                     className="w-full px-2 py-1.5 text-[13px] wc-control"
                     style={inputStyle}
                   >
-                    {PEOPLE.map((p) => (
-                      <option key={p.id} value={p.name}>
-                        {p.name} ({p.role})
-                      </option>
-                    ))}
+                    {/* Seeded escalations name a role; keep any other seeded value selectable so the
+                        field shows what is stored rather than the first person in the list. */}
+                    {selectedNode.escalateTo &&
+                      !directoryNames.includes(selectedNode.escalateTo) &&
+                      !PERSON_ROLES.includes(selectedNode.escalateTo) && (
+                        <option value={selectedNode.escalateTo}>{selectedNode.escalateTo}</option>
+                      )}
+                    <optgroup label="Roles">
+                      {PERSON_ROLES.map((r) => (
+                        <option key={r} value={r}>
+                          {r}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="People in the directory">
+                      {PEOPLE.map((p) => (
+                        <option key={p.id} value={p.name}>
+                          {p.name} ({p.role})
+                        </option>
+                      ))}
+                    </optgroup>
                   </select>
                 </label>
 
@@ -691,7 +748,7 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
                   onChange={(e) =>
                     onUpdateNode(selectedNode.id, { onRejectPath: e.target.value })
                   }
-                  placeholder="e.g. Return to Trade compliance analyst"
+                  placeholder="e.g. Goes back to the Trade compliance analyst"
                   className="w-full px-2.5 py-1.5 text-[13px] wc-control"
                   style={inputStyle}
                 />
@@ -742,6 +799,39 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
               style={inputStyle}
             />
           </label>
+
+          {/* FE-03: this connector's routing, and "Straighten" to remove its bend points. */}
+          <div className="space-y-1 text-[12.5px]">
+            <span className="font-medium block" style={{ color: 'var(--wc-navy-muted)' }}>
+              Line
+            </span>
+            <div className="flex gap-1" role="radiogroup" aria-label="Line">
+              {CONNECTOR_ROUTINGS.map((r) => {
+                const on = (selectedConnector.routing ?? 'curved') === r.id;
+                return (
+                  <button
+                    key={r.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    onClick={() => onUpdateConnector(selectedConnector.id, { routing: r.id === 'curved' ? undefined : r.id })}
+                    className={`flex-1 px-2 py-1.5 text-[12.5px] font-medium cursor-pointer wc-control ${on ? 'wc-btn-primary' : 'wc-btn-outline'}`}
+                  >
+                    {r.label}
+                  </button>
+                );
+              })}
+            </div>
+            {Boolean(selectedConnector.bends?.length) && (
+              <button
+                type="button"
+                onClick={() => onUpdateConnector(selectedConnector.id, { bends: undefined })}
+                className="w-full mt-1.5 px-2.5 py-1.5 text-[12.5px] font-medium wc-btn-outline cursor-pointer"
+              >
+                Straighten
+              </button>
+            )}
+          </div>
 
           <label className="block space-y-1 text-[12.5px]">
             <span className="font-medium block" style={{ color: 'var(--wc-navy-muted)' }}>
@@ -807,15 +897,26 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
         </div>
       )}
 
+      {/* SEVERAL SELECTED */}
+      {!selectedNode && !selectedConnector && selectedCount > 1 &&
+        (multiSelection ?? (
+          <div className="space-y-2">
+            <h3 className="font-display text-[17px] font-medium">{selectedCount} objects selected</h3>
+            <p className="text-[13px] leading-relaxed" style={{ color: 'var(--wc-navy-muted)' }}>
+              Drag any of them to move them together. Duplicate or delete them from the bar above the selection, or press Delete.
+            </p>
+          </div>
+        ))}
+
       {/* NOTHING SELECTED */}
-      {!selectedNode && !selectedConnector && (
+      {!selectedNode && !selectedConnector && selectedCount <= 1 && (
         <div className="space-y-3">
           <div
             className="pb-2.5"
             style={{ borderBottom: '1px solid var(--wc-border)' }}
           >
             <div className="text-[12px] font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
-              Properties
+              This stage
             </div>
             <h3 className="font-display text-[17px] font-medium">
               Stage {stage.stageIndex} · {stage.name}
@@ -823,7 +924,7 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
           </div>
 
           <p className="text-[13px] leading-relaxed" style={{ color: 'var(--wc-navy-muted)' }}>
-            Select any box, diamond, or connector on the canvas to edit its properties, owner, SLA, conditions, or escalation rules.
+            Select a box or a connector on the canvas to edit its owner, service level, conditions or escalation.
           </p>
 
           <div className="grid grid-cols-2 gap-2.5">
@@ -849,9 +950,9 @@ export const S2PEditorProperties: React.FC<S2PEditorPropertiesProps> = ({
             <div className="font-medium" style={{ color: 'var(--wc-navy)' }}>
               Quick tips
             </div>
-            <div>• Drag boxes to reposition them on the stage canvas.</div>
-            <div>• Drag from a right/bottom output dot to a left input dot to connect.</div>
-            <div>• Press Delete or Backspace to remove a selected node or connector.</div>
+            <div>• Drag an object from the left onto the canvas, or click it to add it.</div>
+            <div>• Drag from a dot on any side of a box to another box to connect them.</div>
+            <div>• Drag on empty canvas to select several. Ctrl+Z undoes, Delete removes.</div>
           </div>
         </div>
       )}

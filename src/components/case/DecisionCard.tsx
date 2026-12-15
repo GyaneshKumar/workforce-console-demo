@@ -6,6 +6,7 @@ import {
   reasonHint,
   type DecisionChoice,
 } from '../../utils/caseView';
+import { CALL_BACK_HELP, CALL_BACK_WHY, callBackFilled, type CallBack } from '../../domain/decide';
 import type { PendingDecision } from './usePendingDecision';
 
 export type DecisionCardMode =
@@ -15,7 +16,7 @@ export type DecisionCardMode =
   /** The person may not decide: the reason comes from can(). `takeOver`: they may take it over with a reason. */
   | { kind: 'read-only'; reason: string; takeOver?: boolean }
   /** The case is no longer waiting on a person. */
-  | { kind: 'closed'; status: string; line?: string; subLine?: string };
+  | { kind: 'closed'; status: string; line?: string; subLine?: string; /** The state's chip class (caseView `SCREEN_TONE_CHIP`). */ chipClass?: string };
 
 interface DecisionCardProps {
   mode: DecisionCardMode;
@@ -27,7 +28,8 @@ interface DecisionCardProps {
   pending: PendingDecision | null;
   /** Shown above the reason when every outcome needs one (decided outside the case's own row). */
   reasonNote?: string;
-  onSubmit: (choice: DecisionChoice, reason: string) => void;
+  /** R8: `callBack` is set when the chosen outcome confirms a call-back. */
+  onSubmit: (choice: DecisionChoice, reason: string, callBack?: CallBack) => void;
   onUndo: () => void;
   onTake: () => void;
   onTakeOver: (reason: string) => void;
@@ -134,7 +136,7 @@ const UndoBar: React.FC<{ pending: PendingDecision; onUndo: () => void }> = ({ p
     >
       <span role="status" aria-live="polite" className="text-[13.5px]">
         <b className="font-semibold">{pending.label}</b> is recorded in{' '}
-        <span className="tabular-nums">{left}</span> {left === 1 ? 'second' : 'seconds'}.
+        <span className="tabular-nums">{left}</span> {left === 1 ? 'second' : 'seconds'}. Until then the case still counts as waiting.
       </span>
       <button
         ref={undoRef}
@@ -162,9 +164,16 @@ export const DecisionCard: React.FC<DecisionCardProps> = ({
   onTakeOver,
   prefill = null,
 }) => {
+  const [callBack, setCallBack] = useState<CallBack>({ spokeTo: '', time: '' });
+  const calledBack = callBackFilled(callBack);
+  // R8: a call-back outcome stays unavailable until both call-back fields are filled.
+  const shown = choices.map((c) =>
+    c.callBackRequired && !c.unavailable && !calledBack ? { ...c, unavailable: { tag: 'Not available yet', why: CALL_BACK_WHY } } : c,
+  );
+  const needsCallBack = choices.some((c) => c.callBackRequired);
   const [chosen, setSelected] = useState<DecisionChoice | null>(null);
   // A choice that is no longer offered, or no longer available, is not chosen.
-  const selected = chosen && choices.some((c) => c.id === chosen.id && !c.unavailable) ? chosen : null;
+  const selected = chosen && shown.some((c) => c.id === chosen.id && !c.unavailable) ? chosen : null;
   const [reason, setReason] = useState('');
   // A new prefill replaces the choice and the reason once; the presenter may still change them.
   const prefillKey = prefill ? `${prefill.choiceId}\u0000${prefill.reason}` : null;
@@ -177,16 +186,29 @@ export const DecisionCard: React.FC<DecisionCardProps> = ({
   }
   const groupName = useId();
   const reasonId = useId();
+  const spokeToId = useId();
+  const timeId = useId();
+  const callBackHelpId = useId();
 
-  if ((mode.kind === 'closed' || mode.kind === 'read-only') && !pending) {
+  // QA: a person who can see the case but not decide it (a watcher) never reads "Your decision":
+  // the card says who decides, whatever is pending.
+  if (mode.kind === 'read-only' || (mode.kind === 'closed' && !pending)) {
     return (
       <section className="wc-card wc-card-pad" aria-labelledby={`${groupName}-h`}>
         <h2 id={`${groupName}-h`} className="wc-label">
-          Decision
+          {mode.kind === 'read-only' ? 'Who decides' : 'Decision'}
         </h2>
         {mode.kind === 'closed' ? (
           <>
-            <p className="mt-2 text-[14.5px] font-semibold">{mode.status}</p>
+            <p className="mt-2 text-[14.5px] font-semibold">
+              {mode.chipClass ? (
+                <span className={mode.chipClass} style={{ whiteSpace: 'normal' }} data-testid="decision-state">
+                  {mode.status}
+                </span>
+              ) : (
+                mode.status
+              )}
+            </p>
             {mode.subLine && <p className="mt-0.5 text-[13.5px]">{mode.subLine}</p>}
             {mode.line && (
               <p className="mt-1 text-[13px]" style={{ color: 'var(--wc-muted)' }}>
@@ -213,9 +235,52 @@ export const DecisionCard: React.FC<DecisionCardProps> = ({
         Your decision
       </h2>
       {intro && <p className="mt-2 text-[14.5px]">{intro}</p>}
+      {needsCallBack && (
+        <fieldset
+          className="mt-3 rounded-[10px] px-3 py-2.5 grid gap-2 text-[13.5px]"
+          style={{ border: '1px solid var(--wc-line)', backgroundColor: 'var(--wc-ground)' }}
+          disabled={pending !== null || claiming}
+          aria-describedby={callBackHelpId}
+        >
+          <legend className="px-1 font-semibold">Call-back</legend>
+          <p id={callBackHelpId} className="text-[13px]" style={{ color: 'var(--wc-muted)' }}>
+            {CALL_BACK_HELP}
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_140px] gap-2">
+            <label htmlFor={spokeToId} className="font-semibold">
+              Who you spoke to
+              <input
+                id={spokeToId}
+                type="text"
+                value={callBack.spokeTo}
+                onChange={(e) => setCallBack((cb) => ({ ...cb, spokeTo: e.target.value }))}
+                autoComplete="off"
+                className="mt-1 w-full rounded-[9px] px-3 py-1.5 font-normal"
+                style={{ border: '1px solid var(--wc-line-strong)', backgroundColor: 'var(--wc-card)', color: 'var(--wc-ink)' }}
+              />
+            </label>
+            <label htmlFor={timeId} className="font-semibold">
+              Time of call
+              <input
+                id={timeId}
+                type="time"
+                required
+                value={callBack.time}
+                onChange={(e) => setCallBack((cb) => ({ ...cb, time: e.target.value }))}
+                autoComplete="off"
+                className="mt-1 w-full rounded-[9px] px-3 py-1.5 font-normal"
+                style={{ border: '1px solid var(--wc-line-strong)', backgroundColor: 'var(--wc-card)', color: 'var(--wc-ink)' }}
+              />
+            </label>
+          </div>
+        </fieldset>
+      )}
       <fieldset className="grid gap-2 mt-3 text-[13.5px]" disabled={pending !== null || claiming}>
         <legend className="sr-only">Choose an outcome</legend>
-        {choices.map((choice) => {
+        {shown.length === 0 && (
+          <p style={{ color: 'var(--wc-muted)' }}>No outcomes are set up for this case type yet.</p>
+        )}
+        {shown.map((choice) => {
           const checked = selected?.id === choice.id;
           if (choice.unavailable) {
             // Not available yet: dashed and grey, says what opens it, and has no radio, so it
@@ -238,6 +303,11 @@ export const DecisionCard: React.FC<DecisionCardProps> = ({
                 <span className="block mt-0.5" style={{ color: 'var(--wc-muted)' }}>
                   {choice.effect}
                 </span>
+                {choice.unavailable.why && !choice.effect.includes(choice.unavailable.why) && (
+                  <span className="block mt-0.5 font-semibold" style={{ color: 'var(--wc-muted)' }}>
+                    {choice.unavailable.why}
+                  </span>
+                )}
               </div>
             );
           }
@@ -278,7 +348,7 @@ export const DecisionCard: React.FC<DecisionCardProps> = ({
       <label htmlFor={reasonId} className="block mt-3.5 text-[13.5px] font-semibold">
         Reason{' '}
         <span className="font-normal" style={{ color: 'var(--wc-muted)' }}>
-          · {selected ? (selected.reasonRequired ? `required to ${labelInSentence(selected.label)}` : 'optional') : reasonHint(choices)}
+          · {selected ? (selected.reasonRequired ? `required to ${labelInSentence(selected.label)}` : 'optional') : reasonHint(shown)}
         </span>
       </label>
       <textarea
@@ -314,7 +384,7 @@ export const DecisionCard: React.FC<DecisionCardProps> = ({
           type="button"
           disabled={!ready}
           onClick={() => {
-            if (selected && ready) onSubmit(selected, reason.trim());
+            if (selected && ready) onSubmit(selected, reason.trim(), selected.callBackRequired ? callBack : undefined);
           }}
           className={`mt-3 w-full px-4 py-2.5 text-[14.5px] font-semibold ${ready ? 'wc-btn-primary cursor-pointer' : 'wc-btn-unavailable'}`}
         >

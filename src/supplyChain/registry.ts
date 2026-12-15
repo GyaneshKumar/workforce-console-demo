@@ -1,0 +1,31 @@
+import { MRP_SHORTAGE_TO_PO } from './processes/mrp-shortage-to-po/scenario';
+import { INVENTORY_OPTIMIZATION } from './processes/inventory-optimization/scenario';
+import { EXPORT_CLASSIFICATION_LICENSING } from './processes/export-classification-licensing/scenario';
+import { RESTRICTED_PARTY_SCREENING } from './processes/restricted-party-screening/scenario';
+import { IMPORT_DUTY_LANDED_COST } from './processes/import-duty-landed-cost/scenario';
+import { ORDER_MANAGEMENT } from './processes/order-management/scenario';
+import type { ProcessStatus, ScenarioDefinition } from './types';
+
+// One line per working process. A process branch adds its import and its entry here, and
+// nothing else outside its own folder under processes/.
+export const SCENARIOS: ScenarioDefinition[] = [
+  MRP_SHORTAGE_TO_PO,
+  INVENTORY_OPTIMIZATION,
+  EXPORT_CLASSIFICATION_LICENSING,
+  RESTRICTED_PARTY_SCREENING,
+  IMPORT_DUTY_LANDED_COST,
+  ORDER_MANAGEMENT,
+];
+
+export function findScenario(processId: string): ScenarioDefinition | undefined {
+  return SCENARIOS.find((s) => s.processId === processId);
+}
+
+export function processStatus(processId: string): ProcessStatus {
+  return findScenario(processId) ? 'Working' : 'Planned';
+}
+
+/** The scenario built from its default inputs. */
+export function defaultInputs(def: ScenarioDefinition): Record<string, number> {
+  return Object.fromEntries(def.inputs.map((i) => [i.id, i.defaultValue]));
+}

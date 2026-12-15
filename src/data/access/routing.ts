@@ -34,4 +34,9 @@ export const ROUTING_ROWS: RoutingRow[] = [
   row('agent-assignment', 'process', ['admin'], NO_SEND_BACK),
   row('agent-move-up', 'process', ['admin', 'auditor'], NO_SEND_BACK),
   row('go-live', 'process', ['admin', 'auditor'], NO_SEND_BACK),
+  // Section 10.1: informed Procurement operations lead, 24 hours, approve, reject, send back.
+  row('draft-po-confirmation', 'process', ['procurement-operations-lead'], ALL),
+  // Section 10.3 a: informed the holders of the role concerned and Admin. Outcomes Resume,
+  // Keep paused and Ask for a fix (labels in src/domain/decide.ts).
+  { ...row('agent-incident', 'process', ['admin'], ALL), informsRoleConcerned: true },
 ];

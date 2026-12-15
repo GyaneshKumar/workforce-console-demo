@@ -27,7 +27,7 @@ export const DocumentCard: React.FC<{ doc: CaseDocumentCard }> = ({ doc }) => {
       }}
     >
       <div className="wc-label">{doc.kind}</div>
-      <div className="text-[14.5px] font-semibold mt-1 mb-0.5 wc-wrap-anywhere">{doc.headline}</div>
+      <div className="text-[14.5px] font-semibold mt-1 mb-0.5 break-words">{doc.headline}</div>
       {doc.detail && (
         <div className="text-[13px] mb-2" style={{ color: 'var(--wc-muted)' }}>
           {doc.detail}

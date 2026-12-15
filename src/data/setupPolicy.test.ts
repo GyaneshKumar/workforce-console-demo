@@ -6,18 +6,28 @@ import { ROLES_BY_ID } from './access/roles';
 import { ROUTING_ROWS } from './access/routing';
 import { S2P_STAGES } from './s2pFlowData';
 import { money } from './s2pStory';
+import { connectSystems, JUN_CONFLICT, mapAsStory, sendDataReportAsStory } from './setup/setupStory.testkit';
 import {
+  SETUP_INITIAL,
   agreeOpeningSnapshot,
   approveMapping,
   approvalPolicyRows,
   approvePolicy,
   canOpenSetupStage,
   completeDirectoryStage,
+  approveErpAccess,
   completeSystemsStage,
   decideConflict,
   erpTestResultFrom,
   isRoleGap,
   loadPolicy,
+  policySendRefusal,
+  confirmSuggestedPolicyRows,
+  editedPolicyRows,
+  policyEditLines,
+  policyRowValues,
+  setPolicyRow,
+  startSuggestedPolicy,
   policyDifferenceCount,
   recordErpTest,
   reviewPolicy,
@@ -48,13 +58,15 @@ function ok(step: SetupStep): SetupState {
 
 function afterData(): SetupState {
   let s = ok(completeDirectoryStage(runDirectorySync(startSetup()).next));
-  s = ok(sendConflictToDecider(s, MORGAN));
-  s = ok(decideConflict(s, CLAIRE, 'keep-ap-lead', ''));
+  s = mapAsStory(s);
+  s = ok(sendConflictToDecider(s, MORGAN, JUN_CONFLICT));
+  s = ok(decideConflict(s, ELENA, JUN_CONFLICT, 'keep:ap-lead', ''));
   s = ok(sendMappingForApproval(s, MORGAN));
   s = ok(approveMapping(s, ELENA));
-  s = ok(recordErpTest(s, erpTestResultFrom({ ok: false, reason: 'No gateway.' })));
+  s = connectSystems(s);
+  s = ok(approveErpAccess(s, CLAIRE));
   s = ok(completeSystemsStage(s));
-  return ok(agreeOpeningSnapshot(s, CLAIRE));
+  return ok(agreeOpeningSnapshot(sendDataReportAsStory(s), CLAIRE));
 }
 
 describe('Process and policy: unlocking and the approval chain', () => {
@@ -70,7 +82,16 @@ describe('Process and policy: unlocking and the approval chain', () => {
     expect(reviewPolicy(data, CLAIRE).ok).toBe(false);
     expect(approvePolicy(data, ELENA).ok).toBe(false);
 
-    const loaded = ok(loadPolicy(data, MORGAN));
+    // The Admin starts from the suggested policy, edits a row, confirms the rest, then sends it.
+    expect(loadPolicy(data, MORGAN).ok).toBe(false);
+    const started = ok(startSuggestedPolicy(data, MORGAN));
+    expect(loadPolicy(started, MORGAN).ok).toBe(false);
+    expect(setPolicyRow(started, MORGAN, 'supplier-claim', { limit: 0, hoursAllowed: 5 }).ok).toBe(false);
+    const edited = ok(setPolicyRow(started, MORGAN, 'supplier-claim', { ...policyRowValues(started, 'supplier-claim'), hoursAllowed: 48 }));
+    expect(editedPolicyRows(edited)).toEqual(['supplier-claim']);
+    const drafted = ok(confirmSuggestedPolicyRows(edited, MORGAN));
+    const loaded = ok(loadPolicy(drafted, MORGAN));
+    expect(routingTableRows(loaded).find((r) => r.caseType === 'supplier-claim')?.timeLimit).toBe('48h');
     expect(reviewPolicy(loaded, MORGAN)).toMatchObject({ ok: false });
     expect(approvePolicy(loaded, ELENA)).toMatchObject({ ok: false });
 
@@ -83,7 +104,8 @@ describe('Process and policy: unlocking and the approval chain', () => {
     const approved = ok(step);
     expect(setupStageStatus(approved, 'process-and-policy')).toBe('done');
     expect(approved.stage).toBe(5);
-    expect(approved.policy).toEqual({ loadedById: MORGAN, reviewedById: CLAIRE, approvedById: ELENA });
+    expect(approved.policy).toMatchObject({ loadedById: MORGAN, reviewedById: CLAIRE, approvedById: ELENA });
+    expect(policyEditLines(approved)).toEqual(['Supplier claim: any amount, 48h']);
     expect(setupStanding(approved).rulesApproved).toBe('Policy version 1');
     if (step.ok) expect(step.log.event).toContain('Process and policy stage approved');
   });
@@ -171,8 +193,9 @@ describe('Role map', () => {
     }
   });
 
-  it('shows roles with no holder as gaps', () => {
-    expect(roleMapGaps()).toEqual(['requester', 'budget-owner']);
+  // Outside set-up the role map reads the seeded holders.
+  it('shows roles with no holder as gaps: three, the AP clerk from the access data (K12)', () => {
+    expect(roleMapGaps(SETUP_INITIAL)).toEqual(['requester', 'budget-owner', 'ap-clerk']);
   });
 
   describe('changing a holder in the data', () => {
@@ -183,10 +206,10 @@ describe('Role map', () => {
     });
 
     it('changes the role map, People and access and the decider of the policy at once', () => {
-      expect(isRoleGap('budget-owner')).toBe(true);
+      expect(isRoleGap(SETUP_INITIAL, 'budget-owner')).toBe(true);
       ROLE_ASSIGNMENTS.push(added);
-      expect(isRoleGap('budget-owner')).toBe(false);
-      expect(roleMapGaps()).toEqual(['requester']);
+      expect(isRoleGap(SETUP_INITIAL, 'budget-owner')).toBe(false);
+      expect(roleMapGaps(SETUP_INITIAL)).toEqual(['requester', 'ap-clerk']);
       expect(roleHolderIds('budget-owner')).toEqual(['owen-carter']);
       // People and access reads the same assignments through describeAccess.
       expect(describeAccess({ id: 'owen-carter' }).roleIds).toContain('budget-owner');
@@ -210,5 +233,79 @@ describe('Role map', () => {
     expect(roleMapColumnShown({ stage: 6 }, 'people')).toBe(true);
     expect(roleMapColumnShown({ stage: 6 }, 'digital-employees')).toBe(false);
     expect(roleMapColumnShown({ stage: 7 }, 'digital-employees')).toBe(true);
+  });
+});
+
+describe('policy amount limits stay inside their band', () => {
+  it('every amount band is finite; "always needs a person" rows have no editable amount', async () => {
+    const { policyCaseTypes, policyLimitBounds, policyValuesRefusal, suggestedPolicyValues } = await import('./setupData');
+    for (const c of policyCaseTypes()) {
+      const b = policyLimitBounds(c);
+      const s = suggestedPolicyValues(c);
+      if (!b) {
+        expect(s.limit).toBeNull();
+        expect(policyValuesRefusal(c, { limit: 9_000_100_000, hoursAllowed: s.hoursAllowed })).not.toBeNull();
+        continue;
+      }
+      expect(Number.isFinite(b.max)).toBe(true);
+      expect(policyValuesRefusal(c, s)).toBeNull();
+      expect(policyValuesRefusal(c, { limit: b.max + 1, hoursAllowed: s.hoursAllowed })).toMatch(/outside the allowed range/);
+      expect(policyValuesRefusal(c, { limit: 100.5, hoursAllowed: s.hoursAllowed })).toMatch(/whole dollars/);
+      expect(policyValuesRefusal(c, { limit: -1, hoursAllowed: s.hoursAllowed })).not.toBeNull();
+    }
+    expect(policyLimitBounds('supplier-award')).toBeNull();
+  });
+});
+
+describe('a saved limit carries into every band of its row', () => {
+  it('duty variance at $24,999: who decides and "then" both start their first band at the saved limit', () => {
+    const started = ok(startSuggestedPolicy(afterData(), MORGAN));
+    const saved = ok(setPolicyRow(started, MORGAN, 'duty-correction', { ...policyRowValues(started, 'duty-correction'), limit: 24_999 }));
+    const duty = approvalPolicyRows(saved).find((r) => r.caseType === 'duty-correction')!;
+    const bands = [...duty.whoDecides, ...duty.ifNoAnswer].map((l) => l.band).filter((b): b is string => b !== null);
+    expect(duty.whoDecides[0].band).toMatch(new RegExp(`^${money(24_999).replace('$', '\\$')}`));
+    if (duty.ifNoAnswer.length > 1) expect(duty.ifNoAnswer[0].band).toBe(duty.whoDecides[0].band);
+    expect(bands.some((b) => b.startsWith(money(1_000)))).toBe(false);
+  });
+});
+
+describe('an edited limit carries past approval', () => {
+  it('a purchase order limit of $40,000 confirmed in stage 5 shows in the approved policy and the go-live check', async () => {
+    const { goLiveChecks, policyLimitFor } = await import('./setupData');
+    const started = ok(startSuggestedPolicy(afterData(), MORGAN));
+    const edited = ok(setPolicyRow(started, MORGAN, 'po-above-buyer-cap', { ...policyRowValues(started, 'po-above-buyer-cap'), limit: 40_000 }));
+    const approved = ok(approvePolicy(ok(reviewPolicy(ok(loadPolicy(ok(confirmSuggestedPolicyRows(edited, MORGAN)), MORGAN)), CLAIRE)), ELENA));
+    expect(policyLimitFor(approved, 'po-above-buyer-cap')).toBe(40_000);
+    expect(approvalPolicyRows(approved).find((r) => r.caseType === 'po-above-buyer-cap')?.policy).toBe(`Above ${money(40_000)}`);
+    const check = goLiveChecks(approved, null).find((c) => c.id === 'policy')!;
+    expect(check.proof.join(' ')).toContain(`above ${money(40_000)}`);
+  });
+});
+
+describe('Process and policy: an unsaved edit blocks sending for review', () => {
+  it('names the unsaved row before any other reason, in every state where sending could follow', () => {
+    const data = afterData();
+    // Before start there is no draft: no unsaved rows to name.
+    expect(policySendRefusal(data, MORGAN, ['supplier-claim'])).toBe('Start from the suggested policy first.');
+
+    // After start, rows still suggested: the unsaved row is named first.
+    const started = ok(startSuggestedPolicy(data, MORGAN));
+    const kind = approvalPolicyRows(started).find((r) => r.caseType === 'supplier-claim')!.kind;
+    expect(policySendRefusal(started, MORGAN, ['supplier-claim'])).toContain(`${kind}: a change is not saved`);
+    expect(loadPolicy(started, MORGAN, ['supplier-claim'])).toMatchObject({ ok: false });
+
+    // Every row confirmed: ready to send, until one input holds a change that is not saved.
+    const ready = ok(confirmSuggestedPolicyRows(started, MORGAN));
+    expect(policySendRefusal(ready, MORGAN)).toBeNull();
+    const refusal = policySendRefusal(ready, MORGAN, ['supplier-claim']);
+    expect(refusal).toContain(`${kind}: a change is not saved`);
+    const step = loadPolicy(ready, MORGAN, ['supplier-claim']);
+    expect(step).toMatchObject({ ok: false, reason: refusal });
+
+    // Two unsaved rows are both named; once saved (none unsaved), sending goes ahead.
+    const both = policySendRefusal(ready, MORGAN, ['supplier-claim', 'po-above-buyer-cap']);
+    expect(both).toContain('changes are not saved');
+    expect(both).toContain(kind);
+    expect(loadPolicy(ready, MORGAN, []).ok).toBe(true);
   });
 });

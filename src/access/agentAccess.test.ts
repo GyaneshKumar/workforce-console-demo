@@ -35,8 +35,10 @@ describe('K3: digital employees run under a role', () => {
       'Trade compliance analyst': ['trade-compliance-lead', 'Live'],
       'Onboarding specialist': ['supplier-master-lead', 'Live'],
       'Sourcing analyst': ['category-manager', 'Designed'],
-      'Buying assistant': ['procurement-operations-lead', 'Designed'],
+      'Buying assistant': ['buyer', 'Designed'],
       'Payments & close analyst': ['controller', 'Designed'],
+      'Requisition assistant': ['buyer', 'Designed'],
+      'Receiving assistant': ['receiving-clerk', 'Designed'],
       // [decide] Not in the role map; it reported to the Admin before.
       Supervisor: ['admin', 'Live'],
     });
@@ -122,6 +124,8 @@ describe('K3: digital employees run under a role', () => {
     ]);
     expect(whatWho(describeAgentLimits(byId('emp-buying-assistant')).proposes)).toEqual([
       { what: 'Purchase orders above $25,000', who: 'Procurement operations lead' },
+      // D2: the Buying assistant raises draft-po-confirmation for the Buyer, the role it runs under.
+      { what: 'Draft purchase orders up to $25,000', who: 'Buyer' },
     ]);
   });
 
@@ -176,8 +180,10 @@ describe('K3: digital employees run under a role', () => {
     }
     expect(getRosterDesignedEmployeesForFlow('source-to-pay').map((e) => [e.name, e.runsUnderRoleId, e.catalogueStatus])).toEqual([
       ['Sourcing analyst', 'category-manager', 'designed'],
-      ['Buying assistant', 'procurement-operations-lead', 'designed'],
+      ['Buying assistant', 'buyer', 'designed'],
       ['Payments & close analyst', 'controller', 'designed'],
+      ['Requisition assistant', 'buyer', 'designed'],
+      ['Receiving assistant', 'receiving-clerk', 'designed'],
     ]);
   });
 });

@@ -1,0 +1,32 @@
+# The VM faces the internet directly with a new address on each START WC: Caddy gets HTTPS
+# certificates itself for the nip.io names. The gateway's passphrase sign-in protects the console and
+# its API; Odoo asks the gateway first (forward_auth). Claude's own calls (/mcp, OAuth discovery,
+# token, registration) are open at this layer because Claude's servers call them; /mcp checks its
+# own OAuth tokens, and /oauth/authorize sits behind the passphrase.
+
+{$DEMO_HOST} {
+	encode gzip
+	reverse_proxy gateway:8787
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+}
+
+{$ODOO_HOST} {
+	encode gzip
+	# Odoo's database manager is never served, even to signed-in people.
+	@dbmanager path /web/database*
+	respond @dbmanager 404
+	forward_auth gateway:8787 {
+		uri /api/auth-check
+		@signin status 401
+		handle_response @signin {
+			redir * https://{$DEMO_HOST}/login?rd={scheme}://{host}{uri}
+		}
+	}
+	reverse_proxy odoo:8069
+	header -Server
+}

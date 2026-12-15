@@ -104,7 +104,7 @@ describe('K5: decide() refusals, each with a plain reason', () => {
   });
   it('refuses the preparer (R7)', () => {
     const cases = POST_CYCLE_CASES.map((c) => (c.id === 'S2P-3102' ? { ...c, preparedByPersonId: 'owen-carter' } : c));
-    const r = decideCase(cases, 'S2P-3102', owen, 'approve', '', NOW, PEOPLE);
+    const r = decideCase(cases, 'S2P-3102', owen, 'approve-purchase-order', '', NOW, PEOPLE);
     expect(r).toEqual({ ok: false, why: 'You prepared this case, so another person must decide this case.' });
   });
   it('refuses a decision without a claim', () => {
@@ -121,15 +121,15 @@ describe('K5: decide() refusals, each with a plain reason', () => {
     });
   });
   it('refuses Reject and Send back without a reason', () => {
-    expect(decideCase(POST_CYCLE_CASES, 'S2P-3102', owen, 'reject', '  ', NOW, PEOPLE)).toEqual({ ok: false, why: 'Give a reason to reject.' });
-    expect(decideCase(POST_CYCLE_CASES, 'S2P-3102', owen, 'send-back', '', NOW, PEOPLE)).toEqual({ ok: false, why: 'Give a reason to send back.' });
+    expect(decideCase(POST_CYCLE_CASES, 'S2P-3102', owen, 'reject-purchase-order', '  ', NOW, PEOPLE)).toEqual({ ok: false, why: 'Give a reason to reject the purchase order.' });
+    expect(decideCase(POST_CYCLE_CASES, 'S2P-3102', owen, 'send-back-to-buyer', '', NOW, PEOPLE)).toEqual({ ok: false, why: 'Give a reason to send back to the buyer.' });
     expect(decideCase(POST_CYCLE_CASES, 'S2P-6105', priya, 'accept-declared-origin', '', NOW, PEOPLE).ok).toBe(false);
   });
   it('refuses an outcome the routing table does not give the case type', () => {
     const cases = POST_CYCLE_CASES.map((c) =>
       c.id === 'S2P-3102' ? { ...c, caseType: 'duplicate-invoice' as const } : c,
     );
-    expect(decideCase(cases, 'S2P-3102', owen, 'send-back', 'x', NOW, PEOPLE)).toEqual({
+    expect(decideCase(cases, 'S2P-3102', owen, 'send-back-to-buyer', 'x', NOW, PEOPLE)).toEqual({
       ok: false,
       why: 'This outcome does not belong to this case.',
     });
@@ -137,20 +137,20 @@ describe('K5: decide() refusals, each with a plain reason', () => {
 });
 
 describe('K5: three outcomes with the statuses of R6, and the real actor in the log', () => {
-  it('Approve: In progress, never Resolved; "Owen Carter (Procurement operations lead) approved S2P-3102."', () => {
-    const r = ok(decideCase(POST_CYCLE_CASES, 'S2P-3102', owen, 'approve', '', NOW, PEOPLE));
-    expect(byId(r.cases, 'S2P-3102').status).toBe('In progress');
-    expect(r.events[0].logEvent).toBe('Owen Carter (Procurement operations lead) approved S2P-3102.');
+  it('Approve the purchase order: Resolved (section 4.6); the log names Owen Carter and his role', () => {
+    const r = ok(decideCase(POST_CYCLE_CASES, 'S2P-3102', owen, 'approve-purchase-order', '', NOW, PEOPLE));
+    expect(byId(r.cases, 'S2P-3102').status).toBe('Resolved');
+    expect(r.events[0].logEvent).toBe('Owen Carter (Procurement operations lead) approved the purchase order on S2P-3102. Outcome: PO-4502 is issued to Corvane Electronics for $31,800.');
     expect(r.events[0].actor).toEqual({ kind: 'person', personId: 'owen-carter', roleId: 'procurement-operations-lead' });
   });
-  it('Reject: Returned, never resolved or approved', () => {
-    const r = ok(decideCase(POST_CYCLE_CASES, 'S2P-3102', owen, 'reject', 'No agreed price.', NOW, PEOPLE));
+  it('Reject: Returned in the lifecycle, Resolved on screen and in Logs, never approved', () => {
+    const r = ok(decideCase(POST_CYCLE_CASES, 'S2P-3102', owen, 'reject-purchase-order', 'No agreed price.', NOW, PEOPLE));
     const c = byId(r.cases, 'S2P-3102');
     expect(c.status).toBe('Returned');
-    expect(r.events[0]).toMatchObject({ outcome: 'Returned', logEvent: 'Owen Carter (Procurement operations lead) rejected S2P-3102. Reason: No agreed price.' });
+    expect(r.events[0]).toMatchObject({ outcome: 'Resolved', logEvent: 'Owen Carter (Procurement operations lead) rejected the purchase order on S2P-3102. Reason: No agreed price. Outcome: PO-4502 is cancelled and the requester is told.' });
   });
   it('Send back: Sent back with five working days, then back in the same role queue with a fresh limit', () => {
-    const r = ok(decideCase(POST_CYCLE_CASES, 'S2P-3102', owen, 'send-back', 'Quote missing.', NOW, PEOPLE));
+    const r = ok(decideCase(POST_CYCLE_CASES, 'S2P-3102', owen, 'send-back-to-buyer', 'Quote missing.', NOW, PEOPLE));
     const sent = byId(r.cases, 'S2P-3102');
     expect(sent.status).toBe('Sent back');
     expect(sent.returnsAt).toBe('2026-11-24T11:30');
@@ -163,21 +163,23 @@ describe('K5: three outcomes with the statuses of R6, and the real actor in the 
     expect(returned.timeLimitAt).toBe('2026-11-25T11:30');
     expect(returned.escalatedToRoleId).toBeUndefined();
     expect(back.events.filter((e) => e.caseId === 'S2P-3102').map((e) => e.logEvent)).toEqual([
-      'S2P-3102 returned to the Procurement operations lead after 5 working days Sent back. New time limit Wed 25 Nov 11:30.',
+      'S2P-3102 came back to the Procurement operations lead after 5 working days waiting on others. New time limit Wed 25 Nov 11:30.',
     ]);
     expect(casesToDecideFor(owen, back.cases).map((c) => c.id)).toContain('S2P-3102');
   });
   it('the duty case writes its own choice in the log line', () => {
     const r = ok(decideCase(POST_CYCLE_CASES, 'S2P-6105', priya, 'wait-for-evidence', 'Chasing Tembusu.', NOW, PEOPLE));
     expect(r.events[0].logEvent).toBe(
-      'Priya Raman (Trade compliance lead) sent back S2P-6105 (Wait for evidence). Reason: Chasing Tembusu.',
+      'Priya Raman (Trade compliance lead) chose to wait for origin evidence on S2P-6105. Reason: Chasing Tembusu. Outcome: The analyst chases Tembusu for the origin evidence. The case comes back when it arrives, or after five working days.',
     );
   });
-  it('Logs rows name the person and the role, and never say "on behalf of"', () => {
-    const r = ok(decideCase(POST_CYCLE_CASES, 'S2P-3102', owen, 'approve', '', NOW, PEOPLE));
+  it('Logs rows name the person and the role, and never say that one acts for another', () => {
+    const r = ok(decideCase(POST_CYCLE_CASES, 'S2P-3102', owen, 'approve-purchase-order', '', NOW, PEOPLE));
     const rows = lifecycleLogEntries(r.events, r.cases, PEOPLE, (id) => id, 'log-test');
-    expect(rows[0]).toMatchObject({ actor: 'Owen Carter', actorRole: 'Procurement operations lead', actorType: 'Person', timestamp: '11:30:00' });
-    expect(JSON.stringify(rows)).not.toMatch(/on behalf of/i);
+    // Newest first: the PO issued (the system's line), then Owen Carter's decision.
+    expect(rows.map((row) => row.actorType)).toEqual(['System', 'Person']);
+    expect(rows[1]).toMatchObject({ actor: 'Owen Carter', actorRole: 'Procurement operations lead', actorType: 'Person', timestamp: '11:30:00' });
+    expect(JSON.stringify(rows)).not.toMatch(/on\s+behalf\s+of/i);
   });
 });
 
@@ -211,13 +213,13 @@ describe('K5, section 8 K6: take-over', () => {
   it('after a take-over, Approve needs a reason too, and the log reads "Decided by ..., taken over from ..."', () => {
     const taken = ok(takeOver(POST_CYCLE_CASES, 'S2P-3102', claire, 'Owen is away.', NOW, PEOPLE)).cases;
     expect(outsideOwnRow(claire, byId(taken, 'S2P-3102'))).toEqual({ because: 'take-over', fromRoleId: 'procurement-operations-lead' });
-    expect(decideCase(taken, 'S2P-3102', claire, 'approve', '', NOW, PEOPLE)).toEqual({
+    expect(decideCase(taken, 'S2P-3102', claire, 'approve-purchase-order', '', NOW, PEOPLE)).toEqual({
       ok: false,
       why: 'Give a reason: it was taken over from the Procurement operations lead.',
     });
-    const r = ok(decideCase(taken, 'S2P-3102', claire, 'approve', 'Price agreed in the contract.', NOW, PEOPLE));
+    const r = ok(decideCase(taken, 'S2P-3102', claire, 'approve-purchase-order', 'Price agreed in the contract.', NOW, PEOPLE));
     expect(r.events[0].logEvent).toBe(
-      'Decided by Claire Bennett (Controller), taken over from Procurement operations lead: approved S2P-3102. Reason: Price agreed in the contract.',
+      'Decided by Claire Bennett (Controller), taken over from Procurement operations lead: approved the purchase order on S2P-3102. Reason: Price agreed in the contract. Outcome: PO-4502 is issued to Corvane Electronics for $31,800.',
     );
   });
   it('a cover holder must give a reason on Approve', () => {
@@ -252,7 +254,7 @@ describe('K6: time limit and escalation (demo clock)', () => {
     const claimed = ok(claim(escalated, 'S2P-6105', claire, '2026-11-18T11:30', PEOPLE)).cases;
     const r = ok(decideCase(claimed, 'S2P-6105', claire, 'wait-for-evidence', 'Evidence first.', '2026-11-18T11:30', PEOPLE));
     expect(r.events[0].logEvent).toBe(
-      'Decided by Claire Bennett (Controller), escalated from Trade compliance lead: sent back S2P-6105 (Wait for evidence). Reason: Evidence first.',
+      'Decided by Claire Bennett (Controller), escalated from Trade compliance lead: chose to wait for origin evidence on S2P-6105. Reason: Evidence first. Outcome: The analyst chases Tembusu for the origin evidence. The case comes back when it arrives, or after five working days.',
     );
   });
   it('escalates again when the new role\'s limit passes, and stops at the CFO', () => {
@@ -275,8 +277,9 @@ describe('K6: time limit and escalation (demo clock)', () => {
 
 describe('K6: second approver', () => {
   const bankClaimed = () => ok(claim(POST_CYCLE_CASES, 'S2P-6109', rafael, NOW, PEOPLE)).cases;
+  const CALL_BACK = { callBack: { spokeTo: 'Dana Wu, accounts', time: '11:20' } };
   it('the first approval keeps the case open and moves it to the Controller', () => {
-    const r = ok(decideCase(bankClaimed(), 'S2P-6109', rafael, 'approve', '', NOW, PEOPLE));
+    const r = ok(decideCase(bankClaimed(), 'S2P-6109', rafael, 'confirm-call-back-and-approve', '', NOW, PEOPLE, CALL_BACK));
     const c = byId(r.cases, 'S2P-6109');
     expect(c).toMatchObject({
       status: 'Needs a person',
@@ -285,14 +288,16 @@ describe('K6: second approver', () => {
       timeLimitAt: '2026-11-18T11:30',
     });
     expect(c.claimedBy).toBeUndefined();
-    expect(r.events[0].logEvent).toBe(
-      'Rafael Costa (Supplier master lead) gave the first approval on S2P-6109. Second approver: Controller.',
-    );
+    expect(r.events.map((e) => e.logEvent)).toEqual([
+      'Rafael Costa (Supplier master lead) confirmed a call-back with Dana Wu, accounts at 11:20 on S2P-6109.',
+      'Rafael Costa (Supplier master lead) confirmed the call-back and approved the bank detail change on S2P-6109. First of two approvals. Second approver: Controller.',
+    ]);
+    expect(c.callBack).toEqual({ personId: 'rafael-costa', roleId: 'supplier-master-lead', spokeTo: 'Dana Wu, accounts', time: '11:20' });
     expect(casesToDecideFor(rafael, r.cases).map((x) => x.id)).not.toContain('S2P-6109');
     expect(casesToDecideFor(claire, r.cases).map((x) => x.id)).toContain('S2P-6109');
   });
   it('the second approval completes it; the same person cannot give both', () => {
-    const first = ok(decideCase(bankClaimed(), 'S2P-6109', rafael, 'approve', '', NOW, PEOPLE)).cases;
+    const first = ok(decideCase(bankClaimed(), 'S2P-6109', rafael, 'confirm-call-back-and-approve', '', NOW, PEOPLE, CALL_BACK)).cases;
     // Rafael holding the Controller role as well is still refused the second approval.
     const both: AccessPerson = {
       id: 'rafael-costa',
@@ -305,12 +310,12 @@ describe('K6: second approver', () => {
       reason: 'You gave the first approval, so another person must give the second.',
     });
     const claimed = ok(claim(first, 'S2P-6109', claire, NOW, PEOPLE)).cases;
-    const r = ok(decideCase(claimed, 'S2P-6109', claire, 'approve', '', NOW, PEOPLE));
+    const r = ok(decideCase(claimed, 'S2P-6109', claire, 'approve-bank-change', '', NOW, PEOPLE));
     expect(byId(r.cases, 'S2P-6109')).toMatchObject({
-      status: 'In progress',
+      status: 'Resolved',
       secondApproval: { roleId: 'controller', personId: 'claire-bennett', at: '11:30' },
     });
-    expect(r.events[0].logEvent).toBe('Claire Bennett (Controller) approved S2P-6109.');
+    expect(r.events[0].logEvent).toBe('Claire Bennett (Controller) approved the bank detail change on S2P-6109. Outcome: The Onboarding specialist updates the bank details in the ERP. The 3 invoices are released to the next payment run with a flag: first payment to a changed bank account.');
   });
   it('a payment run of $400,000 asks for the CFO only with a first payment to a changed bank account', () => {
     const facts = {
@@ -328,17 +333,35 @@ describe('K6: second approver', () => {
 
 describe('decisionLogEvent', () => {
   it('reads as the acceptance examples', () => {
-    expect(decisionLogEvent({ caseId: 'S2P-6105', who: 'Priya Raman (Trade compliance lead)', verb: 'approved', outside: null, reason: '' })).toBe(
-      'Priya Raman (Trade compliance lead) approved S2P-6105.',
-    );
+    expect(
+      decisionLogEvent({ caseId: 'S2P-6105', who: 'Priya Raman (Trade compliance lead)', did: 'chose to file the refund claim', outside: null, outcome: 'Outcome: The refund is due.', reason: '' }),
+    ).toBe('Priya Raman (Trade compliance lead) chose to file the refund claim on S2P-6105. Outcome: The refund is due.');
     expect(
       decisionLogEvent({
         caseId: 'S2P-6105',
         who: 'Elena Marsh (CFO)',
-        verb: 'approved',
+        did: 'accepted China origin',
         outside: { because: 'time-limit', fromRoleId: 'trade-compliance-lead' },
-        reason: '',
+        outcome: 'Outcome: The duty stays paid.',
+        reason: 'Evidence supports China',
       }),
-    ).toBe('Decided by Elena Marsh (CFO), escalated from Trade compliance lead: approved S2P-6105.');
+    ).toBe('Decided by Elena Marsh (CFO), escalated from Trade compliance lead: accepted China origin on S2P-6105. Reason: Evidence supports China. Outcome: The duty stays paid.');
+  });
+});
+
+describe('QA (outcome wording): the Outcome says what the choice leads to', () => {
+  it('accepting China origin names the duty, the landed cost and the follow-on case', () => {
+    const r = ok(decideCase(POST_CYCLE_CASES, 'S2P-6105', priya, 'accept-declared-origin', 'Evidence supports China.', NOW, PEOPLE));
+    const line = r.events[0].logEvent;
+    expect(line).toMatch(/^Priya Raman \(Trade compliance lead\) accepted China origin on S2P-6105\. Reason: Evidence supports China\. Outcome: The duty stays paid\./);
+    expect(line).toContain(`Case ${r.followOnId} is raised: The AP lead decides whether Norvik claims`);
+    expect(line).not.toMatch(/Outcome: Returned/);
+  });
+  it('rejecting the bank detail change says the bank details stay as they are', () => {
+    const cases = ok(claim(POST_CYCLE_CASES, 'S2P-6109', rafael, NOW, PEOPLE)).cases;
+    const r = ok(decideCase(cases, 'S2P-6109', rafael, 'reject-bank-change', 'Not asked by the supplier.', NOW, PEOPLE));
+    expect(r.events[0].logEvent).toBe(
+      'Rafael Costa (Supplier master lead) rejected the bank detail change on S2P-6109. Reason: Not asked by the supplier. Outcome: The bank details stay as they are. The 3 invoices are paid to the current account on Friday and Orrin Plastics is told.',
+    );
   });
 });

@@ -61,27 +61,28 @@ describe('roles', () => {
   });
 
   it('has owner, role above and group as in the Roles table', () => {
-    const expected: Record<RoleId, [RoleId, RoleId | null, string | null, boolean]> = {
-      cfo: ['cfo', null, 'SG-Finance-CFO', true],
-      controller: ['cfo', 'cfo', 'SG-Finance-Controllers', true],
-      'trade-compliance-lead': ['controller', 'controller', 'SG-TradeCompliance-Leads', true],
-      'ap-lead': ['controller', 'controller', 'SG-AP-Leads', true],
-      'category-manager': ['procurement-operations-lead', 'procurement-operations-lead', 'SG-Procurement-CategoryMgrs', true],
-      'supplier-master-lead': ['controller', 'controller', 'SG-SupplierMaster-Leads', true],
-      'procurement-operations-lead': ['cfo', 'controller', 'SG-Procurement-OpsLeads', true],
-      buyer: ['procurement-operations-lead', 'procurement-operations-lead', 'SG-Procurement-Buyers', false],
-      'receiving-clerk': ['procurement-operations-lead', 'procurement-operations-lead', 'SG-Receiving', false],
-      admin: ['cfo', 'cfo', 'SG-WFC-Admins', false],
-      auditor: ['cfo', null, 'SG-InternalAudit', false],
+    const expected: Record<RoleId, [RoleId, RoleId | null, string[], boolean]> = {
+      cfo: ['cfo', null, ['SG-Finance-CFO'], true],
+      controller: ['cfo', 'cfo', ['SG-Finance-Controllers'], true],
+      'trade-compliance-lead': ['controller', 'controller', ['SG-TradeCompliance-Leads'], true],
+      'ap-lead': ['controller', 'controller', ['SG-AP-Leads'], true],
+      'category-manager': ['procurement-operations-lead', 'procurement-operations-lead', ['SG-Procurement-CategoryMgrs'], true],
+      'supplier-master-lead': ['controller', 'controller', ['SG-SupplierMaster-Leads'], true],
+      'procurement-operations-lead': ['cfo', 'controller', ['SG-Procurement-OpsLeads'], true],
+      // Access spec section 10.1: the Buyer decides the draft-po-confirmation row.
+      buyer: ['procurement-operations-lead', 'procurement-operations-lead', ['Procurement-Buyers-NA', 'SG-Procurement-Buyers-EU'], true],
+      'receiving-clerk': ['procurement-operations-lead', 'procurement-operations-lead', ['SG-Receiving'], false],
+      admin: ['cfo', 'cfo', ['SG-WFC-Admins'], false],
+      auditor: ['cfo', null, ['SG-InternalAudit'], false],
       // Access spec section 8, K2 (group and role above as confirmed by the architect).
-      'platform-engineer': ['cfo', 'cfo', 'SG-WFC-Engineers', false],
-      requester: ['cfo', 'controller', null, false],
-      'budget-owner': ['cfo', 'controller', null, true],
-      'ap-clerk': ['cfo', 'controller', null, false],
+      'platform-engineer': ['cfo', 'cfo', ['SG-WFC-Engineers'], false],
+      requester: ['cfo', 'controller', [], false],
+      'budget-owner': ['cfo', 'controller', [], true],
+      'ap-clerk': ['cfo', 'controller', [], false],
     };
     for (const role of ROLES) {
       const [owner, above, group, decides] = expected[role.id];
-      expect([role.ownerRoleId, role.roleAboveId, role.directoryGroup, role.decidesCases], role.id).toEqual([
+      expect([role.ownerRoleId, role.roleAboveId, role.directoryGroups, role.decidesCases], role.id).toEqual([
         owner, above, group, decides,
       ]);
     }
@@ -145,10 +146,13 @@ describe('authority table', () => {
     for (const row of AUTHORITY_ROWS) {
       if (row.decidingRoleId !== 'digital-employee' && row.decidingRoleId !== 'owner-of-role-concerned') {
         expect(roleIds.has(row.decidingRoleId), `${row.caseType} ${row.decidingRoleId}`).toBe(true);
-        // A band that raises no case (the Buyer's own POs) may name a role that does not decide cases.
-        expect(ROLES_BY_ID[row.decidingRoleId].decidesCases, `${row.caseType} ${row.decidingRoleId}`).toBe(
-          !row.noCaseRaised,
-        );
+        // A band that raises no case (the Buyer's own POs) may name any role; every other band a
+        // role that decides cases, and decides this case type (section 10.1: the Buyer's one row).
+        if (!row.noCaseRaised) {
+          const role = ROLES_BY_ID[row.decidingRoleId];
+          expect(role.decidesCases, `${row.caseType} ${row.decidingRoleId}`).toBe(true);
+          expect(!role.decidesOnlyCaseTypes || role.decidesOnlyCaseTypes.includes(row.caseType), `${row.caseType} ${row.decidingRoleId}`).toBe(true);
+        }
       }
       if (row.secondApproverRoleId) {
         expect(roleIds.has(row.secondApproverRoleId)).toBe(true);
@@ -173,9 +177,11 @@ describe('authority table', () => {
     });
   });
 
-  it('only the Buyer band of po-above-buyer-cap raises no case', () => {
+  // Access spec section 10.1: above the buyer limit a draft is raised as a purchase order approval.
+  it('only the Buyer band of po-above-buyer-cap and the band above it of draft-po-confirmation raise no case', () => {
     expect(AUTHORITY_ROWS.filter((r) => r.noCaseRaised).map((r) => [r.caseType, r.max, r.decidingRoleId])).toEqual([
       ['po-above-buyer-cap', 25_000, 'buyer'],
+      ['draft-po-confirmation', null, 'procurement-operations-lead'],
     ]);
   });
 });
@@ -257,8 +263,9 @@ describe('findDecidingRow (a raised case never routes to a no-case band)', () =>
 
   it('returns the deciding row above the edge and for every other case type', () => {
     expect(findDecidingRow('po-above-buyer-cap', 25_000.01).decidingRoleId).toBe('procurement-operations-lead');
+    // Access spec section 10.1: a draft above $25,000 raises no draft confirmation (tested in route.test.ts).
     for (const caseType of ALL_CASE_TYPES) {
-      if (caseType === 'po-above-buyer-cap') continue;
+      if (caseType === 'po-above-buyer-cap' || caseType === 'draft-po-confirmation') continue;
       for (const amount of [0, 1_000, 25_000, 100_000.01, 1_000_000.01]) {
         expect(findDecidingRow(caseType, amount).noCaseRaised, `${caseType} ${amount}`).toBeUndefined();
       }

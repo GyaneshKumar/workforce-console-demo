@@ -1,12 +1,13 @@
 import { VALUE_HEADLINE } from '../data/valueModel';
-import React, { useRef, useState } from 'react';
+import React from 'react';
+import { EmployeeMode } from './EmployeeMode';
+import { countLabel } from '../utils/countLabel';
 import { ArrowRight, ChevronRight } from 'lucide-react';
 import {
   ALL_S2P_STEPS,
   S2P_STAGE_NAMES,
   S2P_MISSION,
   S2P_STAGES,
-  s2pLiveStepCodes,
 } from '../data/s2pFlowData';
 import { S2P_STORY, S2PStageName } from '../data/s2pStory';
 import { demoTodayLabel } from '../utils/demoClock';
@@ -17,13 +18,14 @@ import {
   homeDecisionRows,
   homeDigitalEmployees,
   homeStages,
-  PART_TIMELINE_TITLE,
-  partTimeline,
+  liveStepsOf,
+  stageNotRunningChips,
   suggestedNextStep,
+  type NotRunningInput,
   type HomeDigitalEmployee,
 } from '../data/cfoData';
-import { PEOPLE } from '../data/mockData';
-import { S2P_HISTORY_CASES } from '../data/s2pCases';
+import { PEOPLE, ROUTE_PATHS } from '../data/mockData';
+import { PART_TIMELINE_QUERY } from '../data/s2pPartTimeline';
 import { DigitalEmployeeRecord, OperationalCase, PersonProfile, RouteId } from '../types/console';
 import { pluralize } from '../utils/format';
 
@@ -32,6 +34,8 @@ export interface S2PMoveSummary {
   name: S2PStageName;
   live: boolean;
   status: string;
+  /** QA item 1: "Exceptions analyst disabled · 5.1, 5.2 by hand", for each one that would run here and does not now. */
+  notRunning: string[];
 }
 
 const PRIORITY_EMPLOYEE_ORDER = [
@@ -63,9 +67,11 @@ function afterRunNote(stageIndex: number): string | null {
  * One card a stage for the Home of people other than the CFO. Which steps are live comes
  * from the step table in `s2pFlowData.ts`, so a person step is never credited as live.
  */
-export function buildS2PSixMoves(cycleRan: boolean, seedWeekHistory = false): S2PMoveSummary[] {
+export function buildS2PSixMoves(cycleRan: boolean, seedWeekHistory = false, cases: readonly OperationalCase[] = [], notRunning: NotRunningInput = []): S2PMoveSummary[] {
+  // Access spec section 14.3: a stage whose only digital employee is disabled reads "Manual today".
+  const liveSteps = liveStepsOf(cases, notRunning);
   return S2P_STAGES.map((stage, i) => {
-    const liveCodes = s2pLiveStepCodes(stage.index);
+    const liveCodes = liveSteps.filter((st) => st.stageIndex === stage.index).map((st) => st.code);
     const live = liveCodes.length > 0;
     let status = 'Manual today';
     if (live) {
@@ -73,7 +79,7 @@ export function buildS2PSixMoves(cycleRan: boolean, seedWeekHistory = false): S2
       const note = afterRunNote(stage.index);
       status = cycleRan && note ? `${base} · ${note}` : seedWeekHistory ? `${base} · week active` : base;
     }
-    return { stageNumber: i + 1, name: S2P_STAGE_NAMES[i], live, status };
+    return { stageNumber: i + 1, name: S2P_STAGE_NAMES[i], live, status, notRunning: stageNotRunningChips(stage.index, cases, notRunning) };
   });
 }
 
@@ -105,9 +111,9 @@ export const DigitalEmployeeTodayItem: React.FC<{
         <span className="min-w-0">
           Norvik S2P · {emp.role}
         </span>
-        <span className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
+        <span className="inline-flex items-center gap-1.5 min-w-0 text-right">
           {hasIssue && <span className="wc-dot wc-dot-brick" />}
-          <span>{emergencyStop ? 'Stopped' : emp.autonomy}</span>
+          <EmployeeMode employeeId={emp.id} mode={emp.mode} chipText={emergencyStop ? 'Stopped' : undefined} className="items-end text-right" />
         </span>
       </div>
     </button>
@@ -119,8 +125,6 @@ const HEALTH_CHIP: Record<HomeDigitalEmployee['health'], string> = {
   Attention: 'wc-chip-amber',
   Stopped: 'wc-chip-bad',
 };
-
-const DOT_FOR_TONE = { ok: 'wc-dot-ok', amber: 'wc-dot-amber', primary: 'wc-dot-primary', neutral: '' } as const;
 
 const HOME_VALUE_LINE = {
   hours: VALUE_HEADLINE[0].value,
@@ -136,6 +140,8 @@ interface CfoHomeViewProps {
   onNavigate: (route: RouteId) => void;
   onOpenCase: (caseId: string) => void;
   onOpenEmployeeProfile: (employeeIdOrTitle: string) => void;
+  /** Access spec section 14.3: names of digital employees that may not run now (disabled, or paused since). */
+  notRunningEmployees?: NotRunningInput;
 }
 
 /**
@@ -150,28 +156,17 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
   onNavigate,
   onOpenCase,
   onOpenEmployeeProfile,
+  notRunningEmployees = [],
 }) => {
-  const [partOpen, setPartOpen] = useState(false);
-  const partRef = useRef<HTMLElement>(null);
-
   const counts = homeCountsFor(currentUser, cases, 'your team');
   const rows = homeDecisionRows(counts.withOthers, PEOPLE);
-  const stages = homeStages(cases, counts.withOthers, PEOPLE);
+  const stages = homeStages(cases, counts.withOthers, PEOPLE, notRunningEmployees);
   const next = suggestedNextStep(cases, PEOPLE);
   const controls = homeControls(cases);
-  const employees = homeDigitalEmployees(emergencyStop);
-  const timeline = partTimeline(currentUser, cases, S2P_HISTORY_CASES);
+  const employees = homeDigitalEmployees(emergencyStop, cases, notRunningEmployees);
 
   const highlight = (id: string): React.CSSProperties | undefined =>
     tourTargetId === id ? { outline: '3px solid var(--wc-primary)', outlineOffset: '4px' } : undefined;
-
-  const togglePart = () => {
-    const opening = !partOpen;
-    setPartOpen(opening);
-    if (opening) {
-      requestAnimationFrame(() => partRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-    }
-  };
 
   const muted = { color: 'var(--wc-muted)' } as const;
 
@@ -221,15 +216,13 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
               <span>Open the case</span>
               <ArrowRight size={16} aria-hidden="true" />
             </button>
-            <button
-              type="button"
-              onClick={togglePart}
-              aria-expanded={partOpen}
-              aria-controls="home-part-timeline"
-              className="inline-flex items-center px-4 py-2.5 text-[14px] font-medium wc-btn-secondary cursor-pointer"
+            {/* R10: the part's timeline opens on the Flow page, beside the six stages */}
+            <a
+              href={`${ROUTE_PATHS['s2p-flow']}?${PART_TIMELINE_QUERY}`}
+              className="inline-flex items-center px-4 py-2.5 text-[14px] font-medium wc-btn-secondary cursor-pointer no-underline"
             >
-              {partOpen ? 'Hide the part end to end' : 'Follow the part end to end'}
-            </button>
+              Follow the part end to end
+            </a>
           </div>
         </section>
       )}
@@ -278,9 +271,18 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
                   <span className="text-[13px] leading-snug wc-wrap-anywhere" style={muted}>
                     {stage.line}
                   </span>
-                  <span className={`wc-chip ${stage.live ? 'wc-chip-primary' : 'wc-chip-neutral'} mt-1`}>
-                    {stage.live ? 'Digital employee' : 'Manual today'}
+                  <span
+                    className={`wc-chip ${stage.live ? 'wc-chip-primary' : 'wc-chip-neutral'} mt-1`}
+                    // "Digital employee · proposes only" wraps inside a narrow stage column.
+                    style={{ whiteSpace: 'normal', textAlign: 'center', height: 'auto', maxWidth: '100%' }}
+                  >
+                    {stage.chip}
                   </span>
+                  {stage.notRunning.map((t) => (
+                    <span key={t} className="wc-chip wc-chip-amber mt-1" style={{ whiteSpace: 'normal', textAlign: 'center', height: 'auto', maxWidth: '100%' }} data-stage-not-running>
+                      {t}
+                    </span>
+                  ))}
                   {stage.waiting.map((w) => (
                     <span key={w.onWhom} className="mt-1 text-[13px] font-semibold leading-snug" style={{ color: 'var(--wc-accent-ink)' }}>
                       {w.text}
@@ -394,63 +396,6 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
           </span>
         </button>
 
-        {/* The part end to end, opened from the Suggested next step */}
-        {partOpen && (
-          <section
-            id="home-part-timeline"
-            ref={partRef}
-            data-tour="tour-home-end-to-end"
-            aria-labelledby="home-part-title"
-            tabIndex={-1}
-            className="wc-card wc-card-pad min-w-0 scroll-mt-4"
-          >
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 id="home-part-title" className="wc-card-title">{PART_TIMELINE_TITLE}</h2>
-              <span className="text-[13px]" style={muted}>
-                {S2P_STORY.po4471.part.name} · {S2P_STORY.po4471.supplier.name}
-              </span>
-            </div>
-            <ol className="mt-3">
-              {timeline.map((row, i) => (
-                <li
-                  key={`${row.when}-${i}`}
-                  className="py-2.5 grid grid-cols-[120px_minmax(0,1fr)] lg:grid-cols-[130px_minmax(0,1fr)_auto] gap-x-4 gap-y-1 items-start"
-                  style={{ borderTop: i === 0 ? undefined : '1px solid var(--wc-line)' }}
-                >
-                  <div className="text-[13px] tabular-nums" style={muted}>
-                    <div>{row.when}</div>
-                    {row.stage && <div className="font-semibold" style={{ color: 'var(--wc-ink)' }}>{row.stage}</div>}
-                  </div>
-                  <div className="text-[13.5px] leading-snug" style={{ color: 'var(--wc-ink)' }}>
-                    {row.event}
-                    {row.caseLabel && (
-                      <div className="mt-0.5">
-                        {row.caseId ? (
-                          <button
-                            type="button"
-                            onClick={() => onOpenCase(row.caseId as string)}
-                            className="text-[13px] font-semibold underline underline-offset-2 cursor-pointer"
-                            style={{ color: 'var(--wc-primary)' }}
-                          >
-                            {row.caseLabel}
-                          </button>
-                        ) : (
-                          <span className="text-[13px]" style={muted}>{row.caseLabel}</span>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                  {row.state && (
-                    <span className={`wc-chip ${row.tone === 'neutral' ? 'wc-chip-neutral' : `wc-chip-${row.tone}`} col-start-2 lg:col-start-3 justify-self-start`}>
-                      {row.tone !== 'neutral' && <span className={`wc-dot ${DOT_FOR_TONE[row.tone]}`} aria-hidden="true" />}
-                      {row.state}
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ol>
-          </section>
-        )}
       </div>
 
       {/* Right column below the next step: controls and digital employees */}
@@ -460,7 +405,7 @@ export const CfoHomeView: React.FC<CfoHomeViewProps> = ({
           <ul className="mt-3 space-y-2.5">
             {controls.map((c) => (
               <li key={c.label} className="flex items-center justify-between gap-3 text-[14px]" style={{ color: 'var(--wc-ink)' }}>
-                <span className="min-w-0">{c.label}</span>
+                <span className="min-w-0">{countLabel(c.count, c.label)}</span>
                 <span className={`wc-chip ${c.tone === 'amber' ? 'wc-chip-amber' : 'wc-chip-ok'} tabular-nums shrink-0`}>
                   {c.count}
                 </span>
