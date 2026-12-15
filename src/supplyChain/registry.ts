@@ -1,8 +1,11 @@
+import { MRP_SHORTAGE_TO_PO } from './processes/mrp-shortage-to-po/scenario';
 import type { ProcessStatus, ScenarioDefinition } from './types';
 
 // One line per working process. A process branch adds its import and its entry here, and
 // nothing else outside its own folder under processes/.
-export const SCENARIOS: ScenarioDefinition[] = [];
+export const SCENARIOS: ScenarioDefinition[] = [
+  MRP_SHORTAGE_TO_PO,
+];
 
 export function findScenario(processId: string): ScenarioDefinition | undefined {
   return SCENARIOS.find((s) => s.processId === processId);
