@@ -131,7 +131,7 @@ export const ProcessWorkbench: React.FC<ProcessWorkbenchProps> = ({ process, def
                 <span className="flex justify-between gap-2">
                   <span className="wc-wrap-anywhere">{input.label}</span>
                   <span className="font-medium tabular-nums">
-                    {values[input.id]}
+                    {values[input.id].toLocaleString('en-US')}
                     {input.unit ?? ''}
                   </span>
                 </span>
@@ -192,10 +192,10 @@ export const ProcessWorkbench: React.FC<ProcessWorkbenchProps> = ({ process, def
                   backgroundColor: 'var(--wc-card)',
                 }}
               >
-                <div className="text-[14px] font-medium flex items-center gap-1.5">
-                  {selected && <Check size={15} aria-hidden="true" />}
-                  {o.label}
-                  {o.id === scenario.decision.recommendedOptionId && <span className="wc-chip wc-chip-ok">Recommended</span>}
+                {o.id === scenario.decision.recommendedOptionId && <span className="wc-chip wc-chip-ok">Recommended</span>}
+                <div className="text-[14px] font-medium flex items-start gap-1.5 wc-wrap-anywhere">
+                  {selected && <Check size={15} className="shrink-0 mt-0.5" aria-hidden="true" />}
+                  <span>{o.label}</span>
                 </div>
                 <p className="text-[13px] wc-wrap-anywhere" style={muted}>
                   {o.consequence}
