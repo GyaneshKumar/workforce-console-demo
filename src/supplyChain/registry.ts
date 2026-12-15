@@ -2,6 +2,7 @@ import { MRP_SHORTAGE_TO_PO } from './processes/mrp-shortage-to-po/scenario';
 import { INVENTORY_OPTIMIZATION } from './processes/inventory-optimization/scenario';
 import { EXPORT_CLASSIFICATION_LICENSING } from './processes/export-classification-licensing/scenario';
 import { RESTRICTED_PARTY_SCREENING } from './processes/restricted-party-screening/scenario';
+import { IMPORT_DUTY_LANDED_COST } from './processes/import-duty-landed-cost/scenario';
 import type { ProcessStatus, ScenarioDefinition } from './types';
 
 // One line per working process. A process branch adds its import and its entry here, and
@@ -11,6 +12,7 @@ export const SCENARIOS: ScenarioDefinition[] = [
   INVENTORY_OPTIMIZATION,
   EXPORT_CLASSIFICATION_LICENSING,
   RESTRICTED_PARTY_SCREENING,
+  IMPORT_DUTY_LANDED_COST,
 ];
 
 export function findScenario(processId: string): ScenarioDefinition | undefined {
