@@ -9,3 +9,4 @@ coverage/
 .live/
 wc-switch-key.json
 deploy/allowed-emails.txt
+*.tsbuildinfo

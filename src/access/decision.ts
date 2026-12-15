@@ -1,7 +1,7 @@
 import { ROLES_BY_ID } from '../data/access/roles';
 import { caseAccessResource } from '../data/s2pCases';
 import { TO_DECIDE_STATUS } from '../data/access/caseNames';
-import type { RoleId } from '../types/access';
+import type { CaseType, Permission, RoleId } from '../types/access';
 import type { OperationalCase } from '../types/console';
 import { assignmentsOf, can, currentDecidingRoleId, holdsRole, type AccessPerson } from './can';
 import { scopeMismatch } from './scope';
@@ -19,6 +19,8 @@ export type OutsideOwnRow =
   | { because: 'time-limit'; fromRoleId: RoleId }
   /** A holder of the role above took it over before the time limit. */
   | { because: 'take-over'; fromRoleId: RoleId }
+  /** Section 10.3 c: nobody holds the deciding role, so the case went at once to the role above. */
+  | { because: 'no-holder'; fromRoleId: RoleId }
   /** The person decides under a cover assignment. */
   | { because: 'cover'; fromRoleId: RoleId };
 
@@ -107,6 +109,7 @@ export function outsideOwnRow(person: AccessPerson, c: OperationalCase): Outside
 export function outsideOwnRowPhrase(o: OutsideOwnRow): string {
   if (o.because === 'take-over') return `it was taken over from the ${roleName(o.fromRoleId)}`;
   if (o.because === 'time-limit') return `it was escalated from the ${roleName(o.fromRoleId)} after the time limit`;
+  if (o.because === 'no-holder') return `no one holds the ${roleName(o.fromRoleId)} role`;
   return `you decide as cover for the ${roleName(o.fromRoleId)}`;
 }
 
@@ -126,6 +129,9 @@ export function decisionGate(
   if (!allowed.allowed) return { ok: false, why: allowed.reason };
   const roleId = actingRoleOf(c);
   if (!roleId) return { ok: false, why: 'This case needs no decision from a person.' };
+  // R11 (K9): a change is approved with the owner's approve permission, never by its proposer.
+  const ownerApproval = ownerApprovalGate(person, c);
+  if (ownerApproval) return { ok: false, why: ownerApproval };
   if (!c.claimedBy) return { ok: false, why: 'Take this case before you decide it.' };
   if (c.claimedBy.personId !== person.id) {
     return { ok: false, why: 'Another person has taken this case. Only they can decide it while it is claimed.' };
@@ -135,4 +141,26 @@ export function decisionGate(
     return { ok: false, why: `Give a reason: ${outsideOwnRowPhrase(outside)}.` };
   }
   return { ok: true, roleId, outside };
+}
+
+/** R11, section 8 K1: the approve permission each owner-decided case type needs. */
+const OWNER_APPROVAL: Partial<Record<CaseType, Permission>> = {
+  'config-change': 'config.approve',
+  'access-request': 'people.approve',
+  'agent-assignment': 'agent.assign.approve',
+  'agent-move-up': 'agent.assign.approve',
+};
+
+/**
+ * K9: on a configuration, access or assignment case, the decider must also pass the owner's
+ * approve permission for the role the change concerns. Returns why not, or null.
+ */
+export function ownerApprovalGate(person: AccessPerson, c: OperationalCase): string | null {
+  const permission = c.caseType ? OWNER_APPROVAL[c.caseType] : undefined;
+  if (!permission) return null;
+  if (!c.concernsRoleId) return 'The role this change concerns is not known yet.';
+  const resource = caseAccessResource(c);
+  // can() reads the role deciding now (after escalation or take-over) from the case's own facts.
+  const check = can(person, permission, { ...resource, roleId: c.concernsRoleId });
+  return check.allowed ? null : check.reason;
 }

@@ -19,8 +19,11 @@ import {
 } from '../components/integrations/IntegrationsShared';
 import { LiveSandboxPanel } from '../components/integrations/LiveSandboxPanel';
 import { McpServerDrawer } from '../components/integrations/McpServerDrawer';
+import { useModalFocus } from '../components/useModalFocus';
 import { RegisterMcpModal } from '../components/integrations/RegisterMcpModal';
 import { holdsRole } from '../access/can';
+import { toolAccessConflicts } from '../access/toolConflicts';
+import { ROLES_BY_ID } from '../data/access/roles';
 import { canOpenRoute, canUseControl } from '../access/screens';
 import {
   getNativeConnectors,
@@ -41,6 +44,7 @@ import {
   ToolCallLogEntry,
 } from '../types/console';
 import { pluralize, formatProcessLabel } from '../utils/format';
+import { handleTabListKeyDown } from '../utils/tabListKeys';
 
 export type IntegrationsTabId = 'native' | 'connectors' | 'mcp' | 'access' | 'health';
 
@@ -54,6 +58,8 @@ interface IntegrationsPageProps {
   toolCalls: ToolCallLogEntry[];
   onTestConnector?: (connectorId: string) => void;
   onDisableConnector: (connectorId: string) => void;
+  /** K9: per connector id, the line naming its open lifecycle proposal and who approves it. */
+  openConnectorProposals: Record<string, string>;
   onRegisterMcpServer: (server: McpServerRecord) => void;
   onMcpLifecycleAction: (
     serverId: string,
@@ -70,6 +76,18 @@ interface IntegrationsPageProps {
   onNavigate: (route: RouteId) => void;
   onOpenEmployeeProfile?: (employeeIdOrTitle: string) => void;
   tourTargetId?: string;
+  /** K19: false outside the sample, where the seeded story's systems are not connected. */
+  seededSystemsConnected?: boolean;
+  /**
+   * QA (connectors per workspace): the digital employees assigned in the active workspace. Omitted
+   * in the sample, where the seeded roster is assigned; every tab lists only these.
+   */
+  assignedEmployeeIds?: readonly string[];
+  /** Iris 9 Dec point 7: "Systems left out at set-up" for a new organisation, at the top of the page. */
+  connectAnother?: React.ReactNode;
+  /** QA item 7: connection-test results saved with the active workspace. */
+  savedTestResults?: Record<string, { ok: boolean; message: string; checkedAt: string }>;
+  onSaveTestResult?: (connectorId: string, result: { ok: boolean; message: string; checkedAt: string }) => void;
 }
 
 function nativeStatusDot(status: NativeConnectorRecord['status']): string {
@@ -97,12 +115,18 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
   accessMatrix,
   toolCalls,
   onDisableConnector,
+  openConnectorProposals,
   onRegisterMcpServer,
   onMcpLifecycleAction,
   onUpdateAccessCell,
   onNavigate,
   onOpenEmployeeProfile,
   tourTargetId,
+  seededSystemsConnected = true,
+  assignedEmployeeIds,
+  connectAnother,
+  savedTestResults,
+  onSaveTestResult,
 }) => {
   // Access spec section 8, K3: integrations.view opens the page; integrations.manage changes it.
   const viewAccess = canOpenRoute(currentUser, 'integrations');
@@ -112,6 +136,8 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
   const isReadOnly = !canManage;
 
   const [activeTab, setActiveTab] = useState<IntegrationsTabId>(initialTab);
+  // Review item M7: native connector status is honest (Live sandbox, Next in plan, Planned, On request)
+  // in every workspace, so no status depends on whether the seeded systems are connected (K19).
   const nativeConnectors = useMemo(() => getNativeConnectors(dataSource), [dataSource]);
 
   useEffect(() => {
@@ -131,7 +157,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
   const [selectedConnectorId, setSelectedConnectorId] = useState<string | null>(null);
   const [testResultByConn, setTestResultByConn] = useState<
     Record<string, { ok: boolean; message: string; checkedAt: string }>
-  >({});
+  >(() => savedTestResults ?? {});
   const [confirmDisableConnId, setConfirmDisableConnId] = useState<string | null>(null);
 
   // Tab 2: MCP servers state
@@ -178,7 +204,11 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
     );
   }
 
-  const allEmployees = FLOWS['source-to-pay'].activeEmployees;
+  const allEmployees = useMemo(
+    () => FLOWS['source-to-pay'].activeEmployees.filter((e) => !assignedEmployeeIds || assignedEmployeeIds.includes(e.id)),
+    [assignedEmployeeIds]
+  );
+  const assignedNames = useMemo(() => new Set(allEmployees.map((e) => e.name)), [allEmployees]);
 
   const scopedConnectors = useMemo(
     () => connectors.filter((c) => c.usedBy.includes('source-to-pay')),
@@ -193,6 +223,16 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
   const approvedServersForAccess = useMemo(
     () => mcpServers.filter((s) => s.status === 'Approved' && s.process === 'source-to-pay'),
     [mcpServers]
+  );
+  // QA item 3: the Access tab's columns and count come from the workspace's own connectors. In the
+  // sample those are its approved connectors; in a new organisation, the systems its set-up connected
+  // and their owners approved, with the access chosen there (changed through set-up, not here).
+  const accessColumns: { id: string; name: string; hint: string; server: McpServerRecord | null }[] = useMemo(
+    () =>
+      seededSystemsConnected
+        ? approvedServersForAccess.map((srv) => ({ id: srv.id, name: srv.name, hint: SERVER_CAPABILITY_HINTS[srv.id] ?? srv.tools[0]?.name ?? 'tool', server: srv }))
+        : scopedConnectors.filter((c) => c.status === 'Connected' || c.status === 'Degraded').map((c) => ({ id: c.id, name: c.name, hint: c.kind, server: null })),
+    [seededSystemsConnected, approvedServersForAccess, scopedConnectors]
   );
 
   const filteredAccessEmployees = useMemo(
@@ -211,6 +251,16 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
 
   const selectedMcpServer =
     mcpServers.find((s) => s.id === selectedMcpId) ?? null;
+
+  // Focus into each panel on open, Tab kept inside, Escape closes, focus back on close (UI-15).
+  const nativePanelRef = useModalFocus<HTMLDivElement>(Boolean(selectedNativeConnector), () =>
+    setSelectedNativeId(null)
+  );
+  const connectorPanelRef = useModalFocus<HTMLDivElement>(Boolean(selectedConnector), () => {
+    setSelectedConnectorId(null);
+    setConfirmDisableConnId(null);
+  });
+  const accessEditorRef = useModalFocus<HTMLDivElement>(Boolean(editingCell), () => setEditingCell(null));
 
   const handleRunTestConnection = (conn: SystemConnector) => {
     const nowTime = new Date().toLocaleTimeString([], {
@@ -232,46 +282,25 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
       ...prev,
       [conn.id]: { ok, message, checkedAt: nowTime },
     }));
+    onSaveTestResult?.(conn.id, { ok, message, checkedAt: nowTime });
   };
 
-  // Segregation of duties evaluator for Access matrix
-  const evaluateSodWarnings = (
-    employee: DigitalEmployeeRecord,
-    serverId: string,
-    nextLevel: AccessLevel
-  ): string[] => {
-    const warnings: string[] = [];
-    const currentMap = { ...(accessMatrix[employee.id] ?? {}), [serverId]: nextLevel };
-
-    const hasCreateProposal =
-      (currentMap['mcp-payments-file'] ?? 'None') !== 'None';
-    const hasReleasePayment =
-      (currentMap['mcp-payment-release'] ?? 'None') !== 'None';
-
-    if (hasCreateProposal && hasReleasePayment) {
-      warnings.push(
-        `Segregation of duties conflict: ${employee.name} would hold both "create payment proposal" (payments-file) and "release payment" (payment-release).`
-      );
-    }
-
-    const hasSupplierWrite = currentMap['mcp-supplier-master'] === 'Write';
-    if (hasSupplierWrite && (hasCreateProposal || hasReleasePayment)) {
-      warnings.push(
-        `Segregation of duties conflict: ${employee.name} cannot hold supplier-master Write alongside payment execution tools.`
-      );
-    }
-
-    if (employee.autonomy === 'Reports only' && (nextLevel === 'Write' || nextLevel === 'Propose')) {
-      warnings.push(
-        `Governance limit warning: ${employee.name} is set to "Reports only" in Governance; granting "${nextLevel}" exceeds their role limit.`
-      );
-    }
-
-    return warnings;
-  };
-
+  // K9: segregation of duties on tool access is a block, from the conflict pairs (R7).
+  const editingCheck = editingCell
+    ? toolAccessConflicts(
+        editingCell.employee,
+        accessMatrix[editingCell.employee.id] ?? {},
+        editingCell.server.id,
+        proposedAccessLevel
+      )
+    : { blocks: [], flags: [] };
   const editingWarnings = editingCell
-    ? evaluateSodWarnings(editingCell.employee, editingCell.server.id, proposedAccessLevel)
+    ? [
+        ...editingCheck.flags,
+        ...(editingCell.employee.autonomy === 'Reports only' && (proposedAccessLevel === 'Write' || proposedAccessLevel === 'Propose')
+          ? [`Governance limit warning: ${editingCell.employee.name} is set to "Reports only" in Governance; granting "${proposedAccessLevel}" exceeds its limit.`]
+          : []),
+      ]
     : [];
 
   // Health & logs filtering
@@ -315,6 +344,8 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
 
   return (
     <div className="space-y-5">
+      {/* Iris 9 Dec point 7: systems left out at set-up, above the catalogue: the one thing here that needs action. */}
+      {connectAnother}
       {/* Intro & Tab Bar Card */}
       <section className="wc-card p-6 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -343,6 +374,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
           <div
             className="inline-flex flex-wrap p-1 wc-control gap-1"
             role="tablist"
+            onKeyDown={handleTabListKeyDown}
             aria-label="Integrations sections"
             style={{ backgroundColor: 'transparent', border: '1px solid var(--wc-border)' }}
           >
@@ -470,6 +502,30 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
                   </span>
                 </div>
 
+                {/* PR 17 item 4: in a new organisation, the systems it connected (in set-up or later) lead the default view. */}
+                {!seededSystemsConnected && scopedConnectors.length > 0 && (
+                  <div className="space-y-2" aria-label="Connected in this organisation">
+                    <h3 className="text-[13px] font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
+                      Connected in this organisation · {scopedConnectors.length}
+                    </h3>
+                    <ul className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5">
+                      {scopedConnectors.map((c) => (
+                        <li key={c.id} className="p-4 wc-control min-w-0 space-y-1.5" style={{ backgroundColor: 'var(--wc-card)', border: '1px solid var(--wc-border)' }}>
+                          <div className="text-[14px] font-medium wc-wrap-anywhere">{c.name}</div>
+                          <span className={`wc-chip ${c.status === 'Connected' ? 'wc-chip-ok' : 'wc-chip-neutral'}`}>{c.status}</span>
+                          <div className="text-[12.5px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+                            {c.owner ? `Approved by the ${c.owner} · ` : ''}
+                            {c.lastSync}
+                          </div>
+                          <button type="button" onClick={() => setActiveTab('connectors')} className="text-[12.5px] font-semibold cursor-pointer" style={{ color: 'var(--wc-primary)' }}>
+                            Open in Connectors
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
                 {/* One-line diagram strip */}
                 <div
                   className="px-4 py-3 wc-control flex flex-wrap items-center gap-2 text-[13px] font-medium"
@@ -582,6 +638,13 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
                 </tr>
               </thead>
               <tbody>
+                {scopedConnectors.length === 0 && (
+                  <tr>
+                    <td colSpan={8} className="py-4 text-[13px]" style={{ color: 'var(--wc-navy-muted)' }}>
+                      No system is connected yet. Systems are connected in set-up stage 3, Systems, on Organisation.
+                    </td>
+                  </tr>
+                )}
                 {scopedConnectors.map((conn) => (
                   <tr
                     key={conn.id}
@@ -589,7 +652,17 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
                     className="cursor-pointer transition-colors wc-row-clickable"
                   >
                     <td className="py-3.5 pr-4 font-medium wc-sticky-col min-w-[180px] whitespace-nowrap">
-                      {conn.name}
+                      {/* The row opens on click; the name is the keyboard way in (UI-15). */}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedConnectorId(conn.id);
+                        }}
+                        className="font-medium text-left cursor-pointer hover:underline underline-offset-2"
+                      >
+                        {conn.name}
+                      </button>
                     </td>
                     <td className="py-3.5 pr-4 min-w-[110px] whitespace-nowrap">{conn.kind}</td>
                     <td className="py-3.5 pr-4 min-w-[160px]">{conn.environment}</td>
@@ -661,7 +734,16 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
                         className="cursor-pointer transition-colors wc-row-clickable"
                       >
                         <td className="py-3.5 pr-4 font-medium wc-sticky-col min-w-[180px] whitespace-nowrap align-top">
-                          {srv.name}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedMcpId(srv.id);
+                            }}
+                            className="font-medium text-left cursor-pointer hover:underline underline-offset-2"
+                          >
+                            {srv.name}
+                          </button>
                         </td>
                         <td className="py-3.5 pr-4 min-w-[240px] max-w-[340px] align-top">
                           <div className="line-clamp-2" title={srv.purpose}>
@@ -764,7 +846,9 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
             <div className="min-w-0">
               <h2 className="font-display text-[20px] font-medium">Digital employee tool access</h2>
               <p className="text-[13px] mt-0.5" style={{ color: 'var(--wc-navy-muted)' }}>
-                Click any cell to adjust permissions with a reason and automatic segregation-of-duties check.
+                {seededSystemsConnected
+                  ? 'Select any cell to propose a change with a reason. Segregation of duties is checked first, and the owner of the role approves it.'
+                  : 'Each assigned digital employee reaches the systems it needs, with the access chosen and approved in set-up. Changing it here opens once this organisation has its own connector registry.'}
               </p>
             </div>
             <button
@@ -780,7 +864,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <DepartmentFilterRow value={accessDeptFilter} onChange={setAccessDeptFilter} />
             <span className="text-[13px] tabular-nums" style={{ color: 'var(--wc-navy-muted)' }}>
-              {pluralize(filteredAccessEmployees.length, 'digital employee')} · {pluralize(approvedServersForAccess.length, 'approved connector')}
+              {pluralize(filteredAccessEmployees.length, 'digital employee')} · {pluralize(accessColumns.length, 'approved connector')}
             </span>
           </div>
 
@@ -790,11 +874,11 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
                 <tr>
                   <th className="py-2.5 pr-4 wc-sticky-col min-w-[200px]">Digital employee (job title)</th>
                   <th className="py-2.5 pr-4 min-w-[120px]">Department</th>
-                  {approvedServersForAccess.map((srv) => (
+                  {accessColumns.map((srv) => (
                     <th key={srv.id} className="py-2.5 pr-4 min-w-[170px] whitespace-nowrap">
                       <div className="whitespace-nowrap">{srv.name}</div>
                       <div className="text-[13px] font-normal whitespace-nowrap" style={{ color: 'var(--wc-navy-muted)' }}>
-                        {SERVER_CAPABILITY_HINTS[srv.id] ?? srv.tools[0]?.name ?? 'tool'}
+                        {srv.hint}
                       </div>
                     </th>
                   ))}
@@ -804,11 +888,13 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
                 {filteredAccessEmployees.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={2 + approvedServersForAccess.length}
+                      colSpan={2 + accessColumns.length}
                       className="py-6 text-center text-[15px]"
                       style={{ color: 'var(--wc-navy-muted)' }}
                     >
-                      No digital employees match the selected process and department.
+                      {assignedEmployeeIds && assignedEmployeeIds.length === 0
+                        ? 'No digital employee is assigned in this organisation yet. Set-up assigns them in Digital employees.'
+                        : 'No digital employees match the selected process and department.'}
                     </td>
                   </tr>
                 ) : (
@@ -821,11 +907,11 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
                         </div>
                       </td>
                       <td className="py-3.5 pr-4 min-w-[120px] whitespace-nowrap">{emp.department}</td>
-                      {approvedServersForAccess.map((srv) => {
-                        const level = accessMatrix[emp.id]?.[srv.id] ?? 'None';
+                      {accessColumns.map(({ server: srv, ...col }) => {
+                        const level = accessMatrix[emp.id]?.[col.id] ?? 'None';
                         return (
-                          <td key={srv.id} className="py-3.5 pr-4 min-w-[170px] whitespace-nowrap">
-                            {isReadOnly ? (
+                          <td key={col.id} className="py-3.5 pr-4 min-w-[170px] whitespace-nowrap">
+                            {isReadOnly || !srv ? (
                               <AccessLevelPill level={level} />
                             ) : (
                               <button
@@ -856,17 +942,8 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
       {/* TAB 4: HEALTH AND LOGS */}
       {activeTab === 'health' && (
         <div className="space-y-5">
-          {/* Health Overview with Illustrative Data tag */}
           <section className="wc-card p-6 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h2 className="font-display text-[20px] font-medium">
-                  Connector and native connector health
-                </h2>
-                <span className="wc-badge-data">Illustrative data</span>
-              </div>
-
-            </div>
+            <h2 className="font-display text-[20px] font-medium">Connector and native connector health</h2>
 
             {/* Connectors Health */}
             <div className="space-y-2.5">
@@ -1068,6 +1145,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
       {/* NATIVE CONNECTOR RIGHT-SIDE DETAIL PANEL */}
       {selectedNativeConnector && (
         <div
+          ref={nativePanelRef}
           className="fixed inset-0 z-50 flex justify-end"
           role="dialog"
           aria-modal="true"
@@ -1178,7 +1256,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
                 Which digital employees use it
               </div>
               <div className="flex flex-wrap gap-2">
-                {selectedNativeConnector.digitalEmployees.map((empTitle) =>
+                {selectedNativeConnector.digitalEmployees.filter((empTitle) => assignedNames.has(empTitle)).map((empTitle) =>
                   onOpenEmployeeProfile ? (
                     <button
                       key={empTitle}
@@ -1196,6 +1274,11 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
                       {empTitle}
                     </span>
                   )
+                )}
+                {!selectedNativeConnector.digitalEmployees.some((empTitle) => assignedNames.has(empTitle)) && (
+                  <span className="text-[13px]" style={{ color: 'var(--wc-navy-muted)' }}>
+                    None assigned in this organisation.
+                  </span>
                 )}
               </div>
             </div>
@@ -1217,6 +1300,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
       {/* CONNECTOR RIGHT-SIDE DETAIL PANEL */}
       {selectedConnector && (
         <div
+          ref={connectorPanelRef}
           className="fixed inset-0 z-50 flex justify-end"
           role="dialog"
           aria-modal="true"
@@ -1361,6 +1445,9 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
                         onClick={() => {
                           onDisableConnector(selectedConnector.id);
                           setConfirmDisableConnId(null);
+                          // QA connectors-fix2 item 3: this button leaves with the Disable section, so focus
+                          // stays in the panel (its first control) and Escape still closes it.
+                          window.requestAnimationFrame(() => connectorPanelRef.current?.querySelector<HTMLElement>('button')?.focus());
                         }}
                         className="px-3.5 py-1.5 text-[13px] font-medium wc-btn-primary cursor-pointer"
                       >
@@ -1392,6 +1479,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
         accessMatrix={accessMatrix}
         onClose={() => setSelectedMcpId(null)}
         onLifecycleAction={onMcpLifecycleAction}
+        openProposal={selectedMcpServer ? (openConnectorProposals[selectedMcpServer.id] ?? null) : null}
       />
 
       {/* REGISTER MCP SERVER STEPPER DIALOG */}
@@ -1405,6 +1493,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
       {/* ACCESS MATRIX CELL EDITOR MODAL WITH SEGREGATION-OF-DUTIES CHECK */}
       {editingCell && (
         <div
+          ref={accessEditorRef}
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
@@ -1464,12 +1553,21 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
               </div>
             </div>
 
-            {editingWarnings.length > 0 && (
+            {editingCheck.blocks.length > 0 && (
               <div className="wc-banner-brick p-4 space-y-1.5 wc-wrap-anywhere" role="alert">
                 <div className="flex items-center gap-2 text-[14px] font-medium" style={{ color: 'var(--wc-navy)' }}>
                   <span className="wc-dot wc-dot-brick" aria-hidden="true" />
-                  <span>Segregation of duties warning</span>
+                  <span>Blocked: segregation of duties</span>
                 </div>
+                {editingCheck.blocks.map((w) => (
+                  <p key={w} className="text-[13px]">
+                    {w}
+                  </p>
+                ))}
+              </div>
+            )}
+            {editingWarnings.length > 0 && (
+              <div className="wc-banner-tan p-4 space-y-1.5 wc-wrap-anywhere" role="status">
                 {editingWarnings.map((w) => (
                   <p key={w} className="text-[13px]">
                     {w}
@@ -1478,9 +1576,13 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
               </div>
             )}
 
+            <p className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+              This proposes the change as a case for the owner of the {ROLES_BY_ID[editingCell.employee.runsUnderRoleId].name} role. Nothing changes until another person approves it.
+            </p>
+
             <label className="block space-y-1">
               <span className="text-[13px] font-medium" style={{ color: 'var(--wc-navy-muted)' }}>
-                Reason for change (recorded in Logs)
+                Reason for the change (recorded in Logs)
               </span>
               <input
                 type="text"
@@ -1505,7 +1607,8 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
               </button>
               <button
                 type="button"
-                disabled={!accessChangeReason.trim()}
+                disabled={!accessChangeReason.trim() || editingCheck.blocks.length > 0}
+                title={editingCheck.blocks.length > 0 ? editingCheck.blocks[0] : !accessChangeReason.trim() ? 'Give a reason first' : undefined}
                 onClick={() => {
                   onUpdateAccessCell(
                     editingCell.employee.id,
@@ -1517,7 +1620,7 @@ export const IntegrationsPage: React.FC<IntegrationsPageProps> = ({
                 }}
                 className="px-4 py-2 text-[13px] font-medium wc-btn-primary cursor-pointer disabled:opacity-45"
               >
-                Save access change
+                Propose access change
               </button>
             </div>
           </div>

@@ -1,10 +1,14 @@
-import React from 'react';
+import { CoverRequestForm } from '../components/people/CoverRequestForm';
+import { findPerson } from '../data/workspacePeople';
+import React, { useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { can, canAtAll } from '../access/can';
 import { caseResource } from '../access/caseResource';
 import { canOpenRoute } from '../access/screens';
+import type { InboxRequest } from '../access/requests';
+import type { RequestOutcome } from '../domain/caseRequests';
 import { PEOPLE } from '../data/mockData';
-import { timeLeftLabel } from '../data/s2pCases';
+import { timeLeftLine } from '../data/s2pCases';
 import { OperationalCase, PersonProfile, RouteId } from '../types/console';
 import { demoTodayLabel } from '../utils/demoClock';
 import {
@@ -15,12 +19,17 @@ import {
   inboxHeadline,
   informedCasesFor,
   raisedLine,
+  requestSentLine,
+  requestsForUser,
+  requestTimeLeftLine,
+  requestWhyLine,
   waitingOnLabel,
 } from '../utils/inboxDecisions';
 
-// Inbox (iris-ui-ux.md UI-07, o9a.png and t6a.png). "Needs a decision" is exactly what the
-// Inbox badge counts (`getDecisionsForUser`, Kiran's routing through `can`). "For information"
-// lists cases the person is told about and does not decide; they do not count in the badge.
+// Inbox (iris-ui-ux.md UI-07 and IN-01; access spec section 10, R14). Three kinds of item:
+// "Needs a decision" and "Requests" are exactly what the Inbox badge counts (`queueFor`, Kiran's
+// routing through `can`). "For your information" lists cases the person is told about and does
+// not decide; they never count in the badge.
 
 interface InboxPageProps {
   currentUser: PersonProfile;
@@ -31,12 +40,24 @@ interface InboxPageProps {
   onOpenCase: (caseId: string) => void;
   /** "Take this case": claims the case for the signed-in person and opens the case page. */
   onTakeCase: (caseId: string) => void;
+  /** Section 10, R14: "Done" or "Cannot do" on a request. Returns true when it was written. */
+  onCompleteRequest: (caseId: string, requestId: string, outcome: RequestOutcome, reason: string) => boolean;
+  /** IN-01, one Inbox: the set-up items waiting for this person, shown above the daily items. */
+  setupSection?: React.ReactNode;
+  /** How many set-up items count for this person (the set-up part of the badge). */
+  setupCount?: number;
+  /** During set-up, what the signed-in person holds by the set-up state ("Sponsor · ..."), which replaces the directory's roles. */
+  setupAccessLine?: string | null;
+  /** Access spec 14.4 "Ask to enable": the request's row opens the digital employee, where the switch is. */
+  onOpenEmployeeProfile?: (employeeId: string) => void;
 }
 
 const DUTY_TOUR_TARGET = 'tour-inbox-duty-decision';
 const DUTY_CASE_ID = 'S2P-6105';
 
-const nameOf = (id: string) => PEOPLE.find((p) => p.id === id)?.name ?? id;
+const nameOf = (id: string) => findPerson(id)?.name ?? id;
+/** A sentence with one full stop at the end, never two ("… is disabled." stays as it is). */
+const withStop = (t: string) => (/[.!?]$/.test(t.trim()) ? t.trim() : `${t.trim()}.`);
 
 interface NextStep {
   title: string;
@@ -52,11 +73,30 @@ export const InboxPage: React.FC<InboxPageProps> = ({
   onNavigate,
   onOpenCase,
   onTakeCase,
+  onCompleteRequest,
+  setupSection = null,
+  setupCount = 0,
+  onOpenEmployeeProfile,
+  setupAccessLine = null,
 }) => {
   const decisions = getDecisionsForUser({ currentUser, cycleRan, cases });
+  const requests = requestsForUser(currentUser, cases);
   const informed = informedCasesFor(currentUser, cases);
   const access = accessRowsFor(currentUser);
-  const headline = inboxHeadline(decisions);
+  const dailyHeadline = inboxHeadline(decisions, requests);
+  const dailyEmpty = decisions.length === 0 && requests.length === 0;
+  const headline =
+    setupCount === 0
+      ? dailyHeadline
+      : dailyEmpty
+        ? `${setupCount === 1 ? 'One set-up item waits' : `${setupCount} set-up items wait`} for you.`
+        : `${dailyHeadline.replace(/\.$/, '')}, and ${setupCount} set-up ${setupCount === 1 ? 'item' : 'items'}.`;
+  // IN-01 "Mark as read": kept while the Inbox is open; read items stay listed, marked read.
+  const [readIds, setReadIds] = useState<ReadonlySet<string>>(() => new Set());
+  const unread = informed.filter((c) => !readIds.has(c.id));
+  // The request whose "Record the receipt" or "Cannot do" form is open.
+  const [openRequest, setOpenRequest] = useState<{ id: string; mode: 'done' | 'cannot' } | null>(null);
+  const [cannotReason, setCannotReason] = useState('');
   const firstName = currentUser.name.split(' ')[0];
 
   // The CFO tour points at the duty case; when it is not in this list the section holds the target.
@@ -79,12 +119,13 @@ export const InboxPage: React.FC<InboxPageProps> = ({
   const renderDecision = (c: OperationalCase) => {
     const claimer = c.claimedBy?.personId;
     const mine = claimer === currentUser.id;
-    const timeLeft = timeLeftLabel(c);
+    const timeLeft = timeLeftLine(c);
     const waitingOn = waitingOnLabel(c);
     const mayClaim = !claimer && can(currentUser, 'case.claim', caseResource(c)).allowed;
     return (
       <li
         key={c.id}
+        data-inbox-row={c.id}
         data-tour={c.id === DUTY_CASE_ID ? DUTY_TOUR_TARGET : undefined}
         className="px-6 py-5 space-y-2.5"
         style={{ borderTop: '1px solid var(--wc-line)', boxShadow: 'inset 3px 0 0 var(--wc-accent)' }}
@@ -110,7 +151,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
             {timeLeft && (
               <span className="wc-chip wc-chip-amber">
                 <span className="wc-dot wc-dot-amber" aria-hidden="true" />
-                {timeLeft} left
+                {timeLeft}
               </span>
             )}
             {mayClaim ? (
@@ -144,6 +185,172 @@ export const InboxPage: React.FC<InboxPageProps> = ({
     );
   };
 
+  const renderRequest = (r: InboxRequest) => {
+    const timeLeft = requestTimeLeftLine(r);
+    const open = openRequest?.id === r.id ? openRequest.mode : null;
+    const caseId = r.caseId;
+    const close = () => {
+      setOpenRequest(null);
+      setCannotReason('');
+    };
+    const submit = (outcome: RequestOutcome) => {
+      if (!caseId) return;
+      if (onCompleteRequest(caseId, r.id, outcome, outcome === 'cannot' ? cannotReason : '')) close();
+    };
+    const sourceCase = caseId ? cases.find((c) => c.id === caseId) : undefined;
+    const askEmployeeId = sourceCase?.enablement?.kind === 'ask' ? sourceCase.enablement.employeeId : null;
+    return (
+      <li
+        key={r.id}
+        data-inbox-row={r.caseId ?? r.id}
+        className="px-6 py-5 space-y-2.5"
+        style={{ borderTop: '1px solid var(--wc-line)', boxShadow: 'inset 3px 0 0 var(--wc-accent)' }}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && open) close();
+        }}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="text-[17px] font-semibold wc-wrap-anywhere" style={{ color: 'var(--wc-ink)' }}>
+              {r.text}
+            </div>
+            <div className="text-[13.5px] wc-wrap-anywhere" style={{ color: 'var(--wc-muted)' }}>
+              {requestSentLine(r)}
+              {caseId && (
+                <>
+                  {' · on '}
+                  <a
+                    href={`#/cases/${encodeURIComponent(caseId)}`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      onOpenCase(caseId);
+                    }}
+                    className="underline underline-offset-4"
+                    style={{ color: 'var(--wc-ink)' }}
+                  >
+                    {caseId}
+                  </a>
+                </>
+              )}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {timeLeft && (
+              <span className="wc-chip wc-chip-amber">
+                <span className="wc-dot wc-dot-amber" aria-hidden="true" />
+                {timeLeft}
+              </span>
+            )}
+          </div>
+        </div>
+        <p className="text-[14.5px] wc-wrap-anywhere">{requestWhyLine(r)}</p>
+        {r.mayComplete && caseId && r.coverForRoleId ? (
+          <CoverRequestForm roleId={r.coverForRoleId} onSubmit={(outcome, reason) => onCompleteRequest(caseId, r.id, outcome, reason)} />
+        ) : r.mayComplete && caseId ? (
+          open === null ? (
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setOpenRequest({ id: r.id, mode: 'done' })}
+                className="px-4 py-2 text-[14px] font-semibold wc-btn-primary cursor-pointer"
+              >
+                {r.actionLabel}
+              </button>
+              <button
+                type="button"
+                onClick={() => setOpenRequest({ id: r.id, mode: 'cannot' })}
+                className="px-4 py-2 text-[14px] font-semibold wc-btn-secondary cursor-pointer"
+              >
+                Cannot do
+              </button>
+            </div>
+          ) : open === 'done' ? (
+            <div className="wc-card-pad space-y-3" style={{ border: '1px solid var(--wc-line)', borderRadius: 8 }}>
+              <div className="wc-label" style={{ color: 'var(--wc-muted)' }}>
+                {r.actionLabel}
+              </div>
+              <p className="text-[14.5px] wc-wrap-anywhere">
+                {withStop(r.text)}{sourceCase ? ` ${withStop(sourceCase.title)}` : ''}{' '}
+                {r.raisedBy.kind === 'digital' ? 'When you mark it done, the digital employee that asked is told and carries on.' : 'When you mark it done, it is recorded on the case.'}
+              </p>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  autoFocus
+                  onClick={() => submit('done')}
+                  className="px-4 py-2 text-[14px] font-semibold wc-btn-primary cursor-pointer"
+                >
+                  Mark as done
+                </button>
+                <button type="button" onClick={close} className="px-4 py-2 text-[14px] font-semibold wc-btn-secondary cursor-pointer">
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="wc-card-pad space-y-3" style={{ border: '1px solid var(--wc-line)', borderRadius: 8 }}>
+              <label className="block space-y-1.5">
+                <span className="wc-label" style={{ color: 'var(--wc-muted)' }}>
+                  Why can it not be done?
+                </span>
+                <textarea
+                  autoFocus
+                  value={cannotReason}
+                  onChange={(e) => setCannotReason(e.target.value)}
+                  rows={2}
+                  className="w-full px-3 py-2 text-[14.5px] wc-control"
+                  style={{ border: '1px solid var(--wc-line)' }}
+                />
+              </label>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  disabled={cannotReason.trim().length === 0}
+                  title={cannotReason.trim().length === 0 ? 'Give a reason first.' : undefined}
+                  onClick={() => submit('cannot')}
+                  className={`px-4 py-2 text-[14px] font-semibold ${cannotReason.trim().length === 0 ? 'wc-btn-unavailable' : 'wc-btn-primary cursor-pointer'}`}
+                >
+                  Send the reason
+                </button>
+                <button type="button" onClick={close} className="px-4 py-2 text-[14px] font-semibold wc-btn-secondary cursor-pointer">
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )
+        ) : askEmployeeId && onOpenEmployeeProfile ? (
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => onOpenEmployeeProfile(askEmployeeId)}
+              className="px-4 py-2 text-[14px] font-semibold wc-btn-secondary cursor-pointer"
+            >
+              Open the digital employee
+            </button>
+            <span className="text-[13.5px]" style={{ color: 'var(--wc-muted)' }}>
+              Closes when an Admin enables it, or declines with a reason.
+            </span>
+          </div>
+        ) : r.gapRoleId ? (
+          <div className="flex flex-wrap items-center gap-2.5">
+            {canOpenRoute(currentUser, 'directory').allowed && (
+              <button
+                type="button"
+                onClick={() => onNavigate('directory')}
+                className="px-4 py-2 text-[14px] font-semibold wc-btn-secondary cursor-pointer"
+              >
+                Open People and access
+              </button>
+            )}
+            <span className="text-[13.5px]" style={{ color: 'var(--wc-muted)' }}>
+              Closes when someone is approved for the role.
+            </span>
+          </div>
+        ) : null}
+      </li>
+    );
+  };
+
   return (
     <div id="inbox-main" className="space-y-5 min-w-0">
       <div className="space-y-2">
@@ -154,6 +361,8 @@ export const InboxPage: React.FC<InboxPageProps> = ({
           {headline}
         </h1>
       </div>
+
+      {setupSection}
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 items-start">
         <div className="xl:col-span-2 space-y-5 min-w-0">
@@ -190,43 +399,80 @@ export const InboxPage: React.FC<InboxPageProps> = ({
             )}
           </section>
 
+          <section className="wc-card min-w-0 overflow-hidden" style={{ padding: 0 }} aria-labelledby="inbox-requests-title">
+            <div className="px-6 py-4">
+              <h2 id="inbox-requests-title" className="wc-card-title">
+                Requests · <span className="tabular-nums">{requests.length}</span>
+              </h2>
+            </div>
+            {requests.length === 0 ? (
+              <p className="px-6 py-4 text-[14.5px]" style={{ borderTop: '1px solid var(--wc-line)', color: 'var(--wc-muted)' }}>
+                Tasks a digital employee or a person asks of a role you hold appear here. They count towards the Inbox number.
+              </p>
+            ) : (
+              <ul>{requests.map(renderRequest)}</ul>
+            )}
+          </section>
+
           <section className="wc-card min-w-0 overflow-hidden" style={{ padding: 0 }} aria-labelledby="inbox-info-title">
             <div className="px-6 py-4">
               <h2 id="inbox-info-title" className="wc-card-title">
-                For information · <span className="tabular-nums">{informed.length}</span>
+                For your information · <span className="tabular-nums">{unread.length}</span>
               </h2>
             </div>
             {informed.length === 0 ? (
               <p className="px-6 py-4 text-[14.5px]" style={{ borderTop: '1px solid var(--wc-line)', color: 'var(--wc-muted)' }}>
-                Cases you are told about but do not decide appear here. They do not count towards the Inbox number.
+                Cases you are told about but do not decide appear here. They never count towards the Inbox number.
               </p>
             ) : (
               <ul>
-                {informed.map((c) => (
-                  <li key={c.id} style={{ borderTop: '1px solid var(--wc-line)' }}>
-                    <button
-                      type="button"
-                      onClick={() => onOpenCase(c.id)}
-                      className="w-full text-left px-6 py-3.5 flex flex-wrap items-center justify-between gap-3 cursor-pointer hover:bg-[var(--wc-hover)]"
+                {informed.map((c) => {
+                  const read = readIds.has(c.id);
+                  return (
+                    <li
+                      key={c.id}
+                      data-inbox-row={c.id}
+                      className="px-6 py-3.5 flex flex-wrap items-center justify-between gap-3"
+                      style={{ borderTop: '1px solid var(--wc-line)' }}
                     >
                       <span className="min-w-0 flex-1">
-                        <span className="block font-medium wc-wrap-anywhere">{c.title}</span>
+                        <a
+                          href={`#/cases/${encodeURIComponent(c.id)}`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            onOpenCase(c.id);
+                          }}
+                          className={`block wc-wrap-anywhere hover:underline underline-offset-4 ${read ? '' : 'font-medium'}`}
+                          style={{ color: read ? 'var(--wc-muted)' : 'var(--wc-ink)' }}
+                        >
+                          {c.title}
+                        </a>
                         <span className="block text-[13.5px] wc-wrap-anywhere" style={{ color: 'var(--wc-muted)' }}>
                           {raisedLine(c)}
                         </span>
                       </span>
                       <span className="flex flex-wrap items-center gap-2 shrink-0">
                         {waitingOnLabel(c) && <span className="wc-chip wc-chip-neutral">{waitingOnLabel(c)}</span>}
-                        <span className="wc-chip wc-chip-neutral">For information</span>
+                        {read ? (
+                          <span className="wc-chip wc-chip-neutral">Read</span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setReadIds((prev) => new Set([...prev, c.id]))}
+                            className="px-3 py-1.5 text-[13.5px] font-semibold wc-btn-secondary cursor-pointer"
+                          >
+                            Mark as read
+                          </button>
+                        )}
                       </span>
-                    </button>
-                  </li>
-                ))}
+                    </li>
+                  );
+                })}
               </ul>
             )}
             {informed.length > 0 && (
               <p className="px-6 py-3.5 text-[13.5px]" style={{ borderTop: '1px solid var(--wc-line)', color: 'var(--wc-muted)' }}>
-                These do not count towards the Inbox number.
+                These never count towards the Inbox number.
               </p>
             )}
           </section>
@@ -237,7 +483,11 @@ export const InboxPage: React.FC<InboxPageProps> = ({
             <h2 id="inbox-access-title" className="wc-card-title">
               Your access
             </h2>
-            {access.length === 0 ? (
+            {setupAccessLine ? (
+              <p className="text-[14.5px]">
+                {currentUser.name}: {setupAccessLine}. Only set-up items reach this Inbox until set-up gives a role.
+              </p>
+            ) : access.length === 0 ? (
               <p className="text-[14.5px]" style={{ color: 'var(--wc-muted)' }}>
                 {currentUser.name} holds no role yet, so no case reaches this Inbox.
               </p>

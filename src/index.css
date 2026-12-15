@@ -35,11 +35,20 @@
     font-family: var(--wc-font-body);
   }
 
+  /* Form fields keep a boundary of at least 3:1 (--wc-input-line) whatever line colour their inline style names; a field in error keeps its red. */
+  select:not([aria-invalid='true']),
+  textarea:not([aria-invalid='true']),
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='hidden']):not([aria-invalid='true']) {
+    border-color: var(--wc-input-line) !important;
+  }
+
   button:focus-visible,
   a:focus-visible,
   select:focus-visible,
   input:focus-visible,
-  textarea:focus-visible {
+  textarea:focus-visible,
+  summary:focus-visible,
+  [tabindex]:not([tabindex='-1']):focus-visible {
     outline: 2px solid var(--wc-primary);
     outline-offset: 2px;
   }
@@ -209,6 +218,13 @@
 .wc-badge:has(> .wc-dot-tan) {
   background-color: var(--wc-accent-soft);
   color: var(--wc-accent-ink);
+}
+
+.wc-chip-amber-soft {
+  /* PR 17: waiting on others; nothing is wrong, so a lighter amber than "Needs a person", never red. */
+  background-color: var(--wc-card);
+  color: var(--wc-accent-ink);
+  box-shadow: inset 0 0 0 1px var(--wc-accent-soft);
 }
 
 .wc-chip-bad,

@@ -7,6 +7,15 @@ import type { Permission, Role, RoleId } from '../../types/access';
 const READ: Permission[] = ['case.view', 'log.view', 'ask.use'];
 const DECIDE: Permission[] = ['case.claim', 'case.decide', 'case.takeover'];
 const APPROVE_FOR_OWNED_ROLES: Permission[] = ['config.approve', 'people.approve', 'agent.assign.approve'];
+/**
+ * Access spec section 14.2: publishing a process flow is approved by the owner of the roles whose
+ * steps changed, derived like the other approve permissions (never the person who proposed).
+ */
+const APPROVE_FLOW_FOR_OWNED_ROLES: Permission[] = ['flow.publish.approve'];
+/** Section 14.2: disabling a digital employee that is assigned or live: Admin, CFO or Controller, at once. */
+const DISABLE_DIGITAL_EMPLOYEE: Permission[] = ['agent.disable'];
+/** Section 14.2: every role sees the process flow, for the stages in its scope (the Auditor everywhere). */
+const VIEW_FLOW: Permission[] = ['flow.view'];
 /** A6: stop.all and stop.process are held by CFO, Controller and Admin only. */
 const STOP_ALL_LEVELS: Permission[] = ['stop.all', 'stop.process', 'stop.agent'];
 /**
@@ -19,11 +28,16 @@ const STOP_OWN_AGENT: Permission[] = ['stop.agent'];
  * CFO and Controller: decide own rows and escalations, stop at all levels, verify log. The
  * approve permissions are added below to every role that owns a role (K1).
  */
-const FINANCE_APPROVER: Permission[] = [...READ, ...DECIDE, ...STOP_ALL_LEVELS, 'log.verify'];
+const FINANCE_APPROVER: Permission[] = [...READ, ...DECIDE, ...STOP_ALL_LEVELS, 'log.verify', ...DISABLE_DIGITAL_EMPLOYEE];
 /** Other deciding roles: decide own rows, stop own digital employee, view log for own cases. */
 const DECIDING: Permission[] = [...READ, ...DECIDE, ...STOP_OWN_AGENT];
 /** Buyer, Receiving clerk, and (A6) Requester and AP clerk: view in scope, log for own cases. */
 const NON_DECIDING: Permission[] = [...READ];
+/**
+ * Access spec section 10, R14: every role except Admin, Auditor and Platform engineer completes
+ * requests addressed to a role it holds, in scope. Added below from this list.
+ */
+const NO_REQUEST_COMPLETE: readonly RoleId[] = ['admin', 'auditor', 'platform-engineer'];
 
 const ROLE_TABLE: Role[] = [
   {
@@ -32,7 +46,7 @@ const ROLE_TABLE: Role[] = [
     permissions: FINANCE_APPROVER,
     ownerRoleId: 'cfo', // sponsor
     roleAboveId: null,
-    directoryGroup: 'SG-Finance-CFO',
+    directoryGroups: ['SG-Finance-CFO'],
     decidesCases: true,
   },
   {
@@ -41,7 +55,7 @@ const ROLE_TABLE: Role[] = [
     permissions: FINANCE_APPROVER,
     ownerRoleId: 'cfo',
     roleAboveId: 'cfo',
-    directoryGroup: 'SG-Finance-Controllers',
+    directoryGroups: ['SG-Finance-Controllers'],
     decidesCases: true,
   },
   {
@@ -50,7 +64,7 @@ const ROLE_TABLE: Role[] = [
     permissions: DECIDING,
     ownerRoleId: 'controller',
     roleAboveId: 'controller',
-    directoryGroup: 'SG-TradeCompliance-Leads',
+    directoryGroups: ['SG-TradeCompliance-Leads'],
     decidesCases: true,
   },
   {
@@ -59,7 +73,7 @@ const ROLE_TABLE: Role[] = [
     permissions: DECIDING,
     ownerRoleId: 'controller',
     roleAboveId: 'controller',
-    directoryGroup: 'SG-AP-Leads',
+    directoryGroups: ['SG-AP-Leads'],
     decidesCases: true,
   },
   {
@@ -68,7 +82,7 @@ const ROLE_TABLE: Role[] = [
     permissions: DECIDING,
     ownerRoleId: 'procurement-operations-lead',
     roleAboveId: 'procurement-operations-lead',
-    directoryGroup: 'SG-Procurement-CategoryMgrs',
+    directoryGroups: ['SG-Procurement-CategoryMgrs'],
     decidesCases: true,
   },
   {
@@ -77,7 +91,7 @@ const ROLE_TABLE: Role[] = [
     permissions: DECIDING,
     ownerRoleId: 'controller',
     roleAboveId: 'controller',
-    directoryGroup: 'SG-SupplierMaster-Leads',
+    directoryGroups: ['SG-SupplierMaster-Leads'],
     decidesCases: true,
   },
   {
@@ -86,17 +100,23 @@ const ROLE_TABLE: Role[] = [
     permissions: DECIDING,
     ownerRoleId: 'cfo',
     roleAboveId: 'controller',
-    directoryGroup: 'SG-Procurement-OpsLeads',
+    directoryGroups: ['SG-Procurement-OpsLeads'],
     decidesCases: true,
   },
   {
     id: 'buyer',
     name: 'Buyer',
-    permissions: NON_DECIDING,
+    // Access spec section 10.1: the Buyer decides draft purchase order confirmations and nothing
+    // else, so it holds the deciding permissions limited to that case type (A6: it stops the
+    // digital employees that run under it, the Buying assistant).
+    permissions: DECIDING,
+    decidesOnlyCaseTypes: ['draft-po-confirmation'],
     ownerRoleId: 'procurement-operations-lead',
     roleAboveId: 'procurement-operations-lead',
-    directoryGroup: 'SG-Procurement-Buyers',
-    decidesCases: false,
+    // Kiran 11 ruling (8 Dec): the two buyer groups set-up maps; the North America one is found by search (9.4).
+    directoryGroups: ['Procurement-Buyers-NA', 'SG-Procurement-Buyers-EU'],
+    // Section 10.1: "Buyer becomes a deciding role for this row only".
+    decidesCases: true,
   },
   {
     id: 'receiving-clerk',
@@ -104,7 +124,7 @@ const ROLE_TABLE: Role[] = [
     permissions: NON_DECIDING,
     ownerRoleId: 'procurement-operations-lead',
     roleAboveId: 'procurement-operations-lead',
-    directoryGroup: 'SG-Receiving',
+    directoryGroups: ['SG-Receiving'],
     decidesCases: false,
   },
   {
@@ -119,10 +139,13 @@ const ROLE_TABLE: Role[] = [
       'log.verify',
       // Access spec section 8, K3: Admin views and manages Integrations.
       'integrations.view', 'integrations.manage',
+      // Access spec section 14.2: the Admin alone enables a digital employee for the organisation
+      // (exempt from R11: enabling grants nothing), disables one, edits a draft flow and proposes publishing it.
+      'agent.enable', ...DISABLE_DIGITAL_EMPLOYEE, 'flow.edit', 'flow.publish.propose',
     ],
     ownerRoleId: 'cfo',
     roleAboveId: 'cfo',
-    directoryGroup: 'SG-WFC-Admins',
+    directoryGroups: ['SG-WFC-Admins'],
     decidesCases: false,
   },
   {
@@ -132,7 +155,7 @@ const ROLE_TABLE: Role[] = [
     permissions: [...READ, 'log.verify', 'integrations.view'],
     ownerRoleId: 'cfo',
     roleAboveId: null,
-    directoryGroup: 'SG-InternalAudit',
+    directoryGroups: ['SG-InternalAudit'],
     decidesCases: false,
     readOnly: true,
   },
@@ -147,7 +170,7 @@ const ROLE_TABLE: Role[] = [
     permissions: ['integrations.view', 'integrations.manage', 'log.view', 'ask.use'],
     ownerRoleId: 'cfo',
     roleAboveId: 'cfo',
-    directoryGroup: 'SG-WFC-Engineers',
+    directoryGroups: ['SG-WFC-Engineers'],
     decidesCases: false,
   },
   // Defined with no holder and no directory group: shown as gaps.
@@ -157,7 +180,7 @@ const ROLE_TABLE: Role[] = [
     permissions: NON_DECIDING,
     ownerRoleId: 'cfo',
     roleAboveId: 'controller',
-    directoryGroup: null,
+    directoryGroups: [],
     decidesCases: false,
   },
   {
@@ -166,7 +189,7 @@ const ROLE_TABLE: Role[] = [
     permissions: DECIDING,
     ownerRoleId: 'cfo',
     roleAboveId: 'controller',
-    directoryGroup: null,
+    directoryGroups: [],
     decidesCases: true,
   },
   {
@@ -175,8 +198,10 @@ const ROLE_TABLE: Role[] = [
     permissions: NON_DECIDING,
     ownerRoleId: 'cfo',
     roleAboveId: 'controller',
-    directoryGroup: null,
+    directoryGroups: [],
     decidesCases: false,
+    // Prepares invoices for matching (describe.ts): Invoice-stage work outside the process steps.
+    supportsStages: ['invoice'],
   },
 ];
 
@@ -194,12 +219,15 @@ function ownsARole(roleId: RoleId): boolean {
  *   Procurement operations lead.
  * - Access spec section 8, K3: every role that owns a role holds integrations.view, because
  *   tool-access changes arrive for its approval. It is read-only there.
+ * - Access spec section 10, R14: every role but Admin, Auditor and Platform engineer holds
+ *   request.complete.
+ * - Access spec section 14.2: every owner holds flow.publish.approve; every role holds flow.view.
  */
-export const ROLES: Role[] = ROLE_TABLE.map((role) =>
-  ownsARole(role.id)
-    ? { ...role, permissions: [...role.permissions, ...APPROVE_FOR_OWNED_ROLES, 'integrations.view'] }
-    : role,
-);
+export const ROLES: Role[] = ROLE_TABLE.map((role) => {
+  const owned = ownsARole(role.id) ? [...APPROVE_FOR_OWNED_ROLES, 'integrations.view' as const, ...APPROVE_FLOW_FOR_OWNED_ROLES] : [];
+  const requests: Permission[] = NO_REQUEST_COMPLETE.includes(role.id) ? [] : ['request.complete'];
+  return { ...role, permissions: [...role.permissions, ...owned, ...requests, ...VIEW_FLOW] };
+});
 
 export const ROLES_BY_ID: Record<RoleId, Role> = Object.fromEntries(
   ROLES.map((role) => [role.id, role]),

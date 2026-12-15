@@ -1,32 +1,56 @@
 import React from 'react';
+import { EmployeeMode } from '../components/EmployeeMode';
 import { ArrowUpRight, Bot, ShieldAlert } from 'lucide-react';
 import { FLOWS } from '../data/mockData';
 import { ROLES_BY_ID } from '../data/access/roles';
 import { DESIGNED_NOT_LIVE } from '../access/agentAccess';
-import { FlowId } from '../types/console';
+import { employeeListsFor } from '../domain/switchOn';
+import { getDigitalEmployeeProfile, getDigitalEmployeeProfileByTitle, sendsToPeopleLine } from '../data/employeeRoster';
+import { S2P_STORY } from '../data/s2pStory';
+import { FlowId, OperationalCase } from '../types/console';
+import { EnableSwitch, type EnablementControl } from '../components/governance/EnableSwitch';
+import { TOUR_DISABLE, TOUR_ENABLE_SWITCH_TARGET } from '../workspace/enabledEmployees';
+import { isEnabledIn, notEnabledForLabel, PAUSED_WAS_DISABLED } from '../data/setup/enablement';
+import { pausedAssignments } from '../workspace/enabledEmployees';
 
 interface DigitalEmployeesPageProps {
   flowId: FlowId;
   cycleRan: boolean;
   emergencyStop: boolean;
+  /** K8: digital employees stopped one by one on Governance. */
+  stoppedEmployeeIds?: string[];
   tourTargetId?: string;
+  /** D3: the three switched on in Demo controls are listed as live while their cases are in this list. */
+  cases: readonly OperationalCase[];
   onOpenEmployeeProfile: (employeeIdOrTitle: string) => void;
+  /** Access spec section 14: the "Enabled for Norvik" switch on each card. */
+  enablement?: EnablementControl;
 }
 
 export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
   flowId,
   cycleRan,
   emergencyStop,
+  stoppedEmployeeIds = [],
   tourTargetId,
+  cases,
   onOpenEmployeeProfile,
+  enablement,
 }) => {
-  const flow = FLOWS[flowId];
+  const lists = employeeListsFor(cases);
+  const flow = { ...FLOWS[flowId], activeEmployees: lists.live, designedEmployees: lists.designed };
 
-  const workingTodayCount = emergencyStop ? 0 : flow.activeEmployees.length;
-  const releasedCount = flow.activeEmployees.reduce(
-    (sum, e) => sum + e.releasedWithoutPersonAfterCycle,
-    0
-  );
+  // Access spec section 14.3: disabled for the organisation, or paused since, it does not work today.
+  const offFor = (id: string): string | null => {
+    if (!enablement) return null;
+    if (!isEnabledIn(enablement.state.setup, id)) return notEnabledForLabel();
+    return pausedAssignments(enablement.state.setup, id).length ? PAUSED_WAS_DISABLED : null;
+  };
+  const isStopped = (id: string) => emergencyStop || stoppedEmployeeIds.includes(id) || offFor(id) !== null;
+  const workingTodayCount = flow.activeEmployees.filter((e) => !isStopped(e.id)).length;
+  // QA: derived from the story's week, as Home shows it, not a per-row sum beside "proposes only".
+  const releasedCount = S2P_STORY.weeklyInvoices.touchless;
+  const sendsLine = (target: string) => sendsToPeopleLine(getDigitalEmployeeProfile(target) ?? getDigitalEmployeeProfileByTitle(target));
   const sentToPeopleCount = flow.activeEmployees.reduce(
     (sum, e) => sum + e.sentToPeopleAfterCycle,
     0
@@ -64,7 +88,7 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
             {releasedCount}
           </div>
           <div className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-            Within autonomy caps
+            Invoices matched this week, within tolerance
           </div>
         </div>
 
@@ -113,7 +137,7 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
           {flow.activeEmployees.map((emp) => {
             const runs = cycleRan ? emp.runsTodayAfterCycle : emp.runsTodayBase;
             const isFault = false;
-            const rowStatus = emergencyStop ? 'Stopped' : isFault ? 'Failed run' : emp.status;
+            const rowStatus = offFor(emp.id) ?? (isStopped(emp.id) ? 'Stopped' : isFault ? 'Failed run' : emp.status);
             const profileTarget = emp.profileId ?? emp.name;
             return (
               <article
@@ -142,6 +166,11 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
                   <div className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
                     Runs under {ROLES_BY_ID[emp.runsUnderRoleId].name}
                   </div>
+                  {sendsLine(profileTarget) && (
+                    <p className="text-[13px] wc-wrap-anywhere" data-sends-to-people>
+                      {sendsLine(profileTarget)}
+                    </p>
+                  )}
                 </div>
 
                 <div className="lg:col-span-2 min-w-0">
@@ -167,13 +196,25 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
                       {rowStatus}
                     </span>
                   </span>
-                  <span className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-                    {emp.autonomy}
-                  </span>
+                  <EmployeeMode employeeId={emp.id} mode={emp.mode} />
+                </div>
+
+                {/* The owner's "enable/disable button": its own strip across the card, never squeezed in a column. */}
+                <div
+                  className="lg:col-span-12 pt-3 flex flex-wrap items-start justify-between gap-3 min-w-0"
+                  style={{ borderTop: '1px solid var(--wc-border)' }}
+                >
+                  {enablement ? (
+                    <div className="flex-1 min-w-0" data-tour={emp.id === TOUR_DISABLE.employeeId ? TOUR_ENABLE_SWITCH_TARGET : undefined}>
+                      <EnableSwitch control={enablement} employeeId={emp.id} layout="bar" />
+                    </div>
+                  ) : (
+                    <span />
+                  )}
                   <button
                     type="button"
                     onClick={() => onOpenEmployeeProfile(profileTarget)}
-                    className="inline-flex items-center gap-1 text-[13px] font-medium underline underline-offset-4 cursor-pointer"
+                    className="inline-flex items-center gap-1 text-[13px] font-medium underline underline-offset-4 cursor-pointer shrink-0"
                     style={{ color: 'var(--wc-navy)' }}
                   >
                     <span>View profile</span>
@@ -225,7 +266,7 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
                         color: 'var(--wc-navy-muted)',
                       }}
                     >
-                      Not started
+                      {DESIGNED_NOT_LIVE}
                     </span>
                   </div>
                   <div className="text-[13px] font-medium wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
@@ -234,9 +275,16 @@ export const DigitalEmployeesPage: React.FC<DigitalEmployeesPageProps> = ({
                   <div className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
                     Runs under {ROLES_BY_ID[des.runsUnderRoleId].name}
                   </div>
+                  <EmployeeMode employeeId={des.id} mode={des.mode} designed />
                   <p className="text-[15px] leading-relaxed wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
                     {des.plannedJob}
                   </p>
+                  {sendsLine(profileTarget) && (
+                    <p className="text-[13px] wc-wrap-anywhere" data-sends-to-people>
+                      {sendsLine(profileTarget)}
+                    </p>
+                  )}
+                  {enablement && <EnableSwitch control={enablement} employeeId={des.id} />}
                 </div>
 
                 <div className="pt-2 flex flex-wrap items-center justify-between gap-2" style={{ borderTop: '1px solid var(--wc-border)' }}>

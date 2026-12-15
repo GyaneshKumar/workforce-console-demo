@@ -231,7 +231,7 @@ const AgentPanel: React.FC<{
       </section>
 
       <section className="space-y-2">
-        <h3 className="text-[13px] font-semibold">What it delivers (illustrative)</h3>
+        <h3 className="text-[13px] font-semibold">What it delivers, illustrative</h3>
         <KpiRow kpis={agent.kpis} />
       </section>
 

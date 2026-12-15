@@ -76,6 +76,36 @@ describe('step credits in seeded copy', () => {
   });
 });
 
+describe('step credits for all 23 steps (rohan-digital-employees section 2)', () => {
+  it('names the digital employee of every step, and keeps the person as performer where it is designed', () => {
+    const credits = Object.fromEntries(ALL_S2P_STEPS.map((s) => [s.code, s.digitalEmployee ?? null]));
+    expect(credits).toEqual({
+      '1.1': 'Requisition assistant', '1.2': 'Requisition assistant', '1.3': null,
+      '2.1': 'Sourcing analyst', '2.2': null, '2.3': 'Onboarding specialist', '2.4': null,
+      '2.5': 'Onboarding specialist', '2.6': 'Sourcing analyst', '2.7': null,
+      '2.8': 'Onboarding specialist', '2.9': 'Onboarding specialist',
+      '3.1': 'Buying assistant', '3.2': 'Buying assistant',
+      '4.1': 'Receiving assistant',
+      '5.1': 'Exceptions analyst', '5.2': 'Exceptions analyst', '5.3': null, '5.4': 'Trade compliance analyst',
+      '6.1': 'Payments & close analyst', '6.2': null, '6.3': null, '6.4': 'Payments & close analyst',
+    });
+    const performer = (code: string) => stepByCode.get(code)!;
+    for (const [code, jobTitle, line] of [
+      ['1.1', 'Requester', 'Requisition assistant · designed'],
+      ['1.2', 'Buyer', 'Requisition assistant · designed'],
+      ['2.6', 'Category manager and supplier', 'Sourcing analyst drafts the agreement · designed'],
+      ['3.2', 'Buyer', 'Buying assistant sends and chases · designed'],
+      ['4.1', 'Receiving clerk', 'Receiving assistant · designed'],
+      ['6.4', 'Controller', 'Payments & close analyst matches the statement · designed'],
+    ]) {
+      expect(performer(code).actorKind, code).toBe('person');
+      expect(performer(code).jobTitle, code).toBe(jobTitle);
+      expect(performer(code).secondaryRole, code).toBe(line);
+      expect(performer(code).live, code).toBe(false);
+    }
+  });
+});
+
 describe('Home stage cards', () => {
   it('credit only live steps and are labelled by stage', () => {
     for (const cycleRan of [false, true]) {

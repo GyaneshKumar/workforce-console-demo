@@ -132,7 +132,7 @@ describe('Source to Pay stages and steps (build spec section 2)', () => {
       expect(codes.has(a.toStepId), a.id).toBe(true);
     }
     expect(arrows).toContainEqual(expect.objectContaining({ fromStepId: '5.3', toStepId: '4.1', label: 'receipt missing or short' }));
-    expect(arrows).toContainEqual(expect.objectContaining({ fromStepId: '2.7', toStepId: '2.3', label: 'sent back for documents' }));
+    expect(arrows).toContainEqual(expect.objectContaining({ fromStepId: '2.7', toStepId: '2.3', label: 'asked for documents' }));
   });
 });
 
@@ -243,9 +243,12 @@ describe('Digital employee profiles match the steps they perform', () => {
       'Exceptions analyst': ['5.1', '5.2'],
       'Trade compliance analyst': ['5.4'],
       'Onboarding specialist': ['2.3', '2.5', '2.8', '2.9'],
-      'Sourcing analyst': ['2.1'],
-      'Buying assistant': ['3.1'],
-      'Payments & close analyst': ['6.1'],
+      // rohan-digital-employees section 2.
+      'Sourcing analyst': ['2.1', '2.6'],
+      'Buying assistant': ['3.1', '3.2'],
+      'Payments & close analyst': ['6.1', '6.4'],
+      'Requisition assistant': ['1.1', '1.2'],
+      'Receiving assistant': ['4.1'],
     });
   });
 });
@@ -259,7 +262,7 @@ describe('Whole map arrows (analyst answers 13.1)', () => {
     expect(find('1.3', '3.1')).toMatchObject({ kind: 'main', label: 'supplier and price already agreed' });
     expect(find('1.3', '2.1')).toMatchObject({ kind: 'branch', label: 'new supplier or new price' });
     expect(find('2.7', '3.1')).toMatchObject({ kind: 'branch', label: 'supplier active' });
-    expect(find('2.7', '2.3')).toMatchObject({ kind: 'back', label: 'sent back for documents' });
+    expect(find('2.7', '2.3')).toMatchObject({ kind: 'back', label: 'asked for documents' });
     for (const [a, b] of [['2.1', '2.2'], ['2.2', '2.3'], ['2.3', '2.4'], ['2.4', '2.5'], ['2.5', '2.6'], ['2.6', '2.7']]) {
       expect(find(a, b)).toBeDefined();
     }
@@ -306,5 +309,20 @@ describe('Step counts after the run (analyst answers 13.2)', () => {
     expect(line).toContain(`08:20 batch of ${S2P_STORY.matchedInBatch0820} invoices`);
     expect(line).toContain('S2P-6107');
     expect(line).toContain(`${S2P_STORY.weeklyInvoices.touchless} of ${S2P_STORY.weeklyInvoices.total} matched without a person this week`);
+  });
+});
+
+describe('held invoices follow the bank change case (QA)', () => {
+  it('names 3 held while S2P-6109 is open, none once it is resolved', async () => {
+    const { heldForBankChange } = await import('./cfoData');
+    const { POST_CYCLE_CASES } = await import('./mockData');
+    const { withHeldInvoices } = await import('./s2pFlowData');
+    expect(heldForBankChange(POST_CYCLE_CASES)).toBe(3);
+    const decided = POST_CYCLE_CASES.map((c) => (c.caseType === 'supplier-bank-change' ? { ...c, status: 'Resolved' as const } : c));
+    expect(heldForBankChange(decided)).toBe(0);
+    const pay = { id: '6.1', workings: 'x' };
+    expect(withHeldInvoices(pay, 0).workings).toBe('Runs are weekly on Friday. No invoices are held.');
+    expect(withHeldInvoices(pay, 3)).toBe(pay);
+    expect(s2pRunSummary(0)).toContain('no invoices held');
   });
 });

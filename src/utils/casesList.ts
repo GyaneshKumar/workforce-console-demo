@@ -4,6 +4,8 @@ import { stageLabel } from '../access/wording';
 import type { AccessPerson } from '../access/can';
 import type { S2PStage } from '../types/access';
 import type { OperationalCase } from '../types/console';
+import { caseScreenState, decidedOutcome, FOR_INFORMATION_DECIDES, isInformationItem, type ScreenState, type ScreenTone } from './caseView';
+import { personNameIn } from '../data/workspacePeople';
 
 // The Cases list (iris-ui-ux.md UI-05): the cell text of one row, search and the claim.
 // Visibility comes from `casesVisibleTo`; these helpers only word what the person may see.
@@ -13,7 +15,7 @@ export interface NamedPerson {
   name: string;
 }
 
-const nameOf = (id: string, people: readonly NamedPerson[]) => people.find((p) => p.id === id)?.name ?? id;
+const nameOf = (id: string, people: readonly NamedPerson[]) => personNameIn(people, id);
 
 /** True when the case is claimed by the viewer. */
 export function isOwnCase(c: OperationalCase, viewer: AccessPerson): boolean {
@@ -31,8 +33,12 @@ export interface DecidesCell {
 
 /** The "Decides" cell: role first, then the person, or "Not claimed yet". */
 export function decidesCell(c: OperationalCase, viewer: AccessPerson, people: readonly NamedPerson[]): DecidesCell {
+  // QA item 4: an information item has nobody deciding.
+  if (isInformationItem(c)) return { role: FOR_INFORMATION_DECIDES, person: null, second: null };
   // K6: the role that decides now, after escalation, take-over or a first approval.
   const roleId = c.decidingRoleId ? (c.escalatedToRoleId ?? c.decidingRoleId) : c.decidingRoleId;
+  // QA: a decided case names the role that decided it, never a second approver it no longer needs.
+  if (c.decidingRoleId && decidedOutcome(c)) return { role: ROLES_BY_ID[c.decidingRoleId].name, person: null, second: null };
   if (!roleId || c.status !== TO_DECIDE_STATUS) {
     return { role: c.decidesText ?? 'None yet', person: null, second: null };
   }
@@ -43,41 +49,35 @@ export function decidesCell(c: OperationalCase, viewer: AccessPerson, people: re
   return { role: ROLES_BY_ID[roleId].name, person, second };
 }
 
-export type StateTone = 'neutral' | 'primary' | 'ok' | 'bad';
+export type StateTone = ScreenTone;
 
-/** The "State" cell: "Unclaimed", "Claimed by you", "Claimed by Owen Carter", or the status. */
+/**
+ * The "State" cell: "Unclaimed", "Claimed by you", "Decided: supplier rejected · closed", from
+ * `caseScreenState`, the one mapping every screen uses. `live` marks a cell that changed for the viewer.
+ */
 export function stateCell(
   c: OperationalCase,
   viewer: AccessPerson,
   people: readonly NamedPerson[],
-): { label: string; tone: StateTone; live: boolean } {
-  if (c.status === TO_DECIDE_STATUS) {
-    const claimer = c.claimedBy?.personId;
-    if (!claimer) return { label: 'Unclaimed', tone: 'neutral', live: false };
-    if (claimer === viewer.id) return { label: 'Claimed by you', tone: 'primary', live: true };
-    return { label: `Claimed by ${nameOf(claimer, people)}`, tone: 'neutral', live: false };
-  }
-  if (c.status === 'Resolved') return { label: 'Resolved', tone: 'ok', live: true };
-  if (c.status === 'Returned' || c.status === 'Sent back') {
-    return { label: [c.status, returnsByLabel(c)].filter(Boolean).join(' · '), tone: 'bad', live: false };
-  }
-  return { label: c.status, tone: 'neutral', live: false };
+): { label: string; tone: StateTone; live: boolean; state: ScreenState } {
+  const s = caseScreenState(c, { viewerId: viewer.id, people });
+  const live = c.claimedBy?.personId === viewer.id && c.status === TO_DECIDE_STATUS ? true : s.state === 'Resolved' || s.state === 'Being carried out';
+  return { label: s.text, tone: s.tone, live, state: s.state };
 }
 
-/** "returns by Tue 24 Nov": the day a Sent back case returns (`returnsAt`). Null otherwise. */
+/** "back by Tue 24 Nov": the day a case waiting on others comes back (`returnsAt`). Null otherwise. */
 export function returnsByLabel(c: OperationalCase): string | null {
   if (c.status !== 'Sent back' || !c.returnsAt) return null;
   const day = new Date(`${c.returnsAt}:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
-  return `returns by ${day.replace(',', '')}`;
+  return `back by ${day.replace(',', '')}`;
 }
 
-/** Under a Sent back case's state: "Waiting for ... · returns by Tue 24 Nov", or "Returns by Tue 24 Nov". */
-export function sentBackSubLine(c: OperationalCase, waiting?: string): string | undefined {
-  if (c.status !== 'Sent back') return undefined;
-  const by = returnsByLabel(c);
-  if (!by) return waiting;
-  return waiting ? `${waiting} · ${by}` : `R${by.slice(1)}`;
+/** The state as people read it, everywhere a status shows: `caseScreenState(c).text`. */
+export function statusWords(c: OperationalCase, people?: readonly NamedPerson[]): string {
+  return caseScreenState(c, { people }).text;
 }
+
+export { decidedOutcome };
 
 /** "Source and onboard 2.9 · raised by Onboarding specialist". */
 export function questionSubline(c: OperationalCase): string {

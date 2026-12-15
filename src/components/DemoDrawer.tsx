@@ -1,8 +1,12 @@
 import React, { useEffect } from 'react';
-import { Building2, Calendar, Clock, Database, FileCheck2, RotateCcw, X } from 'lucide-react';
+import { Calendar, Clock, Database, FileCheck2, Power, RotateCcw, X } from 'lucide-react';
+import { SWITCH_ON_DONE, SWITCH_ON_HELP } from '../domain/switchOn';
+import { OnboardingDemoControls } from './OnboardingDemoControls';
 import { BUSINESS_DAYS } from '../data/mockData';
+import { WORKSPACE_RESET, type WorkspaceId } from '../workspace/workspace';
 import { DataSource, LlmMode } from '../types/console';
 import type { EvidenceControl } from '../utils/evidenceControl';
+import { useModalFocus } from './useModalFocus';
 
 interface DemoDrawerProps {
   open: boolean;
@@ -15,8 +19,10 @@ interface DemoDrawerProps {
   onRunCycle: () => void;
   onSetLlmMode: (mode: LlmMode) => void;
   onSetDataSource: (source: DataSource) => void;
-  onResetDemo: () => void;
-  onStartSetup: () => void;
+  /** K19: asks to reset the active workspace only (the confirmation names it). */
+  onResetWorkspace: () => void;
+  /** K19: the workspace open now. */
+  workspace: WorkspaceId;
   /** "Tembusu evidence received" (R7). */
   evidence: EvidenceControl;
   onEvidenceReceived: () => void;
@@ -24,6 +30,9 @@ interface DemoDrawerProps {
   clockLabel: string;
   /** K6 "Move time forward": the demo clock moves on 24 hours; time limits that pass escalate. */
   onMoveTimeForward: () => void;
+  /** D3: whether "Switch on three more digital employees" has been used since the last reset. */
+  switchedOn: boolean;
+  onSwitchOn: () => void;
 }
 
 export const DemoDrawer: React.FC<DemoDrawerProps> = ({
@@ -37,12 +46,14 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
   onRunCycle,
   onSetLlmMode,
   onSetDataSource,
-  onResetDemo,
-  onStartSetup,
+  onResetWorkspace,
+  workspace,
   evidence,
   onEvidenceReceived,
   clockLabel,
   onMoveTimeForward,
+  switchedOn,
+  onSwitchOn,
 }) => {
   // Escape closes the drawer, as on every other dialog.
   useEffect(() => {
@@ -54,12 +65,14 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
+  const dialogRef = useModalFocus<HTMLDivElement>(open);
+
   if (!open) return null;
 
   const dayMeta = BUSINESS_DAYS[businessDay] ?? BUSINESS_DAYS[1];
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label="Demo controls">
+    <div ref={dialogRef} className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label="Demo controls">
       <div
         className="fixed inset-0"
         style={{ backgroundColor: 'var(--wc-overlay-scrim)' }}
@@ -95,6 +108,9 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
           </button>
         </div>
 
+        {/* K19: the sample's own story controls; the new organisation has none of its cases or digital employees. */}
+        {workspace === 'sample' && (
+          <>
         {/* The duty case's evidence arriving (rohan-s2p-process.md section 4.2) */}
         <section className="space-y-2.5 min-w-0" data-tour="tour-demo-evidence">
           <div className="text-[15px] font-medium flex items-center gap-2">
@@ -120,6 +136,33 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
           )}
         </section>
 
+        {/* Three more digital employees (rohan-digital-employees.md section 5) */}
+        <section className="space-y-2.5 min-w-0" data-tour="tour-demo-switch-on">
+          <div className="text-[15px] font-medium flex items-center gap-2">
+            <Power size={18} />
+            <span>Three more digital employees</span>
+          </div>
+          <p className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+            {SWITCH_ON_HELP}
+          </p>
+          <button
+            type="button"
+            onClick={onSwitchOn}
+            disabled={switchedOn}
+            aria-describedby={switchedOn ? 'demo-switch-on-done' : undefined}
+            className={`px-4 py-2 text-[13px] font-medium ${switchedOn ? 'wc-btn-unavailable' : 'wc-btn-primary cursor-pointer'}`}
+          >
+            Switch on three more digital employees
+          </button>
+          {switchedOn && (
+            <p id="demo-switch-on-done" className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+              {SWITCH_ON_DONE}
+            </p>
+          )}
+        </section>
+          </>
+        )}
+
         {/* The demo clock (K6): time limits pass and cases move to the role above */}
         <section className="space-y-2.5 min-w-0" data-tour="tour-demo-clock">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -140,6 +183,10 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
             Move time forward 24 hours
           </button>
         </section>
+
+        {/* EO-04, EO-05: the first review, and a person joins, leaves or moves, after go-live. They act on
+            the new organisation's go-live; the sample has been live since June, so they are not offered there (QA C). */}
+        {workspace === 'new-org' && <OnboardingDemoControls />}
 
         {/* Business Day */}
         <section className="wc-tile-green p-5 space-y-3 min-w-0">
@@ -243,35 +290,23 @@ export const DemoDrawer: React.FC<DemoDrawerProps> = ({
           </div>
         </section>
 
-        {/* New organisation (set-up) */}
-        <section className="space-y-2.5 min-w-0">
+        {/* K19, Iris's ruling item 2: the reset of this workspace only */}
+        <section className="space-y-2.5 min-w-0 mt-auto pt-4" style={{ borderTop: '1px solid var(--wc-border)' }} data-testid="demo-this-workspace">
           <div className="text-[15px] font-medium flex items-center gap-2">
-            <Building2 size={18} />
-            <span>New organisation</span>
+            <RotateCcw size={18} />
+            <span>This workspace</span>
           </div>
           <p className="text-[13px] wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
-            Opens the set-up of Norvik Technologies as an empty organisation, signed in as the Admin. Reset demo returns to the daily story.
+            {WORKSPACE_RESET[workspace].body}
           </p>
           <button
             type="button"
-            onClick={onStartSetup}
-            className="px-4 py-2 text-[13px] font-medium wc-btn-outline cursor-pointer"
-          >
-            Start as a new organisation
-          </button>
-        </section>
-
-        {/* Reset */}
-        <div className="mt-auto pt-4" style={{ borderTop: '1px solid var(--wc-border)' }}>
-          <button
-            type="button"
-            onClick={onResetDemo}
+            onClick={onResetWorkspace}
             className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-[15px] font-medium wc-btn-outline cursor-pointer"
           >
-            <RotateCcw size={18} />
-            <span>Reset demo</span>
+            <span>{WORKSPACE_RESET[workspace].action}</span>
           </button>
-        </div>
+        </section>
       </aside>
     </div>
   );

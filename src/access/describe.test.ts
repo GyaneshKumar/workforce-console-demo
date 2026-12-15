@@ -56,8 +56,10 @@ describe('describeAccess (A9)', () => {
         'sourcing recommendations and supplier awards only in the Semiconductors category. ' +
         'Also sees a case in another stage when it is routed to the Category manager role.',
     );
+    // Access spec section 10.1: the Buyer now decides a row, so routing can bring it a case.
     expect(d('nadia-reyes').sentences.sees).toBe(
-      'Sees cases in the Order stage, in every category, for Norvik Technologies Inc. (US).',
+      'Sees cases in the Order stage, in every category, for Norvik Technologies Inc. (US). ' +
+        'Also sees a case in another stage when it is routed to the Buyer role.',
     );
   });
 
@@ -69,7 +71,7 @@ describe('describeAccess (A9)', () => {
     expect(sam.accessLevel).toBe('Manages integrations, does not decide cases');
     expect(sam.sentences.sees).toBe('Sees no cases.');
     expect(sam.sentences.source).toBe('Holds Platform engineer through the directory group SG-WFC-Engineers.');
-    expect(sam.sentences.permissions).toBe('View the log for integration entries · Use Ask · See integrations · Propose integration changes');
+    expect(sam.sentences.permissions).toBe('View the log for integration entries · Use Ask · See integrations · Propose integration changes · See the process flow');
   });
 
   it('category managers decide in their own category', () => {
@@ -87,8 +89,12 @@ describe('describeAccess (A9)', () => {
     const runs = claire.decides.find((x) => x.caseType === 'payment-run-release');
     expect(runs?.bands).toEqual([{ min: 0, max: null }]);
     expect(d('elena-marsh').secondApprovals.map((x) => x.caseType)).toEqual(['payment-run-release', 'go-live']);
-    expect(d('nadia-reyes').sentences.does).toEqual(['Nadia Reyes places purchase orders up to $25,000 in the Order stage of Source to Pay.']);
-    expect(d('nadia-reyes').decides).toEqual([]);
+    // Access spec section 10.1: the Buyer also confirms draft purchase orders up to the buyer limit.
+    expect(d('nadia-reyes').sentences.does).toEqual([
+      'Nadia Reyes places purchase orders up to $25,000 in the Order stage of Source to Pay.',
+      'Nadia Reyes confirms draft purchase orders up to $25,000.',
+    ]);
+    expect(d('nadia-reyes').decides.map((x) => x.caseType)).toEqual(['draft-po-confirmation']);
   });
 
   it('Admin and Auditor decide nothing', () => {
@@ -101,12 +107,13 @@ describe('describeAccess (A9)', () => {
 
   it('escalations and owned roles follow roleAboveId and ownerRoleId (A2)', () => {
     expect(d('elena-marsh').escalationsFrom).toEqual(['controller']);
-    expect(d('owen-carter').escalationsFrom).toEqual(['category-manager']);
+    // Access spec section 10.1: the Buyer's draft confirmations escalate to the Procurement operations lead.
+    expect(d('owen-carter').escalationsFrom).toEqual(['category-manager', 'buyer']);
     expect(d('claire-bennett').approvesChangesFor).toEqual(['cfo', 'trade-compliance-lead', 'ap-lead', 'supplier-master-lead']);
     expect(d('david-patel').approvesChangesFor).toEqual([]);
     // QA finding 25b: the role name takes its article.
     expect(d('elena-marsh').sentences.does).toContain('Elena Marsh decides cases escalated after the time limit from the Controller.');
-    expect(d('owen-carter').sentences.does).toContain('Owen Carter decides cases escalated after the time limit from the Category manager.');
+    expect(d('owen-carter').sentences.does).toContain('Owen Carter decides cases escalated after the time limit from the Category manager and the Buyer.');
   });
 
   it('takes the name from the person passed in, or PEOPLE, and never from PersonProfile.role', () => {

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity,
   Bot,
+  Building2,
   Check,
   ChevronDown,
   FileText,
@@ -54,6 +55,18 @@ interface ShellProps {
   onSelectTour: (trackId: TourTrackId) => void;
   onOpenDemoControls: () => void;
   onSwitchPerson: (person: PersonProfile) => void;
+  /** SU-01: chip on "Organisation" while set-up is under way ("Stage 2"); null after go-live or outside set-up. */
+  organisationChip?: string | null;
+  /** K19: the workspace pill at the left of the top bar, before the breadcrumb, with its menu. */
+  orgStateChip?: React.ReactNode;
+  /** K19: the right-hand data pill: "Sample data" in the sample organisation, none in the new one. */
+  dataPill?: string | null;
+  /** OP-01: the one-line first-open strip under the top bar, or null once dismissed. */
+  topStrip?: React.ReactNode;
+  /** K13: the people Switch person offers during set-up (only those with an account); null offers everyone. */
+  switchablePeople?: PersonProfile[] | null;
+  /** K13: the line under a person's name during set-up ("First administrator · ..."), or null for the usual line. */
+  setupPersonLine?: (person: PersonProfile) => string | null;
   children: React.ReactNode;
 }
 
@@ -82,6 +95,8 @@ const S2P_ITEMS: SubNavItem[] = [
 ];
 
 const OVERSIGHT_ITEMS: SubNavItem[] = [
+  // SU-01, K18: set-up is a page of the console, first under Oversight, before and after go-live.
+  { id: 'setup', label: 'Organisation', icon: <Building2 size={ICON_SIZE} /> },
   { id: 'supervisor', label: 'Supervisor', icon: <Activity size={ICON_SIZE} /> },
   { id: 'directory', label: 'People and access', icon: <Users size={ICON_SIZE} /> },
   { id: 'governance', label: 'Governance', icon: <ShieldCheck size={ICON_SIZE} /> },
@@ -92,13 +107,14 @@ const OVERSIGHT_ITEMS: SubNavItem[] = [
 ];
 
 const S2P_CRUMB = 'Source to Pay';
+const SETUP_CRUMB = 'Organisation';
 
 /** Breadcrumb segments for the top bar; the last one is the current page. */
 function breadcrumbFor(route: RouteId, setupStageId?: SetupStageId | null): string[] {
   switch (route) {
     case 'setup': {
       const stage = setupStageId ? findSetupStage(setupStageId) : undefined;
-      return stage ? [ROUTE_TITLES.setup, stage.name] : [ROUTE_TITLES.setup];
+      return stage ? [SETUP_CRUMB, stage.name] : [SETUP_CRUMB];
     }
     case 's2p-workflows':
       return [S2P_CRUMB, 'Workflows'];
@@ -123,10 +139,10 @@ function breadcrumbFor(route: RouteId, setupStageId?: SetupStageId | null): stri
 
 /**
  * The page's h1 when the page brings none of its own (I7): its menu label. The case page and
- * the set-up screens, Home, Inbox and Cases open with their own h1, so the Shell adds none there.
+ * the set-up screens, Home, Inbox, Cases, Logs and People and access open with their own h1, so the Shell adds none there.
  */
 function pageTitleFor(route: RouteId, hasCaseCrumb: boolean): string | null {
-  if (route === 'setup' || route === 'home' || route === 'inbox' || route === 's2p-cases' || hasCaseCrumb) return null;
+  if (route === 'setup' || route === 'welcome' || route === 'people-changes' || route === 'home' || route === 'inbox' || route === 's2p-cases' || route === 'logs' || route === 'directory' || hasCaseCrumb) return null;
   const crumbs = breadcrumbFor(route);
   return crumbs[crumbs.length - 1];
 }
@@ -183,8 +199,16 @@ export const Shell: React.FC<ShellProps> = ({
   onSelectTour,
   onOpenDemoControls,
   onSwitchPerson,
+  organisationChip = null,
+  orgStateChip = null,
+  dataPill = 'Demo · fictional company, illustrative figures',
+  topStrip = null,
+  switchablePeople = null,
+  setupPersonLine,
   children,
 }) => {
+  const people = switchablePeople ?? PEOPLE;
+  const lineOf = (person: PersonProfile) => setupPersonLine?.(person) ?? roleAndScope(person);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [personMenuOpen, setPersonMenuOpen] = useState(false);
   const tourMenuRef = useRef<HTMLDivElement | null>(null);
@@ -193,9 +217,11 @@ export const Shell: React.FC<ShellProps> = ({
   const personItemRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
   const drawerCloseRef = useRef<HTMLButtonElement | null>(null);
+  const drawerRef = useRef<HTMLElement | null>(null);
   const drawerWasOpen = useRef(false);
 
-  // Mobile nav drawer: focus moves into it on open, Escape closes it, focus returns to the menu button.
+  // Mobile nav drawer: focus moves into it on open, Tab stays within it, Escape closes it, focus
+  // returns to the menu button.
   useEffect(() => {
     if (!mobileMenuOpen) {
       if (drawerWasOpen.current) menuButtonRef.current?.focus();
@@ -208,6 +234,25 @@ export const Shell: React.FC<ShellProps> = ({
       if (e.key === 'Escape') {
         e.preventDefault();
         setMobileMenuOpen(false);
+        return;
+      }
+      if (e.key !== 'Tab' || !drawerRef.current) return;
+      const focusable = Array.from(
+        drawerRef.current.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((el) => el.offsetParent !== null);
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      const inside = active instanceof Node && drawerRef.current.contains(active);
+      if (e.shiftKey && (active === first || !inside)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (active === last || !inside)) {
+        e.preventDefault();
+        first.focus();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -221,14 +266,33 @@ export const Shell: React.FC<ShellProps> = ({
         onCloseTourMenu();
       }
     };
+    // Keyboard: focus starts on the first tour; arrows, Home and End move; Escape closes and
+    // returns focus to the Tour pill; Tab closes and moves on.
+    const items = () => [...(tourMenuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+    const focusTimer = window.setTimeout(() => items()[0]?.focus(), 0);
     const handleKeyDown = (e: KeyboardEvent) => {
+      const list = items();
+      const at = list.indexOf(document.activeElement as HTMLElement);
       if (e.key === 'Escape') {
         onCloseTourMenu();
+        tourMenuRef.current?.querySelector<HTMLElement>('[data-tour-entry]')?.focus();
+      } else if (e.key === 'Tab') {
+        onCloseTourMenu();
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+        if (list.length === 0) return;
+        e.preventDefault();
+        const next =
+          e.key === 'Home' ? 0
+          : e.key === 'End' ? list.length - 1
+          : e.key === 'ArrowDown' ? (at + 1) % list.length
+          : (at - 1 + list.length) % list.length;
+        list[next]?.focus();
       }
     };
     window.addEventListener('mousedown', handlePointerDown);
     window.addEventListener('keydown', handleKeyDown);
     return () => {
+      window.clearTimeout(focusTimer);
       window.removeEventListener('mousedown', handlePointerDown);
       window.removeEventListener('keydown', handleKeyDown);
     };
@@ -237,7 +301,7 @@ export const Shell: React.FC<ShellProps> = ({
   // Switch person list: focus the signed-in person on open, close on a click outside.
   useEffect(() => {
     if (!personMenuOpen) return;
-    const currentIndex = PEOPLE.findIndex((p) => p.id === currentUser.id);
+    const currentIndex = people.findIndex((p) => p.id === currentUser.id);
     personItemRefs.current[Math.max(0, currentIndex)]?.focus();
     const handlePointerDown = (e: MouseEvent) => {
       if (personMenuRef.current && !personMenuRef.current.contains(e.target as Node)) {
@@ -321,9 +385,8 @@ export const Shell: React.FC<ShellProps> = ({
     badge?: React.ReactNode,
     nested?: boolean
   ) => {
-    // Set-up is not a page in the pane, so nothing there is highlighted on a set-up screen.
-    const exact = currentRoute !== 'setup' && currentRoute === route;
-    const active = exact || (currentRoute !== 'setup' && NAV_PARENT[currentRoute] === route);
+    const exact = currentRoute === route;
+    const active = exact || NAV_PARENT[currentRoute] === route;
     return (
       <a
         key={route}
@@ -357,10 +420,11 @@ export const Shell: React.FC<ShellProps> = ({
   const s2pItems = S2P_ITEMS.filter(canOpen);
   const oversightItems = OVERSIGHT_ITEMS.filter(canOpen);
 
-  const navContent = (
+  // In the mobile drawer the brand row leaves room on the right for the close button.
+  const renderNavContent = (inDrawer: boolean) => (
     <div className="flex flex-col h-full min-h-0">
       {/* Brand */}
-      <div className="px-4 pt-5 pb-3">
+      <div className={`${inDrawer ? 'pl-4 pr-14' : 'px-4'} pt-5 pb-3`}>
         <a
           href={ROUTE_PATHS.home}
           onClick={(e) => {
@@ -458,6 +522,8 @@ export const Shell: React.FC<ShellProps> = ({
                     ? renderBadge(supervisorCount, false, 'open incident')
                     : item.id === 'change-requests'
                       ? renderBadge(changesWaitingCount, true, 'waiting for approval')
+                    : item.id === 'setup' && organisationChip
+                      ? <span className="ml-auto wc-chip wc-chip-primary shrink-0">{organisationChip}</span>
                       : undefined
                 )
               )}
@@ -479,8 +545,18 @@ export const Shell: React.FC<ShellProps> = ({
             {currentUser.name}
           </div>
           <div className="text-[12px] leading-snug" style={{ color: 'var(--wc-muted)' }}>
-            {roleAndScope(currentUser)}
+            {lineOf(currentUser)}
           </div>
+          {/* EO-02: the welcome page stays as "My role". */}
+          <button
+            type="button"
+            onClick={() => onNavigate('welcome')}
+            aria-current={currentRoute === 'welcome' ? 'page' : undefined}
+            className="mt-1 text-[12.5px] font-semibold cursor-pointer hover:underline"
+            style={{ color: 'var(--wc-primary)' }}
+          >
+            My role
+          </button>
         </div>
       </div>
     </div>
@@ -502,7 +578,7 @@ export const Shell: React.FC<ShellProps> = ({
         className="hidden lg:flex flex-col w-[248px] xl:w-[256px] shrink-0 sticky top-0 h-screen"
         style={{ backgroundColor: 'var(--wc-card)', borderRight: '1px solid var(--wc-line)' }}
       >
-        {navContent}
+        {renderNavContent(false)}
       </aside>
 
       {/* Mobile nav drawer */}
@@ -514,6 +590,7 @@ export const Shell: React.FC<ShellProps> = ({
             onClick={() => setMobileMenuOpen(false)}
           />
           <aside
+            ref={drawerRef}
             aria-label="Console navigation"
             role="dialog"
             aria-modal="true"
@@ -530,7 +607,7 @@ export const Shell: React.FC<ShellProps> = ({
             >
               <X size={18} />
             </button>
-            {navContent}
+            {renderNavContent(true)}
           </aside>
         </div>
       )}
@@ -554,6 +631,7 @@ export const Shell: React.FC<ShellProps> = ({
             {/* Breadcrumb only, never a heading (I7). The last crumb stays whole; parent crumbs
                 shorten first with an ellipsis and keep their full text in a title. Below xl, a
                 long trail shows only the immediate parent and the last crumb (Iris, 8 Dec). */}
+            {orgStateChip}
             <nav aria-label="Breadcrumb" className="min-w-0">
               <ol className="flex items-center gap-x-2 min-w-0 text-[13.5px]" style={{ color: 'var(--wc-muted)' }}>
                 {crumbs.map((crumb, i) => {
@@ -587,9 +665,14 @@ export const Shell: React.FC<ShellProps> = ({
           </div>
 
           <div className="flex flex-wrap lg:flex-nowrap items-center justify-end gap-1.5 min-w-0 lg:shrink-0">
-            <span className={PILL_CLASS} style={{ ...PILL_STYLE, color: 'var(--wc-muted)' }}>
-              Demo · fictional company, illustrative figures
-            </span>
+            {dataPill && (
+              // Below xl the breadcrumb needs the room; the workspace pill already names the sample.
+              <span className="hidden xl:contents">
+                <span className={PILL_CLASS} style={{ ...PILL_STYLE, color: 'var(--wc-muted)' }}>
+                  {dataPill}
+                </span>
+              </span>
+            )}
 
             {/* Tour */}
             <div ref={tourMenuRef} className="relative shrink-0">
@@ -598,6 +681,7 @@ export const Shell: React.FC<ShellProps> = ({
                 onClick={onToggleTourMenu}
                 aria-expanded={tourMenuOpen}
                 aria-haspopup="menu"
+                data-tour-entry=""
                 className={`${PILL_CLASS} cursor-pointer transition-colors hover:bg-[var(--wc-ground)]`}
                 style={{
                   ...PILL_STYLE,
@@ -624,43 +708,25 @@ export const Shell: React.FC<ShellProps> = ({
                       type="button"
                       role="menuitem"
                       onClick={() => onSelectTour(track.id)}
-                      className="w-full text-left px-3 py-2.5 rounded-[8px] transition-colors hover:bg-[var(--wc-hover)] cursor-pointer space-y-0.5 block"
+                      className="w-full text-left px-3 py-2.5 rounded-[8px] transition-colors hover:bg-[var(--wc-ground)] focus-visible:bg-[var(--wc-ground)] cursor-pointer space-y-0.5 block"
                       style={{ borderColor: 'var(--wc-border)' }}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span
-                            className="text-[13.5px] font-semibold truncate"
-                            style={{ color: 'var(--wc-navy)' }}
-                          >
-                            {track.name}
-                          </span>
-                          {track.recommended && (
-                            <span
-                              className="text-[11px] font-medium px-1.5 py-0.5 rounded-full shrink-0"
-                              style={{
-                                backgroundColor: 'var(--wc-nav-active-bg)',
-                                color: 'var(--wc-navy)',
-                                border: '1px solid var(--wc-border)',
-                              }}
-                            >
-                              Recommended
-                            </span>
-                          )}
-                        </div>
-                        <span
-                          className="text-[11.5px] whitespace-nowrap shrink-0"
-                          style={{ color: 'var(--wc-navy-muted)' }}
-                        >
-                          {track.duration}
-                        </span>
-                      </div>
-                      <p
-                        className="text-[12px] leading-snug"
-                        style={{ color: 'var(--wc-navy-muted)' }}
+                      <span
+                        className="block text-[13.5px] font-semibold leading-snug"
+                        style={{ color: 'var(--wc-ink)' }}
                       >
+                        {track.name}
+                      </span>
+                      <span className="block text-[12.5px] leading-snug" style={{ color: 'var(--wc-muted)' }}>
                         {track.description}
-                      </p>
+                      </span>
+                      <span className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        {track.recommended && <span className="wc-chip wc-chip-primary">Recommended</span>}
+                        <span className="text-[12px] whitespace-nowrap" style={{ color: 'var(--wc-muted)' }}>
+                          {track.duration}
+                          {track.steps.length > 0 ? ` · ${track.steps.length} steps` : ''}
+                        </span>
+                      </span>
                     </button>
                   ))}
                 </div>
@@ -719,7 +785,7 @@ export const Shell: React.FC<ShellProps> = ({
                     boxShadow: 'var(--wc-shadow-hover)',
                   }}
                 >
-                  {PEOPLE.map((person, i) => {
+                  {people.map((person, i) => {
                     const isCurrent = person.id === currentUser.id;
                     return (
                       <button
@@ -745,7 +811,7 @@ export const Shell: React.FC<ShellProps> = ({
                             {person.name}
                           </span>
                           <span className="block text-[12px] leading-snug" style={{ color: 'var(--wc-muted)' }}>
-                            {roleAndScope(person)}
+                            {lineOf(person)}
                           </span>
                         </span>
                         {isCurrent && (
@@ -762,6 +828,8 @@ export const Shell: React.FC<ShellProps> = ({
             </div>
           </div>
         </header>
+
+        {topStrip}
 
         {/* Emergency stop banner */}
         {emergencyStop && (

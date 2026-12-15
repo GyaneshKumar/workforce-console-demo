@@ -40,7 +40,14 @@ export interface CatalogueEntry {
   signal: { text: string; source: string; date: string };
   /** Said after the reason when it is not recommended yet. */
   notYetNote?: string;
+  /**
+   * Kiran 10.2: the furthest it may ever go. "proposes-only" when its work ends in an action that
+   * always stays with people (payment release, supplier activation, bank detail changes).
+   */
+  maxMode: DigitalEmployeeMaxMode;
 }
+
+export type DigitalEmployeeMaxMode = 'proposes-only' | 'acts-within-limits';
 
 /** The parts of the role map the recommendation reads. */
 export interface RecommendRoleMapStage {
@@ -80,6 +87,9 @@ export interface Recommendation {
   name: string;
   roleId: RoleId;
   roleName: string;
+  /** Live, or designed and not live (never proposable). */
+  status: CatalogueEntry['status'];
+  maxMode: DigitalEmployeeMaxMode;
   group: RecommendationGroup;
   /** The role's work this recommendation covers, each tied to a role map step: what it prepares, then what stays with people. */
   steps: RecommendationStep[];
@@ -204,7 +214,7 @@ export function recommendDigitalEmployees(inputs: RecommendInputs): Recommendati
       reason = `No role to run under: nobody holds the ${roleName} role.`;
     } else if (entry.status === 'designed') {
       group = 'not-yet';
-      reason = `Designed, not live.${alsoNeeds}${note}`;
+      reason = `Designed, not live. Cannot be proposed.${alsoNeeds}${note}`;
     } else if (conflicts.length > 0) {
       group = 'not-yet';
       reason = `Conflicting duties. ${checks[3].value}`;
@@ -233,6 +243,8 @@ export function recommendDigitalEmployees(inputs: RecommendInputs): Recommendati
       name: entry.name,
       roleId,
       roleName,
+      status: entry.status,
+      maxMode: entry.maxMode,
       group,
       steps,
       coversN,

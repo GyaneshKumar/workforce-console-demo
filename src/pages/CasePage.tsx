@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { findPerson } from '../data/workspacePeople';
 import { ChevronLeft, ChevronRight, Download } from 'lucide-react';
 import { can, holdersOf, holdsRole } from '../access/can';
 import { findDecidingRow } from '../data/access/authority';
@@ -7,36 +8,39 @@ import { PEOPLE } from '../data/mockData';
 import { getDigitalEmployeeProfile } from '../data/employeeRoster';
 import { money } from '../data/s2pStory';
 import type { RoleId } from '../types/access';
-import type { CaseActor, CaseRelatedRecord, RichText } from '../types/caseDetail';
+import type { CaseActor, CaseChipTone, CaseRelatedRecord, RichText } from '../types/caseDetail';
 import type { OperationalCase, PersonProfile } from '../types/console';
+import type { CaseDetail } from '../types/caseDetail';
 import {
+  SCREEN_TONE_CHIP,
+  businessDatesShown,
   caseContext,
   caseDocuments,
+  caseScreenState,
   caseListOrder,
   caseTypeChoices,
   caseTypeState,
   clockTime,
   evidenceSummary,
-  genericChoices,
-  handlerOutcome,
   hoursLeft,
   isEvidenceReceived,
   neighbours,
-  outcomesFor,
   stepLine,
   timeLeftText,
+  checkRowsAfter,
+  isInformationItem,
 } from '../utils/caseView';
 import { casesVisibleTo } from '../utils/visibleCases';
-import { sentBackSubLine } from '../utils/casesList';
+import { decidedOutcome, statusWords } from '../utils/casesList';
 import { caseTypeDef } from '../domain/decide';
 import { ActivityList, type ActivityRow } from '../components/case/ActivityList';
-import { logEntriesForCase } from '../data/auditLog';
-import type { ChainedLogEntry } from '../utils/auditChain';
+import type { ChainedLogEntry } from '../types/console';
 import { DecisionCard, type DecisionCardMode } from '../components/case/DecisionCard';
 import { DocumentCard } from '../components/case/DocumentCard';
 import { StepLine } from '../components/case/StepLine';
 import type { PendingDecision } from '../components/case/usePendingDecision';
 import { actingRoleOf, mayTakeOver, outsideOwnRow, outsideOwnRowPhrase } from '../access/decision';
+import { handleTabListKeyDown } from '../utils/tabListKeys';
 
 interface CasePageProps {
   caseId: string;
@@ -56,17 +60,19 @@ interface CasePageProps {
   /** The tour step's pre-filled choice and reason for this case (CFO tour step 5). */
   decisionPrefill?: { choiceId: string; reason: string } | null;
   /** The whole hash-chained audit log, for this case's evidence pack (review item M4). */
-  auditLog?: ChainedLogEntry[];
+  auditLog?: readonly ChainedLogEntry[];
+  /** QA PR18: in a new organisation, who holds a role in this workspace (by-hand holders included); the seed otherwise. */
+  holderIdsOf?: (roleId: RoleId) => string[];
 }
 
 type TabId = 'activity' | 'documents' | 'related' | 'notes';
 
-const personName = (id: string) => PEOPLE.find((p) => p.id === id)?.name;
+const personName = (id: string) => findPerson(id)?.name;
 const roleName = (id: RoleId) => ROLES_BY_ID[id].name;
 
 /** "Controller · Claire Bennett", or the role alone when nobody holds it. */
-function roleWithHolders(roleId: RoleId): string {
-  const names = holdersOf(roleId).map(personName).filter((n): n is string => Boolean(n));
+function roleWithHolders(roleId: RoleId, holderIdsOf: (roleId: RoleId) => string[] = holdersOf): string {
+  const names = holderIdsOf(roleId).map(personName).filter((n): n is string => Boolean(n));
   return names.length > 0 ? `${roleName(roleId)} · ${names.join(', ')}` : roleName(roleId);
 }
 
@@ -95,6 +101,41 @@ const Rich: React.FC<{ text: RichText }> = ({ text }) => (
   </>
 );
 
+const TONE_DOT: Record<CaseChipTone, string> = {
+  ok: 'wc-dot wc-dot-ok',
+  bad: 'wc-dot wc-dot-bad',
+  amber: 'wc-dot wc-dot-amber',
+  neutral: 'wc-dot',
+};
+const TONE_WORD: Record<CaseChipTone, string> = { ok: 'Passed', bad: 'Not done', amber: 'Watch', neutral: '' };
+
+/** R8: one evidence row with its tone: green passed, amber to watch, red not done. */
+const CheckRow: React.FC<{ text: string; tone: CaseChipTone }> = ({ text, tone }) => (
+  <li className="flex items-start gap-2.5">
+    <span className={`${TONE_DOT[tone]} mt-[7px] shrink-0`} aria-hidden="true" />
+    {TONE_WORD[tone] && <span className="sr-only">{TONE_WORD[tone]}: </span>}
+    <span
+      className="min-w-0"
+      style={tone === 'bad' ? { color: 'var(--wc-bad)', fontWeight: 600 } : tone === 'amber' ? { color: 'var(--wc-accent-ink)' } : undefined}
+    >
+      {text}
+    </span>
+  </li>
+);
+
+/** R8: one of two invoices compared side by side. */
+const PairCard: React.FC<{ card: { kind: string; lines: string[] } }> = ({ card }) => (
+  <div className="rounded-[10px] px-[13px] py-[11px] min-w-0" style={{ border: '1px solid var(--wc-line)', backgroundColor: 'var(--wc-card)' }}>
+    <div className="wc-label">{card.kind}</div>
+    <div className="text-[14.5px] font-semibold mt-1 break-words">{card.lines[0]}</div>
+    {card.lines.slice(1).map((l) => (
+      <div key={l} className="text-[13px]" style={{ color: 'var(--wc-muted)' }}>
+        {l}
+      </div>
+    ))}
+  </div>
+);
+
 const NothingYet = () => (
   <p className="text-[14.5px]" style={{ color: 'var(--wc-muted)' }}>
     Nothing here yet
@@ -116,6 +157,7 @@ export const CasePage: React.FC<CasePageProps> = ({
   onBackToCases,
   decisionPrefill = null,
   auditLog,
+  holderIdsOf,
 }) => {
   const [tab, setTab] = useState<TabId>('activity');
   const record = cases.find((c) => c.id === caseId);
@@ -176,8 +218,8 @@ export const CasePage: React.FC<CasePageProps> = ({
   const pendingHere = pending?.caseId === record.id ? pending : null;
   // K5, K6: the role that decides now (the role above after escalation or take-over).
   const currentRoleId = decidingRoleId ? (actingRoleOf(record) ?? decidingRoleId) : decidingRoleId;
-  // R6: a case type with its own outcomes (the duty case); others keep the generic choices.
-  const typeDef = caseTypeDef(facts.caseType);
+  // R6, R8: the case type's own outcomes. A case type without them has no decision card choices.
+  const typeDef = caseTypeDef(facts.caseType, { firstReview: Boolean(record.firstReview), caseId: record.id });
   const typeState = caseTypeState(record);
   const evidenceReceived = isEvidenceReceived(record);
   const documents = caseDocuments(record);
@@ -186,6 +228,7 @@ export const CasePage: React.FC<CasePageProps> = ({
   const severityTone = record.severity === 'High' ? 'wc-chip-bad' : record.severity === 'Medium' ? 'wc-chip-amber' : 'wc-chip-neutral';
   const roleAbove = currentRoleId ? ROLES_BY_ID[currentRoleId].roleAboveId : null;
   const waitingOnPerson = record.status === 'Needs a person';
+  const screen = caseScreenState(record, { viewerId: currentUser.id, people: PEOPLE });
   const hours = routed.timeLimitAt && waitingOnPerson ? hoursLeft(routed.timeLimitAt, now) : null;
 
   // ---- Step line ----
@@ -201,6 +244,11 @@ export const CasePage: React.FC<CasePageProps> = ({
     evidenceDetail: evidenceSummary(documents),
     decidingRoleId: currentRoleId,
     laterSteps: detail?.laterSteps,
+    viewerDecides: can(currentUser, 'case.decide', resource).allowed,
+    decidedOutcomeId: decidedOutcome(record)?.id,
+    ...(record.claimedBy && currentRoleId ? { decidedByLabel: `${personName(record.claimedBy.personId)} (${roleName(currentRoleId)})` } : {}),
+    ...(record.firstApproval ? { firstApprovalRoleId: record.firstApproval.roleId } : {}),
+    ...(record.needsDecision === false ? { noDecisionLabel: detail?.panel?.title ?? 'No decision needed' } : {}),
   });
 
   // ---- Authority chip ----
@@ -208,11 +256,19 @@ export const CasePage: React.FC<CasePageProps> = ({
   if (facts.caseType && decidingRoleId) {
     try {
       const row = findDecidingRow(facts.caseType, facts.amount ?? 0);
-      const band = row.max === null ? `above ${money(row.min)}` : `${money(row.min)} to ${money(row.max)}`;
-      const label = detail?.reasons?.authorityLabel;
+      // A case with no amount reads without a band: "bank detail change".
+      const band =
+        facts.amount === undefined && row.min === 0 && row.max === null
+          ? ''
+          : row.max === null
+            ? `above ${money(row.min)}`
+            : `${money(row.min)} to ${money(row.max)}`;
+      const label = detail?.reasons?.authorityLabel ?? detail?.checks?.authorityLabel;
       // The row's own decider: a first approval moves decidingRoleId to the second approver (A8).
       const rowRole = row.decidingRoleId === 'digital-employee' || row.decidingRoleId === 'owner-of-role-concerned' ? decidingRoleId : row.decidingRoleId;
-      authorityChip = ['Authority table', label ? `${label} ${band}` : band, roleName(rowRole)].join(' · ');
+      const second = row.secondApproverWhen === 'always' && row.secondApproverRoleId ? `, then ${roleName(row.secondApproverRoleId)}` : '';
+      const what = [label, band].filter(Boolean).join(' ');
+      authorityChip = ['Authority table', ...(what ? [what] : []), `${roleName(rowRole)}${second}`].join(' · ');
     } catch {
       authorityChip = null;
     }
@@ -234,8 +290,9 @@ export const CasePage: React.FC<CasePageProps> = ({
     const who = lastPersonLine ? actorText(lastPersonLine.actor) : null;
     mode = {
       kind: 'closed',
-      status: record.status,
-      subLine: sentBackSubLine(record, typeDef?.sentBackWaiting),
+      // PR 17: the one state mapping (caseScreenState): "Decided: supplier rejected · closed".
+      status: screen.text,
+      chipClass: SCREEN_TONE_CHIP[screen.tone],
       line:
         who && lastPersonLine
           ? `${who.actor} (${who.role}) ${lastPersonLine.text}`
@@ -245,9 +302,11 @@ export const CasePage: React.FC<CasePageProps> = ({
     };
   } else if (!decide.allowed) {
     // R6 step 7: the panel names the deciding role, in can()'s wording on every case (QA).
+    // R8 step 5: the person who raised the case reads why in their own terms.
+    const raisedByMe = facts.raisedBy?.kind === 'person' && facts.raisedBy.id === currentUser.id;
     mode = {
       kind: 'read-only',
-      reason: decide.reason,
+      reason: raisedByMe ? 'You raised this case, so you cannot decide it.' : decide.reason,
       takeOver: takeOverOffered,
     };
   } else if (claimedByOther) {
@@ -269,15 +328,13 @@ export const CasePage: React.FC<CasePageProps> = ({
   const proposer = record.digitalEmployee
     ? `the ${record.digitalEmployee}`
     : (facts.raisedBy?.kind === 'person' ? personName(facts.raisedBy.id) : undefined) ?? record.raisedByLabel ?? 'the person who raised it';
-  const baseChoices = typeDef
-    ? caseTypeChoices(typeDef, typeState)
-    : genericChoices(outcomesFor(facts.caseType), proposer, record.proposedAction);
+  const baseChoices = typeDef ? caseTypeChoices(typeDef, { ...typeState, ...(currentRoleId ? { actingRoleId: currentRoleId } : {}) }) : [];
   const secondPending = record.secondApproval && !record.firstApproval ? record.secondApproval.roleId : null;
   const choices = baseChoices.map((c) => ({
     ...c,
-    ...(outside ? { reasonRequired: true } : {}),
-    // K6: the first of two approvals hands the case to the second approver.
-    ...(secondPending && c.outcome === 'approve'
+    ...(outside || (typeState.approveNeedsReason && c.kind === 'carry-out') ? { reasonRequired: true } : {}),
+    // K6: the first of two approvals hands the case to the second approver, when the case type does not say so itself.
+    ...(secondPending && c.kind === 'carry-out' && !c.effect.includes('second approver')
       ? { effect: `${c.effect} The case then goes to the ${roleName(secondPending)} as second approver.`.trim() }
       : {}),
   }));
@@ -285,12 +342,20 @@ export const CasePage: React.FC<CasePageProps> = ({
   // ---- Who is involved ----
   const involved: [string, React.ReactNode][] = [];
   if (decidingRoleId && currentRoleId) {
+    // R8: after the first approval the case waits on the second approver (section 4.3).
     // A8: the first approver holds the role but may not give the second approval.
     const gaveFirst = record.firstApproval?.personId === currentUser.id;
-    const decidesText = gaveFirst
+    const decides = gaveFirst
       ? `${roleName(currentRoleId)} · another person: you gave the first approval`
-      : decidingRoleHeld ? `${roleName(currentRoleId)} · you` : roleWithHolders(currentRoleId);
-    involved.push(['Decides', <b className="font-semibold">{decidesText}</b>]);
+      : record.firstApproval
+        ? `${roleName(currentRoleId)} · second approver${decidingRoleHeld ? ' · you' : ''}`
+        : decidingRoleHeld
+          ? `${roleName(currentRoleId)} · you`
+          : roleWithHolders(currentRoleId, holderIdsOf);
+    involved.push(['Decides', <b className="font-semibold">{decides}</b>]);
+    if (secondPending && waitingOnPerson) {
+      involved.push(['Then', `${roleWithHolders(secondPending, holderIdsOf)}, as second approver`]);
+    }
     if (record.escalatedToRoleId && record.escalatedToRoleId !== decidingRoleId) {
       involved.push([
         'Moved',
@@ -302,6 +367,9 @@ export const CasePage: React.FC<CasePageProps> = ({
     if (record.firstApproval) {
       const fa = record.firstApproval;
       involved.push(['First approval', `${personName(fa.personId) ?? fa.personId} (${roleName(fa.roleId)}) at ${fa.at}`]);
+    }
+    if (record.callBack) {
+      involved.push(['Call-back', `${personName(record.callBack.personId) ?? record.callBack.personId} with ${record.callBack.spokeTo} at ${record.callBack.time}`]);
     }
     if (facts.claimedBy && waitingOnPerson) {
       const mine = facts.claimedBy.personId === currentUser.id;
@@ -330,11 +398,18 @@ export const CasePage: React.FC<CasePageProps> = ({
       involved.push(['Claimed', 'Not claimed yet']);
     }
   }
-  if (routed.informedRoleIds.length > 0) {
-    involved.push(['Informed', routed.informedRoleIds.map(roleWithHolders).join('; ')]);
+  // QA noor2 item 2: a notice also informs the holders of the roles it is for (forInformationOf).
+  const informedRoles = [
+    ...new Set([
+      ...routed.informedRoleIds,
+      ...(record.forInformationOf === undefined ? [] : Array.isArray(record.forInformationOf) ? record.forInformationOf : [record.forInformationOf]),
+    ]),
+  ];
+  if (informedRoles.length > 0) {
+    involved.push(['Informed', informedRoles.map((r) => roleWithHolders(r, holderIdsOf)).join('; ')]);
   }
   if (roleAbove && hours !== null) {
-    involved.push(['If no decision', `${roleWithHolders(roleAbove)}, in ${Math.max(0, hours)}h`]);
+    involved.push(['If no decision', `${roleWithHolders(roleAbove, holderIdsOf)}, in ${Math.max(0, hours)}h`]);
   }
   // ---- Tabs ----
   // A case type writes its own Activity lines (record.addedActivity); others show the decision.
@@ -358,7 +433,7 @@ export const CasePage: React.FC<CasePageProps> = ({
     .map((c) => ({
       caseId: c.id,
       title: `${c.id} · ${c.type}`,
-      lines: [c.title, c.raisedFromId === record.id ? `Raised from this case · ${c.status}` : `Raised this case · ${c.status}`],
+      lines: [c.title, c.raisedFromId === record.id ? `Raised from this case · ${statusWords(c)}` : `Raised this case · ${statusWords(c)}`],
     }));
   const related: (CaseRelatedRecord & { caseId?: string })[] = [...linked, ...(detail?.related ?? [])];
   const notes = detail?.notes ?? [];
@@ -381,7 +456,7 @@ export const CasePage: React.FC<CasePageProps> = ({
   const reasons = detail?.reasons;
 
   // Evidence pack (review item M4): everything an auditor asks for about one case, in one file.
-  const caseLog = logEntriesForCase(auditLog ?? [], record.id);
+  const caseLog = (auditLog ?? []).filter((e) => e.caseId === record.id || e.event.includes(record.id));
   const exportEvidencePack = () => {
     const pack = {
       exportedAt: new Date().toISOString(),
@@ -431,10 +506,14 @@ export const CasePage: React.FC<CasePageProps> = ({
             {waitingOnPerson && record.firstApproval && currentRoleId && (
               <span className="wc-chip wc-chip-primary">Waiting on {roleName(currentRoleId)}</span>
             )}
-            {!waitingOnPerson && <span className="wc-chip wc-chip-neutral">{record.status}</span>}
-            {detail?.businessDates?.map((d) => (
-              <span key={d} className="wc-chip wc-chip-neutral">
-                {d}
+            {!waitingOnPerson && (
+              <span className={SCREEN_TONE_CHIP[screen.tone]} data-testid="case-state-chip">
+                {screen.text}
+              </span>
+            )}
+            {businessDatesShown(detail, record).map((d) => (
+              <span key={d.text} className={`wc-chip wc-chip-${d.tone}`} data-testid="case-date-chip">
+                {d.text}
               </span>
             ))}
           </div>
@@ -462,7 +541,7 @@ export const CasePage: React.FC<CasePageProps> = ({
         {/* 3. Left column */}
         <div className="grid gap-5 min-w-0">
           {detail?.compared && (
-            <section className="wc-card wc-card-pad min-w-0">
+            <section className="wc-card wc-card-pad min-w-0 @container">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h2 className="wc-card-title">What was compared</h2>
                 {detail.compared.note && (
@@ -471,7 +550,7 @@ export const CasePage: React.FC<CasePageProps> = ({
                   </span>
                 )}
               </div>
-              <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 mt-3">
+              <div className="grid grid-cols-1 @md:grid-cols-2 @3xl:grid-cols-4 gap-2.5 mt-3">
                 {detail.compared.documents.map((doc) => (
                   <DocumentCard key={doc.kind} doc={doc} />
                 ))}
@@ -479,42 +558,39 @@ export const CasePage: React.FC<CasePageProps> = ({
             </section>
           )}
 
-          <section className="wc-card wc-card-pad min-w-0">
-            <h2 className="wc-card-title">Why {proposer} proposes this</h2>
-            <ol className="grid gap-2.5 mt-3 text-[14.5px]">
-              {(reasons?.items ?? [[record.summary]]).map((item, i) => (
-                <li key={i} className="flex items-start gap-3">
-                  <span
-                    className="w-[22px] h-[22px] rounded-md inline-flex items-center justify-center text-[12px] font-semibold shrink-0"
-                    style={{ backgroundColor: 'var(--wc-primary-soft)', color: 'var(--wc-primary)' }}
-                    aria-hidden="true"
-                  >
-                    {i + 1}
-                  </span>
-                  <span className="min-w-0">
-                    <Rich text={item} />
-                  </span>
-                </li>
-              ))}
-            </ol>
-            {reasons?.notYetKnown &&
-              !evidenceReceived &&
-              (record.status === 'Needs a person' || record.status === 'Sent back') && (
-              <div
-                className="mt-3.5 px-3 py-2.5 rounded-[9px] text-[13.5px]"
-                style={{ backgroundColor: 'var(--wc-accent-soft)', color: 'var(--wc-accent-ink)' }}
-              >
-                <b className="font-semibold">Not yet known.</b> {reasons.notYetKnown}
+          {detail?.comparedPair && (
+            <section className="wc-card wc-card-pad min-w-0 @container">
+              <h2 className="wc-card-title">What was compared</h2>
+              <div className="grid grid-cols-1 @2xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2.5 mt-3">
+                <PairCard card={detail.comparedPair.left} />
+                <span className="wc-chip wc-chip-amber justify-self-center text-center" style={{ whiteSpace: 'normal', maxWidth: 180 }}>
+                  {detail.comparedPair.chip}
+                </span>
+                <PairCard card={detail.comparedPair.right} />
               </div>
-            )}
-            {detail?.evidence && evidenceReceived && (
-              <div
-                className="mt-3.5 px-3 py-2.5 rounded-[9px] text-[13.5px]"
-                style={{ backgroundColor: 'var(--wc-ok-soft)', color: 'var(--wc-ok)' }}
-              >
-                <b className="font-semibold">Now known.</b> {detail.evidence.nowKnown}
-              </div>
-            )}
+              {detail.comparedPair.line && <p className="mt-3.5 text-[14.5px]">{detail.comparedPair.line}</p>}
+              {runsUnder && (
+                <div className="flex flex-wrap gap-2 mt-3">
+                  <span className="wc-chip wc-chip-neutral">Runs under {runsUnder}</span>
+                </div>
+              )}
+            </section>
+          )}
+
+          {detail?.checks && (
+            <section className="wc-card wc-card-pad min-w-0">
+              <h2 className="wc-card-title">{detail.checks.title}</h2>
+              <ul className="grid gap-2 mt-3 text-[14.5px]">
+                {checkRowsAfter(detail.checks.rows, decidedOutcome(record)?.id).map((row) => {
+                  // R8: once a person confirms the call-back, its row says who and when, in green.
+                  const done = row.callBack ? record.callBack : undefined;
+                  const text = done
+                    ? `${row.text.split(':')[0]}: done by ${personName(done.personId) ?? done.personId} with ${done.spokeTo} at ${done.time}.`
+                    : row.text;
+                  return <CheckRow key={row.text} text={text} tone={done ? 'ok' : row.tone} />;
+                })}
+              </ul>
+              {detail.checks.line && <p className="mt-3.5 text-[14.5px]">{detail.checks.line}</p>}
             {(authorityChip || runsUnder) && (
               <div className="flex flex-wrap gap-2 mt-3">
                 {authorityChip && (
@@ -525,10 +601,62 @@ export const CasePage: React.FC<CasePageProps> = ({
                 {runsUnder && <span className="wc-chip wc-chip-neutral">Runs under {runsUnder}</span>}
               </div>
             )}
-          </section>
+            </section>
+          )}
+
+          {!detail?.checks && !detail?.comparedPair && !detail?.panel && (
+            <section className="wc-card wc-card-pad min-w-0">
+              {/* QA noor2 item 2: a notice is not a proposal; its summary names who did what and why. */}
+              <h2 className="wc-card-title">{isInformationItem(record) ? 'What happened' : `Why ${proposer} proposes this`}</h2>
+              <ol className="grid gap-2.5 mt-3 text-[14.5px]">
+                {(reasons?.items ?? [[record.summary]]).map((item, i) => (
+                  <li key={i} className="flex items-start gap-3">
+                    <span
+                      className="w-[22px] h-[22px] rounded-md inline-flex items-center justify-center text-[12px] font-semibold shrink-0"
+                      style={{ backgroundColor: 'var(--wc-primary-soft)', color: 'var(--wc-primary)' }}
+                      aria-hidden="true"
+                    >
+                      {i + 1}
+                    </span>
+                    <span className="min-w-0">
+                      <Rich text={item} />
+                    </span>
+                  </li>
+                ))}
+              </ol>
+              {reasons?.notYetKnown &&
+                !evidenceReceived &&
+                (record.status === 'Needs a person' || record.status === 'Sent back') && (
+                <div
+                  className="mt-3.5 px-3 py-2.5 rounded-[9px] text-[13.5px]"
+                  style={{ backgroundColor: 'var(--wc-accent-soft)', color: 'var(--wc-accent-ink)' }}
+                >
+                  <b className="font-semibold">Not yet known.</b> {reasons.notYetKnown}
+                </div>
+              )}
+              {detail?.evidence && evidenceReceived && (
+                <div
+                  className="mt-3.5 px-3 py-2.5 rounded-[9px] text-[13.5px]"
+                  style={{ backgroundColor: 'var(--wc-ok-soft)', color: 'var(--wc-ok)' }}
+                >
+                  <b className="font-semibold">Now known.</b> {detail.evidence.nowKnown}
+                </div>
+              )}
+              {(authorityChip || runsUnder) && (
+                <div className="flex flex-wrap gap-2 mt-3">
+                  {authorityChip && (
+                    <span className="wc-chip wc-chip-neutral min-w-0 max-w-full" style={{ whiteSpace: 'normal', flexShrink: 1 }}>
+                      {authorityChip}
+                    </span>
+                  )}
+                  {runsUnder && <span className="wc-chip wc-chip-neutral">Runs under {runsUnder}</span>}
+                </div>
+              )}
+            </section>
+          )}
 
           <section className="wc-card min-w-0">
-            <div role="tablist" aria-label="Case records" className="flex flex-wrap gap-x-6 px-[22px] border-b" style={{ borderColor: 'var(--wc-line)' }}>
+            <div role="tablist" onKeyDown={handleTabListKeyDown} aria-label="Case records" className="flex flex-wrap gap-x-6 px-[22px] border-b" style={{ borderColor: 'var(--wc-line)' }}>
               {tabs.map((t) => {
                 const active = t.id === tab;
                 return (
@@ -640,6 +768,15 @@ export const CasePage: React.FC<CasePageProps> = ({
           className="grid gap-4 min-w-0 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto lg:p-1 lg:-m-1"
           aria-label="Decision"
         >
+          {detail?.panel && !waitingOnPerson ? (
+            <section className="wc-card wc-card-pad min-w-0" aria-labelledby="case-panel-title">
+              <h2 className="wc-label">Decision</h2>
+              <p id="case-panel-title" className="mt-2 text-[14.5px] font-semibold">
+                {detail.panel.title}
+              </p>
+              <p className="mt-1 text-[14px]">{detail.panel.sentence}</p>
+            </section>
+          ) : (
           <div data-tour="tour-case-decision" className="min-w-0">
             <DecisionCard
               // A new state (Sent back, back with you) starts a fresh card: no stale choice or reason.
@@ -653,11 +790,12 @@ export const CasePage: React.FC<CasePageProps> = ({
               reasonNote={outside ? `Reason required on every outcome: ${outsideOwnRowPhrase(outside)}.` : undefined}
               onTake={() => onTakeCase(record.id)}
               onTakeOver={(reason) => onTakeOverCase(record.id, reason)}
-              onSubmit={(choice, reason) =>
+              onSubmit={(choice, reason, callBack) =>
                 onDecide({
                   caseId: record.id,
-                  decision: handlerOutcome(choice.outcome),
-                  outcomeId: choice.typeOutcomeId ?? choice.id,
+                  kind: choice.kind,
+                  outcomeId: choice.typeOutcomeId,
+                  ...(callBack ? { callBack } : {}),
                   ...(currentRoleId ? { roleId: currentRoleId } : {}),
                   label: choice.label,
                   reason,
@@ -668,6 +806,7 @@ export const CasePage: React.FC<CasePageProps> = ({
               onUndo={onUndo}
             />
           </div>
+          )}
 
           {involved.length > 0 && (
             <section className="wc-card wc-card-pad min-w-0">

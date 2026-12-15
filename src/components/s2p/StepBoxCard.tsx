@@ -119,7 +119,12 @@ export const StepBoxCard: React.FC<StepBoxCardProps> = ({
             {step.control && (
               <span className="wc-chip wc-chip-neutral leading-none">Control</span>
             )}
-            {step.live && step.actorKind === 'digital' && (
+            {step.disabledLine && step.actorKind === 'digital' && (
+              <span className="wc-chip wc-chip-amber leading-none" data-step-disabled>
+                {step.disabledChip ?? 'Disabled'}
+              </span>
+            )}
+            {step.live && step.actorKind === 'digital' && !step.disabledLine && (
               <span className="wc-badge leading-none">
                 <span className="wc-dot wc-dot-sage" aria-hidden="true" />
                 <span>Live</span>
@@ -170,6 +175,7 @@ export const StepBoxCard: React.FC<StepBoxCardProps> = ({
         {/* Job title beneath for digital employees (and role subtitle for others) */}
         <div className="text-[13px] leading-snug wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
           {step.jobTitle}
+          {step.disabledLine ? ` · ${step.disabledLine}` : ''}
         </div>
       </div>
 

@@ -26,6 +26,14 @@ export const AUTHORITY_ROWS: AuthorityRow[] = [
   },
   { caseType: 'po-above-buyer-cap', min: 25_000, max: null, decidingRoleId: 'procurement-operations-lead' },
 
+  // Section 10.1: draft purchase orders a digital employee prepared, confirmed by the Buyer up to
+  // the buyer limit, no second approver. Above it a draft is a po-above-buyer-cap case instead.
+  { caseType: 'draft-po-confirmation', min: 0, max: 25_000, decidingRoleId: 'buyer' },
+  {
+    caseType: 'draft-po-confirmation', min: 25_000, max: null, decidingRoleId: 'procurement-operations-lead', noCaseRaised: true,
+    note: 'Above the buyer limit: raised as a purchase order approval, not a draft confirmation',
+  },
+
   { caseType: 'sourcing-recommendation', min: 0, max: null, decidingRoleId: 'category-manager', note: 'Category manager for the category' },
   { caseType: 'supplier-award', min: 0, max: null, decidingRoleId: 'category-manager', note: 'Category manager for the category' },
 
@@ -57,6 +65,8 @@ export const AUTHORITY_ROWS: AuthorityRow[] = [
   { caseType: 'access-request', min: 0, max: null, decidingRoleId: 'owner-of-role-concerned', note: OWNER_DECIDED_NOTE },
   { caseType: 'agent-assignment', min: 0, max: null, decidingRoleId: 'owner-of-role-concerned', note: OWNER_DECIDED_NOTE },
   { caseType: 'agent-move-up', min: 0, max: null, decidingRoleId: 'owner-of-role-concerned', note: OWNER_DECIDED_NOTE },
+  // Section 10.3 a: a Supervisor incident, decided by the owner of the role the digital employee runs under.
+  { caseType: 'agent-incident', min: 0, max: null, decidingRoleId: 'owner-of-role-concerned', note: OWNER_DECIDED_NOTE },
 
   {
     caseType: 'go-live', min: 0, max: null, decidingRoleId: 'controller',

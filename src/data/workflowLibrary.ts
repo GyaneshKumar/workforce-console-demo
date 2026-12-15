@@ -202,7 +202,7 @@ export const LIBRARY_AGENTS: LibraryAgent[] = [
     stepCodes: ['5.2', '6.1'],
     connectors: [
       { name: 'Norvik ERP on Odoo (orders, receipts, invoices)', connectorId: 'conn-erp-ledger', readiness: 'Connected' },
-      { name: 'Customs entry summaries', readiness: 'Planned' },
+      { name: 'Customs broker filings', readiness: 'Planned' },
     ],
     guardrails: [
       'Matches on its own only within 1% or $25 of the order.',

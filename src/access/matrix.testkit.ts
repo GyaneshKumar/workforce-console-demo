@@ -69,7 +69,9 @@ export function probeCell(
         }),
       };
     case 'claim and decide': {
-      const own = { ...home, decidingRoleId: roleId };
+      // Access spec section 10.1: a role limited to some case types (the Buyer) is probed on one of them.
+      const only = ROLES_BY_ID[roleId].decidesOnlyCaseTypes?.[0];
+      const own = { ...home, decidingRoleId: roleId, ...(only ? { caseType: only } : {}) };
       const other = { ...home, decidingRoleId: otherDecidingRole(roleId) };
       const below = roleEscalatingTo(roleId);
       const cell: Record<string, boolean> = {
@@ -234,7 +236,9 @@ export const EXPECTED_MATRIX: Record<RoleId, ExpectedRow> = {
   'category-manager': otherDeciding(false, false),
   'supplier-master-lead': otherDeciding(false, false),
   'procurement-operations-lead': otherDeciding(true, true),
-  buyer: viewOnly(false),
+  // Access spec section 10.1: the Buyer decides its one row (draft-po-confirmation) and stops the
+  // digital employees that run under it, like any other deciding role.
+  buyer: otherDeciding(false, false),
   'receiving-clerk': viewOnly(false),
   admin: {
     'view cases': VIEW_ALL,

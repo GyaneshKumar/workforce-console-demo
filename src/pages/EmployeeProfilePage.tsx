@@ -1,4 +1,6 @@
 import React from 'react';
+import { findPerson } from '../data/workspacePeople';
+import { EmployeeMode } from '../components/EmployeeMode';
 import {
   ArrowLeft,
   Ban,
@@ -6,6 +8,7 @@ import {
   CheckCircle2,
   Database,
   HelpCircle,
+  Inbox,
   Layers,
   Lock,
   ShieldCheck,
@@ -13,25 +16,38 @@ import {
   User,
 } from 'lucide-react';
 import { DigitalEmployeeProfile, PersonProfile } from '../types/console';
-import { getDigitalEmployeeProfile } from '../data/employeeRoster';
+import { asSwitchedOn, getDigitalEmployeeProfile } from '../data/employeeRoster';
 import { PEOPLE } from '../data/mockData';
 import { ROLES_BY_ID } from '../data/access/roles';
 import { holdersOf } from '../access/can';
 import { DESIGNED_NOT_LIVE, describeAgentLimits } from '../access/agentAccess';
 import { formatProcessLabel, pluralize } from '../utils/format';
+import { EnableSwitch, type EnablementControl } from '../components/governance/EnableSwitch';
+import { employeeRunRefusal, workspaceMode } from '../workspace/enabledEmployees';
+import { isEnabledIn, notEnabledForLabel, PAUSED_WAS_DISABLED } from '../data/setup/enablement';
 
 interface EmployeeProfilePageProps {
   employeeId: string;
   onBack?: () => void;
   onOpenPerson?: (personId: string) => void;
+  /** EO-04: its joining record during or after set-up, once the owner of a role approved it. */
+  joining?: { roleName: string; chipText: string; tone: 'amber' | 'bad' | 'ok'; onOpen: () => void } | null;
+  /** D3: `isLive(employeeId, cases)` from the caller: one of the three switched on reads as live, in proposes only. */
+  live?: boolean;
+  /** Access spec section 14: the "Enabled for Norvik" switch (catalogue digital employees only). */
+  enablement?: EnablementControl;
 }
 
 export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
   employeeId,
   onBack,
   onOpenPerson,
+  joining = null,
+  live = false,
+  enablement,
 }) => {
-  const profile: DigitalEmployeeProfile | undefined = getDigitalEmployeeProfile(employeeId);
+  const card = getDigitalEmployeeProfile(employeeId);
+  const profile: DigitalEmployeeProfile | undefined = card && live && card.state !== 'Live' ? asSwitchedOn(card) : card;
 
   if (!profile) {
     return (
@@ -58,11 +74,20 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
   }
 
   const isLive = profile.state === 'Live';
+  // Access spec 14.3: a live one that is disabled, or paused until its owner resumes it, is not running; say so in place of its health.
+  const notRunning =
+    enablement && isLive && profile.department !== 'Oversight' && employeeRunRefusal(enablement.state.setup, profile.id) !== null
+      ? isEnabledIn(enablement.state.setup, profile.id)
+        ? PAUSED_WAS_DISABLED
+        : notEnabledForLabel()
+      : null;
   const role = ROLES_BY_ID[profile.runsUnderRoleId];
   const holders = holdersOf(profile.runsUnderRoleId)
-    .map((id) => PEOPLE.find((p) => p.id === id))
+    .map((id) => findPerson(id))
     .filter((p): p is PersonProfile => Boolean(p));
-  const limits = describeAgentLimits(profile);
+  // QA item 3: after a resume it is "proposes only" here too, from the one selector.
+  const mode = workspaceMode(enablement?.state.setup, profile.id, { mode: profile.mode }).mode;
+  const limits = describeAgentLimits({ ...profile, mode });
 
   return (
     <div className="space-y-5">
@@ -77,6 +102,26 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
           <span>Back to previous view</span>
         </button>
       </div>
+
+      {/* EO-04: the joining record, once the owner of a role approved it in set-up */}
+      {joining && (
+        <section className="wc-card p-5 flex flex-wrap items-center justify-between gap-3" aria-labelledby="profile-joining-title">
+          <div className="min-w-0">
+            <h2 id="profile-joining-title" className="text-[15px] font-semibold">
+              Joining the {joining.roleName} role
+            </h2>
+            <p className="text-[13.5px] mt-0.5" style={{ color: 'var(--wc-navy-muted)' }}>
+              Seven steps from proposed to the first review with the owner of the role after 30 days.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className={`wc-chip wc-chip-${joining.tone}`}>{joining.chipText}</span>
+            <button type="button" onClick={joining.onOpen} className="px-3.5 py-2 text-[13px] font-semibold wc-btn-secondary cursor-pointer">
+              Open its joining record
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* Header & Section 1 (Brief) & Section 2-3 (Metadata + Reports to) */}
       <section className="wc-card p-5 sm:p-6 space-y-4">
@@ -105,7 +150,14 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
               </span>
             )}
 
-            {profile.healthStatus && isLive && (
+            {notRunning && (
+              <span className="wc-badge" data-not-running>
+                <span className="wc-dot wc-dot-brick" aria-hidden="true" />
+                <span style={{ color: 'var(--wc-navy)' }}>{notRunning}</span>
+              </span>
+            )}
+
+            {profile.healthStatus && isLive && !notRunning && (
               <span className="wc-badge">
                 <span
                   className={`wc-dot ${
@@ -128,6 +180,13 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
             {profile.title}
           </h2>
         </div>
+
+        {/* Access spec section 14: enabled for the organisation (the Supervisor is a platform control, not in the catalogue). */}
+        {enablement && profile.department !== 'Oversight' && (
+          <div className="rounded-[10px] px-3.5 py-3" style={{ border: '1px solid var(--wc-line)' }}>
+            <EnableSwitch control={enablement} employeeId={profile.id} />
+          </div>
+        )}
 
         {/* Section 1: Brief */}
         <p
@@ -220,8 +279,13 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
             <span>Runs under {role.name}</span>
           </h3>
           <p className="text-[13px] mt-0.5" style={{ color: 'var(--wc-navy-muted)' }}>
-            It sees what the {role.name} sees. It prepares and proposes; it never decides a case, approves a change or
-            stops a digital employee.
+            {/* PR 17 item 2: worded per mode, so it never contradicts the mode line ("Runs its steps itself"). */}
+            {isLive ? `It sees what the ${role.name} sees.` : `Once live, it would see what the ${role.name} sees.`}{' '}
+            {!isLive
+              ? 'It would prepare and propose; a person would decide every case it raises. It never approves a change or stops a digital employee.'
+              : mode === 'acts-within-limits'
+              ? 'Within its limits it carries out its steps itself; every case it raises is decided by a person. It never approves a change or stops a digital employee.'
+              : 'It prepares and proposes; a person decides every case it raises. It never approves a change or stops a digital employee.'}
           </p>
         </div>
         <dl className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-[13px]">
@@ -232,7 +296,14 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
           <div className="min-w-0">
             <dt className="wc-label">Mode</dt>
             <dd className="text-[15px] font-medium">
-              {isLive ? (profile.mode === 'acts-within-limits' ? 'Acts within its limits' : 'Proposes only') : DESIGNED_NOT_LIVE}
+              {isLive ? (
+                <EmployeeMode employeeId={profile.id} mode={mode} />
+              ) : (
+                <span className="flex flex-col items-start gap-1">
+                  <span>{DESIGNED_NOT_LIVE}</span>
+                  <EmployeeMode employeeId={profile.id} mode={profile.mode} designed />
+                </span>
+              )}
             </dd>
           </div>
           <div className="min-w-0">
@@ -265,7 +336,7 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
       <section className="wc-card p-5 sm:p-6 space-y-3">
         <h3 className="font-display text-[20px] font-medium flex items-center gap-2">
           <Layers size={18} style={{ color: 'var(--wc-navy-muted)' }} />
-          <span>Responsibilities</span>
+          <span>What it covers</span>
         </h3>
         <ul className="space-y-2 text-[15px]">
           {profile.responsibilities.map((resp, i) => (
@@ -332,7 +403,7 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
               style={{ borderBottom: '1px solid var(--wc-border)' }}
             >
               <Lock size={16} style={{ color: 'var(--wc-navy)' }} className="shrink-0" />
-              <h4 className="text-[13px] font-semibold">People decide</h4>
+              <h4 className="text-[13px] font-semibold">What stays with people</h4>
             </div>
             <ul className="space-y-2 text-[13px]">
               {profile.decisionTiers.peopleDecide.map((item, i) => (
@@ -344,6 +415,48 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
             </ul>
           </div>
         </div>
+      </section>
+
+      {/* rohan-digital-employees section 3: every Inbox item it raises, after the decision tiers */}
+      <section className="wc-card p-5 sm:p-6 space-y-3" aria-labelledby="sends-to-people-heading">
+        <div className="min-w-0">
+          <h3 id="sends-to-people-heading" className="font-display text-[20px] font-medium flex items-center gap-2">
+            <Inbox size={18} style={{ color: 'var(--wc-navy-muted)' }} />
+            <span>{isLive ? 'What it sends to people' : 'What it would send to people'}</span>
+          </h3>
+          <p className="text-[13px] mt-0.5" style={{ color: 'var(--wc-navy-muted)' }}>
+            {isLive
+              ? 'Each item lands in the Inbox of every person who holds the deciding role.'
+              : 'Once live, each item would land in the Inbox of every person who holds the deciding role.'}
+          </p>
+        </div>
+        {profile.inboxItems.length > 0 ? (
+          <ul className="text-[13px]">
+            {profile.inboxItems.map((item) => (
+              <li
+                key={item.example}
+                className="py-2.5 grid grid-cols-1 md:grid-cols-12 gap-x-4 gap-y-1 min-w-0"
+                style={{ borderTop: '1px solid var(--wc-border)' }}
+              >
+                <span className="md:col-span-5 text-[15px] font-medium wc-wrap-anywhere">
+                  <span className="wc-chip wc-chip-neutral mr-1.5 align-middle">Example</span>
+                  {item.example}
+                </span>
+                <span className="md:col-span-3 wc-wrap-anywhere">
+                  Goes to {ROLES_BY_ID[item.goesToRoleId].name}
+                  {item.goesToNote}
+                </span>
+                <span className="md:col-span-4 wc-wrap-anywhere" style={{ color: 'var(--wc-navy-muted)' }}>
+                  {item.when}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-[15px]" style={{ color: 'var(--wc-navy-muted)' }}>
+            Nothing. It raises no case for a person.
+          </p>
+        )}
       </section>
 
       {/* Section 6: Systems (Reads & Writes) */}
@@ -415,24 +528,16 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
 
       {/* Section 8: Measures */}
       <section className="wc-card p-5 sm:p-6 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-display text-[20px] font-medium flex items-center gap-2">
-            <TrendingUp size={18} style={{ color: 'var(--wc-navy-muted)' }} />
-            <span>Measures</span>
-          </h3>
-          <span className="wc-badge-data">Illustrative</span>
-        </div>
+        <h3 className="font-display text-[20px] font-medium flex items-center gap-2">
+          <TrendingUp size={18} style={{ color: 'var(--wc-navy-muted)' }} />
+          <span>Measures</span>
+        </h3>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           {profile.measures.map((m, i) => (
             <div key={i} className="wc-tile-cream p-4 space-y-1 min-w-0">
-              <div className="flex items-center justify-between gap-2">
-                <div className="text-[13px] font-medium leading-tight" style={{ color: 'var(--wc-navy-muted)' }}>
-                  {m.label}
-                </div>
-                <span className="text-[11px]" style={{ color: 'var(--wc-navy-muted)' }}>
-                  illustrative
-                </span>
+              <div className="text-[13px] font-medium leading-tight" style={{ color: 'var(--wc-navy-muted)' }}>
+                {m.label}
               </div>
               <div className="font-display text-[22px] font-medium tabular-nums">{m.value}</div>
               {m.trend && (

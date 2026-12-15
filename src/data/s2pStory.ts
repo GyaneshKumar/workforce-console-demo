@@ -51,7 +51,7 @@ export interface Po4471 {
     lotFlag: string;
     text: string;
   };
-  supplierInvoice: { supplier: string; amount: number; status: string; paid: boolean; text: string };
+  supplierInvoice: { supplier: string; amount: number; dueOn: string; status: string; paid: boolean; text: string };
   entrySummary: {
     filedOn: string;
     filedBy: string;
@@ -79,6 +79,8 @@ export interface TimelineRow {
   /** Step code where the "Stage" cell names one, e.g. "5.4". */
   step: string | null;
   event: string;
+  /** Who acted: the person or role named in the "Event" cell. Null where it names nobody. */
+  who: string | null;
   /** Null where the "State" cell is empty. */
   state: 'Closed' | 'Closed without a person' | 'Open' | null;
   /** Closed history case named in the "State" cell. */
@@ -144,6 +146,61 @@ export interface S2PStory {
   lastFilingDate: string;
   /** Section 4.2: Tembusu's origin evidence arrives on this case at this demo time. */
   evidenceArrival: { caseId: string; at: string };
+  /** Section 4.3: the bank detail change (S2P-6109). */
+  bankChange: BankChangeStory;
+  /** Section 4.5: the new supplier waiting for activation (S2P-6104). */
+  supplierActivation: SupplierActivationStory;
+  /** Section 4.6: the purchase order above the buyer limit (S2P-3102). */
+  po4502: Po4502Story;
+  /** Section 4.4: the duplicate invoice stopped before payment (S2P-6108). */
+  duplicateInvoice: DuplicateInvoiceStory;
+  /** Sections 3.4 and 4.7: the two invoices waiting for the Plant South dock receipt (S2P-6106). */
+  waitingForReceipt: { po: string; invoices: number; amount: number; dock: string; askedAt: string };
+  /** Five working days after Tue 17 Nov: the day a Sent back case returns (R6, R8). */
+  sentBackReturnDay: string;
+}
+
+export interface BankChangeStory {
+  caseId: string;
+  supplier: string;
+  /** "Mon 16 Nov": the request arrived by email. */
+  requestedOn: string;
+}
+
+export interface SupplierActivationStory {
+  caseId: string;
+  supplier: string;
+  /** USD, the requisition waiting to become the first purchase order. */
+  firstOrderAmount: number;
+  awardedOn: string;
+  insuranceValidTo: string;
+}
+
+export interface Po4502Story {
+  caseId: string;
+  number: string;
+  supplier: string;
+  quantity: number;
+  part: string;
+  partName: string;
+  /** USD a unit. */
+  unitPrice: number;
+  /** USD. */
+  amount: number;
+  requisitionApprovedOn: string;
+  /** The Buyer who prepared it (section 3.2). */
+  buyerId: string;
+}
+
+export interface DuplicateInvoiceStory {
+  caseId: string;
+  supplier: string;
+  invoice: string;
+  amount: number;
+  po: string;
+  receivedAt: string;
+  postedOn: string;
+  dueOn: string;
 }
 
 /**
@@ -191,6 +248,7 @@ const DUTY = 10_500;
 const LOT = 'L-2211';
 const LOT_FLAG = 'origin under review';
 const LAST_FILING_DATE = '8 Sep 2027';
+const INVOICE_DUE = '16 Dec';
 const WEEKLY_INVOICES = {
   total: 208,
   touchless: 148,
@@ -248,9 +306,10 @@ export const S2P_STORY = {
     supplierInvoice: {
       supplier: 'Tembusu',
       amount: PO_AMOUNT,
-      status: 'Matched · due 16 Dec',
+      dueOn: INVOICE_DUE,
+      status: `Matched · due ${INVOICE_DUE}`,
       paid: false,
-      text: `Tembusu · ${money(PO_AMOUNT)} · "Matched · due 16 Dec" · not yet paid`,
+      text: `Tembusu · ${money(PO_AMOUNT)} · "Matched · due ${INVOICE_DUE}" · not yet paid`,
     },
     entrySummary: {
       filedOn: 'Fri 13 Nov',
@@ -283,6 +342,7 @@ export const S2P_STORY = {
       stage: 'Need',
       step: null,
       event: `Requisition for ${units(PART.quantity)} × ${PART.number} approved by the budget owner`,
+      who: 'Budget owner',
       state: 'Closed',
       historyCase: null,
     },
@@ -292,6 +352,7 @@ export const S2P_STORY = {
       step: null,
       event:
         'Hannah Brooks awards the second source to Tembusu. Onboarding specialist runs the checks. Rafael Costa verifies the bank account by call-back and activates the supplier on Fri 6 Nov',
+      who: 'Hannah Brooks, Onboarding specialist, Rafael Costa',
       state: 'Closed',
       historyCase: { id: 'S2P-5980', title: 'Supplier activation' },
     },
@@ -300,6 +361,7 @@ export const S2P_STORY = {
       stage: 'Order',
       step: null,
       event: `Buyer creates ${PO_NUMBER} for ${money(PO_AMOUNT)}. Above the ${money(BUYER_LIMIT)} buyer limit, approved by Owen Carter, issued`,
+      who: 'Buyer, Owen Carter',
       state: 'Closed',
       historyCase: { id: 'S2P-3077', title: `${PO_NUMBER} approval` },
     },
@@ -308,6 +370,7 @@ export const S2P_STORY = {
       stage: null,
       step: null,
       event: 'Customs broker files the entry summary',
+      who: 'Customs broker',
       state: null,
       historyCase: null,
     },
@@ -316,6 +379,7 @@ export const S2P_STORY = {
       stage: 'Receive',
       step: null,
       event: `Tom Gallagher records ${units(PART.quantity)} units, lot ${LOT}, at Plant North dock`,
+      who: 'Tom Gallagher',
       state: 'Closed',
       historyCase: null,
     },
@@ -324,6 +388,7 @@ export const S2P_STORY = {
       stage: 'Invoice',
       step: '5.4',
       event: `Trade compliance analyst finds a ${money(DUTY)} duty line on the entry summary that the landed cost did not include`,
+      who: 'Trade compliance analyst',
       state: null,
       historyCase: null,
     },
@@ -332,6 +397,7 @@ export const S2P_STORY = {
       stage: 'Invoice',
       step: '5.2',
       event: 'Exceptions analyst matches PO, receipt and invoice and schedules the supplier invoice for 16 Dec',
+      who: 'Exceptions analyst',
       state: 'Closed without a person',
       historyCase: null,
     },
@@ -341,6 +407,7 @@ export const S2P_STORY = {
       step: '5.4',
       event:
         `Trade compliance analyst raises S2P-6105, flags lot ${LOT} as "${LOT_FLAG}" and asks Tembusu for origin evidence`,
+      who: 'Trade compliance analyst',
       state: 'Open',
       historyCase: null,
     },
@@ -349,6 +416,7 @@ export const S2P_STORY = {
       stage: null,
       step: null,
       event: 'Priya Raman claims S2P-6105',
+      who: 'Priya Raman',
       state: null,
       historyCase: null,
     },
@@ -357,6 +425,7 @@ export const S2P_STORY = {
       stage: 'Pay',
       step: null,
       event: `Duty of ${money(DUTY)} paid as declared`,
+      who: null,
       state: null,
       historyCase: null,
     },
@@ -365,6 +434,7 @@ export const S2P_STORY = {
       stage: 'Pay',
       step: null,
       event: 'Tembusu invoice paid',
+      who: null,
       state: null,
       historyCase: null,
     },
@@ -416,7 +486,7 @@ export const S2P_STORY = {
   // 3.5 Home figures: stage strip
   stageStrip: [
     { stage: 'Need', line: '12 requisitions today', waiting: null },
-    { stage: 'Source and onboard', line: '3 new suppliers in onboarding', waiting: '2 waiting on Supplier master lead' },
+    { stage: 'Source and onboard', line: '3 new suppliers in onboarding today', waiting: '2 waiting on Supplier master lead' },
     { stage: 'Order', line: 'PO-4502 awaiting approval', waiting: '1 waiting on Owen Carter' },
     { stage: 'Receive', line: `Lot ${LOT} received Monday`, waiting: null },
     { stage: 'Invoice', line: `${WEEKLY_INVOICES.touchless} matched this week`, waiting: '1 waiting on Priya Raman' },
@@ -432,6 +502,40 @@ export const S2P_STORY = {
 
   // 4.2 The evidence arriving during the tour ("Tembusu evidence received" in Demo controls)
   evidenceArrival: { caseId: 'S2P-6105', at: '2026-11-17T14:10' },
+
+  // 4.3 to 4.7 The other case types (prompt R8)
+  bankChange: { caseId: 'S2P-6109', supplier: 'Orrin Plastics', requestedOn: 'Mon 16 Nov' },
+  supplierActivation: {
+    caseId: 'S2P-6104',
+    supplier: 'Kestrel Components',
+    firstOrderAmount: 12_600,
+    awardedOn: 'Thu 12 Nov',
+    insuranceValidTo: '30 Jun 2027',
+  },
+  po4502: {
+    caseId: 'S2P-3102',
+    number: 'PO-4502',
+    supplier: 'Corvane Electronics',
+    quantity: 6_000,
+    part: 'NVK-CN-1140',
+    partName: 'connectors',
+    unitPrice: 5.3,
+    amount: 31_800,
+    requisitionApprovedOn: 'Fri 13 Nov',
+    buyerId: 'nadia-reyes',
+  },
+  duplicateInvoice: {
+    caseId: 'S2P-6108',
+    supplier: 'Marlow Industrial Supply',
+    invoice: 'MIS-20817',
+    amount: 8_900,
+    po: 'PO-4455',
+    receivedAt: 'Tue 17 Nov 07:52',
+    postedOn: 'Mon 9 Nov',
+    dueOn: '9 Dec',
+  },
+  waitingForReceipt: { po: 'PO-4478', invoices: WEEKLY_INVOICES.waitingForReceipt, amount: 3_420, dock: 'Plant South dock', askedAt: '08:05' },
+  sentBackReturnDay: 'Tue 24 Nov',
 } as const satisfies S2PStory;
 
 export type S2PStoryData = typeof S2P_STORY;

@@ -116,7 +116,11 @@ export const StepDetailPanel: React.FC<StepDetailPanelProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {step.live && step.actorKind === 'digital' ? (
+          {step.disabledLine && step.actorKind === 'digital' ? (
+            <span className="wc-chip wc-chip-amber" data-step-disabled>
+              {step.disabledChip ?? 'Disabled'}
+            </span>
+          ) : step.live && step.actorKind === 'digital' ? (
             <span className="wc-badge">
               <span className="wc-dot wc-dot-sage" aria-hidden="true" />
               <span>Live</span>
@@ -136,6 +140,8 @@ export const StepDetailPanel: React.FC<StepDetailPanelProps> = ({
             <span className="wc-badge-data">{actorKindLabel}</span>
           )}
 
+          {/* QA noor2 item 2: a disabled step shows one state, "Disabled", never "Ready" beside it. */}
+          {!(step.disabledLine && step.actorKind === 'digital') && (
           <span
             className="wc-badge"
             style={{ color: 'var(--wc-navy)' }}
@@ -154,6 +160,7 @@ export const StepDetailPanel: React.FC<StepDetailPanelProps> = ({
             {phase === 'blocked' && <Lock size={15} />}
             <span>{statusBadgeText}</span>
           </span>
+          )}
 
           <button
             type="button"
