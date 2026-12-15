@@ -11,6 +11,7 @@ import { SUPPLIER_COLLABORATION_ASN } from './processes/supplier-collaboration-a
 import { OUTSIDE_PROCESSING } from './processes/outside-processing/scenario';
 import { SUPPLIER_QUALITY } from './processes/supplier-quality/scenario';
 import { END_OF_LIFE_BUYS } from './processes/end-of-life-buys/scenario';
+import { RECEIVING_PUTAWAY } from './processes/receiving-putaway/scenario';
 import type { ProcessStatus, ScenarioDefinition } from './types';
 
 // One line per working process. A process branch adds its import and its entry here, and
@@ -29,6 +30,7 @@ export const SCENARIOS: ScenarioDefinition[] = [
   OUTSIDE_PROCESSING,
   SUPPLIER_QUALITY,
   END_OF_LIFE_BUYS,
+  RECEIVING_PUTAWAY,
 ];
 
 export function findScenario(processId: string): ScenarioDefinition | undefined {
