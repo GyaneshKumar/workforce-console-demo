@@ -1,0 +1,11 @@
+{
+  "name": "growtharc-digital-workforce",
+  "owner": { "name": "GrowthArc" },
+  "plugins": [
+    {
+      "name": "digital-workforce-s2p",
+      "source": "./plugin",
+      "description": "Source-to-Pay digital employees: supplier onboarding, buying, receiving, three-way match, payments."
+    }
+  ]
+}

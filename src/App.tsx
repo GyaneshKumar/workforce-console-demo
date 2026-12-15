@@ -47,6 +47,7 @@ import { ValuePage } from './pages/ValuePage';
 import { TrustPage } from './pages/TrustPage';
 import { AskPage } from './pages/AskPage';
 import { BriefPage } from './pages/BriefPage';
+import { LivePage } from './pages/LivePage';
 import { CasesPage } from './pages/CasesPage';
 import { CasePage } from './pages/CasePage';
 import { ROLES_BY_ID } from './data/access/roles';
@@ -1208,6 +1209,8 @@ export default function App() {
             onOpenEmployeeProfile={openEmployeeProfile}
           />
         );
+      case 's2p-live':
+        return <LivePage currentUserName={currentUser.name} />;
       case 's2p-brief':
         return (
           <BriefPage

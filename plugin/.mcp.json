@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "digital-workforce": {
+      "type": "http",
+      "url": "${DW_MCP_URL:-http://localhost:8787/mcp}",
+      "headers": { "Authorization": "Bearer ${DW_MCP_TOKEN:-local}" }
+    }
+  }
+}
