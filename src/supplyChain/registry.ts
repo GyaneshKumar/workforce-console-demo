@@ -7,6 +7,7 @@ import { ORDER_MANAGEMENT } from './processes/order-management/scenario';
 import { DEMAND_SUPPLY_PLANNING } from './processes/demand-supply-planning/scenario';
 import { SALES_OPERATIONS_PLANNING } from './processes/sales-operations-planning/scenario';
 import { SUPPLIER_SOURCING_QUALIFICATION } from './processes/supplier-sourcing-qualification/scenario';
+import { SUPPLIER_COLLABORATION_ASN } from './processes/supplier-collaboration-asn/scenario';
 import type { ProcessStatus, ScenarioDefinition } from './types';
 
 // One line per working process. A process branch adds its import and its entry here, and
@@ -21,6 +22,7 @@ export const SCENARIOS: ScenarioDefinition[] = [
   DEMAND_SUPPLY_PLANNING,
   SALES_OPERATIONS_PLANNING,
   SUPPLIER_SOURCING_QUALIFICATION,
+  SUPPLIER_COLLABORATION_ASN,
 ];
 
 export function findScenario(processId: string): ScenarioDefinition | undefined {
