@@ -26,7 +26,7 @@ describe('supply chain catalog', () => {
   });
 
   it('has a Finance role for landed cost and reserves', () => {
-    expect(SUPPLY_CHAIN_ROLES.filter((r) => r.finance).map((r) => r.id)).toEqual(['cost-accountant', 'controller']);
+    expect(SUPPLY_CHAIN_ROLES.filter((r) => r.finance).map((r) => r.id)).toEqual(['cost-accountant', 'controller', 'cfo']);
   });
 
   it('shows Planned for a process with no scenario', () => {
