@@ -94,6 +94,8 @@ export interface ProcessScenario {
   beats: ScenarioBeat[];
   tables: ScenarioTable[];
   decision: ScenarioDecision;
+  /** A second decision, by another person, shown once one of the given options is chosen. */
+  followUp?: { afterOptionIds: string[]; decision: ScenarioDecision };
   kpis: { label: string; value: string }[];
   dataUsed: string[];
 }

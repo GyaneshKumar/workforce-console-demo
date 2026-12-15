@@ -4,6 +4,8 @@ import { findSupplyChainRole } from '../../supplyChain/people';
 import { defaultInputs } from '../../supplyChain/registry';
 import type {
   BeatKind,
+  DecisionOption,
+  ScenarioDecision,
   ProcessScenario,
   ScenarioBeat,
   ScenarioDefinition,
@@ -75,6 +77,79 @@ const EvidenceTable: React.FC<{ table: ScenarioTable }> = ({ table }) => (
   </div>
 );
 
+const DecisionStep: React.FC<{
+  decision: ScenarioDecision;
+  chosenId: string | null;
+  onChoose: (id: string) => void;
+}> = ({ decision, chosenId, onChoose }) => {
+  const decider = findSupplyChainRole(decision.deciderRoleId);
+  const recommended = decision.options.find((o) => o.id === decision.recommendedOptionId);
+  return (
+    <section className={`wc-card ${chosenId ? '' : 'wc-card-next '}p-5 space-y-3`} aria-label={`Decision for ${decider?.role ?? decision.deciderRoleId}`}>
+      <div className="flex items-center gap-2 text-[13px]" style={muted}>
+        <User size={15} aria-hidden="true" />
+        Decision for {decider ? `${decider.personName}, ${decider.role}` : decision.deciderRoleId}
+        {decider?.finance && <span className="wc-chip wc-chip-primary">Finance</span>}
+      </div>
+      <h3 className="text-[16px] font-medium wc-wrap-anywhere">{decision.question}</h3>
+      <p className="text-[13px] wc-wrap-anywhere" style={muted}>
+        Recommended: {recommended?.label}. {decision.reason}
+      </p>
+      <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}>
+        {decision.options.map((o) => {
+          const selected = chosenId === o.id;
+          return (
+            <button
+              key={o.id}
+              type="button"
+              aria-pressed={selected}
+              disabled={chosenId !== null && !selected}
+              onClick={() => onChoose(o.id)}
+              className="rounded-lg p-3.5 text-left space-y-1 min-w-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              style={{
+                border: selected ? '2px solid var(--wc-primary)' : '1px solid var(--wc-line-strong)',
+                backgroundColor: 'var(--wc-card)',
+              }}
+            >
+              {o.id === decision.recommendedOptionId && <span className="wc-chip wc-chip-ok">Recommended</span>}
+              <div className="text-[14px] font-medium flex items-start gap-1.5 wc-wrap-anywhere">
+                {selected && <Check size={15} className="shrink-0 mt-0.5" aria-hidden="true" />}
+                <span>{o.label}</span>
+              </div>
+              <p className="text-[13px] wc-wrap-anywhere" style={muted}>
+                {o.consequence}
+              </p>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+};
+
+const WriteBack: React.FC<{ option: DecisionOption; deciderRoleId: string; onReset: () => void }> = ({ option, deciderRoleId, onReset }) => {
+  const decider = findSupplyChainRole(deciderRoleId);
+  return (
+    <section className="wc-card p-5 space-y-3" aria-label="Write-back" aria-live="polite">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-[16px] font-medium">Act and learn</h3>
+        <button type="button" onClick={onReset} className="wc-btn-outline inline-flex items-center gap-1.5 px-3 py-1.5 text-[13px] cursor-pointer">
+          <RotateCcw size={14} aria-hidden="true" /> Decide again
+        </button>
+      </div>
+      <ul className="text-[13.5px] space-y-1 list-disc pl-4 wc-wrap-anywhere">
+        {option.actLines.map((l) => (
+          <li key={l}>{l}</li>
+        ))}
+      </ul>
+      <p className="text-[14px] font-medium wc-wrap-anywhere">{option.outcome}</p>
+      <p className="text-[12px]" style={muted}>
+        Recorded: {decider?.role ?? 'Decider'} chose "{option.label}". The digital employee wrote back only after that decision.
+      </p>
+    </section>
+  );
+};
+
 interface ProcessWorkbenchProps {
   process: SupplyChainProcess;
   definition: ScenarioDefinition;
@@ -85,12 +160,15 @@ export const ProcessWorkbench: React.FC<ProcessWorkbenchProps> = ({ process, def
   const [values, setValues] = useState<ScenarioInputValues>(() => defaultInputs(definition));
   const [chosenOptionId, setChosenOptionId] = useState<string | null>(null);
   const scenario: ProcessScenario = useMemo(() => definition.build(values), [definition, values]);
-  const decider = findSupplyChainRole(scenario.decision.deciderRoleId);
   const chosen = scenario.decision.options.find((o) => o.id === chosenOptionId) ?? null;
+  const [followUpId, setFollowUpId] = useState<string | null>(null);
+  const followUp = chosen && scenario.followUp?.afterOptionIds.includes(chosen.id) ? scenario.followUp : null;
+  const followUpChosen = followUp?.decision.options.find((o) => o.id === followUpId) ?? null;
 
   const setInput = (id: string, v: number) => {
     setValues((prev) => ({ ...prev, [id]: v }));
     setChosenOptionId(null);
+    setFollowUpId(null);
   };
 
   const beforeDecision = scenario.beats.filter((b) => b.kind !== 'act');
@@ -166,64 +244,15 @@ export const ProcessWorkbench: React.FC<ProcessWorkbenchProps> = ({ process, def
         </section>
       )}
 
-      <section className="wc-card wc-card-next p-5 space-y-3" aria-label="Decision">
-        <div className="flex items-center gap-2 text-[13px]" style={muted}>
-          <User size={15} aria-hidden="true" />
-          Decision for {decider ? `${decider.personName}, ${decider.role}` : scenario.decision.deciderRoleId}
-          {decider?.finance && <span className="wc-chip wc-chip-primary">Finance</span>}
-        </div>
-        <h3 className="text-[16px] font-medium wc-wrap-anywhere">{scenario.decision.question}</h3>
-        <p className="text-[13px] wc-wrap-anywhere" style={muted}>
-          Recommended: {scenario.decision.options.find((o) => o.id === scenario.decision.recommendedOptionId)?.label}. {scenario.decision.reason}
-        </p>
-        <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}>
-          {scenario.decision.options.map((o) => {
-            const selected = chosenOptionId === o.id;
-            return (
-              <button
-                key={o.id}
-                type="button"
-                aria-pressed={selected}
-                disabled={chosen !== null && !selected}
-                onClick={() => setChosenOptionId(o.id)}
-                className="rounded-lg p-3.5 text-left space-y-1 min-w-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                style={{
-                  border: selected ? '2px solid var(--wc-primary)' : '1px solid var(--wc-line-strong)',
-                  backgroundColor: 'var(--wc-card)',
-                }}
-              >
-                {o.id === scenario.decision.recommendedOptionId && <span className="wc-chip wc-chip-ok">Recommended</span>}
-                <div className="text-[14px] font-medium flex items-start gap-1.5 wc-wrap-anywhere">
-                  {selected && <Check size={15} className="shrink-0 mt-0.5" aria-hidden="true" />}
-                  <span>{o.label}</span>
-                </div>
-                <p className="text-[13px] wc-wrap-anywhere" style={muted}>
-                  {o.consequence}
-                </p>
-              </button>
-            );
-          })}
-        </div>
-      </section>
+      <DecisionStep decision={scenario.decision} chosenId={chosenOptionId} onChoose={setChosenOptionId} />
 
-      {chosen && (
-        <section className="wc-card p-5 space-y-3" aria-label="Write-back" aria-live="polite">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-[16px] font-medium">Act and learn</h3>
-            <button type="button" onClick={() => setChosenOptionId(null)} className="wc-btn-outline inline-flex items-center gap-1.5 px-3 py-1.5 text-[13px] cursor-pointer">
-              <RotateCcw size={14} aria-hidden="true" /> Decide again
-            </button>
-          </div>
-          <ul className="text-[13.5px] space-y-1 list-disc pl-4 wc-wrap-anywhere">
-            {chosen.actLines.map((l) => (
-              <li key={l}>{l}</li>
-            ))}
-          </ul>
-          <p className="text-[14px] font-medium wc-wrap-anywhere">{chosen.outcome}</p>
-          <p className="text-[12px]" style={muted}>
-            Recorded: {decider?.role ?? 'Decider'} chose "{chosen.label}". The digital employee wrote back only after that decision.
-          </p>
-        </section>
+      {chosen && <WriteBack option={chosen} deciderRoleId={scenario.decision.deciderRoleId} onReset={() => { setChosenOptionId(null); setFollowUpId(null); }} />}
+
+      {followUp && (
+        <>
+          <DecisionStep decision={followUp.decision} chosenId={followUpId} onChoose={setFollowUpId} />
+          {followUpChosen && <WriteBack option={followUpChosen} deciderRoleId={followUp.decision.deciderRoleId} onReset={() => setFollowUpId(null)} />}
+        </>
       )}
 
       <section className="grid gap-4 sm:grid-cols-2">

@@ -136,6 +136,31 @@ export const INVENTORY_OPTIMIZATION: ScenarioDefinition = {
           : 'Cover is inside the policy target, so no supply change is needed.',
         options: hasExcess ? [approve, startsOnly, wait] : [keep, rebalance],
       },
+      followUp: {
+        afterOptionIds: ['approve-plan', 'starts-only'],
+        decision: {
+          deciderRoleId: 'controller',
+          question: `Book the ${money(reserve.amount)} inventory reserve for ${input.item} this month?`,
+          recommendedOptionId: 'book',
+          reason: 'The aged lots are on file with their dates, and booking in month two avoids a surprise at quarter close.',
+          options: [
+            {
+              id: 'book',
+              label: 'Book the reserve now',
+              consequence: `${money(reserve.amount)} reserve posted this month with the lot evidence.`,
+              actLines: [`Posts the ${money(reserve.amount)} reserve journal for approval in the ledger`, 'Files the proposal, evidence and approval in the close pack'],
+              outcome: `A ${money(reserve.amount)} reserve booked in month two replaces a surprise write-down at quarter close.`,
+            },
+            {
+              id: 'defer',
+              label: 'Review again at quarter close',
+              consequence: 'No reserve this month; the lots keep ageing.',
+              actLines: ['Keeps the proposal open', 'Rescores the lots weekly'],
+              outcome: 'The decision moves to close, with the evidence ready.',
+            },
+          ],
+        },
+      },
       kpis: [
         { label: 'Days from forecast change to plan', value: '1 (was 35)' },
         { label: 'Excess and obsolete write-downs', value: '-60%' },

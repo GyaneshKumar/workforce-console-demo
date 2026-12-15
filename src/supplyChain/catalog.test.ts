@@ -51,6 +51,14 @@ describe.each(SCENARIOS.map((s) => [s.processId, s] as const))('scenario %s', (p
     expect(scenario.decision.options.some((o) => o.id === scenario.decision.recommendedOptionId)).toBe(true);
   });
 
+  it('names a roster person and a real option for any follow-up decision', () => {
+    if (!scenario.followUp) return;
+    const f = scenario.followUp;
+    expect(findSupplyChainRole(f.decision.deciderRoleId)).toBeDefined();
+    expect(f.decision.options.some((o) => o.id === f.decision.recommendedOptionId)).toBe(true);
+    for (const id of f.afterOptionIds) expect(scenario.decision.options.some((o) => o.id === id)).toBe(true);
+  });
+
   it('runs trigger, analyse and recommend before the decision', () => {
     const kinds = scenario.beats.map((b) => b.kind);
     expect(kinds[0]).toBe('trigger');
