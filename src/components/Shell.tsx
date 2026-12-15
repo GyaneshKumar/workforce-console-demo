@@ -14,6 +14,7 @@ import {
   MessageSquareText,
   Plug,
   Receipt,
+  Boxes,
   ScrollText,
   ShieldCheck,
   LayoutGrid,
@@ -94,6 +95,10 @@ const S2P_ITEMS: SubNavItem[] = [
   { id: 's2p-live', label: 'Live operations', icon: <Radio size={ICON_SIZE} /> },
 ];
 
+const SUPPLY_CHAIN_ITEMS: SubNavItem[] = [
+  { id: 'supply-chain', label: 'Processes', icon: <LayoutGrid size={ICON_SIZE} /> },
+];
+
 const OVERSIGHT_ITEMS: SubNavItem[] = [
   // SU-01, K18: set-up is a page of the console, first under Oversight, before and after go-live.
   { id: 'setup', label: 'Organisation', icon: <Building2 size={ICON_SIZE} /> },
@@ -130,6 +135,8 @@ function breadcrumbFor(route: RouteId, setupStageId?: SetupStageId | null): stri
       return [S2P_CRUMB, 'Brief'];
     case 's2p-ask':
       return ['Ask'];
+    case 'supply-chain':
+      return ['Supply chain', 'Processes'];
     case 'employee-profile':
       return [S2P_CRUMB, 'Digital employees', ROUTE_TITLES[route]];
     default:
@@ -418,6 +425,7 @@ export const Shell: React.FC<ShellProps> = ({
   const canOpen = (item: SubNavItem) => canOpenRoute(currentUser, item.id).allowed;
   const myWorkItems = MY_WORK_ITEMS.filter(canOpen);
   const s2pItems = S2P_ITEMS.filter(canOpen);
+  const supplyChainItems = SUPPLY_CHAIN_ITEMS.filter(canOpen);
   const oversightItems = OVERSIGHT_ITEMS.filter(canOpen);
 
   // In the mobile drawer the brand row leaves room on the right for the close button.
@@ -506,6 +514,25 @@ export const Shell: React.FC<ShellProps> = ({
           </div>
         </div>
           </>
+        )}
+
+        {/* Supply chain offering: manufacturing and semiconductors */}
+        {supplyChainItems.length > 0 && (
+          <div
+            className="rounded-[10px] px-1.5 pt-1.5 pb-2 mt-2"
+            style={{ backgroundColor: 'var(--wc-side-group)' }}
+          >
+            <div
+              className="flex items-center gap-2.5 px-1.5 py-1.5 text-[14.5px] font-semibold"
+              style={{ color: 'var(--wc-ink)' }}
+            >
+              <Boxes size={ICON_SIZE} className="shrink-0" style={{ color: 'var(--wc-ink)' }} aria-hidden="true" />
+              <span className="truncate">Supply chain</span>
+            </div>
+            <div className="ml-3.5 pl-2 space-y-px" style={{ borderLeft: '1px solid var(--wc-line-strong)' }}>
+              {supplyChainItems.map((item) => renderNavItem(item.id, item.label, item.icon, undefined, true))}
+            </div>
+          </div>
         )}
 
         {/* Oversight */}

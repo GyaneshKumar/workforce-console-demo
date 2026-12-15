@@ -1,0 +1,18 @@
+import type { ProcessStatus, ScenarioDefinition } from './types';
+
+// One line per working process. A process branch adds its import and its entry here, and
+// nothing else outside its own folder under processes/.
+export const SCENARIOS: ScenarioDefinition[] = [];
+
+export function findScenario(processId: string): ScenarioDefinition | undefined {
+  return SCENARIOS.find((s) => s.processId === processId);
+}
+
+export function processStatus(processId: string): ProcessStatus {
+  return findScenario(processId) ? 'Working' : 'Planned';
+}
+
+/** The scenario built from its default inputs. */
+export function defaultInputs(def: ScenarioDefinition): Record<string, number> {
+  return Object.fromEntries(def.inputs.map((i) => [i.id, i.defaultValue]));
+}

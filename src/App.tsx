@@ -53,6 +53,8 @@ import { ValuePage } from './pages/ValuePage';
 import { TrustPage } from './pages/TrustPage';
 import { LivePage } from './pages/LivePage';
 import { WorkflowsPage } from './pages/WorkflowsPage';
+import { SupplyChainPage } from './pages/SupplyChainPage';
+import { findSupplyChainProcess } from './supplyChain/catalog';
 import { ChangeRequestsPage } from './pages/ChangeRequestsPage';
 import { findLibraryAgent } from './data/workflowLibrary';
 import { approverFor, approverLabel, canDecideChange, STAGE_DECIDING_ROLE, type ConfigChange } from './domain/changeControl';
@@ -300,6 +302,8 @@ interface HashLocation {
   setupCaseId?: string | null;
   /** EO-04: a digital employee's joining record at #/setup/digital-employees/<id>. */
   joiningEmployeeId?: string | null;
+  /** Supply chain process at #/flows/supply-chain/<process id>. */
+  supplyChainProcessId?: string | null;
 }
 
 function parseHashLocation(): HashLocation {
@@ -316,6 +320,12 @@ function parseHashLocation(): HashLocation {
     const caseId = decodeURIComponent(cleanHash.slice('#/cases/'.length)).trim();
     return caseId
       ? { route: 's2p-cases', employeeId: null, caseId, redirectHome: false }
+      : { route: 'home', employeeId: null, redirectHome: true };
+  }
+  if (cleanHash.startsWith('#/flows/supply-chain/')) {
+    const processId = decodeURIComponent(cleanHash.slice('#/flows/supply-chain/'.length)).trim();
+    return findSupplyChainProcess(processId)
+      ? { route: 'supply-chain', employeeId: null, supplyChainProcessId: processId, redirectHome: false }
       : { route: 'home', employeeId: null, redirectHome: true };
   }
   if (cleanHash.startsWith('#/setup/case/')) {
@@ -437,6 +447,9 @@ export default function App() {
     initialLocation.employeeId ?? 'emp-trade-compliance-analyst'
   );
   const [previousRoute, setPreviousRoute] = useState<RouteId>('home');
+  const [supplyChainProcessId, setSupplyChainProcessId] = useState<string | null>(
+    initialLocation.supplyChainProcessId ?? null
+  );
   const [setupStageId, setSetupStageId] = useState<SetupStageId | null>(
     initialLocation.setupStageId ?? null
   );
@@ -720,6 +733,7 @@ export default function App() {
       }
       setCurrentRoute(parsed.route);
       setOpenCaseId(parsed.caseId ?? null);
+      setSupplyChainProcessId(parsed.supplyChainProcessId ?? null);
       if (parsed.route === 'setup') {
         setSetupStageId(parsed.setupStageId ?? null);
       }
@@ -764,8 +778,21 @@ export default function App() {
     setSetupCaseId(null);
     setJoiningEmployeeId(null);
     setWelcomeFirst(false);
+    setSupplyChainProcessId(null);
     if (targetRoute === 'setup') setSetupStageId(null);
     const nextHash = ROUTE_PATHS[targetRoute];
+    if (window.location.hash !== nextHash) {
+      window.location.hash = nextHash;
+    }
+  };
+
+  /** Opens a supply chain process at #/flows/supply-chain/<id>, or the process list for null. */
+  const openSupplyChainProcess = (processId: string | null) => {
+    setCurrentRoute('supply-chain');
+    setSupplyChainProcessId(processId);
+    const nextHash = processId
+      ? `${ROUTE_PATHS['supply-chain']}/${encodeURIComponent(processId)}`
+      : ROUTE_PATHS['supply-chain'];
     if (window.location.hash !== nextHash) {
       window.location.hash = nextHash;
     }
@@ -2852,6 +2879,8 @@ export default function App() {
             onOpenEmployeeProfile={openEmployeeProfile}
           />
         );
+      case 'supply-chain':
+        return <SupplyChainPage processId={supplyChainProcessId} onOpenProcess={openSupplyChainProcess} />;
       case 's2p-live':
         return <LivePage currentUserName={currentUser.name} />;
       case 'value':

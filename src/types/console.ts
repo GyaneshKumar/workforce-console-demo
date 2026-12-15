@@ -28,6 +28,7 @@ export type RouteId =
   | 's2p-brief'
   | 's2p-live'
   | 's2p-ask'
+  | 'supply-chain'
   | 'supervisor'
   | 'directory'
   | 'governance'
