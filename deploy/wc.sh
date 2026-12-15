@@ -5,7 +5,7 @@
 #   bash deploy/wc.sh status
 # Needs: GCP_WC_KEY (the wc-switch service account key, JSON) or a signed-in gcloud, and for start
 # DEMO_PASSPHRASE (the sign-in passphrase). Run from the repository; the code shipped is
-# WC_REF (default: origin/claude/project-thread-36hm59, else HEAD).
+# WC_REF (default: origin/main, else HEAD).
 set -euo pipefail
 ACTION=${1:-status}
 PROJECT=${PROJECT:-ga-p2p-workforce-proto}; REGION=${REGION:-us-west1}; ZONE=${ZONE:-us-west1-b}
@@ -32,7 +32,7 @@ start)
   else
     REF=${WC_REF:-}
     if [ -z "$REF" ]; then
-      git fetch -q origin claude/project-thread-36hm59 2>/dev/null && REF=FETCH_HEAD || REF=HEAD
+      git fetch -q origin main 2>/dev/null && REF=FETCH_HEAD || REF=HEAD
     fi
     TMP=$(mktemp -d)
     git archive --format=tar.gz -o "$TMP/$OBJECT" "$REF"
