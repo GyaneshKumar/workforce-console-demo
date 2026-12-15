@@ -4,6 +4,7 @@ import { EXPORT_CLASSIFICATION_LICENSING } from './processes/export-classificati
 import { RESTRICTED_PARTY_SCREENING } from './processes/restricted-party-screening/scenario';
 import { IMPORT_DUTY_LANDED_COST } from './processes/import-duty-landed-cost/scenario';
 import { ORDER_MANAGEMENT } from './processes/order-management/scenario';
+import { DEMAND_SUPPLY_PLANNING } from './processes/demand-supply-planning/scenario';
 import type { ProcessStatus, ScenarioDefinition } from './types';
 
 // One line per working process. A process branch adds its import and its entry here, and
@@ -15,6 +16,7 @@ export const SCENARIOS: ScenarioDefinition[] = [
   RESTRICTED_PARTY_SCREENING,
   IMPORT_DUTY_LANDED_COST,
   ORDER_MANAGEMENT,
+  DEMAND_SUPPLY_PLANNING,
 ];
 
 export function findScenario(processId: string): ScenarioDefinition | undefined {
