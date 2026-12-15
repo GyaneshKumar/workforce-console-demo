@@ -10,9 +10,6 @@ const BANNED =
 // Every .ts and .tsx file under src, as raw text, loaded only when the check runs.
 const SOURCES = import.meta.glob<string>(['/src/**/*.ts', '/src/**/*.tsx'], { query: '?raw', import: 'default' });
 const THIS_FILE = '/src/data/s2pStory.test.ts';
-// The supply chain offering (decision log, 15 Dec 2026) is about inventory, wafers and customs
-// entries by design, so the Source to Pay word rules do not apply to its own files.
-const SUPPLY_CHAIN_FILES = /^\/src\/(supplyChain\/|components\/supplyChain\/|pages\/SupplyChainPage\.tsx$)/;
 
 interface BannedHit {
   file: string;
@@ -23,7 +20,7 @@ interface BannedHit {
 async function findBannedStrings(): Promise<BannedHit[]> {
   const hits: BannedHit[] = [];
   for (const [file, load] of Object.entries(SOURCES).sort(([a], [b]) => a.localeCompare(b))) {
-    if (file === THIS_FILE || SUPPLY_CHAIN_FILES.test(file)) continue;
+    if (file === THIS_FILE) continue;
     const lines = (await load()).split('\n');
     lines.forEach((text, i) => {
       for (const m of text.matchAll(BANNED)) hits.push({ file: file.slice(1), line: i + 1, match: m[0] });
